@@ -1,0 +1,65 @@
+# crypto-swap
+
+A no-sign-up crypto exchange: a Guest sends one coin and receives another in their own wallet, while we run the execution ourselves on external Venues.
+
+## Language
+
+**Exchange**:
+The record of one Guest swap, from Estimate through deposit to payout, identified by its Exchange ID.
+_Avoid_: Order, swap, transaction (as nouns for this record)
+
+**Margin**:
+Our earnings on an Exchange, built into the Estimate's rate together with the network and Venue fees we pay; the Guest is shown no separate fee.
+_Avoid_: Fee, commission, spread (as the name for our earnings)
+
+**Ledger**:
+Our double-entry record of where every coin is and whose it is, across custody, the Venue, fees, Margin and what we owe Guests.
+_Avoid_: Books, balance sheet, accounting
+
+**Posting**:
+One balanced entry in the Ledger recording a single movement of funds, such as a deposit received, a sweep or a fee.
+_Avoid_: Transaction, journal line
+
+**Status**:
+What the Guest sees of an Exchange's progress: Waiting, Confirming, Exchanging, Sending, Finished, or one of Awaiting Approval, Verifying, Failed, Refund Pending, Refunded, Expired.
+_Avoid_: State (for the Guest-facing value)
+
+**Stage**:
+Our internal, finer-grained position of an Exchange (for example swept to Venue, credited on Venue); every Stage maps to exactly one Status.
+_Avoid_: Step, phase, sub-status
+
+**Guest**:
+A person who uses crypto-swap without an account.
+_Avoid_: User, customer, visitor
+
+**Deposit Address**:
+The address, held for us by the custody vendor, that a Guest sends coins to for one Exchange; it may be reused for a later Exchange after a cooldown.
+_Avoid_: Wallet address, pay-in address
+
+**Recipient Address**:
+The Guest's own address that receives the coins bought for their Exchange.
+_Avoid_: Destination, payout address, withdrawal address
+
+**Refund Address**:
+The Guest's address for returning their deposit when an Exchange cannot complete; given at creation or later through the refund form.
+_Avoid_: Return address
+
+**Venue**:
+An external exchange where we trade one coin for another on an Exchange's behalf, such as Binance.
+_Avoid_: Liquidity provider, LP, provider
+
+**Venue Order**:
+An order we place on a Venue for one Exchange; an Exchange may have several, as unfilled remainders are re-priced.
+_Avoid_: Order (unqualified), trade
+
+**Estimate**:
+The amount a Guest is told they will probably receive; on a floating rate it is not a guarantee.
+_Avoid_: Quote
+
+**Delegate**:
+An AI agent that uses crypto-swap on a Guest's behalf; the Guest remains the person the Exchange belongs to.
+_Avoid_: Bot, agent user, API client
+
+**Minimum Receive**:
+The lowest Estimate at which a Delegate is willing for its Exchange to proceed, stated when the Exchange is created; it is not a guarantee of the amount paid out.
+_Avoid_: Slippage, limit, guaranteed amount, floor

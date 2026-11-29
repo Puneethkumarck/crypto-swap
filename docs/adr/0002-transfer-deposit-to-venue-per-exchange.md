@@ -1,0 +1,3 @@
+# Each Exchange's deposit is moved to the Venue; no prefunded float
+
+For every Exchange we sweep the Guest's confirmed deposit from its Deposit Address to our Binance account, trade it there, and withdraw the proceeds to the Guest. We chose this over keeping a prefunded float on the Venue (where the trade starts the moment the deposit confirms) because it needs no working capital and leaves no inventory exposed to price moves. The cost is a second on-chain hop on the Guest's critical path, which makes Exchanges slower and is the reason fixed rates are out of v1 (ADR-0003). Moving to a float later is the main lever for speed and for reintroducing fixed rates.
