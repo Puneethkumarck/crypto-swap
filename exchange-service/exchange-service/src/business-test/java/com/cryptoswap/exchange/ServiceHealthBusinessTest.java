@@ -9,6 +9,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
 
 class ServiceHealthBusinessTest extends BusinessTest {
 
@@ -21,10 +23,15 @@ class ServiceHealthBusinessTest extends BusinessTest {
   private record Health(String status) {
   }
 
+  @Autowired
+  ServiceHealthBusinessTest(@LocalServerPort int port) {
+    super(port);
+  }
+
   @Test
   void shouldReportHealthyOverHttp() throws Exception {
     // given
-    var request = HttpRequest.newBuilder(URI.create(SERVICE_URL + "/actuator/health")).GET().build();
+    var request = HttpRequest.newBuilder(URI.create(serviceUrl + "/actuator/health")).GET().build();
     var expected = new HealthResponse(200, new Health("UP"));
 
     // when

@@ -1,6 +1,6 @@
 # Coding harness
 
-How an agent gets fast, mechanical feedback in this repo. The rule behind it: when a mistake repeats, add a check, not more prose. Decisions behind the stack are in ADR-0010 to ADR-0015.
+How an agent gets fast, mechanical feedback in this repo. The rule behind it: when a mistake repeats, add a check, not more prose. Decisions behind the stack are in ADR-0010 to ADR-0016.
 
 ## Standards
 
@@ -31,14 +31,14 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 | --- | --- |
 | `settings.gradle`, `build.gradle` | The root composite build: one `includeBuild` line per build, and the `spotlessApply`, `fast` and `check` tasks that run the same task in each |
 | `gradle.properties` | Every version: Java, Gradle, plugins, libraries, test container images. Also the Gradle performance settings (see Caches) |
-| `config/` | The Spotless formatter profile and the Checkstyle rules, shared by every build |
+| `config/` | The Spotless formatter profile and the Checkstyle rules, shared by every build, and the samples the fixed-port check tests itself on |
 | `platform/architecture-rules/` | The crypto-swap ArchUnit rules, with a violating and a compliant sample per rule |
 | `exchange-service/` | The first service: `exchange-service`, `exchange-service-api`, `exchange-service-client` |
 | `website/` | The Guest website: Next.js in TypeScript, an included build whose `spotlessApply`, `fast` and `check` run npm scripts. `eslint-rules/` holds the crypto-swap ESLint rules, with a violating sample under `eslint-rules/samples/` |
 
 **Versions.** No build file states a version and there is no version catalog. Each included build reads the root file through a committed symlink (`exchange-service/gradle.properties -> ../gradle.properties`). To change a version, edit the root `gradle.properties` only. `verifyVersionPins`, part of `make fast`, fails on an inline version, a `*.versions.toml` file, a `gradle.properties` that is a copy, or a wrapper that is not at `gradleVersion`. The website's Node version is there too, but its npm libraries are pinned exactly in `website/package.json` with a committed `package-lock.json`, because npm cannot read `gradle.properties`. A website unit test fails on any version range in `package.json`. Add a library with `npm install --save-exact` from `website/`, using the downloaded Node. Two pins are below the latest release on purpose: TypeScript 6.0, because `typescript-eslint` accepts nothing from 6.1 on, and ESLint 9, because the plugins in `eslint-config-next` do not accept ESLint 10.
 
-**A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package. Before the second service is added, #51 must be settled: the container suites of two services would run at the same time and both bind the ports the standards fix (8080, and 4444 for WireMock).
+**A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package. Its container suites run at the same time as every other service's; its tests take random ports (ADR-0016), and `verifyNoFixedTestPorts` fails on a port copied from the standards.
 
 ## Commands
 
@@ -55,7 +55,7 @@ The table is the target. What runs today, after the build skeleton (#4):
 | Command | Runs today | Arrives with a later ticket |
 | --- | --- | --- |
 | `make fmt` | Spotless apply on every backend build; Prettier on the website | |
-| `make fast` | Version pins; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules; website Prettier check, ESLint (with the action-secret rule), `tsc --noEmit` and Vitest | Stage-to-Status and state machine tests; Exchange ID test |
+| `make fast` | Version pins; no fixed test ports; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules; website Prettier check, ESLint (with the action-secret rule), `tsc --noEmit` and Vitest | Stage-to-Status and state machine tests; Exchange ID test |
 | `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module; the website's production build (`next build`) | OpenAPI drift; Ledger property tests; idempotency, public route, guest creation, webhook and Deposit Address tests |
 
 Warm, `make fast` takes about 1 second with nothing changed and about 8 seconds after an edit (Apple M1 Pro, one empty service).
@@ -68,9 +68,9 @@ The root `gradle.properties` switches on three things for the root build and eve
 | --- | --- | --- |
 | `org.gradle.caching` | The outputs of a task whose inputs are unchanged, test results included. The task prints `FROM-CACHE` | `~/.gradle/caches/build-cache-1`, on this machine only |
 | `org.gradle.configuration-cache` | The configured task graph, while no build file, `gradle.properties` or file read during configuration has changed. The build prints `Reusing configuration cache` | `.gradle/configuration-cache/` at the repository root |
-| `org.gradle.parallel` | Nothing; independent tasks run at the same time, so PIT overlaps the container suites. Within a service `businessTest` always waits for `integrationTest` (`mustRunAfter`), because both bind the fixed ports 8080 and 4444 | |
+| `org.gradle.parallel` | Nothing; independent tasks run at the same time: PIT, `integrationTest` and `businessTest`, across services, and within a service while the configuration cache is on (without it Gradle runs one task of a project at a time). No test binds a fixed port (ADR-0016) | |
 
-A few tasks always execute, by design or because copying is cheaper than caching: `verifyVersionPins` and `verifySharedArchitectureRules` (they declare no inputs, so no cache can skip them), the `jar` tasks, `process*Resources` and `bootBuildInfo`.
+A few tasks always execute, by design or because copying is cheaper than caching: `verifyVersionPins`, `verifySharedArchitectureRules` and `verifyNoFixedTestPorts` (they declare no inputs, so no cache can skip them), the `jar` tasks, `process*Resources` and `bootBuildInfo`.
 
 **How they fill.** Locally, by running any `make` target. In CI, `check.yml` runs on every push to `main` and on nothing else. Each run restores the Gradle User Home (the Gradle distribution, dependencies and the build cache) that the run before it saved to the GitHub Actions cache, and saves its own. Tasks whose inputs the merge did not change come from the build cache. CI does not carry the configuration cache between runs: `setup-gradle` saves it only when given an encryption key, and the workflow holds no secrets. The cache uses `setup-gradle`'s default provider (Enhanced Caching), which its documentation calls a free preview for private repositories; the open-source `basic` provider keys its one entry on the build files alone, so it would not pick up new task results from `main`.
 
@@ -129,6 +129,7 @@ The build files come from the Project Structure standard. They differ in these w
   - `bootBuildInfo` leaves out the build time. With it the jar changes on every build and every test task reruns.
   - `publish-lib.gradle` sets repository credentials only when `MAVEN_REPOSITORY_URL` is set. Gradle rejects empty credentials on the local `build/repo` fallback.
   - `FullContextIntegrationTest` takes the `ObjectMapper` through its constructor, because `ArchitectureTest` forbids field injection and sees the test fixtures.
+  - `BusinessTest` starts the service on a random port (`RANDOM_PORT`), not on 8080, and a subclass passes the port to its constructor from `@LocalServerPort`. WireMock, when a test needs it, is one server per test JVM on a dynamic port, whose URL reaches the application through `@DynamicPropertySource` (ADR-0016). `businessTest` does not wait for `integrationTest`.
 
 ## Checks beyond the standards
 
@@ -146,6 +147,7 @@ The build files come from the Project Structure standard. They differ in these w
 | Idempotency | Every Activity, consumer, irreversible POST and webhook changes state once when processed twice (ADR-0011) | `check` |
 | Ledger properties | Random Postings always balance per Asset (jqwik) | `check` |
 | Mutation score | Tests assert behaviour, not just coverage (PIT) | `check` |
+| No fixed test ports | No test source, fixture or test resource fixes the port of the service or of WireMock, or sets any port (`DEFINED_PORT`; WireMock on a port number or its default 8080; a local HTTP URL with a port number; a non-zero port setting such as `redis.port: 6379`), so the container suites of every service can run at the same time (ADR-0016). `src/main` is not scanned. It matches numbers written on one line, so it catches a port copied from the standards; a port passed through a name passes. A line naming a local port nothing binds (a CORS origin) ends with `// fixed-port-ok: <reason>`. On every run it first checks itself against `config/fixed-test-ports/`: each `<rule> \| <line>` of `violating.txt` must be reported by that rule, and no line of `allowed.txt`; add a sample when you change a rule | `fast`, `verifyNoFixedTestPorts` in the root `build.gradle` |
 | Action secret on the website | Only a module that starts with `'use client'` names the action secret or imports a module named after it (ADR-0012). Names looked up by string (`process.env["ACTION_SECRET"]`, a cookie) count. The rule applies to every website file except its own code in `website/eslint-rules/`, `website/eslint.config.mjs`, and unit tests (`*.test.ts(x)`), which never run on the server. Two things stay a review matter: Next also renders client modules on the server, so a client module makes and reads the secret only in event handlers and effects; and the browser sends the secret straight to exchange-service's API, never to a server action (`'use server'`) or route handler. The generated OpenAPI client will name the secret in its request model; the ticket that adds it exempts its directory | `fast`, ESLint rule `crypto-swap/action-secret-in-client-only`, sample in `website/eslint-rules/samples/` |
 
 Prove a new rule works by a deliberate violation that is seen to fail. A crypto-swap rule keeps its violation as a sample class in `platform/architecture-rules`, where a test asserts the rule rejects it.
