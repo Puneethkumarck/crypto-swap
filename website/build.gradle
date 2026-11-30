@@ -1,0 +1,79 @@
+// The Guest website (Next.js). The root build's spotlessApply, fast and check reach it
+// through these three tasks; each npm task below declares its inputs and output, so an
+// unchanged website is up to date or comes from the build cache.
+plugins {
+  id 'com.github.node-gradle.node'
+}
+
+node {
+  // The Node version is pinned in the root gradle.properties; npm comes with it.
+  download = true
+  version = providers.gradleProperty('nodeVersion')
+  npmInstallCommand = 'ci'
+}
+
+def sources = fileTree(projectDir) {
+  // gradle.properties is the shared root file; its one website value, nodeVersion, is an input below.
+  exclude 'node_modules/**', '.next/**', 'build/**', '.gradle/**', 'next-env.d.ts', '*.tsbuildinfo', 'gradle.properties'
+}
+// Gradle leaves .gitignore out of file trees by default, but Prettier reads it.
+def ignoreFiles = files('.gitignore', '.prettierignore')
+def noTelemetry = ['NEXT_TELEMETRY_DISABLED': '1']
+def nodeVersion = providers.gradleProperty('nodeVersion')
+
+// Runs an npm script whose only output is that it passed: a stamp file records the success.
+def npmCheck = { String name, String script, String what ->
+  tasks.register(name, com.github.gradle.node.npm.task.NpmTask) {
+    group = 'verification'
+    description = what
+    dependsOn 'npmInstall'
+    npmCommand = ['run', script]
+    environment = noTelemetry
+    inputs.files(sources).withPropertyName('sources').withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(ignoreFiles).withPropertyName('ignoreFiles').withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property('nodeVersion', nodeVersion)
+    def stamp = layout.buildDirectory.file("stamps/${name}")
+    outputs.file(stamp).withPropertyName('stamp')
+    outputs.cacheIf { true }
+    doLast {
+      stamp.get().asFile.text = "${script} passed\n"
+    }
+  }
+}
+
+npmCheck('prettierCheck', 'format:check', 'Fails when a website file is not in Prettier format.')
+npmCheck('eslint', 'lint', 'Runs ESLint on the website, crypto-swap rules included.')
+npmCheck('typecheck', 'typecheck', 'Type-checks the website with tsc --noEmit.')
+npmCheck('unitTest', 'test', 'Runs the website unit tests (Vitest).')
+
+tasks.register('nextBuild', com.github.gradle.node.npm.task.NpmTask) {
+  group = 'build'
+  description = 'Builds the website for production.'
+  dependsOn 'npmInstall'
+  mustRunAfter 'prettierCheck', 'eslint', 'typecheck', 'unitTest'
+  npmCommand = ['run', 'build']
+  environment = noTelemetry
+  inputs.files(sources).withPropertyName('sources').withPathSensitivity(PathSensitivity.RELATIVE)
+  inputs.property('nodeVersion', nodeVersion)
+  outputs.dir(layout.projectDirectory.dir('.next')).withPropertyName('nextOutput')
+}
+
+// The entry points the repository root delegates to.
+tasks.register('spotlessApply', com.github.gradle.node.npm.task.NpmTask) {
+  group = 'formatting'
+  description = 'Formats every website file with Prettier.'
+  dependsOn 'npmInstall'
+  npmCommand = ['run', 'format']
+}
+
+tasks.register('fast') {
+  group = 'verification'
+  description = 'Prettier check, ESLint, tsc --noEmit and unit tests.'
+  dependsOn 'prettierCheck', 'eslint', 'typecheck', 'unitTest'
+}
+
+tasks.register('check') {
+  group = 'verification'
+  description = 'Everything in fast, plus the production build.'
+  dependsOn 'fast', 'nextBuild'
+}

@@ -13,7 +13,7 @@ endif
 #   make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
 GRADLE_ARGS ?=
 
-# Rewrites every backend source file to the project format.
+# Rewrites every backend and website source file to the project format.
 fmt:
 	./gradlew spotlessApply $(GRADLE_ARGS)
 

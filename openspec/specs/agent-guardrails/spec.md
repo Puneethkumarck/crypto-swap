@@ -39,6 +39,10 @@ After an agent edits or writes a file, `make fmt` SHALL run without the agent as
 - **WHEN** an agent edits a Java file with wrong formatting
 - **THEN** the file is in the project's format before the agent's next step
 
+#### Scenario: Agent edits a website file
+- **WHEN** an agent edits a website source file with wrong formatting
+- **THEN** the file is in Prettier's format before the agent's next step
+
 ### Requirement: A turn cannot end on a failing fast check
 Before an agent ends its turn, `make fast` SHALL run, and a failure SHALL be returned to the agent with its output so that the agent continues working.
 

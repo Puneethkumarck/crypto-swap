@@ -20,6 +20,7 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 
 - **Docker**, running, for `make check`. `make fmt` and `make fast` need none. Testcontainers does not follow the Docker CLI context, so the `Makefile` passes it the active context's endpoint when `DOCKER_HOST` is not set (OrbStack, Colima, Rancher).
 - **No JDK to install.** The build compiles with Java 25 and downloads that toolchain when the machine has none; any JDK 17 or later starts Gradle.
+- **No Node to install.** The website build downloads the Node version named by `nodeVersion` into `website/.gradle/nodejs` and ignores any Node on the path. To run npm by hand, put that directory's `bin` first on the path.
 - **Symlinks** in the checkout (macOS, Linux). Windows is not supported.
 - **`jq`**, for the agent hooks in `.claude/hooks/`. Without it a hook reports an error and does nothing; the deny rules still hold.
 - Run every command from the repository root. A service build is not run on its own.
@@ -33,8 +34,9 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 | `config/` | The Spotless formatter profile and the Checkstyle rules, shared by every build |
 | `platform/architecture-rules/` | The crypto-swap ArchUnit rules, with a violating and a compliant sample per rule |
 | `exchange-service/` | The first service: `exchange-service`, `exchange-service-api`, `exchange-service-client` |
+| `website/` | The Guest website: Next.js in TypeScript, an included build whose `spotlessApply`, `fast` and `check` run npm scripts. `eslint-rules/` holds the crypto-swap ESLint rules, with a violating sample under `eslint-rules/samples/` |
 
-**Versions.** No build file states a version and there is no version catalog. Each included build reads the root file through a committed symlink (`exchange-service/gradle.properties -> ../gradle.properties`). To change a version, edit the root `gradle.properties` only. `verifyVersionPins`, part of `make fast`, fails on an inline version, a `*.versions.toml` file, a `gradle.properties` that is a copy, or a wrapper that is not at `gradleVersion`.
+**Versions.** No build file states a version and there is no version catalog. Each included build reads the root file through a committed symlink (`exchange-service/gradle.properties -> ../gradle.properties`). To change a version, edit the root `gradle.properties` only. `verifyVersionPins`, part of `make fast`, fails on an inline version, a `*.versions.toml` file, a `gradle.properties` that is a copy, or a wrapper that is not at `gradleVersion`. The website's Node version is there too, but its npm libraries are pinned exactly in `website/package.json` with a committed `package-lock.json`, because npm cannot read `gradle.properties`. A website unit test fails on any version range in `package.json`. Add a library with `npm install --save-exact` from `website/`, using the downloaded Node. Two pins are below the latest release on purpose: TypeScript 6.0, because `typescript-eslint` accepts nothing from 6.1 on, and ESLint 9, because the plugins in `eslint-config-next` do not accept ESLint 10.
 
 **A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package. Before the second service is added, #51 must be settled: the container suites of two services would run at the same time and both bind the ports the standards fix (8080, and 4444 for WireMock).
 
@@ -52,9 +54,9 @@ The table is the target. What runs today, after the build skeleton (#4):
 
 | Command | Runs today | Arrives with a later ticket |
 | --- | --- | --- |
-| `make fmt` | Spotless apply on every backend build | Prettier, with the website |
-| `make fast` | Version pins; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules | Stage-to-Status and state machine tests; Exchange ID test; website ESLint, `tsc` and unit tests |
-| `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module | OpenAPI drift; Ledger property tests; idempotency, public route, guest creation, webhook and Deposit Address tests |
+| `make fmt` | Spotless apply on every backend build; Prettier on the website | |
+| `make fast` | Version pins; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules; website Prettier check, ESLint (with the action-secret rule), `tsc --noEmit` and Vitest | Stage-to-Status and state machine tests; Exchange ID test |
+| `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module; the website's production build (`next build`) | OpenAPI drift; Ledger property tests; idempotency, public route, guest creation, webhook and Deposit Address tests |
 
 Warm, `make fast` takes about 1 second with nothing changed and about 8 seconds after an edit (Apple M1 Pro, one empty service).
 
@@ -87,6 +89,7 @@ make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
 | Configuration cache | `rm -rf .gradle/configuration-cache` |
 | Local build cache | `rm -rf ~/.gradle/caches/build-cache-1` |
 | CI cache | `gh cache list`, then `gh cache delete --all`; the next push to `main` fills it again |
+| Website packages and Node | `rm -rf website/node_modules website/.gradle/nodejs`; the next build runs `npm ci` and downloads Node again. In CI a second cache entry, keyed on `website/package-lock.json` and `gradle.properties`, keeps `~/.npm` (the Node archive is in the Gradle cache); the same `gh cache delete` clears it |
 
 **Keeping the configuration cache useful.** Build logic that reads a file while the build is configured makes that file an input of the configuration cache. That is why the empty-domain check (below) is a `ValueSource`: it is asked on every build, and only a changed answer discards the cache. Spotless's default line-ending policy reads `.gitattributes`, the git configuration and every source file, which discarded the cache on every edit; both builds set `lineEndings` to `UNIX` instead. The forced `UNIX` also means a file checked out with CRLF line endings fails the format check. A task action must not use `project` or the script's `logger`: capture the value while configuring, and log through the task (see the `japicmp` task).
 
@@ -143,7 +146,7 @@ The build files come from the Project Structure standard. They differ in these w
 | Idempotency | Every Activity, consumer, irreversible POST and webhook changes state once when processed twice (ADR-0011) | `check` |
 | Ledger properties | Random Postings always balance per Asset (jqwik) | `check` |
 | Mutation score | Tests assert behaviour, not just coverage (PIT) | `check` |
-| Action secret on the website | Only client code touches it (ADR-0012) | ESLint rule |
+| Action secret on the website | Only a module that starts with `'use client'` names the action secret or imports a module named after it (ADR-0012). Names looked up by string (`process.env["ACTION_SECRET"]`, a cookie) count. The rule applies to every website file except its own code in `website/eslint-rules/`, `website/eslint.config.mjs`, and unit tests (`*.test.ts(x)`), which never run on the server. Two things stay a review matter: Next also renders client modules on the server, so a client module makes and reads the secret only in event handlers and effects; and the browser sends the secret straight to exchange-service's API, never to a server action (`'use server'`) or route handler. The generated OpenAPI client will name the secret in its request model; the ticket that adds it exempts its directory | `fast`, ESLint rule `crypto-swap/action-secret-in-client-only`, sample in `website/eslint-rules/samples/` |
 
 Prove a new rule works by a deliberate violation that is seen to fail. A crypto-swap rule keeps its violation as a sample class in `platform/architecture-rules`, where a test asserts the rule rejects it.
 
@@ -153,6 +156,6 @@ Prove a new rule works by a deliberate violation that is seen to fail. A crypto-
 
 ## Guardrails
 
-- `.claude/settings.json` denies reading `.env*` and secret files, and pushing to `main` or force-pushing; a hook also refuses a bare `git push` while `main` is checked out. These are rules of the agent harness, not of the operating system: keep real secrets out of the working tree. Its hooks run `make fmt` after every file edit and `make fast` before a turn ends; a failing `make fast` hands its output back once, then lets the turn end so a broken environment cannot trap an agent.
+- `.claude/settings.json` denies reading `.env*` and secret files, and pushing to `main` or force-pushing; a hook also refuses a bare `git push` while `main` is checked out. These are rules of the agent harness, not of the operating system: keep real secrets out of the working tree. Its hooks run `make fmt` after an edit to a Java file or a website source file and `make fast` before a turn ends; a failing `make fast` hands its output back once, then lets the turn end so a broken environment cannot trap an agent.
 - Agents never hold vendor credentials; tests use in-memory fakes and WireMock. Vendor sandboxes run only in CI with stored secrets, never for pull requests from forks.
 - CI is GitHub Actions running `make check` on every push to `main` (`.github/workflows/check.yml`), with read-only permissions and no secrets. No run starts for a pull request, so nothing in GitHub stops a failing branch from merging: run `make check` before opening one, and fix a red run on `main` first. Each run fills the cache the next one restores (see Caches). Publishing to GitHub Packages, branch protection (which cannot require a check that pull requests do not run), and CODEOWNERS approval for ledger-service, custody-service and payout code arrive with #5.
