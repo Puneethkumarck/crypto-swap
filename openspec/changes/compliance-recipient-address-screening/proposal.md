@@ -1,0 +1,31 @@
+# Proposal
+
+## Why
+
+Creating an Exchange (#12) must not agree to pay out to a flagged Recipient Address, and under ADR-0001 screening is our obligation. ADR-0008 puts screening, the Compliance policy and the compliance record in their own service, so exchange-service gets only a decision and never the vendor's raw result. compliance-service does not exist yet; this change creates it with its first flow (#11, part of #3).
+
+## What Changes
+
+- New included build `compliance-service/` with `compliance-service`, `compliance-service-api` and `compliance-service-client` modules under group `com.cryptoswap.compliance`, copied from exchange-service's skeleton, with its own MySQL database and Flyway migrations, `ArchitectureTest`, `CryptoSwapArchitectureTest` and a business-test harness that runs locally against a WireMock stub of Didit on a dynamic port (ADR-0016).
+- compliance-service's own `Asset` (BTC, ETH, USDT on Ethereum, USDC on Ethereum, each with its decimals) and `CryptoAmount` (ADR-0013). Domain code is not shared with exchange-service (ADR-0008).
+- A Screening interface (domain port) that screens an address on an Asset's network and returns clear, flagged or unavailable; its first adapter calls Didit's wallet screening API and is kept thin.
+- A configurable Compliance policy that turns a screening result into proceed, hold or refuse. Defaults: clear proceeds, flagged is refused, unavailable is refused (fails closed).
+- A compliance record in compliance-service's database: each screening result and the decision taken, keyed by Exchange ID.
+- An internal HTTP call, `POST /v1/screenings/recipient-address`, that screens a Recipient Address for an Exchange ID and returns only the decision. The `-api` module holds its contract and `-client` a client for exchange-service. A repeated call for the same Exchange ID and address returns the recorded decision without screening again, unless the earlier result was unavailable.
+- The call is deny-by-default behind one admission seam. **Open question:** ADR-0015 leaves how one service is admitted to another's internal API to the first ticket that adds such a route, "recorded in its own ADR". No ADR settles it yet, so this change does not choose; it hands the question to a human (see design.md).
+
+## Capabilities
+
+### New Capabilities
+- `compliance-screening`: compliance-service's screening of addresses: the Screening interface and Didit adapter, the Compliance policy, the compliance record and the internal call that returns a decision, plus the service's place in the build.
+
+### Modified Capabilities
+
+None. compliance-service joins the root build under the existing "One build covers every included service" requirement; its own requirement for that lives in `compliance-screening`.
+
+## Impact
+
+- New: `compliance-service/` (three modules), one `includeBuild` line in `settings.gradle`, `complianceServiceApiBaselineVersion=` in `gradle.properties`.
+- `docs/agents/harness.md`: the layout table gains compliance-service.
+- Dependencies: none new to the repository; compliance-service uses the libraries exchange-service already pins (Spring Boot web, JPA, Flyway, MySQL, Kafka, WireMock, Testcontainers).
+- Consumers: exchange-service's creation flow (#12) will call this through `compliance-service-client`. Deposit screening (#20) and review decisions (#37) extend the same record.
