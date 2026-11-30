@@ -146,7 +146,7 @@ The build files come from the Project Structure standard. They differ in these w
 | Idempotency | Every Activity, consumer, irreversible POST and webhook changes state once when processed twice (ADR-0011) | `check` |
 | Ledger properties | Random Postings always balance per Asset (jqwik) | `check` |
 | Mutation score | Tests assert behaviour, not just coverage (PIT) | `check` |
-| Action secret on the website | Only a module that starts with `'use client'` names the action secret or imports a module named after it (ADR-0012). The rule applies to `website/src/**` | `fast`, ESLint rule `crypto-swap/action-secret-in-client-only`, sample in `website/eslint-rules/samples/` |
+| Action secret on the website | Only a module that starts with `'use client'` names the action secret or imports a module named after it (ADR-0012). The rule applies to every website file except its own code and tests in `website/eslint-rules/` | `fast`, ESLint rule `crypto-swap/action-secret-in-client-only`, sample in `website/eslint-rules/samples/` |
 
 Prove a new rule works by a deliberate violation that is seen to fail. A crypto-swap rule keeps its violation as a sample class in `platform/architecture-rules`, where a test asserts the rule rejects it.
 

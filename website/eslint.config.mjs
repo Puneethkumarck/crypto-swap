@@ -8,7 +8,8 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ["src/**"],
+    // Everything in the website except the rule's own code and tests, which must name it.
+    ignores: ["eslint-rules/**"],
     plugins: { "crypto-swap": cryptoSwap },
     rules: {
       // ADR-0012: the action secret exists only in browser code.

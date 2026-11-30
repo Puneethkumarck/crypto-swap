@@ -30,11 +30,13 @@ Each npm task declares its inputs (sources, configs, lockfile) and a stamp file 
 
 **Versions.** `nodeVersion` (the current LTS, 26.13.1) and `nodeGradlePluginVersion` go in the root `gradle.properties`, and npm comes bundled with Node. The website's libraries are pinned exactly in `package.json`, and `package-lock.json` is committed. Putting npm libraries in `gradle.properties` would leave npm unable to install them. A Vitest test fails on any version range in `package.json`, so the exact pin is enforced by `make fast`. TypeScript is pinned at 6.0.3 rather than 7.0.2: `typescript-eslint` 8.74 (also used by `eslint-config-next`) accepts TypeScript below 6.1 only.
 
-**Stack.** Next.js 16 App Router, React 19, TypeScript in strict mode, ESLint 10 with `eslint-config-next` (core-web-vitals and TypeScript) in flat config, Prettier 3, and Vitest 5 with jsdom and Testing Library. Next.js telemetry is disabled in every npm task.
+**Stack.** Next.js 16 App Router, React 19, TypeScript in strict mode, ESLint 9 (the plugins in `eslint-config-next` 16.4 do not accept ESLint 10) with `eslint-config-next` (core-web-vitals and TypeScript) in flat config, Prettier 3, and Vitest 5 with jsdom and Testing Library. Next.js telemetry is disabled in every npm task.
 
 **The action-secret rule.** This is a local ESLint plugin in `website/eslint-rules/`, with the rule `crypto-swap/action-secret-in-client-only`. In a module whose first statement is not the `'use client'` directive, it reports:
-- every identifier whose name contains `actionSecret` or `action_secret` (any case);
-- every import whose source contains `action-secret`.
+- every identifier whose name matches `action[_-]?secret`, in any case (`actionSecret`, `ACTION_SECRET`);
+- every static import, re-export or dynamic `import()` whose source matches the same pattern (`@/action-secret`).
+
+It applies to every website file except `eslint-rules/**`, whose code and tests must name the secret to describe it.
 
 The test is a source-level boundary, not a data-flow analysis. "Client code" means a module that opens with `'use client'`; any other module may run on the server. The module that later owns the secret (#13) will also import `client-only`, so Next refuses to build if a server module imports it. That is a second fence.
 - *Considered: Next's `server-only`/`client-only` packages alone.* They only catch imports, not a variable named after the secret in a server component.

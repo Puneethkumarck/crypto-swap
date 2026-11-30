@@ -25,7 +25,7 @@ Every page SHALL scale to the device width and SHALL show its content without ho
 - **THEN** at both widths its heading is visible and the page is no wider than the window
 
 ### Requirement: The action secret stays in client code
-Only a module marked as client code (`'use client'`) SHALL refer to the action secret, so that the secret never exists in code the server renders (ADR-0012). The website's lint SHALL fail on any other reference.
+Only a module marked as client code (`'use client'`) SHALL refer to the action secret, so that the secret never exists in code the server renders (ADR-0012). The website's lint SHALL fail on any other reference, in any website file other than the rule's own code and tests.
 
 #### Scenario: Server module refers to the action secret
 - **WHEN** a module without the `'use client'` directive names the action secret, or imports a module whose name is the action secret
