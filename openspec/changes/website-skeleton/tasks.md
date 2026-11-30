@@ -22,4 +22,4 @@
 - [x] 4.1 Extend `.claude/hooks/format-after-edit.sh` to website source files; verify that editing a badly formatted `website/src/app/page.tsx` leaves it formatted
 - [x] 4.2 Add npm and Node caching to `.github/workflows/check.yml`, keyed on the lockfile and `gradle.properties`
 - [x] 4.3 Update `docs/agents/harness.md` (layout, prerequisites, commands-today table, versions note, hooks, the action-secret row); verify every command it states runs as written
-- [ ] 4.4 Run `make check` from a fresh clone with no `node_modules` or `.next`, using `GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"`; verify it exits 0
+- [x] 4.4 Run `make check` from a fresh clone with no `node_modules` or `.next`, using `GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"`; verify it exits 0
