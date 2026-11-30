@@ -18,5 +18,6 @@ The engineering standards build every service on Spring Cloud AWS (SQS, SNS, Sec
 
 - This refines ADR-0010 (no Spring Cloud AWS, "the platform is AWS" no longer holds for v1) and ADR-0012 (deny-by-default without a JWT).
 - The standards' build files, `TestcontainersConfiguration` and base `application.yml` list AWS and OAuth2 entries that crypto-swap omits; their crypto-swap departures sections are to be edited to point here.
-- Operator access (#35) cannot start until the access decision above is made.
+- ADR-0017 decides service-to-service access: routes under `/internal/v1/**`, admitted by the private network.
+- Operator access (#35) cannot start until its half of the access decision above is made.
 - Integration and business tests need only MySQL and Kafka containers.
