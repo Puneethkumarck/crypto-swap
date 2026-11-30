@@ -2,13 +2,13 @@
 
 ## 1. The fixed-port check
 
-- [ ] 1.1 Add `verifyNoFixedTestPorts` to the root `build.gradle` as a dependency of `fast`, scanning test source sets for `DEFINED_PORT`, a WireMock port number, a `localhost`/`127.0.0.1` URL with a port, and a non-zero port setting; verify `./gradlew verifyNoFixedTestPorts` fails on today's `BusinessTest` (it names `DEFINED_PORT` and `localhost:8080` with file and line)
-- [ ] 1.2 Plant one violation per pattern in a throwaway test file (`httpPort = 4444`, `.port(4444)`, `new WireMockServer(4444)`, `http://127.0.0.1:4444`, a test `application-test.yml` with `server.port: 8080`); verify each is reported with file and line, then remove the file
+- [x] 1.1 Add `verifyNoFixedTestPorts` to the root `build.gradle` as a dependency of `fast`, scanning test source sets for `DEFINED_PORT`, a WireMock port number, a `localhost`/`127.0.0.1` URL with a port, and a non-zero port setting; verify `./gradlew verifyNoFixedTestPorts` fails on today's `BusinessTest` (it names `DEFINED_PORT` and `localhost:8080` with file and line)
+- [x] 1.2 Plant one violation per pattern in a throwaway test file (`httpPort = 4444`, `.port(4444)`, `new WireMockServer(4444)`, `http://127.0.0.1:4444`, a test `application-test.yml` with `server.port: 8080`); verify each is reported with file and line, then remove the file
 
 ## 2. Business tests on a random port
 
-- [ ] 2.1 Change `BusinessTest` to `RANDOM_PORT` with a `protected BusinessTest(int port)` constructor and a `serviceUrl` field; give `ServiceHealthBusinessTest` an `@Autowired` constructor taking `@LocalServerPort int port`; verify `verifyNoFixedTestPorts` passes and `./gradlew :exchange-service:exchange-service:businessTest --rerun-tasks` (through the root build) passes
-- [ ] 2.2 Remove the `mustRunAfter` and its comment from `exchange-service/exchange-service/build.gradle`; verify `make check GRADLE_ARGS="--no-build-cache --rerun-tasks"` exits 0 with the two suites free to overlap
+- [x] 2.1 Change `BusinessTest` to `RANDOM_PORT` with a `protected BusinessTest(int port)` constructor and a `serviceUrl` field; give `ServiceHealthBusinessTest` an `@Autowired` constructor taking `@LocalServerPort int port`; verify `verifyNoFixedTestPorts` passes and `./gradlew :exchange-service:exchange-service:businessTest --rerun-tasks` (through the root build) passes
+- [x] 2.2 Remove the `mustRunAfter` and its comment from `exchange-service/exchange-service/build.gradle`; verify `make check GRADLE_ARGS="--no-build-cache --rerun-tasks"` exits 0 with the two suites free to overlap
 
 ## 3. Decision and docs
 

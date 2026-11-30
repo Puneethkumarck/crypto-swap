@@ -35,13 +35,6 @@ testing {
         implementation project()
         implementation testFixtures(project())
       }
-      targets {
-        all {
-          // Both suites bind the ports the standards fix (8080 for the service, 4444 for
-          // WireMock), so they never run at the same time, even with parallel execution.
-          testTask.configure { mustRunAfter(integrationTest) }
-        }
-      }
     }
   }
 }

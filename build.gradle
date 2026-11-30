@@ -14,7 +14,7 @@ tasks.register('fast') {
   group = 'verification'
   description = 'Format check, compile checks, style, unit and architecture tests. Needs no containers.'
   dependsOn includedBuilds.collect { it.task(':fast') }
-  dependsOn 'verifyVersionPins', 'verifySharedArchitectureRules'
+  dependsOn 'verifyVersionPins', 'verifySharedArchitectureRules', 'verifyNoFixedTestPorts'
 }
 
 tasks.register('check') {
@@ -108,6 +108,54 @@ tasks.register('verifySharedArchitectureRules') {
     }
     if (problems) {
       throw new GradleException("Shared architecture rules not applied:\n  " + problems.join('\n  '))
+    }
+  }
+}
+
+// Tests learn their ports at run time, so the container suites of every service can run
+// at the same time (ADR-0016). The production port in src/main is not scanned.
+tasks.register('verifyNoFixedTestPorts') {
+  group = 'verification'
+  description = 'Fails when a test source or test resource fixes the port of the service or of WireMock.'
+
+  def root = rootDir
+  def scanned = fileTree(root) {
+    ['test', 'integration-test', 'business-test', 'testFixtures'].each { sourceSet ->
+      ['java', 'yml', 'yaml', 'properties'].each { extension ->
+        include "**/src/${sourceSet}/**/*.${extension}"
+      }
+    }
+    exclude '**/build/**', '**/.gradle/**', '**/node_modules/**'
+  }
+  def fixedPort = [
+    'the service started on the port of its configuration (DEFINED_PORT); use RANDOM_PORT and @LocalServerPort':
+      ~/\bDEFINED_PORT\b/,
+    'WireMock on a fixed port; use a dynamic port':
+      ~/\bhttps?Port\s*=\s*[1-9]|\.(?:https?P|p)ort\(\s*[1-9]|new\s+WireMockServer\(\s*[1-9]/,
+    'a local URL with a fixed port; build it from the port the test learns at run time':
+      ~/\b(?:localhost|127\.0\.0\.1):\d/,
+    'a fixed port setting; leave the port to be chosen at start-up':
+      ~/(?i)(?:^|[\s."'])[\w-]*port\s*[:=]\s*["']?[1-9]/,
+  ]
+
+  doLast {
+    def problems = []
+    scanned.files.sort().each { File file ->
+      def path = root.toPath().relativize(file.toPath()).toString()
+      file.readLines().eachWithIndex { line, index ->
+        def trimmed = line.trim()
+        if (trimmed.startsWith('//') || trimmed.startsWith('#')) {
+          return
+        }
+        fixedPort.each { what, pattern ->
+          if (line =~ pattern) {
+            problems << "${path}:${index + 1}: ${what}"
+          }
+        }
+      }
+    }
+    if (problems) {
+      throw new GradleException("Fixed port in tests:\n  " + problems.join('\n  '))
     }
   }
 }
