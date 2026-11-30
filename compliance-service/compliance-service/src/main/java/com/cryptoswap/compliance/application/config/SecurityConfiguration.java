@@ -19,7 +19,7 @@ public class SecurityConfiguration {
   // compliance-service serves no route of ADR-0012.
   static final List<String> PUBLIC_ROUTES = List.of();
   static final List<String> INTERNAL_ROUTES = List.of("/internal/v1/**");
-  // The deployment's liveness and readiness probes. Every other actuator path stays closed.
+  // The health and info endpoints, exact paths only: health groups and every other actuator path stay closed.
   static final List<String> HEALTH_ROUTES = List.of("/actuator/health", "/actuator/info");
 
   @Bean

@@ -84,7 +84,7 @@ Flyway `V1__create_address_screening.sql`: `address_screening(id BINARY(16) PK, 
 | --- | --- | --- |
 | `PUBLIC_ROUTES` | none | compliance-service serves no route of ADR-0012 |
 | `INTERNAL_ROUTES` | `/internal/v1/**` | ADR-0017 |
-| `HEALTH_ROUTES` | `/actuator/health`, `/actuator/info` | Liveness and readiness probes, open as in exchange-service; `/actuator/prometheus` and every other actuator path stay closed |
+| `HEALTH_ROUTES` | `/actuator/health`, `/actuator/info` | The health and info endpoints, exact paths only, kept reachable as before; health groups such as `/actuator/health/liveness`, `/actuator/prometheus` and every other actuator path stay closed |
 
 Each list is `permitAll()`; `anyRequest()` is `denyAll()`. CSRF is off (no browser and no cookie reaches the service), sessions are stateless, and form login, basic auth and logout are off. A refused request reaches `NotAdmittedEntryPoint`, which writes 401 with `CSW-CMP-0002` directly, so no `/error` dispatch (itself refused) is involved. The generated in-memory user is not created.
 
