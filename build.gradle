@@ -114,49 +114,76 @@ tasks.register('verifySharedArchitectureRules') {
 
 // Tests learn their ports at run time, so the container suites of every service can run
 // at the same time (ADR-0016). The production port in src/main is not scanned.
+// The rules match port numbers written on one line; a port passed through a name passes.
 // A static method holds no reference to the project, so the configuration cache keeps it.
 class FixedTestPorts {
-  static final String ALLOW_MARKER = 'fixed-port-ok'
-
-  private static final String LOCAL_HOST = /(?i)(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/
-  private static final String CONSTANT = /[A-Z][A-Z0-9_]*/
+  private static final String ALLOW = /(?:\/\/|#)\s*fixed-port-ok:\s*\S/
+  private static final String LOCAL_HOST = /(?i:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/
+  private static final String HOST_ARG = /(?:"[^"]*"\s*,\s*)?/
+  private static final Map<String, String> MESSAGES = [
+    'defined-port': 'the service started on the port of its configuration (DEFINED_PORT); use RANDOM_PORT and @LocalServerPort',
+    'wiremock'    : 'WireMock on a fixed port (a number, or its default 8080); use a dynamic port',
+    'local-url'   : 'a local HTTP URL with a fixed port; build it from the port the test learns at run time',
+    'setting'     : 'a fixed port setting in a test; leave the port to be chosen at start-up',
+  ]
   private static final Map<String, java.util.regex.Pattern> RULES = [
-    'the service started on the port of its configuration (DEFINED_PORT); use RANDOM_PORT and @LocalServerPort':
-      /\bDEFINED_PORT\b/,
-    'WireMock on a fixed port; use a dynamic port':
-      /\bhttps?Port\s*=\s*(?:[1-9]|/ + CONSTANT + /)/
-        + /|\.(?:httpsP|p)ort\(\s*(?:[1-9]|/ + CONSTANT + /\s*\))/
-        + /|new\s+WireMockServer\(\s*(?:[1-9]|/ + CONSTANT + /\s*\))/
-        + /|["']/ + LOCAL_HOST + /["']\s*,\s*(?:[1-9]|/ + CONSTANT + /\s*\))/,
-    'a local HTTP URL with a fixed port; build it from the port the test learns at run time':
-      /(?i)https?\\?:\/\/(?:/ + LOCAL_HOST + /)\\?:\s*(?:\d|["']\s*\+\s*(?:\d|(?-i:/ + CONSTANT + /)\b))/,
-    'a fixed port setting; leave the port to be chosen at start-up':
-      /(?:^|[\s."'(\{,])(?:(?:[\w-]*[._-])?(?i:port)|[a-z]\w*Port)/
-        + /(?:["']\s*,\s*(?:\(\)\s*->\s*)?|\s*[:=]\s*)["']?(?:\$\{[^}:]*:)?[1-9]/,
-  ].collectEntries { what, regex -> [(what): java.util.regex.Pattern.compile(regex)] }
+    'defined-port': /\bDEFINED_PORT\b/,
+    'wiremock'    : /\bhttpsP?ort\s*=\s*[1-9]|\bhttpPort\s*=\s*[1-9]/
+      + /|\.(?:httpsP|p)ort\(\s*[1-9]/
+      + /|new\s+WireMock(?:Server|Rule)\(\s*(?:[1-9]|\)|wireMockConfig\(\)\s*\)|options\(\)\s*\))/
+      + /|new\s+WireMock\(\s*/ + HOST_ARG + /[1-9]/
+      + /|\bconfigureFor\(\s*/ + HOST_ARG + /[1-9]/,
+    'local-url'   : /(?i)https?\\?:\/\/(?:/ + LOCAL_HOST + /)\\?:\s*(?:\d|\$\{[^}:]*:\d|"\s*\+\s*\d)/,
+    'setting'     : /(?:^|[\s"'(,.]|(?<!\$)\{)(?:(?:[\w-]*[._-])?(?i:port)|[a-z]\w*Port)["']?/
+      + /(?:\s*=\s*|:\s*|["']?\s*,\s*(?:\(\)\s*->\s*)?)["']?(?:\$\{[^}:]*:)?[1-9]/
+      + /|\.setPort\(\s*[1-9]/,
+  ].collectEntries { rule, regex -> [(rule): java.util.regex.Pattern.compile(regex)] }
+
+  // The rules that report the line, empty for a comment, an allowed line or a clean one.
+  static List<String> rulesFor(String line) {
+    if (line =~ ALLOW) {
+      return []
+    }
+    def code = codeOf(line)
+    RULES.findAll { rule, pattern -> pattern.matcher(code).find() }.collect { it.key }
+  }
 
   static List<String> problems(String path, List<String> lines) {
     def found = []
     lines.eachWithIndex { String line, int index ->
-      def trimmed = line.trim()
-      if (trimmed.contains(ALLOW_MARKER) || trimmed =~ /^(?:\/\/|#|!|\/\*|\*)/) {
-        return
-      }
-      // A trailing comment after code (the `//` of a URL has no space before it).
-      def code = line.replaceFirst(/\s(?:\/\/|#|\/\*).*$/, '')
-      RULES.each { what, pattern ->
-        if (pattern.matcher(code).find()) {
-          found << "${path}:${index + 1}: ${what}".toString()
-        }
+      def rules = rulesFor(line)
+      if (rules) {
+        found << "${path}:${index + 1}: ${rules.collect { MESSAGES[it] }.join('; ')}".toString()
       }
     }
     found
+  }
+
+  // The line without its comments: block comments closed on the line, then a line comment
+  // (`//`, `#`, `!`) that starts outside a string literal. The `//` of a URL is inside one.
+  private static String codeOf(String line) {
+    def code = line.replaceAll(/\/\*.*?\*\//, ' ')
+    def trimmed = code.trim()
+    if (trimmed =~ /^(?:\/\/|#|!|\/\*|\*)/) {
+      return ''
+    }
+    def inString = false
+    for (int i = 0; i < code.length(); i++) {
+      def c = code.charAt(i)
+      if (c == '"' as char && (i == 0 || code.charAt(i - 1) != '\\' as char)) {
+        inString = !inString
+      } else if (!inString && i > 0 && Character.isWhitespace(code.charAt(i - 1))
+        && (code.startsWith('//', i) || code.startsWith('# ', i) || code.startsWith('/*', i))) {
+        return code.substring(0, i)
+      }
+    }
+    code
   }
 }
 
 tasks.register('verifyNoFixedTestPorts') {
   group = 'verification'
-  description = 'Fails when a test source or test resource fixes the port of the service or of WireMock.'
+  description = 'Fails when a test source or test resource fixes the port of the service or of WireMock, or sets any port.'
 
   def root = rootDir
   def samples = file('config/fixed-test-ports')
@@ -166,16 +193,21 @@ tasks.register('verifyNoFixedTestPorts') {
         include "**/src/${sourceSet}/**/*.${extension}"
       }
     }
-    exclude '**/build/**', '**/.gradle/**', '**/node_modules/**'
+    // Build outputs hold no src/<test source set>/ directory, so only these are left out.
+    exclude '**/.gradle/**', '**/node_modules/**'
   }
 
   doLast {
-    // The check proves itself on every run: each line of the violating sample must be
-    // reported, and no line of the allowed sample.
+    // The check proves itself on every run. Each line of violating.txt is `<rule> | <line>`,
+    // and that rule must report it; no line of allowed.txt may be reported.
     def sampleProblems = []
-    new File(samples, 'violating.txt').readLines().eachWithIndex { line, index ->
-      if (line.trim() && FixedTestPorts.problems('violating.txt', [line]).isEmpty()) {
-        sampleProblems << "config/fixed-test-ports/violating.txt:${index + 1}: not reported: ${line.trim()}"
+    new File(samples, 'violating.txt').readLines().eachWithIndex { sample, index ->
+      if (!sample.trim()) {
+        return
+      }
+      def (rule, line) = sample.split(/ \| /, 2)
+      if (!FixedTestPorts.rulesFor(line).contains(rule.trim())) {
+        sampleProblems << "config/fixed-test-ports/violating.txt:${index + 1}: rule ${rule.trim()} does not report: ${line.trim()}"
       }
     }
     sampleProblems.addAll(FixedTestPorts.problems('config/fixed-test-ports/allowed.txt', new File(samples, 'allowed.txt').readLines())
@@ -190,7 +222,7 @@ tasks.register('verifyNoFixedTestPorts') {
     }
     if (problems) {
       throw new GradleException("Fixed port in tests (ADR-0016):\n  " + problems.join('\n  ')
-        + "\n  A line that names a port nothing binds (a CORS origin) may carry the comment ${FixedTestPorts.ALLOW_MARKER} with a reason.")
+        + '\n  A line that names a local port nothing binds (a CORS origin) may end with the comment `// fixed-port-ok: <reason>`.')
     }
   }
 }

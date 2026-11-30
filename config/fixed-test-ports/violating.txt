@@ -1,32 +1,44 @@
-@SpringBootTest(webEnvironment = DEFINED_PORT)
-@WireMockTest(httpPort = 4444)
-@WireMockTest(httpsPort = 4445)
-@WireMockTest(httpPort = WIREMOCK_PORT)
-wireMockConfig().port(4444);
-wireMockConfig().httpsPort(4445);
-wireMockConfig().port(WIREMOCK);
-new WireMockServer(4444);
-new WireMockServer(WIREMOCK);
-WireMock.configureFor("localhost", 4444);
-new WireMock("localhost", 4444);
-@AutoConfigureWireMock(port = 4444)
-String url = "http://localhost:8080/actuator/health";
-String url = "http://127.0.0.1:4444";
-String url = "https://0.0.0.0:8443";
-String url = "http://[::1]:8080";
-String url = "http://LOCALHOST:4444";
-URI.create("http://localhost:" + 8080);
-URI.create("http://localhost:" + SERVICE_PORT);
-ledger.url=http\://localhost\:4444
-  url: http://localhost:4444
-  port: 8080
-server.port=8080
-server: {port: 8080}
-SERVER_PORT: 8080
-  port: ${SERVER_PORT:8080}
-@SpringBootTest(properties = "server.port=${PORT:8080}")
-@SpringBootTest(properties = "server.port=8080")
-System.setProperty("server.port", "8080");
-registry.add("server.port", () -> 8080);
-registry.add("wiremock.server.port", () -> "4444");
-int x = 1; String url = "http://localhost:8080"; // a trailing comment does not hide it
+defined-port | @SpringBootTest(webEnvironment = DEFINED_PORT)
+defined-port | /* note */ @SpringBootTest(webEnvironment = DEFINED_PORT)
+wiremock | @WireMockTest(httpPort = 4444)
+wiremock | @WireMockTest(httpsPort = 4445)
+wiremock | wireMockConfig().port(4444);
+wiremock | wireMockConfig().httpsPort(4445);
+wiremock | new WireMockServer(4444);
+wiremock | new WireMockServer(4444, 4445);
+wiremock | new WireMockServer();
+wiremock | new WireMockServer(wireMockConfig());
+wiremock | new WireMockRule(4444);
+wiremock | WireMock.configureFor("localhost", 4444);
+wiremock | WireMock.configureFor(4444);
+wiremock | new WireMock("localhost", 4444);
+wiremock | new WireMock(4444);
+local-url | String url = "http://localhost:8080/actuator/health";
+local-url | String url = "http://127.0.0.1:4444";
+local-url | String url = "https://0.0.0.0:8443";
+local-url | String url = "http://[::1]:8080";
+local-url | String url = "http://LOCALHOST:4444";
+local-url | URI.create("http://localhost:" + 8080);
+local-url | ledger.url=http\://localhost\:4444
+local-url |   url: http://localhost:4444
+local-url |   url: http://localhost:${WM:4444}
+local-url | var a = "x #1"; var url = "http://localhost:8080";
+local-url | int x = 1; String url = "http://localhost:8080"; // a trailing comment does not hide it
+local-url | .header("Origin", "http://localhost:3000"); // fixed-port-ok
+setting |   port: 8080
+setting | server.port=8080
+setting | server.port = 8080
+setting | server: {port: 8080}
+setting | SERVER_PORT: 8080
+setting |   port: ${SERVER_PORT:8080}
+setting | {"server": {"port": 8080}}
+setting |   "port": 8080
+setting |   'server.port': 8080
+setting | @SpringBootTest(properties = "server.port=${PORT:8080}")
+setting | @SpringBootTest(properties = "server.port=8080")
+setting | @AutoConfigureWireMock(port = 4444)
+setting | System.setProperty("server.port", "8080");
+setting | registry.add("server.port", () -> 8080);
+setting | registry.add("wiremock.server.port", () -> "4444");
+setting | server.setPort(8080);
+setting |   redis.port: 6379

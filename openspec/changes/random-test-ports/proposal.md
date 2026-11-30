@@ -6,10 +6,10 @@ The composite build runs with `org.gradle.parallel=true`, and the standards fix 
 
 ## What Changes
 
-- A new ADR-0016 records random ports for business and WireMock tests as a departure from the Testing and Project Structure standards (ADR-0010), and says how a test learns the port: `@LocalServerPort` for the service, a static `WireMockExtension` on a dynamic port with `@DynamicPropertySource` for stubbed base URLs.
+- A new ADR-0016 records random ports for business and WireMock tests as a departure from the Testing and Project Structure standards (ADR-0010), and says how a test learns the port: `@LocalServerPort` for the service, one WireMock server per test JVM on a dynamic port whose base URL reaches the application through `@DynamicPropertySource`.
 - `BusinessTest` starts the service with `RANDOM_PORT` and gives its subclasses the base URL from the injected port; `ServiceHealthBusinessTest` uses it. No test assumes 8080 or 4444.
 - The `mustRunAfter` that kept `businessTest` after `integrationTest` is removed, so the two suites of a service run in parallel too.
-- A new repository check, `verifyNoFixedTestPorts`, runs in `make fast` and fails when test sources or test resources fix a port (`DEFINED_PORT`, a WireMock port number, a `localhost:<port>` URL, a non-zero port in a test profile).
+- A new repository check, `verifyNoFixedTestPorts`, runs in `make fast` and fails when test sources or test resources fix a port (`DEFINED_PORT`, WireMock on a port number or its default, a local HTTP URL with a port number, a non-zero port setting), and checks itself against kept samples on every run.
 - `docs/agents/harness.md` drops the "#51 must be settled" sentence and the fixed-port remark in Caches, and lists the new check.
 
 ## Capabilities

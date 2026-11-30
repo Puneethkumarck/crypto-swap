@@ -1,13 +1,22 @@
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 ServiceHealthBusinessTest(@LocalServerPort int port) {
 this.serviceUrl = "http://localhost:" + port;
-WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
-registry.add("ledger.url", wireMock::baseUrl);
+String url = "http://localhost:" + WIRE_MOCK.port();
+String url = "http://localhost:" + KAFKA.getMappedPort(8081);
+WireMock.configureFor("localhost", port);
+WireMock.configureFor("localhost", WIRE_MOCK.port());
+new WireMockServer(wireMockConfig().dynamicPort());
+wireMockConfig().port(DYNAMIC_PORT);
+@WireMockTest(httpPort = Options.DYNAMIC_PORT)
+registry.add("ledger.url", WIRE_MOCK::baseUrl);
+factory.setPort(port);
   port: 0
 server.port=0
     bootstrap-servers: supplied-by-the-container:9092
     url: jdbc:mysql://localhost:3306/test
+    url: jdbc:mysql://localhost:${DATABASE_PORT:3306}/test
 .withEnv("KAFKA_ADVERTISED_LISTENERS", "PLAINTEXT://localhost:9092")
+int p = secure ? tlsPort : 80;
 var transport = 2;
 int support = 3;
 var report = 1;
@@ -15,7 +24,8 @@ String passport = "1234";
   support: 3
   export: 1
   report: "2026-01-01"
-int x = 1; // was localhost:8080
+foo(); // see http://localhost:8080
+bar(); /* was DEFINED_PORT */
 // @WireMockTest(httpPort = 4444)
 # server.port: 8080
 ! server.port=8080
