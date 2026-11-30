@@ -18,7 +18,7 @@
 ## 4. Domain amounts
 
 - [x] 4.1 Test-first `Network`, `Asset` (four Assets, network, decimals) and `CryptoAmount` (extra scale refused, cross-Asset arithmetic refused) in `domain.common.model`; verify unit tests pass and PIT runs on them
-- [ ] 4.2 Confirm the gates switched on with the first domain class: the standard's two domain rules select classes, JaCoCo and PIT ran against the domain, and the amount rule fires on the real `CryptoAmount` (a deliberate class using `CryptoAmount` beside `Money` fails `make fast`, then is removed)
+- [x] 4.2 Confirm the gates switched on with the first domain class: the standard's two domain rules select classes, JaCoCo and PIT ran against the domain, and the amount rule fires on the real `CryptoAmount` (a deliberate class using `CryptoAmount` beside `Money` fails `make fast`, then is removed)
 
 ## 5. Address validation
 
@@ -45,7 +45,7 @@
 ## 9. Business flows and full check
 
 - [x] 9.1 Business tests through `custody-service-client` on a random port with BitGo on WireMock: assignment until the pool is empty with a repeated Exchange ID and the remaining size queried, an Exchange ID reused with another Asset, and validation valid, wrong format and refused by the vendor; verify `businessTest` passes and the stub received exactly the expected requests
-- [ ] 9.2 Verify `make check` exits 0 on the committed clean tree, with custody-service's JaCoCo, PIT and japicmp gates in the output
+- [x] 9.2 Verify `make check` exits 0 on the committed clean tree, with custody-service's JaCoCo, PIT and japicmp gates in the output
 
 ## Workflow follow-up
 
