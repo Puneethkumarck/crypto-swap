@@ -2,19 +2,19 @@
 
 ## 1. Baseline
 
-- [ ] 1.1 Record the "before" timings: `make check` cold and warm on this machine, and the `make check` step of the last pull request run; verify the numbers are written down for the pull request body
+- [x] 1.1 Record the "before" timings: `make check` cold and warm on this machine, and the `make check` step of the last pull request run; verify the numbers are written down for the pull request body
 
 ## 2. Build cache and parallel execution
 
-- [ ] 2.1 Add `org.gradle.caching=true` and `org.gradle.parallel=true` to the root `gradle.properties`, with a comment that the file governs every included build; verify `make fast` passes (`verifyVersionPins` included)
-- [ ] 2.2 Verify reuse across the composite: after a passing `make check`, delete every `build/` directory, run `./gradlew check --console=plain`, and confirm `FROM-CACHE` tasks in both `architecture-rules` and `exchange-service`; list every task that still executes and make each one cacheable or note why it cannot be
-- [ ] 2.3 Verify cold stability with parallel execution: run `./gradlew check --no-build-cache --rerun-tasks` three times and confirm each exits 0
+- [x] 2.1 Add `org.gradle.caching=true` and `org.gradle.parallel=true` to the root `gradle.properties`, with a comment that the file governs every included build; verify `make fast` passes (`verifyVersionPins` included)
+- [x] 2.2 Verify reuse across the composite: after a passing `make check`, delete every `build/` directory, run `./gradlew check --console=plain`, and confirm `FROM-CACHE` tasks in both `architecture-rules` and `exchange-service`; list every task that still executes and make each one cacheable or note why it cannot be
+- [x] 2.3 Verify cold stability with parallel execution: run `./gradlew check --no-build-cache --rerun-tasks` three times and confirm each exits 0
 
 ## 3. Configuration cache
 
-- [ ] 3.1 Add `org.gradle.configuration-cache=true` to the root `gradle.properties`, run `make check`, and fix each problem in the configuration cache report (the `japicmp` task's use of `project` at execution time among them); verify a second `make fast` prints that the configuration cache was reused. If a plugin cannot be made compatible, leave the setting out and record the plugin in harness.md and on issue #50
+- [x] 3.1 Add `org.gradle.configuration-cache=true` to the root `gradle.properties`, run `make check`, and fix each problem in the configuration cache report (the `japicmp` task's use of `project` at execution time among them); verify a second `make fast` prints that the configuration cache was reused. If a plugin cannot be made compatible, leave the setting out and record the plugin in harness.md and on issue #50
 - [ ] 3.2 Verify configuration-time file reads do not go stale: with a warm configuration cache, add a first domain class that references a web type and confirm `make fast` fails on the layering rule; add an untested domain class and confirm `make check` fails on the mutation gate; move a service's `CryptoSwapArchitectureTest` away and confirm `make fast` fails. Move any read Gradle does not track to execution time, and repeat
-- [ ] 3.3 Repeat 2.3 with the configuration cache on (tasks of one project now overlap) and confirm three cold runs exit 0
+- [x] 3.3 Repeat 2.3 with the configuration cache on (tasks of one project now overlap) and confirm three cold runs exit 0
 
 ## 4. Cached results do not hide failures
 
