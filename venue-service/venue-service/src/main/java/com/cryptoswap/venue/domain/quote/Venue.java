@@ -1,0 +1,15 @@
+package com.cryptoswap.venue.domain.quote;
+
+import com.cryptoswap.venue.domain.common.model.Asset;
+import java.math.BigDecimal;
+
+// The Venue port. Each call throws VenueUnavailableException when the Venue gives no complete,
+// current answer.
+public interface Venue {
+
+  // The market that trades the pair's two Assets, in whichever direction the Venue lists it.
+  VenueMarket market(Pair pair);
+
+  // The Venue's current fee for withdrawing the Asset on its network.
+  BigDecimal withdrawalFee(Asset asset);
+}

@@ -9,13 +9,13 @@
 
 ## 2. Domain types
 
-- [ ] 2.1 Test-first `Asset` (four Assets, decimals, network) and `CryptoAmount` (scale refused beyond decimals, arithmetic across Assets refused); verify unit tests and PIT on `domain..`
-- [ ] 2.2 Test-first `Pair` (equal Assets refused, all 12 ordered pairs enumerable); verify unit tests
+- [x] 2.1 Test-first `Asset` (four Assets, decimals, network) and `CryptoAmount` (scale refused beyond decimals, rounding up and down to the decimals, comparison across Assets refused); verify unit tests and PIT on `domain..`
+- [x] 2.2 Test-first `Pair` (equal Assets refused, all 12 ordered pairs enumerable); verify unit tests
 
 ## 3. Quote assembly in the domain
 
-- [ ] 3.1 Test-first `VenueQuote` assembly from raw market facts: direct and inverted markets, rounding (minimum up, maximum down, fee up), a non-trading market as unavailable; verify unit tests cover each spec scenario under "Quote for every supported pair" and "Amounts are crypto amounts"
-- [ ] 3.2 Define the `Venue` port and `VenueUnavailableException`, and the application query use case that calls it; verify a unit test with a fake `Venue`
+- [x] 3.1 Test-first `VenueQuote` assembly from raw market facts: direct and inverted markets, rounding (minimum up, maximum down, fee up), a non-trading market as unavailable; verify unit tests cover each spec scenario under "Quote for every supported pair" and "Amounts are crypto amounts"
+- [x] 3.2 Define the `Venue` port and `VenueUnavailableException`, and the application query use case that calls it; verify a unit test with a fake `Venue`
 
 ## 4. Binance adapter
 

@@ -23,11 +23,12 @@ See proposal.md for why. The repo has one backend service, exchange-service, sca
 `venue-service/` with `settings.gradle`, `build.gradle`, `lombok.config`, `gradle/scripts/publish-lib.gradle`, and modules `venue-service`, `venue-service-api`, `venue-service-client`; one `includeBuild 'venue-service'` line in the root `settings.gradle`. The root aggregate tasks behind `make fast` and `make check` already iterate included builds; verify they pick it up rather than adding a second list. Alternative, a shared convention plugin for both services: less duplication, but #4 chose per-service build files as the standard prescribes; out of scope here.
 
 ### Domain: `Asset`, `CryptoAmount`, `Pair`, `VenueQuote`, `Venue` port
-- `Asset` enum: `BTC(8)`, `ETH(18)`, `USDT_ERC20(6)`, `USDC_ERC20(6)`, each with its network. Venue symbols are the adapter's concern, not the enum's.
-- `CryptoAmount(BigDecimal value, Asset asset)` refusing more scale than the Asset's decimals and arithmetic across Assets (its own copy, ADR-0008).
+- `Asset` enum: `BTC(8)`, `ETH(18)`, `USDT(6)`, `USDC(6)`, each with its `Network` (`BITCOIN`, or `ETHEREUM` for ETH and both ERC-20 tokens). The constant names are the wire names in the contract. Venue symbols and network codes are the adapter's concern, not the enum's.
+- `CryptoAmount(BigDecimal value, Asset asset)` refusing more scale than the Asset's decimals and comparison across Assets, with `roundedUp` and `roundedDown` factories (its own copy, ADR-0008).
+- The inverted price is `1 / last price` at 18 decimals, rounded down.
 - `Pair(Asset send, Asset receive)` refusing equal Assets.
 - `VenueQuote(Pair pair, BigDecimal price, CryptoAmount minimum, CryptoAmount maximum, BigDecimal venueFeeRate, CryptoAmount networkFee)`.
-- `Venue` port: `VenueQuote quote(Pair pair)`, throwing `VenueUnavailableException` when it cannot give a complete current quote. The rounding rule (minimum up, maximum down, fee up) and the inversion of a market listed the other way are domain code, not adapter code, so the adapter returns raw market facts (`VenueMarket`: symbol direction, last price, min/max quantity and notional) and the domain builds the quote.
+- `Venue` port: `VenueMarket market(Pair pair)` and `BigDecimal withdrawalFee(Asset asset)`, each throwing `VenueUnavailableException` when it cannot give a complete current answer. The rounding rule (minimum up, maximum down, fee up), the inversion of a market listed the other way and the refusal of a market that is not trading are domain code (`VenueQuote.from`), not adapter code, so the adapter returns raw market facts (`VenueMarket`: base and quote Asset, trading or not, last price, min/max quantity and notional, taker fee rate) and `VenueQuoteService` in the domain builds the quote.
 
 ### Binance adapter
 Thin `RestClient` adapter in `infrastructure.binance`. Endpoints, confirmed against Binance's API docs (developers.binance.com) during apply:
