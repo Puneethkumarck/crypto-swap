@@ -1,17 +1,33 @@
 # The MySQL container supplies the real connection (@ServiceConnection); these values
 # only stand in for the environment variables of the base file. Binance's base URL is the
-# shared WireMock server's, set at run time (ADR-0016).
+# shared WireMock server's, set at run time (ADR-0016). The service's own client, from
+# venue-service-client, calls the service under test; its read timeout is below.
 spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          binance:
+            read-timeout: 1000
+          # Up to three Binance attempts of 1 s each, with back-off, fit in it.
+          venue-service:
+            read-timeout: 20000
+  autoconfigure:
+    # BusinessTest builds the client from the port the service took (ADR-0016).
+    exclude:
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+      - com.cryptoswap.venue.client.VenueServiceClientAutoConfiguration
   datasource:
     url: jdbc:mysql://supplied-by-the-container/test
     username: test
     password: test
 
 application:
+  api:
+    error-docs-url: https://errors.test/venue
   binance:
     api-key: test-api-key
     secret-key: test-secret-key
-    read-timeout: 1s
 
 logging:
   level:

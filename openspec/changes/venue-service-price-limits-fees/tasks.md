@@ -35,6 +35,15 @@
 - [x] 6.1 Business tests through `venue-service-client` on a random port with Binance on WireMock: all 12 pairs quoted, Venue down reported as unavailable, a path outside the internal list refused; verify `make check` exits 0
 - [x] 6.2 Verify no Venue credential key appears in `venue-service-api` or `venue-service-client` (grep in a test or by review) and no secret is logged
 
+## 7. Review round 1
+
+- [x] 7.1 Move the value objects to `domain.quote.model.core` and the exceptions to `domain.exceptions` with static factories; strip trailing zeros in `CryptoAmount`
+- [x] 7.2 Binance through a Spring Cloud OpenFeign client in `infrastructure.client.binance`, signed by a request interceptor, reads retried up to three times on a 5xx or timeout
+- [x] 7.3 `venue-service-client` as interface, default implementation, Feign client and auto-configuration; a 200 that is not a quote raises `VenueServiceException`; the base URL's path is kept; `error()` is an `Optional`
+- [x] 7.4 `InternalQuoteController`, MapStruct `VenueQuoteMapper`, `ErrorCodes`, `details.documentLink`, logging at INFO for 4xx and ERROR with the exception for 5xx
+- [x] 7.5 `VenueAccessArchitectureTest` for HTTP client types in domain and application, seen to fail on a deliberate violation
+- [x] 7.6 Tests on the standard's bases and fixtures: `RestControllerAbstractTest`, `MvcResponseReader`, one `StubDefinition` per Binance endpoint, `QuoteFixtures`, `VenueQuoteFixtures`, BDDMockito, one recursive comparison per result; the unmapped `/internal/v1/` path in the refusal test
+
 ## Workflow follow-up
 
 - Review, learnings, archive and pull request are later stages of `/work-issue`.

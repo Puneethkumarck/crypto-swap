@@ -1,0 +1,99 @@
+package com.cryptoswap.venue.application.controller.quote;
+
+import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.BTC_ETH_QUOTE_RESPONSE;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
+import com.cryptoswap.venue.api.model.VenueQuoteResponse;
+import com.cryptoswap.venue.test.RestControllerAbstractTest;
+import com.cryptoswap.venue.test.WireMockHolder;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubs;
+import com.cryptoswap.venue.test.utility.MvcResponseReader;
+import tools.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.web.servlet.MockMvc;
+
+class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest {
+
+  private static final String QUOTES = "/internal/v1/quotes";
+
+  private final BinanceStubs binance;
+
+  @Autowired
+  InternalQuoteControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc) {
+    super(objectMapper, mockMvc);
+    this.binance = new BinanceStubs(objectMapper, WireMockHolder.server());
+  }
+
+  @Test
+  void shouldAnswerAQuoteWithEveryField() throws Exception {
+    // given
+    binance.stubEveryMarket();
+
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC").param("receive", "ETH")).andReturn();
+
+    // then
+    assertThat(mvcResult.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(MvcResponseReader.read(mvcResult, VenueQuoteResponse.class)).usingRecursiveComparison()
+      .isEqualTo(BTC_ETH_QUOTE_RESPONSE);
+  }
+
+  @Test
+  void shouldRefuseTheSameAssetOnBothSides() throws Exception {
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "ETH").param("receive", "ETH")).andReturn();
+
+    // then
+    assertBadRequestApiError(mvcResult, "CSW-VEN-0001", "A pair needs two different Assets, got ETH and ETH");
+    assertThat(WireMockHolder.server().getAllServeEvents()).isEmpty();
+  }
+
+  @Test
+  void shouldRefuseAnUnknownAssetWithoutCallingTheVenue() throws Exception {
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "DOGE").param("receive", "ETH")).andReturn();
+
+    // then
+    assertBadRequestApiError(mvcResult, "CSW-VEN-0002", "Unknown Asset DOGE");
+    assertThat(WireMockHolder.server().getAllServeEvents()).isEmpty();
+  }
+
+  @Test
+  void shouldRefuseAQueryWithoutBothAssets() throws Exception {
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC")).andReturn();
+
+    // then
+    assertBadRequestApiError(mvcResult, "CSW-VEN-0004", "Required parameter 'receive' is not present.");
+    assertThat(WireMockHolder.server().getAllServeEvents()).isEmpty();
+  }
+
+  @Test
+  void shouldReportAnUnavailableVenueWithoutAPrice() throws Exception {
+    // given
+    binance.stubEveryMarket();
+    binance.tickerPrice().answersEveryRequestWith(HttpStatus.SERVICE_UNAVAILABLE);
+
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "USDT").param("receive", "BTC")).andReturn();
+
+    // then
+    assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");
+  }
+
+  @Test
+  void shouldReportAHaltedMarketAsAnUnavailableVenue() throws Exception {
+    // given
+    binance.stubCapitalConfig();
+    binance.stubMarket(BinanceStubs.ETH_USDC, "BREAK");
+
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "ETH").param("receive", "USDC")).andReturn();
+
+    // then
+    assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");
+  }
+}

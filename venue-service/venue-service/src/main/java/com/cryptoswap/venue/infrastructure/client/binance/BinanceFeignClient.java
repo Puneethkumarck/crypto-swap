@@ -1,0 +1,28 @@
+package com.cryptoswap.venue.infrastructure.client.binance;
+
+import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.CoinConfig;
+import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.ExchangeInfo;
+import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.TickerPrice;
+import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.TradeFee;
+import java.util.List;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+// Binance's spot and wallet APIs. The two /sapi/ calls are SIGNED: BinanceSigningInterceptor adds
+// the API key header, the timestamp and the signature.
+@FeignClient(name = "binance", url = "${application.binance.base-url}", configuration = BinanceFeignConfiguration.class)
+interface BinanceFeignClient {
+
+  @GetMapping("/api/v3/ticker/price")
+  TickerPrice tickerPrice(@RequestParam("symbol") String symbol);
+
+  @GetMapping("/api/v3/exchangeInfo")
+  ExchangeInfo exchangeInfo(@RequestParam("symbol") String symbol);
+
+  @GetMapping(BinanceSigningInterceptor.SIGNED_PREFIX + "v1/asset/tradeFee")
+  List<TradeFee> tradeFee(@RequestParam("symbol") String symbol);
+
+  @GetMapping(BinanceSigningInterceptor.SIGNED_PREFIX + "v1/capital/config/getall")
+  List<CoinConfig> capitalConfig();
+}

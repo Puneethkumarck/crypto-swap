@@ -36,12 +36,16 @@ Every amount in a quote SHALL be a crypto amount tied to its Asset (ADR-0013): t
 - **WHEN** the Venue reports a limit or fee with more decimal places than its Asset allows
 - **THEN** the amount in the quote is rounded to the Asset's decimals in the direction that keeps the Exchange inside the Venue's limits (minimum up, maximum down, fee up)
 
+#### Scenario: Equal amounts written with different scales
+- **WHEN** two crypto amounts of the same Asset and value are written with a different number of trailing zeros
+- **THEN** they are equal
+
 ### Requirement: An unavailable Venue is reported as such
 When venue-service cannot get a complete, current quote from the Venue, it SHALL answer with a `CSW-VEN-NNNN` error that says the Venue is unavailable, never with a price, a default or a stale value.
 
 #### Scenario: Venue returns a server error
 - **WHEN** the Venue answers a price, limits or fee request with a 5xx status
-- **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
+- **THEN** venue-service tries the request up to three times in all, and when every attempt fails the quote query answers 503 with the Venue-unavailable error code and no price
 
 #### Scenario: Venue does not answer in time
 - **WHEN** the Venue does not answer within the configured timeout
@@ -52,7 +56,7 @@ When venue-service cannot get a complete, current quote from the Venue, it SHALL
 - **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
 
 ### Requirement: The query is an internal route
-The quote query SHALL be served under `/internal/v1/**` and admitted with no credential (ADR-0017). venue-service SHALL serve no public route, and SHALL refuse every route outside its pinned internal list, the actuator included.
+The quote query SHALL be served under `/internal/v1/**` and admitted with no credential (ADR-0017). venue-service SHALL serve no public route, SHALL map under `/internal/v1/**` only its pinned internal list, and SHALL refuse every path outside `/internal/v1/**`, the actuator included.
 
 #### Scenario: Query without a credential
 - **WHEN** a caller asks for a quote on `/internal/v1/quotes` with no `Authorization` header while the Venue is available
@@ -63,8 +67,12 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 - **THEN** the controller paths are exactly the pinned internal list, all under `/internal/v1/`, plus Spring's own `/error` page, which is refused like any other path outside the list
 
 #### Scenario: Any other route
-- **WHEN** a caller calls a venue-service path outside the pinned internal list, mapped or not, such as `/actuator/health` or `/v1/quotes`
-- **THEN** the call is refused and no Venue call is made
+- **WHEN** a caller calls a venue-service path outside `/internal/v1/**`, mapped or not, such as `/actuator/health` or `/v1/quotes`
+- **THEN** the call is refused with 403 and no Venue call is made
+
+#### Scenario: Unmapped internal path
+- **WHEN** a caller calls a path under `/internal/v1/` that is not in the pinned internal list
+- **THEN** the call answers 404 with a `CSW-VEN-NNNN` error code and no Venue call is made
 
 ### Requirement: exchange-service queries through the client module
 `venue-service-client` SHALL let a caller ask for a quote by pair and get back either the quote or a distinct Venue-unavailable outcome. The client SHALL send no `Authorization` header, SHALL read only its base URL from configuration, and SHALL never turn an unavailable Venue into a price.
@@ -81,6 +89,14 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 - **WHEN** a caller uses the client to ask for a quote while the Venue is unavailable
 - **THEN** it receives the Venue-unavailable outcome and no quote
 
+#### Scenario: An answer that is not a quote
+- **WHEN** venue-service, or anything in front of it, answers the client with an error, with a 200 whose body is not a complete quote, or not at all
+- **THEN** the client raises a `VenueServiceException` and returns no quote
+
+#### Scenario: Base URL with a path
+- **WHEN** the client's base URL carries a path, such as `http://gateway/venue`
+- **THEN** the request goes to `/internal/v1/quotes` under that path
+
 ### Requirement: All Venue access goes through the Venue port
 venue-service's domain and application code SHALL reach the Venue only through the Venue port. The Binance adapter SHALL only translate between the port and Binance's API, holding no business rule, and SHALL be tested against a WireMock stub of Binance.
 
@@ -89,7 +105,7 @@ venue-service's domain and application code SHALL reach the Venue only through t
 - **THEN** it calls a WireMock stub of Binance on a random port and asserts the requests made and the quote parts returned, including signed requests
 
 #### Scenario: Domain reaches the adapter
-- **WHEN** a domain or application class references the Binance adapter or an HTTP client type
+- **WHEN** a domain or application class references the Binance adapter's package or an HTTP client type (`java.net.http`, Spring's `RestClient` or HTTP client packages, HTTP interface clients, OpenFeign)
 - **THEN** `make fast` fails
 
 ### Requirement: Venue credentials stay in venue-service

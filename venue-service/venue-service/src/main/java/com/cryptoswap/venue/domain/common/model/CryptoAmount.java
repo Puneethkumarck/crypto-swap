@@ -4,23 +4,26 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
 
+// The value is kept without trailing zeros, so two amounts of the same Asset and value are equal
+// whatever scale they were written with.
 public record CryptoAmount(BigDecimal value, Asset asset) {
 
   public CryptoAmount {
     Objects.requireNonNull(value, "value");
     Objects.requireNonNull(asset, "asset");
-    if (value.stripTrailingZeros().scale() > asset.decimals()) {
+    value = value.stripTrailingZeros();
+    if (value.scale() > asset.decimals()) {
       throw new IllegalArgumentException(
         "%s has %d decimals, got %s".formatted(asset, asset.decimals(), value.toPlainString()));
     }
   }
 
   public static CryptoAmount roundedUp(BigDecimal value, Asset asset) {
-    return new CryptoAmount(value.setScale(asset.decimals(), RoundingMode.UP).stripTrailingZeros(), asset);
+    return new CryptoAmount(value.setScale(asset.decimals(), RoundingMode.UP), asset);
   }
 
   public static CryptoAmount roundedDown(BigDecimal value, Asset asset) {
-    return new CryptoAmount(value.setScale(asset.decimals(), RoundingMode.DOWN).stripTrailingZeros(), asset);
+    return new CryptoAmount(value.setScale(asset.decimals(), RoundingMode.DOWN), asset);
   }
 
   public boolean isLessThan(CryptoAmount other) {

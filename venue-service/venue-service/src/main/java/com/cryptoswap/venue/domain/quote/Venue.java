@@ -1,6 +1,8 @@
 package com.cryptoswap.venue.domain.quote;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
+import com.cryptoswap.venue.domain.quote.model.core.Pair;
+import com.cryptoswap.venue.domain.quote.model.core.VenueMarket;
 import java.math.BigDecimal;
 
 // The Venue port. Each call throws VenueUnavailableException when the Venue gives no complete,

@@ -18,18 +18,26 @@ spring:
       maximum-pool-size: ${DATABASE_POOL_SIZE:10}
   jpa:
     open-in-view: false
+  cloud:
+    openfeign:
+      client:
+        config:
+          binance:
+            connect-timeout: 2000
+            read-timeout: 5000
   jackson:
     generator:
       write-bigdecimal-as-plain: true
 
 application:
+  api:
+    # Each error body links to {error-docs-url}/{code}.
+    error-docs-url: ${API_ERROR_DOCS_URL}
   # The Venue's credentials are held by venue-service only (ADR-0008, ADR-0015).
   binance:
     base-url: ${BINANCE_BASE_URL:https://api.binance.com}
     api-key: ${BINANCE_API_KEY}
     secret-key: ${BINANCE_SECRET_KEY}
-    connect-timeout: 2s
-    read-timeout: 5s
 
 logging:
   level:

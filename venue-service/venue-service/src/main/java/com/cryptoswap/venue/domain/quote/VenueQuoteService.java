@@ -1,5 +1,7 @@
 package com.cryptoswap.venue.domain.quote;
 
+import com.cryptoswap.venue.domain.quote.model.core.Pair;
+import com.cryptoswap.venue.domain.quote.model.core.VenueQuote;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 

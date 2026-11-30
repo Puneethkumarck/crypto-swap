@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class CryptoAmountTest {
 
@@ -14,17 +16,30 @@ class CryptoAmountTest {
     var amount = new CryptoAmount(new BigDecimal("0.00000001"), Asset.BTC);
 
     // then
-    assertThat(amount.value()).isEqualByComparingTo("0.00000001");
-    assertThat(amount.asset()).isEqualTo(Asset.BTC);
+    assertThat(amount).usingRecursiveComparison()
+      .isEqualTo(new CryptoAmount(new BigDecimal("1E-8"), Asset.BTC));
   }
 
   @Test
-  void shouldAcceptTrailingZerosBeyondTheAssetDecimals() {
+  void shouldDropTrailingZerosBeyondTheAssetDecimals() {
     // when
     var amount = new CryptoAmount(new BigDecimal("1.500000000"), Asset.USDT);
 
     // then
-    assertThat(amount.value()).isEqualByComparingTo("1.5");
+    assertThat(amount.value()).isEqualTo(new BigDecimal("1.5"));
+  }
+
+  @Test
+  void shouldBeEqualWhateverScaleTheValueIsWrittenWith() {
+    // given
+    var written = new CryptoAmount(new BigDecimal("1.50"), Asset.USDT);
+
+    // when
+    var equal = written.equals(new CryptoAmount(new BigDecimal("1.5"), Asset.USDT));
+
+    // then
+    assertThat(equal).isTrue();
+    assertThat(written).hasSameHashCodeAs(new CryptoAmount(new BigDecimal("1.5"), Asset.USDT));
   }
 
   @Test
@@ -54,26 +69,34 @@ class CryptoAmountTest {
   }
 
   @Test
-  void shouldKeepAnAmountThatNeedsNoRounding() {
+  void shouldKeepAnAmountRoundedUpThatNeedsNoRounding() {
     // when
-    var up = CryptoAmount.roundedUp(new BigDecimal("2.5"), Asset.ETH);
-    var down = CryptoAmount.roundedDown(new BigDecimal("2.5"), Asset.ETH);
+    var amount = CryptoAmount.roundedUp(new BigDecimal("2.5"), Asset.ETH);
 
     // then
-    assertThat(up.value()).isEqualByComparingTo("2.5");
-    assertThat(down.value()).isEqualByComparingTo("2.5");
+    assertThat(amount).isEqualTo(new CryptoAmount(new BigDecimal("2.5"), Asset.ETH));
   }
 
   @Test
-  void shouldCompareAmountsOfTheSameAsset() {
-    // given
-    var small = new CryptoAmount(new BigDecimal("1"), Asset.ETH);
-    var large = new CryptoAmount(new BigDecimal("2"), Asset.ETH);
+  void shouldKeepAnAmountRoundedDownThatNeedsNoRounding() {
+    // when
+    var amount = CryptoAmount.roundedDown(new BigDecimal("2.5"), Asset.ETH);
 
-    // when / then
-    assertThat(small.isLessThan(large)).isTrue();
-    assertThat(large.isLessThan(small)).isFalse();
-    assertThat(small.isLessThan(small)).isFalse();
+    // then
+    assertThat(amount).isEqualTo(new CryptoAmount(new BigDecimal("2.5"), Asset.ETH));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"1, 2, true", "2, 1, false", "1, 1, false"})
+  void shouldCompareAmountsOfTheSameAsset(String left, String right, boolean expected) {
+    // given
+    var amount = new CryptoAmount(new BigDecimal(left), Asset.ETH);
+
+    // when
+    var lessThan = amount.isLessThan(new CryptoAmount(new BigDecimal(right), Asset.ETH));
+
+    // then
+    assertThat(lessThan).isEqualTo(expected);
   }
 
   @Test
@@ -88,10 +111,16 @@ class CryptoAmountTest {
       .hasMessage("Cannot compare BTC with ETH");
   }
 
-  @Test
-  void shouldTellWhetherAnAmountIsPositive() {
-    // when / then
-    assertThat(new CryptoAmount(new BigDecimal("0.1"), Asset.ETH).isPositive()).isTrue();
-    assertThat(new CryptoAmount(BigDecimal.ZERO, Asset.ETH).isPositive()).isFalse();
+  @ParameterizedTest
+  @CsvSource({"0.1, true", "0, false", "-0.1, false"})
+  void shouldTellWhetherAnAmountIsPositive(String value, boolean expected) {
+    // given
+    var amount = new CryptoAmount(new BigDecimal(value), Asset.ETH);
+
+    // when
+    var positive = amount.isPositive();
+
+    // then
+    assertThat(positive).isEqualTo(expected);
   }
 }

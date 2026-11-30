@@ -27,7 +27,7 @@ class NoVenueCredentialsTest {
     // given
     var classes = new ArrayList<Class<?>>();
     classes.addAll(classesBeside(VenueQuoteResponse.class));
-    classes.addAll(classesBeside(VenueClient.class));
+    classes.addAll(classesBeside(VenueServiceClient.class));
 
     // when
     var names = classes.stream()

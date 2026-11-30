@@ -1,72 +1,60 @@
 package com.cryptoswap.venue.domain.quote;
 
+import static com.cryptoswap.venue.test.fixtures.QuoteFixtures.ETH_USDC_MARKET;
+import static com.cryptoswap.venue.test.fixtures.QuoteFixtures.cryptoAmount;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
-import com.cryptoswap.venue.domain.common.model.CryptoAmount;
+import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
+import com.cryptoswap.venue.domain.quote.model.core.Pair;
+import com.cryptoswap.venue.domain.quote.model.core.VenueQuote;
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
+@ExtendWith(MockitoExtension.class)
 class VenueQuoteServiceTest {
 
-  private static final VenueMarket ETH_USDC = new VenueMarket(Asset.ETH, Asset.USDC, true, new BigDecimal("3000"),
-    new BigDecimal("0.0001"), new BigDecimal("9000"), new BigDecimal("5"), new BigDecimal("9000000"),
-    new BigDecimal("0.00075"));
+  @Mock
+  private Venue venue;
 
-  private static final class FakeVenue implements Venue {
-
-    private final List<String> calls = new ArrayList<>();
-    private final boolean available;
-
-    private FakeVenue(boolean available) {
-      this.available = available;
-    }
-
-    @Override
-    public VenueMarket market(Pair pair) {
-      calls.add("market " + pair.send() + "/" + pair.receive());
-      if (!available) {
-        throw new VenueUnavailableException("The Venue did not answer");
-      }
-      return ETH_USDC;
-    }
-
-    @Override
-    public BigDecimal withdrawalFee(Asset asset) {
-      calls.add("withdrawal fee " + asset);
-      return new BigDecimal("0.0012");
-    }
-  }
+  @InjectMocks
+  private VenueQuoteService service;
 
   @Test
   void shouldQuoteAPairFromTheVenueMarketAndTheReceiveAssetWithdrawalFee() {
     // given
-    var venue = new FakeVenue(true);
-    var service = new VenueQuoteService(venue);
     var pair = new Pair(Asset.USDC, Asset.ETH);
-    var expected = VenueQuote.from(pair, ETH_USDC, new BigDecimal("0.0012"));
+    given(venue.market(pair)).willReturn(ETH_USDC_MARKET);
+    given(venue.withdrawalFee(Asset.ETH)).willReturn(new BigDecimal("0.0012"));
+    var expected = new VenueQuote(pair, new BigDecimal("0.000333333333333333"), cryptoAmount("5", Asset.USDC),
+      cryptoAmount("9000000", Asset.USDC), new BigDecimal("0.00075"), cryptoAmount("0.0012", Asset.ETH));
 
     // when
     var actual = service.quote(pair);
 
     // then
-    assertThat(actual).isEqualTo(expected);
-    assertThat(actual.networkFee()).isEqualTo(new CryptoAmount(new BigDecimal("0.0012"), Asset.ETH));
-    assertThat(venue.calls).containsExactly("market USDC/ETH", "withdrawal fee ETH");
+    assertThat(actual).usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class).isEqualTo(expected);
   }
 
   @Test
-  void shouldPassOnAnUnavailableVenue() {
+  void shouldPassOnAnUnavailableVenueWithoutAskingForTheFee() {
     // given
-    var venue = new FakeVenue(false);
-    var service = new VenueQuoteService(venue);
+    var pair = new Pair(Asset.ETH, Asset.USDC);
+    given(venue.market(pair)).willThrow(VenueUnavailableException.unexpectedAnswer("The Venue gave no price"));
 
     // when / then
-    assertThatThrownBy(() -> service.quote(new Pair(Asset.ETH, Asset.USDC)))
+    assertThatThrownBy(() -> service.quote(pair))
       .isInstanceOf(VenueUnavailableException.class)
-      .hasMessage("The Venue did not answer");
+      .hasMessage("The Venue gave no price");
+    then(venue).should(never()).withdrawalFee(Asset.USDC);
   }
 }
