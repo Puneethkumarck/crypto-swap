@@ -37,7 +37,9 @@ testing {
       }
       targets {
         all {
-          testTask.configure { shouldRunAfter(integrationTest) }
+          // Both suites bind the ports the standards fix (8080 for the service, 4444 for
+          // WireMock), so they never run at the same time, even with parallel execution.
+          testTask.configure { mustRunAfter(integrationTest) }
         }
       }
     }
@@ -94,11 +96,30 @@ dependencies {
 
 // Two gates need domain code to check. While the domain holds no class they pass, and
 // they apply by themselves from the first class on, with nothing here to edit.
+// A value source is asked again on every build, and the configuration cache is discarded
+// only when its answer changes. Reading the directory directly would make every domain
+// file an input of the configuration cache, discarding it on each edit.
+abstract class DomainHasCode implements ValueSource<Boolean, Parameters> {
+  interface Parameters extends ValueSourceParameters {
+    DirectoryProperty getDomain()
+  }
+
+  @Override
+  Boolean obtain() {
+    def domain = parameters.domain.get().asFile.toPath()
+    if (!java.nio.file.Files.isDirectory(domain)) {
+      return false
+    }
+    try (def paths = java.nio.file.Files.walk(domain)) {
+      return paths.anyMatch { it.fileName.toString().endsWith('.java') && it.fileName.toString() != 'package-info.java' }
+    }
+  }
+}
+
 def basePackagePath = group.toString().replace('.', '/')
-def domainHasCode = !fileTree("src/main/java/${basePackagePath}/domain") {
-  include '**/*.java'
-  exclude '**/package-info.java'
-}.isEmpty()
+def domainHasCode = providers.of(DomainHasCode) {
+  parameters.domain = layout.projectDirectory.dir("src/main/java/${basePackagePath}/domain")
+}.get()
 
 // The architecture tests start neither Spring nor a container, so they run in `fast`.
 tasks.register('architectureTest', Test) {

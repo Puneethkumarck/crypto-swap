@@ -18,7 +18,7 @@ Every build in the composite SHALL reuse the outputs of tasks whose inputs have 
 - **THEN** they are found in the root `gradle.properties` and in no other file
 
 ### Requirement: A reused result never hides a failure
-With every cache warm from a passing run, `make fast` and `make check` SHALL still fail on each deliberate violation that `docs/agents/harness.md` lists, with the same message as on a cold build. A change on disk that alters what the build must check SHALL take effect without clearing any cache.
+With every cache warm from a passing run, `make fast` and `make check` SHALL still fail on a breach of each rule that `docs/agents/harness.md` states, with the same message as on a cold build. A change on disk that alters what the build must check SHALL take effect without clearing any cache.
 
 #### Scenario: Violation after a warm passing run
 - **WHEN** `make check` has passed, and then a listed violation is introduced (an unformatted file, a possible null return, a `TODO` without an issue, commented-out code, Javadoc, a failing unit, integration or business test, an inline version, a version catalog, a copied `gradle.properties`, a missing `CryptoSwapArchitectureTest`, a broken architecture rule) and `make check` is run again

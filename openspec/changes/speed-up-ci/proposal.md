@@ -27,6 +27,7 @@ None.
 
 - `.github/workflows/check.yml`: trigger, concurrency group.
 - `gradle.properties` (root, read by every included build through its symlink): `org.gradle.*` settings.
-- `build.gradle` files of the root and included builds, where a task is not compatible with the configuration cache.
+- Build files of the included builds, where build logic is not compatible with the configuration cache, would discard it on every edit (Spotless line endings), or reads a file Gradle does not know as an input (`lombok.config`); `publish-lib.gradle`, where POM generation is exempted.
+- `Makefile`: the targets pass `GRADLE_ARGS` through, for running without the caches.
 - `docs/agents/harness.md`.
 - No production code, no dependency and no version changes. CI uses more of the repository's Actions cache quota (one Gradle User Home entry per `main` commit, evicted by GitHub after seven unused days).

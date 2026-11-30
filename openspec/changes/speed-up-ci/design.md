@@ -42,15 +42,17 @@ A test task's inputs are its classpath, its system properties (the container ima
 
 ### Parallel execution and the configuration cache are on
 
-`org.gradle.parallel=true` and `org.gradle.configuration-cache=true`. With the configuration cache, tasks of one project also run in parallel, so the two container suites and PIT can overlap on a cold run. Each suite starts its own containers on random ports, so they do not share state; a few cold runs in a row confirm it holds on this machine and in CI. Within a service the two suites cannot overlap on the fixed business-test port, because only `businessTest` binds it. Across services they can: the business tests of two services would both bind 8080. There is one service today, so harness.md tells the author of the next one to give it its own port.
+`org.gradle.parallel=true` and `org.gradle.configuration-cache=true`. With the configuration cache, tasks of one project also run in parallel. The two container suites of a service must not: both bind the ports the standards fix (8080 for the service under test, 4444 for WireMock), so `businessTest` has `mustRunAfter(integrationTest)`. PIT binds nothing and overlaps them. A cold run therefore gains little from parallelism today; the gain is across modules and builds, and it grows with each service.
 
-The configuration cache is kept only if every plugin in the build accepts it. If one does not, the setting is left out, and the issue and harness.md record which plugin and why (the acceptance criterion allows this).
+The container suites of two different services would still overlap and bind the same ports. Gradle has no ordering or shared lock across included builds, and giving each service its own port departs from the Project Structure standard, which an ADR must record. There is one service today, so this is left to #51, which must be settled before the second service.
+
+The configuration cache is on for every build that formats, checks or tests. One task cannot use it, POM generation (see "Publishing runs without the configuration cache"); harness.md and the pull request record the plugin and why, as the acceptance criterion asks.
 
 In CI the configuration cache itself is not carried between runs: `setup-gradle` saves it only when given an encryption key, which would be a secret. CI still gains the parallelism within a project. Locally, the second and later runs skip configuration.
 
 ### Configuration-time file reads must not go stale
 
-Gradle records the files, directory listings, system properties and environment variables that build logic reads during configuration, and discards the cached configuration when one changes. This is verified, not assumed: with a warm configuration cache, adding the first domain class must switch on the two relaxed gates, and removing a service's `CryptoSwapArchitectureTest` must fail `verifySharedArchitectureRules`. Where Gradle does not detect the change, the read moves to execution time (a provider, or a task input) so it is evaluated on every run.
+Gradle records the files, directory listings, system properties and environment variables that build logic reads during configuration, and discards the cached configuration when one changes. That is safe but too eager for the empty-domain check: read directly, every domain file becomes an input and each domain edit discards the cache. The check is a `ValueSource`, which Gradle asks on every build and which discards the cache only when its answer changes. This is verified, not assumed: with a warm configuration cache, adding the first domain class must switch on the two relaxed gates, and removing a service's `CryptoSwapArchitectureTest` must fail `verifySharedArchitectureRules`. Where Gradle does not detect the change, the read moves to execution time (a provider, or a task input) so it is evaluated on every run.
 
 Task actions that reach for `project` at execution time (`japicmp`) capture the values they need during configuration instead.
 
@@ -77,7 +79,6 @@ Each deliberate violation in harness.md is applied to a tree whose caches are wa
 - [A stale cached result hides a failure] → Inputs are tracked by Gradle; the violation matrix is run warm; harness.md gives `--no-build-cache --rerun-tasks` and the commands to delete each cache.
 - [The first pull request after this merges has no `main` cache until the `main` run finishes] → Expected; the run takes its cold time once.
 - [This pull request cannot show a restore from `main`, since no `main` cache exists before it merges] → The restore and the timing are shown on this pull request through a temporary commit that lets the pull request write its own cache, reverted before merge; the pull request says so. After the merge, the `main` run's saved entry is confirmed and noted on the issue.
-- [Container suites and PIT overlapping on a small runner slow each other or time out] → Measured on cold runs in CI; if it is unstable, the suites are ordered again with a `mustRunAfter`.
 - [`setup-gradle`'s default caching provider is proprietary and a free preview for private repositories, and this repository is private] → Kept, since the workflow already used it and the open-source `basic` provider keys on build files only, so it would not carry new task results. Raised in the pull request for the owner to decide.
 - [A compile input that Gradle does not know, such as `lombok.config`, lets a cached compile hide a change] → `lombok.config` is declared as an input; a new file of that kind must be declared when it is added.
 - [The Actions cache quota fills] → Only `main` writes; GitHub evicts entries unused for seven days.
