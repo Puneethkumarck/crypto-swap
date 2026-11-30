@@ -1,6 +1,6 @@
 ---
 name: work-issue
-description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, review by fresh agents, fixes, pull request, merge on green CI. Use when the user says "work the next issue", "work loop", or runs `/loop /work-issue`.
+description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, review by fresh agents, fixes, pull request, merge after a passing `make check`, and a watch on the CI run on main. Use when the user says "work the next issue", "work loop", or runs `/loop /work-issue`.
 ---
 
 One run takes **one issue** from pick to merge, then ends. `/loop /work-issue` repeats it until no issue is eligible.
@@ -56,18 +56,18 @@ Done when the change folder is under `openspec/changes/archive/` and `openspec v
 
 Done when the pull request is open, its body starts with `Closes #<n>`, and its head is the branch's last commit.
 
-### 7. Merge on green
+### 7. Merge, then watch `main`
 
-The repository has no branch protection, so this step is the only gate.
+CI runs only on pushes to `main`, so no check is reported on the pull request. The gate before the merge is `make check` on this machine; the run on `main` confirms it afterwards.
 
-1. Wait for CI with `gh pr checks <pr> --watch` as a background command.
-2. **Green** means the `make check` check reports `pass` for the pull request's current head commit. When no check is reported yet, CI has not started: watch again.
-3. On a failed check, read `gh run view <run-id> --log-failed`, fix, run `make check`, push, and wait again. Three reported failures at most, then **hand off**.
-4. On a conflict with `main`, merge `origin/main` into the branch, run `make check`, push, and wait again.
-5. A pull request stays open for a human when `git diff --name-only origin/main...HEAD` lists a path under `ledger-service/` or `custody-service/`, or when the change sends funds out (a payout, refund, sweep or withdrawal; judge this from the change's specs). Comment that CI is green, and **hand off** without merging.
-6. Otherwise `gh pr merge <pr> --merge --match-head-commit <sha> --delete-branch`.
+1. **The gate**: `make check` exited 0 on the pull request's head commit, with nothing uncommitted. When a commit was added since the last run, run it again.
+2. On a conflict with `main`, merge `origin/main` into the branch, run `make check`, and push.
+3. A pull request stays open for a human when `git diff --name-only origin/main...HEAD` lists a path under `ledger-service/` or `custody-service/`, or when the change sends funds out (a payout, refund, sweep or withdrawal; judge this from the change's specs). Comment that `make check` passes locally, and **hand off** without merging.
+4. Otherwise `gh pr merge <pr> --merge --match-head-commit <sha> --delete-branch`.
+5. `git switch main`, `git pull --ff-only`, and wait for the `check` run of the merge commit with `gh run watch <run-id> --exit-status` as a background command (`gh run list --branch main --workflow check --limit 1` gives the id).
+6. On a failed run, `main` is broken: read `gh run view <run-id> --log-failed`, reopen the issue, and fix it on a new `fix/<n>-<what>` branch through steps 3, 4, 6 and 7. Two failed runs on `main` at most, then **hand off**, saying in the comment that `main` is red.
 
-Done when the pull request is merged, the issue is closed, and `main` is checked out and up to date with `origin/main`.
+Done when the pull request is merged, the `check` run of its merge commit on `main` passed, the issue is closed, and `main` is checked out and up to date with `origin/main`.
 
 ## Hand off
 

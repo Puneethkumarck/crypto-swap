@@ -121,25 +121,6 @@ A service with no domain code SHALL pass `make fast` and `make check`. The check
 - **WHEN** the first class added to a service's domain has unit tests that catch fewer than 70% of its mutations
 - **THEN** `make check` fails, with no build or test configuration edited
 
-### Requirement: Pull requests are checked
-Every pull request SHALL run `make check` in CI, and a failure SHALL be reported on the pull request. Every push to `main` SHALL run `make check` in CI as well, and that run SHALL save the Gradle state that later pull request runs restore. Pull request runs SHALL NOT write to that cache.
-
-#### Scenario: Pull request opened or updated
-- **WHEN** a pull request is opened or a commit is pushed to it
-- **THEN** a CI job runs `make check` and reports its result on the pull request
-
-#### Scenario: Check fails in CI
-- **WHEN** `make check` exits non-zero in CI
-- **THEN** the pull request's check is shown as failed
-
-#### Scenario: Push to main
-- **WHEN** a commit is pushed to `main`, by a merge or directly
-- **THEN** a CI job runs `make check` and saves the Gradle User Home to the cache
-
-#### Scenario: Two merges in quick succession
-- **WHEN** a second commit reaches `main` while the run for the first is in progress
-- **THEN** the first run is not cancelled, so its cache is still saved
-
 ### Requirement: Earlier build results are reused
 Every build in the composite SHALL reuse the outputs of tasks whose inputs have not changed since an earlier run, SHALL run independent work in parallel, and SHALL reuse the build's configuration when no build file or build setting has changed. These settings SHALL be stated once, in the root `gradle.properties` that every included build shares.
 
@@ -170,20 +151,39 @@ With every cache warm from a passing run, `make fast` and `make check` SHALL sti
 - **WHEN** a violation that made `make check` fail is reverted
 - **THEN** the next `make check` exits 0
 
-### Requirement: Warm pull request runs are fast
-A pull request's CI run SHALL restore the Gradle User Home that an earlier run saved. When that cache is warm and the pull request changes no build input, the `make check` step SHALL finish in under 90 seconds.
-
-#### Scenario: Pull request restores the cache
-- **WHEN** a pull request's CI run starts after a run on `main` has saved the Gradle User Home
-- **THEN** the run's log shows the Gradle User Home restored from cache
-
-#### Scenario: Warm run with no source change
-- **WHEN** a pull request's CI run has a warm cache and no build input differs from the run that filled it
-- **THEN** its `make check` step finishes in under 90 seconds
-
 ### Requirement: The caches are documented
 `docs/agents/harness.md` SHALL say how each cache is filled, locally and in CI, and how to clear each one.
 
 #### Scenario: Suspected stale result
 - **WHEN** an engineer or agent suspects a cached result and reads `docs/agents/harness.md`
 - **THEN** they find the command that runs the build without the caches, and the commands that delete the local and the CI caches
+
+### Requirement: Merged changes are checked
+Every push to `main` SHALL run `make check` in CI, and a failure SHALL be reported on that commit. No CI run SHALL start for a pull request: before a pull request is merged, `make check` SHALL have passed on its head commit on the author's machine. Each run SHALL restore the Gradle state the run before it saved, and save its own.
+
+#### Scenario: Pull request merged
+- **WHEN** a pull request is merged, or a commit is pushed to `main` directly
+- **THEN** one CI job runs `make check` and reports its result on that commit
+
+#### Scenario: Pull request opened or updated
+- **WHEN** a pull request is opened or a commit is pushed to it
+- **THEN** no CI run starts
+
+#### Scenario: Check fails on main
+- **WHEN** `make check` exits non-zero in CI
+- **THEN** the commit on `main` is shown as failed
+
+#### Scenario: Two merges in quick succession
+- **WHEN** a second commit reaches `main` while the run for the first is in progress
+- **THEN** both runs complete, and neither is cancelled
+
+### Requirement: Warm runs on main are fast
+A CI run on `main` SHALL restore the Gradle User Home that an earlier run saved. When the push changes no build input, the `make check` step SHALL finish in under 90 seconds.
+
+#### Scenario: Run restores the cache
+- **WHEN** a CI run starts after an earlier run on `main` has saved the Gradle User Home
+- **THEN** the run's log shows the Gradle User Home restored from cache
+
+#### Scenario: Push that changes no build input
+- **WHEN** a push to `main` changes only files that no task reads, such as documentation or the workflow
+- **THEN** the `make check` step finishes in under 90 seconds
