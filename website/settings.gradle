@@ -1,0 +1,10 @@
+pluginManagement {
+  repositories {
+    gradlePluginPortal()
+  }
+  plugins {
+    id 'com.github.node-gradle.node' version "${nodeGradlePluginVersion}"
+  }
+}
+
+rootProject.name = 'website'
