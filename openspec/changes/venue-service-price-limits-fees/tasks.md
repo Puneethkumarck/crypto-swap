@@ -32,8 +32,8 @@
 
 ## 6. Business flows and full check
 
-- [ ] 6.1 Business tests through `venue-service-client` on a random port with Binance on WireMock: all 12 pairs quoted, Venue down reported as unavailable, a path outside the internal list refused; verify `make check` exits 0
-- [ ] 6.2 Verify no Venue credential key appears in `venue-service-api` or `venue-service-client` (grep in a test or by review) and no secret is logged
+- [x] 6.1 Business tests through `venue-service-client` on a random port with Binance on WireMock: all 12 pairs quoted, Venue down reported as unavailable, a path outside the internal list refused; verify `make check` exits 0
+- [x] 6.2 Verify no Venue credential key appears in `venue-service-api` or `venue-service-client` (grep in a test or by review) and no secret is logged
 
 ## Workflow follow-up
 
