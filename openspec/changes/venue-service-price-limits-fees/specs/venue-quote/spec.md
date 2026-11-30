@@ -10,7 +10,7 @@ Lets exchange-service learn from venue-service what an Estimate needs about a pa
 venue-service SHALL answer a quote for any ordered pair of two different Assets among BTC, ETH, USDT (ERC-20) and USDC (ERC-20), 12 pairs in all. A quote SHALL carry the Venue's current price of the pair, the Venue's minimum and maximum, the Venue's fee rate, and the current network fee of withdrawing the receive Asset.
 
 #### Scenario: Every pair is quoted
-- **WHEN** a caller with a valid token asks for a quote for each of the 12 pairs while the Venue is available
+- **WHEN** a caller asks for a quote for each of the 12 pairs while the Venue is available
 - **THEN** each answer carries a positive price, a minimum below the maximum, a Venue fee rate and a network fee
 
 #### Scenario: Pair the Venue lists inverted
@@ -51,27 +51,31 @@ When venue-service cannot get a complete, current quote from the Venue, it SHALL
 - **WHEN** the Venue reports the pair's market as not trading
 - **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
 
-### Requirement: The query is token-protected
-The quote query SHALL be refused to a caller that does not present a valid service token, and venue-service SHALL expose no public route. How the token is issued, held and checked is set by the ADR on internal service access.
+### Requirement: The query is an internal route
+The quote query SHALL be served under `/internal/v1/**` and admitted with no credential (ADR-0017). venue-service SHALL serve no public route, and SHALL refuse every route outside its pinned internal list, the actuator included.
 
-#### Scenario: No token
-- **WHEN** a caller asks for a quote without a token
-- **THEN** the query is refused with 401 and no Venue call is made
+#### Scenario: Query without a credential
+- **WHEN** a caller asks for a quote on `/internal/v1/quotes` with no `Authorization` header while the Venue is available
+- **THEN** the quote is returned
 
-#### Scenario: Wrong token
-- **WHEN** a caller asks for a quote with a token that is not valid
-- **THEN** the query is refused with 401 and no Venue call is made
+#### Scenario: Routes are pinned
+- **WHEN** the route-pin test lists every path venue-service maps
+- **THEN** the mapped paths are exactly the pinned internal list, all under `/internal/v1/`
 
 #### Scenario: Any other route
-- **WHEN** a caller without a token calls any venue-service route other than the health endpoint
-- **THEN** the call is refused
+- **WHEN** a caller calls a venue-service path outside the pinned internal list, mapped or not, such as `/actuator/health` or `/v1/quotes`
+- **THEN** the call is refused and no Venue call is made
 
 ### Requirement: exchange-service queries through the client module
-`venue-service-client` SHALL let a caller ask for a quote by pair and get back either the quote or a distinct Venue-unavailable outcome. The client SHALL send the service token it is configured with, and SHALL never turn an unavailable Venue into a price.
+`venue-service-client` SHALL let a caller ask for a quote by pair and get back either the quote or a distinct Venue-unavailable outcome. The client SHALL send no `Authorization` header, SHALL read only its base URL from configuration, and SHALL never turn an unavailable Venue into a price.
 
 #### Scenario: Quote through the client
 - **WHEN** a caller uses the client to ask for a quote while the Venue is available
 - **THEN** it receives the quote with all its fields
+
+#### Scenario: Client sends no credential
+- **WHEN** a caller uses the client to ask for a quote
+- **THEN** the request goes to `/internal/v1/quotes` and carries no `Authorization` header
 
 #### Scenario: Unavailable Venue through the client
 - **WHEN** a caller uses the client to ask for a quote while the Venue is unavailable

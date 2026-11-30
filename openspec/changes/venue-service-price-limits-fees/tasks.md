@@ -1,13 +1,11 @@
 # Tasks
 
-Apply is blocked on the access decision in design.md, Open Questions. Groups 1 to 5 do not depend on it, but tasks 6.x do, and the change merges whole.
-
 ## 1. Build skeleton
 
 - [ ] 1.1 Create `venue-service/` with `settings.gradle`, `build.gradle`, `lombok.config`, `gradle/scripts/publish-lib.gradle` and the three modules, copied from exchange-service and renamed to `com.cryptoswap.venue`; add `includeBuild 'venue-service'` to the root `settings.gradle`; verify `make fast` builds all six service modules
-- [ ] 1.2 Add `VenueServiceApplication`, the layer `package-info.java` files, base `application.yml` (port 8080, MySQL from environment variables, Binance settings from environment variables), `application-local.yml`, an empty `db/migration`; verify the context-load integration test passes against Testcontainers MySQL
+- [ ] 1.2 Add `VenueServiceApplication`, the layer `package-info.java` files, base `application.yml` (port 8080, MySQL from environment variables, Binance settings from environment variables), `application-local.yml`, an empty `db/migration`; verify the context-load integration test passes against Testcontainers MySQL and the `HealthEndpoint` bean reports UP
 - [ ] 1.3 Add `ArchitectureTest` (verbatim from exchange-service), `CryptoSwapArchitectureTest` and `TestPackageArchitectureTest`; verify by a deliberate violation (domain class importing an infrastructure class) that `make fast` fails, then remove it
-- [ ] 1.4 Add test fixtures: `TestcontainersConfiguration`, `FullContextIntegrationTest`, a WireMock holder on a dynamic port and a `BusinessTest` base on `RANDOM_PORT` (ADR-0016); verify `verifyNoFixedTestPorts` passes and a health business test passes
+- [ ] 1.4 Add test fixtures: `TestcontainersConfiguration`, `FullContextIntegrationTest`, a WireMock holder on a dynamic port and a `BusinessTest` base on `RANDOM_PORT` (ADR-0016); verify `verifyNoFixedTestPorts` passes
 
 ## 2. Domain types
 
@@ -21,7 +19,7 @@ Apply is blocked on the access decision in design.md, Open Questions. Groups 1 t
 
 ## 4. Binance adapter
 
-- [ ] 4.1 Confirm the four Binance endpoints, their parameters and response fields against Binance's current API docs, and the six symbols; record any difference in design.md
+- [x] 4.1 Confirm the four Binance endpoints, their parameters and response fields against Binance's current API docs, and the six symbols; record any difference in design.md
 - [ ] 4.2 Test-first request signing (HMAC-SHA256 over the query string, `timestamp` from the injected `Clock`, `X-MBX-APIKEY` header); verify against a known vector
 - [ ] 4.3 Test-first the adapter against the WireMock stub: price, exchangeInfo, trade fee, capital config; 5xx, timeout, bad body and halted market become `VenueUnavailableException`; verify the integration tests and that signed requests carry key and signature but not the secret
 
@@ -29,18 +27,13 @@ Apply is blocked on the access decision in design.md, Open Questions. Groups 1 t
 
 - [ ] 5.1 Add `VenueQuoteResponse` and the amount type to `venue-service-api`; verify japicmp baseline handling for a first version matches exchange-service's
 - [ ] 5.2 Test-first the quote controller with MockMvc: 200 with every field, `CSW-VEN-0001` for equal Assets, `CSW-VEN-0002` for an unknown Asset, `CSW-VEN-0003` with 503 when the Venue is unavailable
-- [ ] 5.3 Test-first `VenueClient.quote` in `venue-service-client` returning `Quoted` or `VenueUnavailable`, against a WireMock stub of venue-service; verify both outcomes
+- [ ] 5.3 Test-first `VenueClient.quote` in `venue-service-client` returning `Quoted` or `VenueUnavailable`, against a WireMock stub of venue-service; verify both outcomes and that the request goes to `/internal/v1/quotes` with no `Authorization` header
+- [ ] 5.4 Test-first internal access (ADR-0017): `SecurityConfiguration` permitting `/internal/v1/**` with no credential and denying everything else; a route-pin integration test that reads the mapped paths from `RequestMappingHandlerMapping` and asserts they equal the pinned internal list, and that `/actuator/health` and an unmapped path are refused over HTTP with no Venue call
 
-## 6. Internal access (after the access ADR is on main)
+## 6. Business flows and full check
 
-- [ ] 6.1 Read the access ADR on main and adjust 6.2 and 6.3 to its mechanism; verify the token-protected scenarios still match it
-- [ ] 6.2 Test-first the token check on venue-service: no token and wrong token refused with 401 and no Venue call; every route but health refused without a token; verify MockMvc tests
-- [ ] 6.3 Make `VenueClient` send the configured token; verify the client test asserts the header
-
-## 7. Business flows and full check
-
-- [ ] 7.1 Business tests through `venue-service-client` on a random port with Binance on WireMock: all 12 pairs quoted, Venue down reported as unavailable, missing token refused; verify `make check` exits 0
-- [ ] 7.2 Verify no Venue credential key appears in `venue-service-api` or `venue-service-client` (grep in a test or by review) and no secret is logged
+- [ ] 6.1 Business tests through `venue-service-client` on a random port with Binance on WireMock: all 12 pairs quoted, Venue down reported as unavailable, a path outside the internal list refused; verify `make check` exits 0
+- [ ] 6.2 Verify no Venue credential key appears in `venue-service-api` or `venue-service-client` (grep in a test or by review) and no secret is logged
 
 ## Workflow follow-up
 

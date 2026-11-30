@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for why. The repo has one backend service, exchange-service, scaffolded by #4: a Gradle build of three modules included from the root `settings.gradle`, the standard's layers as empty packages, `ArchitectureTest` and `CryptoSwapArchitectureTest` (from `platform/architecture-rules`), Testcontainers MySQL and Kafka in `testFixtures`, and a `BusinessTest` base on a random port (ADR-0016). venue-service copies that shape. Constraints: ADR-0008 (venue-service owns the Venue and its credentials), ADR-0010 (layers, names `com.cryptoswap.venue`, error codes `CSW-VEN-NNNN`, MySQL with Flyway), ADR-0013 (`CryptoAmount`), ADR-0015 (no AWS, no OAuth2, secrets from environment variables, access to internal routes decided by this ticket in its own ADR), ADR-0016 (random ports in tests).
+See proposal.md for why. The repo has one backend service, exchange-service, scaffolded by #4: a Gradle build of three modules included from the root `settings.gradle`, the standard's layers as empty packages, `ArchitectureTest` and `CryptoSwapArchitectureTest` (from `platform/architecture-rules`), Testcontainers MySQL and Kafka in `testFixtures`, and a `BusinessTest` base on a random port (ADR-0016). venue-service copies that shape. Constraints: ADR-0008 (venue-service owns the Venue and its credentials), ADR-0010 (layers, names `com.cryptoswap.venue`, error codes `CSW-VEN-NNNN`, MySQL with Flyway), ADR-0013 (`CryptoAmount`), ADR-0015 (no AWS, no OAuth2, secrets from environment variables), ADR-0016 (random ports in tests), ADR-0017 (internal routes under `/internal/v1/**`, admitted by the private network with no credential).
 
 ## Goals / Non-Goals
 
@@ -12,7 +12,7 @@ See proposal.md for why. The repo has one backend service, exchange-service, sca
 - A `-client` that #8 can stub with WireMock and use without knowing Binance exists.
 
 **Non-Goals:**
-- Kafka consumers or producers. The service gets the Kafka container in tests only if the standard's `TestcontainersConfiguration` requires it; request events arrive with #23, #25 and #27.
+- Kafka consumers or producers. venue-service has no Kafka starter and no Kafka container yet; request events arrive with #23, #25 and #27, which add them.
 - Caching quotes. Each query asks the Venue; a cache can be added when a load figure asks for one.
 - Changing exchange-service; #8 wires the client in.
 - Funding address, credited deposits, Venue Orders, withdrawals (#23, #25, #27).
@@ -30,38 +30,34 @@ See proposal.md for why. The repo has one backend service, exchange-service, sca
 - `Venue` port: `VenueQuote quote(Pair pair)`, throwing `VenueUnavailableException` when it cannot give a complete current quote. The rounding rule (minimum up, maximum down, fee up) and the inversion of a market listed the other way are domain code, not adapter code, so the adapter returns raw market facts (`VenueMarket`: symbol direction, last price, min/max quantity and notional) and the domain builds the quote.
 
 ### Binance adapter
-Thin `RestClient` adapter in `infrastructure`. Endpoints, to be confirmed against Binance's current docs during apply (Context7 was unavailable while proposing):
-- Price: `GET /api/v3/ticker/price?symbol=` (public).
-- Limits and trading status: `GET /api/v3/exchangeInfo?symbol=` (public): `status`, `LOT_SIZE` and `NOTIONAL` / `MIN_NOTIONAL` filters.
-- Venue fee: `GET /sapi/v1/asset/tradeFee?symbol=` (signed, USER_DATA): taker commission.
-- Network fee: `GET /sapi/v1/capital/config/getall` (signed): `withdrawFee` for the Asset on its network (BTC, ETH, ETH for both ERC-20 tokens).
+Thin `RestClient` adapter in `infrastructure.binance`. Endpoints, confirmed against Binance's API docs (developers.binance.com) during apply:
+- Price: `GET /api/v3/ticker/price?symbol=` (public), answering `{"symbol", "price"}`.
+- Limits and trading status: `GET /api/v3/exchangeInfo?symbol=` (public): the symbol's `status` (`TRADING`, `HALT`, `BREAK`, `CANCEL_ONLY`), `baseAsset`, `quoteAsset`, and its `filters`: `LOT_SIZE` (`minQty`, `maxQty`) and `NOTIONAL` (`minNotional`, `maxNotional`). `MARKET_LOT_SIZE` is not used: its `maxQty` is a moving figure well below `LOT_SIZE`'s (BTCUSDT on 2026-11-30: 162.9 against 9000), and choosing which bound an Exchange order meets belongs to the Venue Order work (#25). The older `MIN_NOTIONAL` filter is not read; every one of the six markets carries `NOTIONAL`.
+- Venue fee: `GET /sapi/v1/asset/tradeFee?symbol=` (signed, USER_DATA), answering `[{"symbol", "makerCommission", "takerCommission"}]`; the taker commission is the fee rate, as an Exchange takes liquidity.
+- Network fee: `GET /sapi/v1/capital/config/getall` (signed, USER_DATA): for the Asset's `coin`, the `networkList` entry for its network, field `withdrawFee`. The network codes used are `BTC` for BTC and `ETH` for ETH, USDT and USDC; the docs' example shows only `BSC`, so these codes are unverified until the vendor sandbox check (#47). They live in one place, the adapter's Asset mapping.
 
-The six markets covering the 12 ordered pairs are expected to be BTCUSDT, ETHUSDT, ETHBTC, BTCUSDC, ETHUSDC and USDCUSDT; the adapter maps each ordered pair to a symbol and a direction. Signed calls send `X-MBX-APIKEY` and an HMAC-SHA256 `signature` of the query string with `timestamp` from the injected `Clock`. Base URL, key, secret and timeouts are configuration bound from environment variables. Any non-2xx, timeout, unparsable body or `status != TRADING` becomes `VenueUnavailableException`.
+The six markets covering the 12 ordered pairs, all checked as `TRADING` on the live public `exchangeInfo` on 2026-11-30: BTCUSDT, ETHUSDT, ETHBTC, BTCUSDC, ETHUSDC and USDCUSDT (base first). The adapter maps each ordered pair to its market; the domain decides the direction. Signed calls send `X-MBX-APIKEY` and an HMAC-SHA256 hex `signature` of the query string, which ends with `timestamp` from the injected `Clock`; the documented vector (`symbol=LTCBTC&side=BUY&...&timestamp=1499827319559` signed with the docs' example secret gives `c8db5682...bd6b71`) was reproduced with `openssl dgst`. Base URL, key, secret and timeouts are configuration bound from environment variables. Any non-2xx, timeout or unparsable body becomes `VenueUnavailableException`; a market that is not `TRADING` is reported as such to the domain, which refuses to quote it.
 
 ### HTTP API and contract
-`GET /internal/v1/quotes?send={asset}&receive={asset}` in `application.controller`, answering `VenueQuoteResponse` from `venue-service-api` (amounts as `{value: "decimal string", asset}`). Errors as the standard's problem response with `CSW-VEN-0001` (unsupported pair), `CSW-VEN-0002` (unknown Asset), `CSW-VEN-0003` (Venue unavailable, 503). `venue-service-client` exposes `VenueClient.quote(send, receive)` returning a sealed `QuoteResult` (`Quoted(VenueQuoteResponse)` or `VenueUnavailable`), sending the configured service token.
+`GET /internal/v1/quotes?send={asset}&receive={asset}` in `application.controller`, answering `VenueQuoteResponse` from `venue-service-api` (amounts as `{value: "decimal string", asset}`). Errors as the standard's problem response with `CSW-VEN-0001` (unsupported pair), `CSW-VEN-0002` (unknown Asset), `CSW-VEN-0003` (Venue unavailable, 503). `venue-service-client` exposes `VenueClient.quote(send, receive)` returning a sealed `QuoteResult` (`Quoted(VenueQuoteResponse)` or `VenueUnavailable`). It sends no `Authorization` header and reads only its base URL (and a timeout) from configuration (ADR-0017). Any other error answer becomes a `VenueServiceException`, never a quote.
+
+### Internal access (ADR-0017)
+`application.config.SecurityConfiguration` declares one `SecurityFilterChain`: `/internal/v1/**` permitted, every other request denied, no session, no CSRF (no browser and no cookie reach the service), no HTTP Basic or form login. venue-service serves no public route of ADR-0012, so the public list is empty. No ADR admits the actuator, so `/actuator/health` is refused over HTTP like any other route; the context-load integration test checks the service reports healthy through the `HealthEndpoint` bean instead. A refused request answers 403 with an empty body. Error responses for the quote are written by `@ExceptionHandler`s, so they never go through the container's `/error` dispatch, which the deny-by-default chain would refuse.
+
+The route-pin test reads every mapped path from `RequestMappingHandlerMapping` and asserts it is exactly the pinned internal list (`/internal/v1/quotes`), then calls the mapped-but-not-admitted `/actuator/health` and an unmapped path and asserts both are refused.
 
 ### Persistence
 The service gets its own MySQL schema and Flyway with no table yet: nothing in this change needs to be stored. The first table arrives with #23. If the standard's `FullContextIntegrationTest` or Flyway refuses an empty location, keep the `.gitkeep` as exchange-service does.
 
 ### Tests
 - Unit: `CryptoAmount`, `Pair`, quote assembly (inversion, rounding, halted market), signature maker, mappers.
-- Integration: Binance adapter against the shared WireMock holder (ADR-0016); controller with MockMvc, including the token checks; `ArchitectureTest` and crypto-swap rules.
-- Business: one flow per main path through `venue-service-client` on a random port: quote for all 12 pairs, Venue down, no token.
+- Integration: Binance adapter against the shared WireMock holder (ADR-0016); controller with MockMvc; the route-pin and refusal test; `ArchitectureTest` and crypto-swap rules.
+- Business: one flow per main path through `venue-service-client` on a random port: quote for all 12 pairs, Venue down, a path outside the internal list refused.
 
 ## Risks / Trade-offs
 
 - [Binance fee endpoints need a real key even for reads] → credentials from environment only; tests use WireMock; the vendor sandbox check is #47.
 - [A quote calls Binance up to four times] → acceptable for v1 traffic; caching is a later, measured change.
-- [Endpoint shapes recalled, not verified while proposing] → task 4.1 confirms them before the adapter is written.
+- [Binance network codes `BTC` and `ETH` are not in the docs' example] → kept in one mapping; the sandbox check (#47) confirms them.
+- [Health is not reachable over HTTP] → ADR-0017 admits only internal and public routes; a deployment probe needs a later decision (it would be a one-line permit and a change to the pinned list).
 - [Three services each scaffold their own copy of the build] → accepted by ADR-0008 / ADR-0010; extract later if it hurts.
-
-## Open Questions
-
-**Blocking, needs a human decision before apply: how does venue-service admit exchange-service to its internal route?** ADR-0015 says what admits one service to another's internal API "is decided by the first ticket that adds such a route, and recorded in its own ADR", and the Architecture Standard's crypto-swap departures say the same. This ticket, #10 (custody-service) and #11 (compliance-service) are the first such routes, so the answer governs all three. Options:
-
-1. **A static shared bearer token per calling service** (recommended): venue-service reads the accepted token(s) from an environment variable (e.g. `VENUE_SERVICE_TOKENS`, one per caller so a caller can be rotated alone) and compares in constant time; exchange-service's client sends `Authorization: Bearer <token>` read from its own environment. Fits ADR-0015 (no identity provider, secrets from environment), Spring Security not needed, simplest to test.
-2. **HMAC-signed requests** with a shared secret per caller (timestamp + body signature): resists replay if the network is observed, but more code in every client and server.
-3. **Network isolation only, no token** (mTLS or private network): contradicts the issue's "token-protected" and moves the control to deployment, which v1 has not decided.
-
-Whichever is chosen is recorded in one ADR on main before this change, #10 or #11 is applied. Options 1 and 2 leave the token-protected scenarios in `specs/venue-quote/spec.md` as written; option 3 would replace them.
