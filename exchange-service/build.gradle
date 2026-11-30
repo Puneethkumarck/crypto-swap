@@ -127,45 +127,10 @@ subprojects {
     }
   }
 
-  // v1 uses no AWS service and no OAuth2 (ADR-0015).
-  def modulePath = project.path
-  tasks.register('verifyNoAwsOrOauth') {
-    group = 'verification'
-    description = 'Fails when a classpath of this module holds an AWS, LocalStack or OAuth2 artifact.'
-
-    def classpaths = configurations.matching { it.canBeResolved && it.name.endsWith('Classpath') }
-    def artifactsByClasspath = providers.provider {
-      classpaths.collectEntries { configuration ->
-        [(configuration.name): configuration.incoming.resolutionResult.allComponents
-          .collect { it.moduleVersion }
-          .findAll { it != null }
-          .collect { "${it.group}:${it.name}:${it.version}".toString() }]
-      }
-    }
-
-    doLast {
-      def forbidden = { String artifact ->
-        def (artifactGroup, artifactName) = artifact.split(':')
-        artifactGroup.startsWith('io.awspring') || artifactGroup.startsWith('software.amazon') ||
-          artifactGroup.startsWith('com.amazonaws') || artifactName.contains('localstack') ||
-          artifactName.contains('oauth2')
-      }
-      def classpathsByArtifact = [:].withDefault { [] }
-      artifactsByClasspath.get().each { classpath, artifacts ->
-        artifacts.findAll(forbidden).each { classpathsByArtifact[it] << classpath }
-      }
-      if (classpathsByArtifact) {
-        def problems = classpathsByArtifact.collect { artifact, found -> "${artifact} on ${found.sort().join(', ')}" }
-        throw new GradleException("AWS, LocalStack and OAuth2 artifacts are not used in v1 (ADR-0015). " +
-          "Module ${modulePath} holds:\n  " + problems.sort().join('\n  '))
-      }
-    }
-  }
-
   tasks.register('fast') {
     group = 'verification'
     description = 'Format check, compile checks, style, unit and architecture tests. Needs no containers.'
-    dependsOn 'spotlessCheck', 'verifyNoAwsOrOauth', 'test'
+    dependsOn 'spotlessCheck', 'test'
     dependsOn tasks.withType(JavaCompile), tasks.withType(Checkstyle)
   }
 

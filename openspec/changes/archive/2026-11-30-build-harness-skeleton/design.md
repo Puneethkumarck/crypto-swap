@@ -173,7 +173,7 @@ Use the `update-config` skill for the exact settings syntax. `.gitignore` ignore
 - [NullAway and Lombok disagree on generated code] → Generated-code warnings are disabled; if a Lombok pattern still trips NullAway, fix the code, not the check, or record the exception in an ADR.
 - [Deferred dependencies mean the skeleton differs from "every service declares every dependency"] → The differences are listed in D4 and each has an owner ticket; the Project Structure standard should gain a note that crypto-swap adopts the list as features need it.
 - [The service runs with no authentication] → Only actuator health is exposed, and the service is not deployed by this change.
-- [The standards still list AWS and OAuth2 dependencies, and an agent copying them would add them back] → ADR-0015 records the decision, and the skeleton's dependency check (task 3.3) fails on any `io.awspring`, AWS SDK or OAuth2 artifact.
+- [The standards still list AWS and OAuth2 dependencies, and an agent copying them would add them back] → ADR-0015 records the decision and `docs/agents/harness.md` lists it as a guardrail. No build check enforces it.
 
 ## Migration Plan
 

@@ -7,10 +7,6 @@ import org.springframework.context.annotation.Bean;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.mysql.MySQLContainer;
 
-/**
- * The containers every integration and business test runs against. The images are the production engine versions,
- * pinned as {@code mysqlImage} and {@code kafkaImage} in the root {@code gradle.properties}.
- */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
 

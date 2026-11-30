@@ -53,7 +53,7 @@ The table is the target. What runs today, after the build skeleton (#4):
 | Command | Runs today | Arrives with a later ticket |
 | --- | --- | --- |
 | `make fmt` | Spotless apply on every backend build | Prettier, with the website |
-| `make fast` | Version pins; no AWS or OAuth2 artifact on a classpath; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules | Stage-to-Status and state machine tests; Exchange ID test; website ESLint, `tsc` and unit tests |
+| `make fast` | Version pins; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules | Stage-to-Status and state machine tests; Exchange ID test; website ESLint, `tsc` and unit tests |
 | `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module | OpenAPI drift; Ledger property tests; idempotency, public route, guest creation, webhook and Deposit Address tests |
 
 Warm, `make fast` takes about 1 second with nothing changed and about 8 seconds after an edit (Apple M1 Pro, one empty service).
@@ -64,9 +64,10 @@ Warm, `make fast` takes about 1 second with nothing changed and about 8 seconds 
 - **Nulls.** Code under `com.cryptoswap` is non-null unless marked with JSpecify's `@Nullable`. NullAway checks production code and test fixtures; it is off in tests.
 - **Warnings are errors.** Every Error Prone and javac warning fails compilation, in tests too. Fix the code; suppress one finding with `@SuppressWarnings("CheckName")` and a comment that says why.
 - **To-dos** name their GitHub issue: `// TODO(#123): ...`. Checkstyle rejects any other `TODO`.
+- **No Javadoc.** No `/** ... */` on a class, method, field or `package-info.java`. Class and method names say what the code does; rename instead of documenting. Checkstyle rejects a line that starts with `/**`.
 - **No commented-out code.** A line comment that ends in `;`, `{` or `}` is treated as code. If it flags prose, reword the comment.
 - **No field injection, also in test fixtures.** The architecture rules see the test fixtures. A test takes its beans through an `@Autowired` constructor (see `FullContextIntegrationTest`).
-- **No AWS, LocalStack or OAuth2 library** on any classpath of any module (ADR-0015). `verifyNoAwsOrOauth`, part of `make fast`, names the artifact and the classpaths it is on. The standards' build files still list these; do not copy them back.
+- **No AWS, LocalStack or OAuth2 library** on any classpath of any module (ADR-0015). No build check enforces this. The standards' build files still list these; do not copy them back.
 - **Failed tests print their message** in the build output, so read the output before opening a report.
 
 ## Gates on a service with no domain code
@@ -97,20 +98,24 @@ The build files come from the Project Structure standard. They differ in these w
 | Check | Proves | Where |
 | --- | --- | --- |
 | Stage-to-Status mapping | Every Stage maps to exactly one Status | `fast` |
-| State machine transitions | Only listed transitions are allowed (ADR-0011) | `fast` |
-| Injected `Clock` | No system clock in domain or jobs, so timers are testable (ADR-0011) | `fast`, ArchUnit, `platform/architecture-rules` |
+| State machine transitions | Where a lifecycle uses a state machine, only listed transitions are allowed (ADR-0011) | `fast` |
+| Injected `Clock` | No system clock in domain or jobs, so time-dependent code is testable (ADR-0011) | `fast`, ArchUnit, `platform/architecture-rules` |
 | Amount placement | A class never uses `CryptoAmount` or `Asset` beside `Money` or `CurrencyCode`; no `double` or `float` in domain, contracts or persistence models (ADR-0013). That every coin amount is a `CryptoAmount` stays a review matter | `fast`, ArchUnit, `platform/architecture-rules` |
 | Public routes | Only `/v1/guest/**` and `/webhooks/{vendor}/**` are public (ADR-0012) | `check` |
 | Guest creation | A replay never returns a secret; non-UUID keys refused; same key with a different payload refused (ADR-0012) | `check` |
 | Exchange ID | Public ID is random, never time-based (ADR-0012) | `fast` |
 | Webhook | Bad signature refused, replay processed once, body never trusted over the vendor's API (ADR-0012) | `check`, WireMock |
 | Deposit Address assignment | Same Exchange ID returns the same address (ADR-0010) | `check` |
-| Idempotency | Every consumer, irreversible POST and webhook changes state once when processed twice (ADR-0011) | `check` |
+| Idempotency | Every Activity, consumer, irreversible POST and webhook changes state once when processed twice (ADR-0011) | `check` |
 | Ledger properties | Random Postings always balance per Asset (jqwik) | `check` |
 | Mutation score | Tests assert behaviour, not just coverage (PIT) | `check` |
 | Action secret on the website | Only client code touches it (ADR-0012) | ESLint rule |
 
 Prove a new rule works by a deliberate violation that is seen to fail. A crypto-swap rule keeps its violation as a sample class in `platform/architecture-rules`, where a test asserts the rule rejects it.
+
+## Work loop
+
+`/work-issue` (`.claude/skills/work-issue/`) takes one `ready-for-agent` issue from pick to merged pull request: OpenSpec propose and apply, review by fresh agents, fixes, pull request, merge once `make check` is green in CI. `/loop /work-issue` repeats it until no issue is eligible. It hands an issue to a human, relabelled `ready-for-human`, when an ADR does not settle a decision, when review or CI cannot be made to pass, and before merging ledger-service, custody-service or payout code.
 
 ## Guardrails
 

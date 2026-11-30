@@ -8,10 +8,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
-/**
- * Base class of every business test: the whole service listening on its real port, called from the outside,
- * against the MySQL and Kafka containers.
- */
 @SpringBootTest(webEnvironment = DEFINED_PORT)
 @ActiveProfiles("test")
 @DirtiesContext

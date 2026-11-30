@@ -10,7 +10,6 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
-/** Applies every crypto-swap rule shared through {@code platform/architecture-rules} (ADR-0011, ADR-0013). */
 class CryptoSwapArchitectureTest {
 
   private static final String BASE = "com.cryptoswap.exchange";

@@ -20,13 +20,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
-/**
- * The rules crypto-swap adds to the Architecture Standard's {@code ArchitectureTest}.
- *
- * <p>Each rule takes the service's base package, for example {@code com.cryptoswap.exchange}, and is checked
- * against the service's production classes. A rule passes when the packages it covers hold no class yet. A service
- * applies every rule through {@link #all(String)}, so a rule added here reaches every service.
- */
 public final class CryptoSwapArchitectureRules {
 
   private static final Set<String> TYPES_WITH_NOW = Set.of(
@@ -42,7 +35,6 @@ public final class CryptoSwapArchitectureRules {
   private CryptoSwapArchitectureRules() {
   }
 
-  /** Every crypto-swap rule for the service whose base package is {@code basePackage}. */
   public static List<ArchRule> all(String basePackage) {
     return List.of(
       timeComesFromAnInjectedClock(basePackage),
@@ -50,10 +42,6 @@ public final class CryptoSwapArchitectureRules {
       cryptoAndFiatAmountsStayApart(basePackage));
   }
 
-  /**
-   * Domain code and scheduled jobs never read the system clock; they are given a {@code Clock} (ADR-0011).
-   * {@code now(Clock)} is allowed.
-   */
   public static ArchRule timeComesFromAnInjectedClock(String basePackage) {
     return noClasses().that().resideInAnyPackage(basePackage + ".domain..", basePackage + ".application.job..")
       .should().accessTargetWhere(readsTheSystemClock())
@@ -61,7 +49,6 @@ public final class CryptoSwapArchitectureRules {
       .as("Domain code and jobs should read the time only from an injected Clock (ADR-0011)");
   }
 
-  /** Domain code, contracts and persistence models never declare a binary floating-point member (ADR-0013). */
   public static ArchRule noBinaryFloatingPoint(String basePackage) {
     return classes().that().resideInAnyPackage(
       basePackage + ".domain..", basePackage + ".api.model..", basePackage + ".infrastructure.db..")
@@ -70,11 +57,6 @@ public final class CryptoSwapArchitectureRules {
       .as("Domain code, contracts and persistence models should not declare a double or float (ADR-0013)");
   }
 
-  /**
-   * A class that uses {@code CryptoAmount} or {@code Asset} never uses the fiat {@code Money} or
-   * {@code CurrencyCode}, and the reverse (ADR-0013). The amount types are matched by name in
-   * {@code domain.common.model}, so the rule holds before a service has them.
-   */
   public static ArchRule cryptoAndFiatAmountsStayApart(String basePackage) {
     var model = basePackage + ".domain.common.model.";
     var cryptoTypes = Set.of(model + "CryptoAmount", model + "Asset");
@@ -163,7 +145,6 @@ public final class CryptoSwapArchitectureRules {
     return union;
   }
 
-  /** The names in both sets, sorted so that messages are stable. */
   private static Set<String> both(Set<String> left, Set<String> right) {
     var both = new TreeSet<>(left);
     both.retainAll(right);

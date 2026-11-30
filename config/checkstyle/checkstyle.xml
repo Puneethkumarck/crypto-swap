@@ -4,8 +4,8 @@
   "https://checkstyle.org/dtds/configuration_1_3.dtd">
 
 <!--
-  The two style rules the build holds beyond formatting (Coding Standards, Formatting):
-  a to-do names its GitHub issue, and code is deleted, not commented out.
+  The three style rules the build holds beyond formatting (Coding Standards, Formatting):
+  a to-do names its GitHub issue, code is deleted, not commented out, and there is no Javadoc.
   Formatting and import order belong to Spotless.
 -->
 <module name="Checker">
@@ -16,6 +16,11 @@
   <module name="RegexpSingleline">
     <property name="format" value="^\s*//.*[;{}]\s*$"/>
     <property name="message" value="Commented-out code: delete it; git keeps the history."/>
+  </module>
+
+  <module name="RegexpSingleline">
+    <property name="format" value="^\s*/\*\*"/>
+    <property name="message" value="No Javadoc: say it with the class or method name."/>
   </module>
 
   <module name="TreeWalker">

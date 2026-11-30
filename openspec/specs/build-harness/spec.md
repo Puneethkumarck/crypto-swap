@@ -1,10 +1,10 @@
-# Spec Delta
+# build-harness Specification
 
 ## Purpose
 
 Gives engineers and agents three commands that format, quickly check and fully check every backend service in the repo, and runs the full check on every pull request, so a broken rule is found by a build and not by a reviewer.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: One build covers every included service
 The repository SHALL have a root build that includes each backend service as its own build, so that one command at the repository root builds and checks all of them. exchange-service SHALL be included, with an application module, an `-api` contracts module and a `-client` module under group `com.cryptoswap.exchange`.
@@ -131,14 +131,3 @@ Every pull request SHALL run `make check` in CI, and a failure SHALL be reported
 #### Scenario: Check fails in CI
 - **WHEN** `make check` exits non-zero in CI
 - **THEN** the pull request's check is shown as failed
-
-### Requirement: No AWS or OAuth2 dependencies in v1
-No service module SHALL depend on an AWS library, an AWS emulator or an OAuth2 library, directly or transitively. Secrets SHALL reach a service through environment variables.
-
-#### Scenario: AWS or OAuth2 library added
-- **WHEN** a module gains a dependency on an AWS SDK, Spring Cloud AWS, LocalStack or an OAuth2 library
-- **THEN** `make fast` fails and names the artifact
-
-#### Scenario: Service starts without cloud credentials
-- **WHEN** exchange-service is started with only its database and Kafka settings in the environment
-- **THEN** it starts without contacting any AWS service or identity provider

@@ -1,0 +1,9 @@
+# The standard's state machine is the fallback where Temporal is not needed
+
+Temporal is our first choice for a lifecycle that waits, retries or times out, and it drives the Exchange lifecycle (ADR-0005). A lifecycle that needs none of that uses the Architecture Standard's state machine, held in the service's database: every asynchronous step is a triplet (`_TRIGGERED`, then `_COMPLETED` or `_FAILED`), and compensation runs after an irreversible step. Any deadline such a lifecycle has is a scheduled job under ShedLock that finds the records whose deadline has passed. An earlier version of this ADR put the Exchange lifecycle itself on the state machine and superseded ADR-0005; we reversed that, because it left the retries, the durability and the timers for us to build and prove, and Temporal already provides them.
+
+## Consequences
+
+- A state machine has no retries or durability of its own, so every consumer and irreversible request it relies on must be idempotent. The same holds under Temporal, where an Activity can run more than once: every Activity, consumer, irreversible request and the custody webhook has a test proving that processing it twice changes state once.
+- Domain code and jobs read time only from an injected `Clock`; an architecture rule forbids reading the system clock there. Workflow code takes its time from Temporal.
+- A test proves that every Stage maps to exactly one Status, and that a state machine allows exactly its listed transitions.

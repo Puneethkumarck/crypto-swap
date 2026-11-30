@@ -4,7 +4,7 @@ The engineering standards build every service on Spring Cloud AWS (SQS, SNS, Sec
 
 ## What this means
 
-- **Dependencies**: no `io.awspring`, AWS SDK, LocalStack or Spring Security OAuth2 artifact is on any module's classpath. A build check fails if one appears (see `docs/agents/harness.md`).
+- **Dependencies**: no `io.awspring`, AWS SDK, LocalStack or Spring Security OAuth2 artifact is on any module's classpath.
 - **Secrets**: a service reads its secrets (database password, vendor credentials) from environment variables. How the deployment supplies them is not decided here.
 - **Access**: routes other than `/v1/guest/**` and `/webhooks/{vendor}/**` stay deny-by-default (ADR-0012), but not by JWT. What admits an operator to the Ops Console API, and one service to another's internal API, is decided by the first ticket that adds such a route, and recorded in its own ADR.
 - **Names**: there are no AWS resources, so the `{env}-cswap-` resource prefix in ADR-0010 names nothing in v1.

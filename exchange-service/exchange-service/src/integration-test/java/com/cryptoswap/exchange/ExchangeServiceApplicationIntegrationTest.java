@@ -14,7 +14,6 @@ import org.springframework.boot.test.context.SpringBootTest.UseMainMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaAdmin;
 
-/** Starts the application the way production does, through {@code main}, against the MySQL and Kafka containers. */
 @SpringBootTest(useMainMethod = UseMainMethod.ALWAYS)
 class ExchangeServiceApplicationIntegrationTest extends FullContextIntegrationTest {
 
