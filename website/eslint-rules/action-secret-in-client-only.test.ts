@@ -29,6 +29,7 @@ ruleTester.run("action-secret-in-client-only", rule, {
     { code: `'use client';\nimport { createActionSecret } from "@/action-secret";` },
     { code: `const exchangeId = "abc";` },
     { code: `const secretary = 1;` },
+    { code: `const transactionSecret = "x";\nconst TRANSACTION_SECRET = "transaction-secret";` },
     { code: `// the action secret is made in the browser\nconst x = 1;` },
   ],
   invalid: [

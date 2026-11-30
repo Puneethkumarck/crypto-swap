@@ -8,8 +8,9 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    // Everything in the website except the rule's own code, tests and this configuration, which must name it.
-    ignores: ["eslint-rules/**", "eslint.config.mjs"],
+    // Everything in the website except the rule's own code and this configuration, which must name it,
+    // and unit tests, which run in jsdom and are never rendered by the server.
+    ignores: ["eslint-rules/**", "eslint.config.mjs", "**/*.test.ts", "**/*.test.tsx"],
     plugins: { "crypto-swap": cryptoSwap },
     rules: {
       // ADR-0012: the action secret exists only in browser code.

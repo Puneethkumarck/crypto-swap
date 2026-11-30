@@ -10,7 +10,8 @@ file=$(jq -r '.tool_input.file_path // .tool_response.filePath // empty')
 case "$file" in
   *.java) cd "$CLAUDE_PROJECT_DIR" && make fmt >/dev/null 2>&1 ;;
   */website/node_modules/* | */website/.next/*) ;;
-  */website/*.ts | */website/*.tsx | */website/*.js | */website/*.mjs | */website/*.css | */website/*.json | */website/*.md)
+  */website/*.ts | */website/*.tsx | */website/*.mts | */website/*.cts | */website/*.js | */website/*.jsx | \
+    */website/*.mjs | */website/*.cjs | */website/*.css | */website/*.json | */website/*.md | */website/*.yml | */website/*.yaml)
     cd "$CLAUDE_PROJECT_DIR" && make fmt >/dev/null 2>&1 ;;
 esac
 exit 0

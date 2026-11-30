@@ -1,6 +1,7 @@
 // crypto-swap's own ESLint rules.
 
-const SECRET_NAME = /action[_-]?secret/i;
+// "action secret" as a whole word in camelCase, PascalCase, snake or kebab case; not transactionSecret.
+const SECRET_NAME = /(?:^|[^A-Za-z])(?:action|Action|ACTION)[_-]?(?:secret|Secret|SECRET)|[a-z0-9]Action[_-]?Secret/;
 
 // A module is client code when its directive prologue holds 'use client'.
 function isClientModule(program) {

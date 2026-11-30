@@ -32,22 +32,22 @@ Each npm task declares its inputs (sources, configs, lockfile) and a stamp file 
 
 **Stack.** Next.js 16 App Router, React 19, TypeScript in strict mode, ESLint 9 (the plugins in `eslint-config-next` 16.4 do not accept ESLint 10) with `eslint-config-next` (core-web-vitals and TypeScript) in flat config, Prettier 3, and Vitest 5 with jsdom and Testing Library. Next.js telemetry is disabled in every npm task.
 
-**The action-secret rule.** This is a local ESLint plugin in `website/eslint-rules/`, with the rule `crypto-swap/action-secret-in-client-only`. In a module whose first statement is not the `'use client'` directive, it reports:
-- every identifier whose name matches `action[_-]?secret`, in any case (`actionSecret`, `ACTION_SECRET`);
+**The action-secret rule.** This is a local ESLint plugin in `website/eslint-rules/`, with the rule `crypto-swap/action-secret-in-client-only`. In a module whose opening directives do not include `'use client'`, it reports:
+- every identifier whose name contains "action secret" as a whole word in camelCase, PascalCase, snake or kebab case (`actionSecret`, `createActionSecret`, `ACTION_SECRET`; not `transactionSecret`);
 - every static import, re-export or dynamic `import()` whose source matches the same pattern (`@/action-secret`).
 
-String literals and template text count too, because the likeliest leak is a name looked up by string (`process.env["ACTION_SECRET"]`, a cookie or a header). It applies to every website file except `eslint-rules/**` and `eslint.config.mjs`, whose code, tests and configuration must name the secret to describe it.
+String literals and template text count too, because the likeliest leak is a name looked up by string (`process.env["ACTION_SECRET"]`, a cookie or a header). It applies to every website file except `eslint-rules/**` and `eslint.config.mjs`, whose code and configuration must name the secret, and unit tests, which run in jsdom and are never rendered by the server.
 
-Next also renders client modules on the server, so `'use client'` alone does not keep the secret out of server-rendered code. Code that creates or reads the secret at module level or during render would run there. No lint rule can tell, so making and reading the secret only in event handlers and effects is left to code review, and `harness.md` says so. `typecheck` uses `tsconfig.typecheck.json`, which leaves out Next's generated `.next/types`. Gradle does not track those files, so a stale `.next` could otherwise flip the result. `next build` checks the route types in `make check`.
+Next also renders client modules on the server, so `'use client'` alone does not keep the secret out of server-rendered code. Code that creates or reads the secret at module level or during render would run there. No lint rule can tell, so making and reading the secret only in event handlers and effects is left to code review. So is sending it only from the browser straight to exchange-service's API, never through a server action. `harness.md` says both. `typecheck` uses `tsconfig.typecheck.json`, which leaves out Next's generated `.next/types`. Gradle does not track those files, so a stale `.next` could otherwise flip the result. `next build` checks the route types in `make check`.
 
 The test is a source-level boundary, not a data-flow analysis. "Client code" means a module that opens with `'use client'`; any other module may run on the server. The module that later owns the secret (#13) will also import `client-only`, so Next refuses to build if a server module imports it. That is a second fence.
 - *Considered: Next's `server-only`/`client-only` packages alone.* They only catch imports, not a variable named after the secret in a server component.
 
 **Proving the rule.** `website/eslint-rules/samples/server-module-touches-action-secret.tsx` is the committed violation. A Vitest test runs ESLint on it and asserts the rule's error. ESLint's `RuleTester` covers the valid and invalid cases. The samples directory is left out of normal lint, `tsc` and the Next build.
 
-**Responsiveness.** Next's default viewport (`width=device-width, initial-scale=1`) is used, and a unit test asserts the exported `viewport` keeps it. The layout uses fluid widths (`max-width` with side padding), never a fixed width. A one-off Playwright run, outside the build, takes screenshots at 375 and 1280 pixels and measures `scrollWidth` against `innerWidth`. The pull request records the result.
+**Responsiveness.** Next's default viewport (`width=device-width, initial-scale=1`) is used, and a unit test asserts the exported `viewport` keeps it. The layout uses fluid widths (`max-width` with side padding), never a fixed width. A one-off Playwright run, outside the build, takes screenshots at 360, 375 and 1280 pixels and measures `scrollWidth` against `innerWidth`. The pull request records the result.
 
-**Hooks and CI.** `format-after-edit.sh` also runs `make fmt` for `website/**` files with the `.ts`, `.tsx`, `.js`, `.mjs`, `.css`, `.json` and `.md` extensions. `check.yml` caches `~/.npm` and the downloaded Node, keyed on `website/package-lock.json` and `gradle.properties`.
+**Hooks and CI.** `format-after-edit.sh` also runs `make fmt` for `website/**` files with the `.ts`, `.tsx`, `.js`, `.mjs`, `.css`, `.json` and `.md` extensions. `check.yml` caches `~/.npm` (the Node archive is already in the Gradle cache), keyed on `website/package-lock.json` and `gradle.properties`.
 
 ## Risks / Trade-offs
 
