@@ -17,6 +17,6 @@ The Testing standard starts the service under test on a fixed port (`DEFINED_POR
 
 ## Consequences
 
-- This departs from the Testing and Project Structure standards under ADR-0010. The Testing standard's `BusinessTest` and WireMock sections, and the Project Structure standard's business-test profile and `businessTest` ordering, are to be edited to point here.
+- This departs from the Testing and Project Structure standards under ADR-0010. Each standard's crypto-swap departures list points here: the Testing standard's for `BusinessTest` and WireMock, the Project Structure standard's for the business-test profile and the `businessTest` ordering.
 - A business test or stub that copies the standard fails `make fast` until it learns its port at run time.
 - Within a service, `businessTest` no longer waits for `integrationTest`, so both Spring contexts and both sets of containers can be up at once.
