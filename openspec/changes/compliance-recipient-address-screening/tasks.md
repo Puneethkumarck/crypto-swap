@@ -1,8 +1,8 @@
 ## 1. Scaffold compliance-service
 
-- [ ] 1.1 Copy exchange-service's build into `compliance-service/`, rename the modules, group and packages to `compliance`, and keep `gradle.properties` as a symlink to the root file
-- [ ] 1.2 Add `includeBuild 'compliance-service'` to `settings.gradle` and `complianceServiceApiBaselineVersion=` to `gradle.properties`
-- [ ] 1.3 Run `make fast` and confirm the new service's architecture tests and `verifySharedArchitectureRules` pass on it
+- [x] 1.1 Copy exchange-service's build into `compliance-service/`, rename the modules, group and packages to `compliance`, and keep `gradle.properties` as a symlink to the root file
+- [x] 1.2 Add `includeBuild 'compliance-service'` to `settings.gradle` and `complianceServiceApiBaselineVersion=` to `gradle.properties`
+- [x] 1.3 Run `make fast` and confirm the new service's architecture tests and `verifySharedArchitectureRules` pass on it
 
 ## 2. Amount types
 
