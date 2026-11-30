@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +37,7 @@ class RouteAdmissionBusinessTest extends BusinessTest {
         """.formatted(UUID.randomUUID())))
       .build();
     var expected = new HttpAnswer(401, new ApiError("CSW-CMP-0002", "UNAUTHORIZED", "The caller is not admitted",
-      null));
+      new ApiError.Detail("https://errors.test/compliance/CSW-CMP-0002", Map.of())));
 
     // when
     HttpAnswer actual;

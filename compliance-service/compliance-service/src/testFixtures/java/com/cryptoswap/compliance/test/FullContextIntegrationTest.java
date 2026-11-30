@@ -15,15 +15,16 @@ import org.springframework.test.context.DynamicPropertySource;
 public abstract class FullContextIntegrationTest {
 
   protected final ObjectMapper objectMapper;
-  protected final DiditStubs diditStubs = new DiditStubs(WireMockHolder.server());
+  protected final DiditStubs diditStubs;
 
   protected FullContextIntegrationTest(ObjectMapper objectMapper) {
     this.objectMapper = objectMapper;
+    this.diditStubs = new DiditStubs(objectMapper, WireMockHolder.server());
   }
 
   @DynamicPropertySource
   static void vendorUrls(DynamicPropertyRegistry registry) {
-    registry.add("application.didit.base-url", () -> WireMockHolder.server().baseUrl());
+    registry.add("application.clients.didit.url", () -> WireMockHolder.server().baseUrl());
   }
 
   @BeforeEach

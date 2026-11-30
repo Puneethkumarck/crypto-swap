@@ -1,6 +1,9 @@
 package com.cryptoswap.compliance.domain.screening;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
+import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
+import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
+import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
@@ -18,15 +21,14 @@ public class RecipientAddressScreeningService {
   private final Clock clock;
 
   public Decision screen(UUID exchangeId, Asset asset, String address) {
-    var recorded = complianceRecordRepository.findLatest(exchangeId, asset, address)
-      .filter(AddressScreening::isSettled);
+    var recorded = complianceRecordRepository.findFirstSettled(exchangeId, asset, address);
     if (recorded.isPresent()) {
       log.info("Recipient Address of Exchange {} already screened: {}", exchangeId, recorded.get().decision());
       return recorded.get().decision();
     }
     var result = screeningProvider.screenAddress(asset, address);
     var decision = compliancePolicy.decide(result);
-    complianceRecordRepository.save(new AddressScreening(exchangeId, asset, address, result, decision,
+    complianceRecordRepository.save(AddressScreening.record(exchangeId, asset, address, result, decision,
       clock.instant()));
     log.info("Recipient Address of Exchange {} screened {}: {}", exchangeId, result, decision);
     return decision;

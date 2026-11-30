@@ -1,11 +1,15 @@
 package com.cryptoswap.compliance.application.config;
 
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.recipientAddressScreeningRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-import com.cryptoswap.compliance.api.model.ApiError;
-import com.cryptoswap.compliance.test.FullContextIntegrationTest;
+import com.cryptoswap.compliance.api.model.Asset;
+import com.cryptoswap.compliance.application.controller.ErrorCodes;
+import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
+import com.cryptoswap.compliance.test.RestControllerAbstractTest;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import tools.jackson.databind.ObjectMapper;
@@ -16,7 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -24,26 +28,20 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 
 // ADR-0017: the internal route answers with no credential, and a path outside the admitted lists
 // is refused before it reaches a controller.
-@AutoConfigureMockMvc
-class RouteAdmissionIntegrationTest extends FullContextIntegrationTest {
+class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
   private static final String INTERNAL_PATH = "/internal/v1/screenings/recipient-address";
-  private static final String ADDRESS = "0x94f1b9b64e2932f6a2db338f616844400cd58e8a";
-  private static final HttpAnswer NOT_ADMITTED = new HttpAnswer(401, new ApiError("CSW-CMP-0002", "UNAUTHORIZED",
-    "The caller is not admitted", null));
 
-  private record HttpAnswer(int status, ApiError body) {
-  }
-
-  private final MockMvc mockMvc;
   private final RequestMappingHandlerMapping handlerMapping;
+  private final ComplianceRecordRepository complianceRecord;
 
   @Autowired
   RouteAdmissionIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc,
-    @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping) {
-    super(objectMapper);
-    this.mockMvc = mockMvc;
+    @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
+    ComplianceRecordRepository complianceRecord) {
+    super(objectMapper, mockMvc);
     this.handlerMapping = handlerMapping;
+    this.complianceRecord = complianceRecord;
   }
 
   @Test
@@ -63,12 +61,12 @@ class RouteAdmissionIntegrationTest extends FullContextIntegrationTest {
   @Test
   void shouldAnswerTheInternalRouteWithoutACredential() throws Exception {
     // given
-    diditStubs.stubWalletScreening(new WalletScreeningRequest(ADDRESS, "ETH"),
+    diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
       WalletScreeningAnswer.screened(false, "LOW"));
 
     // when
-    var result = mockMvc.perform(post(INTERNAL_PATH).contentType(MediaType.APPLICATION_JSON).content(body()))
-      .andReturn();
+    var result = mockMvc.perform(post(INTERNAL_PATH).contentType(MediaType.APPLICATION_JSON)
+      .content(body(UUID.randomUUID()))).andReturn();
 
     // then
     assertThat(result.getResponse().getStatus()).isEqualTo(200);
@@ -85,12 +83,17 @@ class RouteAdmissionIntegrationTest extends FullContextIntegrationTest {
     "/v1/guest/estimates",
     "/webhooks/vendor/events"})
   void shouldRefuseAScreeningOutsideTheAdmittedLists(String path) throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+
     // when
-    var result = mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body())).andReturn();
+    var result = mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body(exchangeId)))
+      .andReturn();
 
     // then
-    assertThat(answerOf(result)).usingRecursiveComparison().isEqualTo(NOT_ADMITTED);
+    assertNotAdmitted(result);
     diditStubs.verifyNoWalletScreeningCalls();
+    assertThat(complianceRecord.findByExchangeId(exchangeId)).isEmpty();
   }
 
   @ParameterizedTest
@@ -101,7 +104,7 @@ class RouteAdmissionIntegrationTest extends FullContextIntegrationTest {
     var result = mockMvc.perform(get(path)).andReturn();
 
     // then
-    assertThat(answerOf(result)).usingRecursiveComparison().isEqualTo(NOT_ADMITTED);
+    assertNotAdmitted(result);
   }
 
   @ParameterizedTest
@@ -114,14 +117,12 @@ class RouteAdmissionIntegrationTest extends FullContextIntegrationTest {
     assertThat(result.getResponse().getStatus()).isEqualTo(200);
   }
 
-  private static String body() {
-    return """
-      {"exchangeId": "%s", "asset": "ETH", "address": "%s"}
-      """.formatted(UUID.randomUUID(), ADDRESS);
+  private String body(UUID exchangeId) {
+    return objectMapper.writeValueAsString(recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .asset(Asset.ETH).build());
   }
 
-  private HttpAnswer answerOf(MvcResult result) throws Exception {
-    return new HttpAnswer(result.getResponse().getStatus(),
-      objectMapper.readValue(result.getResponse().getContentAsString(), ApiError.class));
+  private void assertNotAdmitted(MvcResult result) throws Exception {
+    assertApiError(result, HttpStatus.UNAUTHORIZED, ErrorCodes.NOT_ADMITTED, "The caller is not admitted");
   }
 }

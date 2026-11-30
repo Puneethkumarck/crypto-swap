@@ -25,6 +25,15 @@ spring:
       write-bigdecimal-as-plain: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+  cloud:
+    openfeign:
+      client:
+        config:
+          didit:
+            connect-timeout: 2000
+            read-timeout: 5000
+            default-request-headers:
+              x-api-key: ${DIDIT_API_KEY}
 
 application:
   # What each screening result means for an Exchange; unavailable fails closed.
@@ -32,13 +41,13 @@ application:
     on-clear: PROCEED
     on-flagged: REFUSE
     on-unavailable: REFUSE
-  didit:
-    base-url: ${DIDIT_BASE_URL:https://verification.didit.me}
-    api-key: ${DIDIT_API_KEY}
-    connect-timeout: 2s
-    read-timeout: 5s
-    # Didit severities that count as flagged, beside any sanctions hit.
-    flagged-severities: HIGH,CRITICAL
+  api:
+    error-docs-url: ${API_ERROR_DOCS_URL}
+  clients:
+    didit:
+      url: ${DIDIT_BASE_URL:https://verification.didit.me}
+      # Didit severities that count as flagged, beside any sanctions hit.
+      flagged-severities: HIGH,CRITICAL
 
 logging:
   level:

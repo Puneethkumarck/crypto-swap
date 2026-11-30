@@ -2,9 +2,13 @@ package com.cryptoswap.compliance;
 
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
+import com.cryptoswap.compliance.client.ComplianceServiceClient;
+import com.cryptoswap.compliance.client.DefaultComplianceServiceClient;
 import com.cryptoswap.compliance.test.TestcontainersConfiguration;
 import com.cryptoswap.compliance.test.WireMockHolder;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
+import tools.jackson.databind.json.JsonMapper;
+import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -23,15 +27,19 @@ import org.springframework.test.context.DynamicPropertySource;
 public abstract class BusinessTest {
 
   protected final String serviceUrl;
-  protected final DiditStubs diditStubs = new DiditStubs(WireMockHolder.server());
+  protected final ComplianceServiceClient client;
+  protected final DiditStubs diditStubs = new DiditStubs(JsonMapper.builder().build(), WireMockHolder.server());
 
+  // The service's own client, built as the auto-configuration builds it, on the port of this run.
   protected BusinessTest(int port) {
     this.serviceUrl = "http://localhost:" + port;
+    this.client = new DefaultComplianceServiceClient(DefaultComplianceServiceClient.feignClient(serviceUrl,
+      Duration.ofSeconds(2), Duration.ofSeconds(10)));
   }
 
   @DynamicPropertySource
   static void vendorUrls(DynamicPropertyRegistry registry) {
-    registry.add("application.didit.base-url", () -> WireMockHolder.server().baseUrl());
+    registry.add("application.clients.didit.url", () -> WireMockHolder.server().baseUrl());
   }
 
   @BeforeEach

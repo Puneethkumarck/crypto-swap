@@ -11,12 +11,19 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  cloud:
+    openfeign:
+      client:
+        config:
+          didit:
+            read-timeout: 1000
+            default-request-headers:
+              x-api-key: test-api-key
 
 application:
-  didit:
-    # The base URL is the shared WireMock server's, set at run time (ADR-0016).
-    api-key: test-api-key
-    read-timeout: 1s
+  api:
+    error-docs-url: https://errors.test/compliance
+  # application.clients.didit.url is the shared WireMock server's, set at run time (ADR-0016).
 
 logging:
   level:

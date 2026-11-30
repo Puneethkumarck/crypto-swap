@@ -1,6 +1,6 @@
 package com.cryptoswap.compliance.application.config;
 
-import com.cryptoswap.compliance.domain.screening.CompliancePolicy;
+import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

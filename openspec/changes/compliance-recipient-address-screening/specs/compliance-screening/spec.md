@@ -60,10 +60,10 @@ compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017
 
 #### Scenario: Invalid request
 - **WHEN** a caller sends no Exchange ID, an unknown Asset or a blank address
-- **THEN** the answer is 400 with error code `CSW-CMP-0001`, and no screening is made or recorded
+- **THEN** the answer is 400 with error code `CSW-CMP-0001` and a link to that code's documentation, and no screening is made or recorded
 
 ### Requirement: A repeated screening returns the recorded decision
-A screening for an Exchange ID, Asset and address already screened with a clear or flagged result SHALL return the recorded decision without calling the vendor again. A screening whose last result was unavailable SHALL be made again.
+A screening for an Exchange ID, Asset and address already screened with a clear or flagged result SHALL return the decision recorded with the first such result, without calling the vendor again, whatever unavailable results were recorded before or after it. A screening with no clear or flagged result on record SHALL be made again. Addresses SHALL be compared exactly, letter case included.
 
 #### Scenario: Creation retried
 - **WHEN** the same Exchange ID, Asset and address are screened twice and the first result was flagged
@@ -72,6 +72,14 @@ A screening for an Exchange ID, Asset and address already screened with a clear 
 #### Scenario: Retry after the vendor was unavailable
 - **WHEN** the vendor was unavailable for the first screening and reports the address clean on the second
 - **THEN** the second answer is proceed, and the compliance record holds both results
+
+#### Scenario: A late unavailable result does not hide a settled one
+- **WHEN** a clear result is on record and an overlapping call for the same Exchange ID, Asset and address records an unavailable result after it
+- **THEN** the next screening answers with the decision recorded with the clear result, and the vendor is not called
+
+#### Scenario: Addresses differing only in letter case
+- **WHEN** an address is on record with a clear result and the same Exchange ID and Asset are screened with that address in upper case
+- **THEN** the second address is screened on its own
 
 ### Requirement: Only named routes are admitted
 compliance-service SHALL admit, with no credential, its internal routes under `/internal/v1/**` (ADR-0017), the public routes of ADR-0012 that it serves (none) and its health and info endpoints, and SHALL refuse every other path with 401 and error code `CSW-CMP-0002`. The lists SHALL be pinned by a test. `compliance-service-client` SHALL send no `Authorization` header and read only its base URL from configuration.
@@ -139,6 +147,10 @@ The Didit adapter SHALL send the address and the Asset's network to Didit's wall
 #### Scenario: Not screened
 - **WHEN** Didit answers with status PENDING or ERROR, or with an HTTP error
 - **THEN** the adapter returns unavailable
+
+#### Scenario: Screened answer without a usable verdict
+- **WHEN** Didit answers SCREENED without `sanctions_hit`, without a severity, or with a severity it does not list (such as `SEVERE` or `low`)
+- **THEN** the adapter returns unavailable, so the default policy refuses
 
 #### Scenario: Request sent
 - **WHEN** a USDT Recipient Address is screened

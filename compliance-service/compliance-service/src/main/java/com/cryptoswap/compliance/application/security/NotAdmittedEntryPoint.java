@@ -1,7 +1,9 @@
 package com.cryptoswap.compliance.application.security;
 
-import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.application.controller.ApiErrors;
+import com.cryptoswap.compliance.application.controller.ErrorCodes;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,20 +16,21 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 
 // Answers a path outside the admitted routes. It writes the body itself: an /error dispatch would
 // be refused as well.
+@Slf4j
 @RequiredArgsConstructor
 public class NotAdmittedEntryPoint implements AuthenticationEntryPoint {
 
-  public static final String NOT_ADMITTED = "CSW-CMP-0002";
-
   private final ObjectMapper objectMapper;
+  private final ApiErrors apiErrors;
 
   @Override
   public void commence(HttpServletRequest request, HttpServletResponse response,
     @Nullable AuthenticationException exception) throws IOException {
+    log.info("Refused {} {}: outside the admitted routes", request.getMethod(), request.getRequestURI());
     var status = HttpStatus.UNAUTHORIZED;
     response.setStatus(status.value());
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     objectMapper.writeValue(response.getOutputStream(),
-      new ApiError(NOT_ADMITTED, status.name(), "The caller is not admitted", null));
+      apiErrors.of(ErrorCodes.NOT_ADMITTED, status, "The caller is not admitted"));
   }
 }

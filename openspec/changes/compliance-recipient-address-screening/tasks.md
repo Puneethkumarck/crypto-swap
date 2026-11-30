@@ -43,3 +43,15 @@
 - [x] 8.2 Move the route to `/internal/v1/screenings/recipient-address` in the controller, `ComplianceServiceClient` and their tests, and drop the client's extra headers, with a client test that no `Authorization` header is sent
 - [x] 8.3 Write the route-list test and the refused-path integration and business tests, then add Spring Security with `SecurityConfiguration` and `NotAdmittedEntryPoint`, and remove `CallerAdmission`, `CallerAdmissionFilter` and `TestCallerAdmission`
 - [x] 8.4 Run `make check`
+
+## 9. Review round 1
+
+- [x] 9.1 Write the JPA adapter tests (a late unavailable entry after a clear one; addresses differing only in case), then look up the first clear or flagged entry and store the address with a binary collation
+- [x] 9.2 Write the adapter tests for a SCREENED answer without `sanctions_hit` or with a missing or unlisted severity, then map it to unavailable
+- [x] 9.3 Assert that an invalid request, an unknown Asset and a refused path record nothing and call no vendor
+- [x] 9.4 Move to the standard's packages and names (`domain.screening.model.core`, `infrastructure.db.screening` with `mapper`, `infrastructure.client.didit`, `InternalScreeningController`)
+- [x] 9.5 Rename the migration to `V1__11_create_address_screening.sql`, with `CHAR(36)` UUID columns mapped by `@JdbcTypeCode(VARCHAR)` and ids made in the domain by `uuid-creator`
+- [x] 9.6 Add `ErrorCodes` (one code per kind of failure), `ApiErrors` with `documentLink` from `application.api.error-docs-url`, the reason phrase on 500, and 4xx logged at INFO
+- [x] 9.7 Replace the hand-rolled clients with OpenFeign: `DiditFeignClient` behind the adapter, and the standard's client module with its auto-configuration; `ComplianceServiceException.error()` returns an `Optional`
+- [x] 9.8 Add the fixtures, the invalid-request provider, `StubDefinition` with one stub definition per Didit endpoint, and `RestControllerAbstractTest`
+- [x] 9.9 Run `make check`

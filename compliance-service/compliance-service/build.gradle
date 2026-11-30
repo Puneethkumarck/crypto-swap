@@ -68,6 +68,10 @@ dependencies {
   implementation "org.flywaydb:flyway-mysql"
   runtimeOnly "com.mysql:mysql-connector-j"
 
+  // HTTP clients, ids
+  implementation "org.springframework.cloud:spring-cloud-starter-openfeign"
+  implementation "com.github.f4b6a3:uuid-creator:$uuidCreatorVersion"
+
   // Test fixtures: own api, Testcontainers, WireMock
   testFixturesApi testFixtures(project(":compliance-service-api"))
   testFixturesApi "org.springframework.boot:spring-boot-starter-test"
@@ -79,6 +83,7 @@ dependencies {
   testFixturesApi "org.testcontainers:testcontainers-kafka"
   testFixturesApi "org.wiremock:wiremock-standalone:$wiremockVersion"
   testFixturesApi "org.awaitility:awaitility"
+  testFixturesImplementation "com.github.f4b6a3:uuid-creator:$uuidCreatorVersion"
 
   integrationTestImplementation "com.tngtech.archunit:archunit-junit5:$archunitVersion"
   // The crypto-swap rules; the root composite build supplies them from platform/architecture-rules.

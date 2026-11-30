@@ -1,29 +1,35 @@
 package com.cryptoswap.compliance.domain.screening;
 
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.compliance.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.SOME_SCREENED_AT;
+import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.addressScreeningBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
+import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
+import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
+import com.cryptoswap.compliance.domain.screening.model.core.Decision;
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import java.time.Clock;
-import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class RecipientAddressScreeningServiceTest {
 
-  private static final UUID EXCHANGE_ID = UUID.fromString("5b0c6a3e-8d0f-4f5e-9a51-2a8f6c3d7e10");
-  private static final String ADDRESS = "0x94f1b9b64e2932f6a2db338f616844400cd58e8a";
-  private static final Instant NOW = Instant.parse("2026-11-30T10:15:30Z");
+  private static final Clock CLOCK = Clock.fixed(SOME_SCREENED_AT, ZoneOffset.UTC);
 
   @Mock
   private ScreeningProvider screeningProvider;
@@ -36,76 +42,76 @@ class RecipientAddressScreeningServiceTest {
   @BeforeEach
   void setUp() {
     service = new RecipientAddressScreeningService(screeningProvider, complianceRecordRepository,
-      CompliancePolicy.DEFAULT, Clock.fixed(NOW, ZoneOffset.UTC));
+      CompliancePolicy.DEFAULT, CLOCK);
   }
 
   @ParameterizedTest
   @CsvSource({"CLEAR, PROCEED", "FLAGGED, REFUSE", "UNAVAILABLE, REFUSE"})
-  void shouldDecideAndRecordAFirstScreening(ScreeningResult result, Decision decision) {
+  void shouldDecideAndRecordAScreeningWithNoSettledResultOnRecord(ScreeningResult result, Decision decision) {
     // given
-    given(complianceRecordRepository.findLatest(EXCHANGE_ID, Asset.USDT, ADDRESS)).willReturn(Optional.empty());
-    given(screeningProvider.screenAddress(Asset.USDT, ADDRESS)).willReturn(result);
-    var expectedRecord = new AddressScreening(EXCHANGE_ID, Asset.USDT, ADDRESS, result, decision, NOW);
+    given(complianceRecordRepository.findFirstSettled(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS))
+      .willReturn(Optional.empty());
+    given(screeningProvider.screenAddress(Asset.USDT, SOME_ETH_ADDRESS)).willReturn(result);
+    var expectedRecord = addressScreeningBuilder().result(result).decision(decision).build();
 
     // when
-    var actual = service.screen(EXCHANGE_ID, Asset.USDT, ADDRESS);
+    var actual = service.screen(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(decision);
-    then(complianceRecordRepository).should().save(expectedRecord);
+    then(complianceRecordRepository).should().save(argThatIsEqualIgnoringTimestampsAnd(expectedRecord, "id"));
+  }
+
+  @Test
+  void shouldRecordTheScreeningAtTheTimeOfTheClock() {
+    // given
+    given(complianceRecordRepository.findFirstSettled(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS))
+      .willReturn(Optional.empty());
+    given(screeningProvider.screenAddress(Asset.USDT, SOME_ETH_ADDRESS)).willReturn(ScreeningResult.CLEAR);
+    var saved = ArgumentCaptor.forClass(AddressScreening.class);
+
+    // when
+    service.screen(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS);
+
+    // then
+    then(complianceRecordRepository).should().save(saved.capture());
+    assertThat(saved.getValue().screenedAt()).isEqualTo(SOME_SCREENED_AT);
   }
 
   @ParameterizedTest
   @CsvSource({"CLEAR, PROCEED", "FLAGGED, HOLD"})
   void shouldReturnTheRecordedDecisionWithoutScreeningAgain(ScreeningResult result, Decision recorded) {
     // given
-    var earlier = new AddressScreening(EXCHANGE_ID, Asset.BTC, ADDRESS, result, recorded,
-      NOW.minusSeconds(60));
-    given(complianceRecordRepository.findLatest(EXCHANGE_ID, Asset.BTC, ADDRESS)).willReturn(Optional.of(earlier));
+    var earlier = addressScreeningBuilder().asset(Asset.BTC).result(result).decision(recorded)
+      .screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build();
+    given(complianceRecordRepository.findFirstSettled(SOME_EXCHANGE_ID, Asset.BTC, SOME_ETH_ADDRESS))
+      .willReturn(Optional.of(earlier));
 
     // when
-    var actual = service.screen(EXCHANGE_ID, Asset.BTC, ADDRESS);
+    var actual = service.screen(SOME_EXCHANGE_ID, Asset.BTC, SOME_ETH_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(recorded);
     then(screeningProvider).shouldHaveNoInteractions();
-    then(complianceRecordRepository).should().findLatest(EXCHANGE_ID, Asset.BTC, ADDRESS);
+    then(complianceRecordRepository).should().findFirstSettled(SOME_EXCHANGE_ID, Asset.BTC, SOME_ETH_ADDRESS);
     then(complianceRecordRepository).shouldHaveNoMoreInteractions();
-  }
-
-  @Test
-  void shouldScreenAgainWhenTheVendorWasUnavailable() {
-    // given
-    var earlier = new AddressScreening(EXCHANGE_ID, Asset.ETH, ADDRESS, ScreeningResult.UNAVAILABLE,
-      Decision.REFUSE, NOW.minusSeconds(60));
-    given(complianceRecordRepository.findLatest(EXCHANGE_ID, Asset.ETH, ADDRESS)).willReturn(Optional.of(earlier));
-    given(screeningProvider.screenAddress(Asset.ETH, ADDRESS)).willReturn(ScreeningResult.CLEAR);
-    var expectedRecord = new AddressScreening(EXCHANGE_ID, Asset.ETH, ADDRESS, ScreeningResult.CLEAR,
-      Decision.PROCEED, NOW);
-
-    // when
-    var actual = service.screen(EXCHANGE_ID, Asset.ETH, ADDRESS);
-
-    // then
-    assertThat(actual).isEqualTo(Decision.PROCEED);
-    then(complianceRecordRepository).should().save(expectedRecord);
   }
 
   @Test
   void shouldDecideWithTheConfiguredPolicy() {
     // given
     var holdingService = new RecipientAddressScreeningService(screeningProvider, complianceRecordRepository,
-      new CompliancePolicy(Decision.PROCEED, Decision.HOLD, Decision.REFUSE), Clock.fixed(NOW, ZoneOffset.UTC));
-    given(complianceRecordRepository.findLatest(EXCHANGE_ID, Asset.USDC, ADDRESS)).willReturn(Optional.empty());
-    given(screeningProvider.screenAddress(Asset.USDC, ADDRESS)).willReturn(ScreeningResult.FLAGGED);
-    var expectedRecord = new AddressScreening(EXCHANGE_ID, Asset.USDC, ADDRESS, ScreeningResult.FLAGGED,
-      Decision.HOLD, NOW);
+      new CompliancePolicy(Decision.PROCEED, Decision.HOLD, Decision.REFUSE), CLOCK);
+    given(complianceRecordRepository.findFirstSettled(SOME_EXCHANGE_ID, Asset.USDC, SOME_ETH_ADDRESS))
+      .willReturn(Optional.empty());
+    given(screeningProvider.screenAddress(Asset.USDC, SOME_ETH_ADDRESS)).willReturn(ScreeningResult.FLAGGED);
+    var expectedRecord = addressScreeningBuilder().asset(Asset.USDC).decision(Decision.HOLD).build();
 
     // when
-    var actual = holdingService.screen(EXCHANGE_ID, Asset.USDC, ADDRESS);
+    var actual = holdingService.screen(SOME_EXCHANGE_ID, Asset.USDC, SOME_ETH_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(Decision.HOLD);
-    then(complianceRecordRepository).should().save(expectedRecord);
+    then(complianceRecordRepository).should().save(argThatIsEqualIgnoringTimestampsAnd(expectedRecord, "id"));
   }
 }

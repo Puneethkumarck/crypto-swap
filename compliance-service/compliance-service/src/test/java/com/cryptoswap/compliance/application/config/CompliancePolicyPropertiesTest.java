@@ -2,8 +2,8 @@ package com.cryptoswap.compliance.application.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.cryptoswap.compliance.domain.screening.CompliancePolicy;
-import com.cryptoswap.compliance.domain.screening.Decision;
+import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
+import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;

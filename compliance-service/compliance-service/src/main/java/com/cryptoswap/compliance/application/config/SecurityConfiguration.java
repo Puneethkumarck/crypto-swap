@@ -1,5 +1,6 @@
 package com.cryptoswap.compliance.application.config;
 
+import com.cryptoswap.compliance.application.controller.ApiErrors;
 import com.cryptoswap.compliance.application.security.NotAdmittedEntryPoint;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -23,8 +24,9 @@ public class SecurityConfiguration {
   static final List<String> HEALTH_ROUTES = List.of("/actuator/health", "/actuator/info");
 
   @Bean
-  SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
-    var notAdmitted = new NotAdmittedEntryPoint(objectMapper);
+  SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper, ApiErrors apiErrors)
+    throws Exception {
+    var notAdmitted = new NotAdmittedEntryPoint(objectMapper, apiErrors);
     var admitted = Stream.of(PUBLIC_ROUTES, INTERNAL_ROUTES, HEALTH_ROUTES).flatMap(List::stream)
       .toArray(String[]::new);
     return http

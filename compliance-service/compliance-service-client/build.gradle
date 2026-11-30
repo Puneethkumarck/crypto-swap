@@ -6,6 +6,10 @@ apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
 
 dependencies {
   api project(":compliance-service-api")
+
+  api "org.springframework.cloud:spring-cloud-starter-openfeign"
+  // The JDK HTTP client: the default HttpURLConnection client drops the body of a 401 answer.
+  implementation "io.github.openfeign:feign-java11"
   implementation "tools.jackson.core:jackson-databind"
 
   testFixturesApi testFixtures(project(":compliance-service-api"))
