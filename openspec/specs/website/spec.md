@@ -1,10 +1,10 @@
-# Spec Delta
+# website Specification
 
 ## Purpose
 
 The Guest-facing crypto-swap website: a responsive, English-only Next.js site that calls only exchange-service's public API and keeps the action secret in browser code.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Placeholder home page
 The website SHALL serve a home page at `/` in English that names crypto-swap. It SHALL carry no Guest features until a later ticket adds them.
