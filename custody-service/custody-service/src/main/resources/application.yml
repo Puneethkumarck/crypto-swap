@@ -17,6 +17,11 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate:
+        # Instants are stored as UTC whatever the JVM's time zone.
+        jdbc:
+          time_zone: UTC
   jackson:
     generator:
       write-bigdecimal-as-plain: true
