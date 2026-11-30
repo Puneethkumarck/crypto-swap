@@ -2,13 +2,23 @@
 
 const SECRET_NAME = /action[_-]?secret/i;
 
+// A module is client code when its directive prologue holds 'use client'.
 function isClientModule(program) {
-  const first = program.body[0];
-  return first?.type === "ExpressionStatement" && first.directive === "use client";
+  for (const statement of program.body) {
+    if (statement.type !== "ExpressionStatement" || typeof statement.directive !== "string") {
+      return false;
+    }
+    if (statement.directive === "use client") {
+      return true;
+    }
+  }
+  return false;
 }
 
 // ADR-0012: the action secret exists only in browser code, never in code the server renders.
-// A module is client code when its first statement is the 'use client' directive.
+// The rule enforces the module boundary. Next also renders client modules on the server, so
+// that a client module makes and reads the secret only in event handlers and effects stays a
+// review matter.
 const actionSecretInClientOnly = {
   meta: {
     type: "problem",
@@ -32,11 +42,6 @@ const actionSecretInClientOnly = {
         context.report({ node, messageId: "notClient", data: { name } });
       }
     };
-    const checkSource = (source) => {
-      if (source?.type === "Literal" && typeof source.value === "string" && SECRET_NAME.test(source.value)) {
-        report(source, source.value);
-      }
-    };
     return {
       Identifier(node) {
         if (SECRET_NAME.test(node.name)) {
@@ -48,17 +53,16 @@ const actionSecretInClientOnly = {
           report(node, node.name);
         }
       },
-      ImportDeclaration(node) {
-        checkSource(node.source);
+      // A name looked up by string: process.env["ACTION_SECRET"], cookies().get("action-secret").
+      Literal(node) {
+        if (typeof node.value === "string" && SECRET_NAME.test(node.value)) {
+          report(node, node.value);
+        }
       },
-      ExportNamedDeclaration(node) {
-        checkSource(node.source);
-      },
-      ExportAllDeclaration(node) {
-        checkSource(node.source);
-      },
-      ImportExpression(node) {
-        checkSource(node.source);
+      TemplateElement(node) {
+        if (SECRET_NAME.test(node.value.cooked ?? node.value.raw)) {
+          report(node, node.value.raw);
+        }
       },
     };
   },

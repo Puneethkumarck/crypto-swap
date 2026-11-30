@@ -13,8 +13,11 @@ node {
 }
 
 def sources = fileTree(projectDir) {
-  exclude 'node_modules/**', '.next/**', 'build/**', '.gradle/**', 'next-env.d.ts', '*.tsbuildinfo'
+  // gradle.properties is the shared root file: Node's version reaches the tasks through nodeSetup.
+  exclude 'node_modules/**', '.next/**', 'build/**', '.gradle/**', 'next-env.d.ts', '*.tsbuildinfo', 'gradle.properties'
 }
+// Gradle leaves .gitignore out of file trees by default, but Prettier reads it.
+def ignoreFiles = files('.gitignore', '.prettierignore')
 def noTelemetry = ['NEXT_TELEMETRY_DISABLED': '1']
 
 // Runs an npm script whose only output is that it passed: a stamp file records the success.
@@ -26,6 +29,7 @@ def npmCheck = { String name, String script, String what ->
     npmCommand = ['run', script]
     environment = noTelemetry
     inputs.files(sources).withPropertyName('sources').withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(ignoreFiles).withPropertyName('ignoreFiles').withPathSensitivity(PathSensitivity.RELATIVE)
     def stamp = layout.buildDirectory.file("stamps/${name}")
     outputs.file(stamp).withPropertyName('stamp')
     outputs.cacheIf { true }

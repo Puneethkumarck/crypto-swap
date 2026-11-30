@@ -36,7 +36,9 @@ Each npm task declares its inputs (sources, configs, lockfile) and a stamp file 
 - every identifier whose name matches `action[_-]?secret`, in any case (`actionSecret`, `ACTION_SECRET`);
 - every static import, re-export or dynamic `import()` whose source matches the same pattern (`@/action-secret`).
 
-It applies to every website file except `eslint-rules/**`, whose code and tests must name the secret to describe it.
+String literals and template text count too, because the likeliest leak is a name looked up by string (`process.env["ACTION_SECRET"]`, a cookie or a header). It applies to every website file except `eslint-rules/**` and `eslint.config.mjs`, whose code, tests and configuration must name the secret to describe it.
+
+Next also renders client modules on the server, so `'use client'` alone does not keep the secret out of server-rendered code. Code that creates or reads the secret at module level or during render would run there. No lint rule can tell, so making and reading the secret only in event handlers and effects is left to code review, and `harness.md` says so. `typecheck` uses `tsconfig.typecheck.json`, which leaves out Next's generated `.next/types`. Gradle does not track those files, so a stale `.next` could otherwise flip the result. `next build` checks the route types in `make check`.
 
 The test is a source-level boundary, not a data-flow analysis. "Client code" means a module that opens with `'use client'`; any other module may run on the server. The module that later owns the secret (#13) will also import `client-only`, so Next refuses to build if a server module imports it. That is a second fence.
 - *Considered: Next's `server-only`/`client-only` packages alone.* They only catch imports, not a variable named after the secret in a server component.

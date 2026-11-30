@@ -22,7 +22,10 @@ const ruleTester = new RuleTester({
 
 ruleTester.run("action-secret-in-client-only", rule, {
   valid: [
-    { code: `"use client";\nconst actionSecret = crypto.randomUUID();` },
+    {
+      code: `"use client";\nexport function onCreate() { const actionSecret = crypto.randomUUID(); return actionSecret; }`,
+    },
+    { code: `"use strict";\n"use client";\nconst actionSecret = "x";` },
     { code: `'use client';\nimport { createActionSecret } from "@/action-secret";` },
     { code: `const exchangeId = "abc";` },
     { code: `const secretary = 1;` },
@@ -51,6 +54,22 @@ ruleTester.run("action-secret-in-client-only", rule, {
     {
       code: `const x = 1;\n"use client";\nconst actionSecret = "x";`,
       errors: [{ messageId: "notClient", data: { name: "actionSecret" } }],
+    },
+    {
+      code: `const secret = process.env["ACTION_SECRET"];`,
+      errors: [{ messageId: "notClient", data: { name: "ACTION_SECRET" } }],
+    },
+    {
+      code: `const secret = cookies().get("action-secret");`,
+      errors: [{ messageId: "notClient", data: { name: "action-secret" } }],
+    },
+    {
+      code: "const name = `action-secret`;",
+      errors: [{ messageId: "notClient", data: { name: "action-secret" } }],
+    },
+    {
+      code: `export { create } from "@/action-secret";`,
+      errors: [{ messageId: "notClient", data: { name: "@/action-secret" } }],
     },
     {
       code: `const s = await import("../lib/action-secret");`,
