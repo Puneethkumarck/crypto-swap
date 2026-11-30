@@ -5,3 +5,4 @@ build/
 
 # Archived OpenSpec changes stay local; openspec/specs holds what they decided.
 openspec/changes/archive/
+.idea/
