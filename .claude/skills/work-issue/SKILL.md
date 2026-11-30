@@ -3,7 +3,7 @@ name: work-issue
 description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, review by fresh agents, fixes, pull request, merge after a passing `make check`, and a watch on the CI run on main. Use when the user says "work the next issue", "work loop", or runs `/loop /work-issue`.
 ---
 
-One run takes **one issue** from pick to merge, then ends. `/loop /work-issue` repeats it until no issue is eligible.
+One run takes **one issue** from pick to merge, then ends. The session itself does the proposal, implementation and fixes, and runs on Opus 5.5 (`claude-opus-5-5`); when it runs on another model, report that and end the run. Reviews run on Fable 5.2 (step 4). `/loop /work-issue` repeats it until no issue is eligible.
 
 All state is in GitHub and the change folder: the assignee, the pushed branch, the pull request, the ticks in `tasks.md`. Every commit is pushed (`git push -u origin <branch>`), so the work is visible to whoever picks it up. A run that finds work in progress **resumes** at the first step whose completion criterion is not yet met.
 
@@ -21,7 +21,7 @@ Done when the issue is assigned to this account and its branch is checked out wi
 
 ### 2. Propose
 
-Read the issue with its comments (`docs/agents/issue-tracker.md`), its parent spec, `CONTEXT.md`, and every ADR and engineering standard that covers the area (`docs/agents/harness.md` lists the standards). Then run the `openspec-propose` skill for the issue.
+Read the issue with its comments (`docs/agents/issue-tracker.md`), its parent spec, `CONTEXT.md`, `docs/agents/learnings.md`, and every ADR and engineering standard that covers the area (`docs/agents/harness.md` lists the standards). Then run the `openspec-propose` skill for the issue.
 
 The proposal follows the ADRs. When the issue needs a decision no ADR settles, or its text contradicts an ADR, **hand off** (below) with the question; architecture is the user's to decide.
 
@@ -35,7 +35,7 @@ Done when every task in `tasks.md` is ticked, `make check` exits 0, and the work
 
 ### 4. Review with fresh agents
 
-Spawn two agents in one message. Each brief holds only what is listed here, so the review is of the code and not of your account of it:
+Spawn two agents in one message, each on Fable 5.2 (`model: "fable"` on the Agent call). Each brief holds only what is listed here, so the review is of the code and not of your account of it:
 
 - **Spec review**: the diff command `git diff origin/main...HEAD`, the issue number, and the change folder `openspec/changes/<change-name>`. Report requirements that are missing or partial, behaviour nobody asked for, and requirements implemented wrongly, each with the spec line and `file:line`.
 - **Code review**: the same diff command, `docs/agents/harness.md`, `docs/adr/`, `CONTEXT.md` and the standards listed in `harness.md`. Report correctness bugs, each with the input that triggers it, and breaches of a standard or ADR, each citing the rule and `file:line`. Leave out what `make check` already enforces.
@@ -44,19 +44,25 @@ Fix every finding, or record under `## Review findings not fixed` (for the pull 
 
 Done when a round reports no accepted finding left unfixed and `make check` exits 0 on the committed tree.
 
-### 5. Archive
+### 5. Record learnings
+
+Look back over the run: what cost a failed check, a review round or a wrong turn, and what you would want to know at the start of the next issue. Add each lasting learning to `docs/agents/learnings.md` as that file describes, sharpening or deleting existing entries rather than duplicating them. Most runs add nothing; do not record what the code, an ADR or `harness.md` already says.
+
+Done when `docs/agents/learnings.md` holds this run's learnings, if any, and is committed.
+
+### 6. Archive
 
 Run the `openspec-archive-change` skill so `openspec/specs/` carries the change's requirements for the next proposal, and commit. The archive folder is gitignored and stays local, so the commit holds the updated `openspec/specs/` and the removal of `openspec/changes/<change-name>`.
 
 Done when the change folder is under `openspec/changes/archive/` and `openspec validate --all` passes.
 
-### 6. Open the pull request
+### 7. Open the pull request
 
 `gh pr create` against `main`. The body starts with `Closes #<n>`, since the issues it blocks are released only when it closes. It then lists each acceptance criterion with the test that proves it, and any `## Review findings not fixed`.
 
 Done when the pull request is open, its body starts with `Closes #<n>`, and its head is the branch's last commit.
 
-### 7. Merge, then watch `main`
+### 8. Merge, then watch `main`
 
 CI runs only on pushes to `main`, so no check is reported on the pull request. The gate before the merge is `make check` on this machine; the run on `main` confirms it afterwards.
 
@@ -65,10 +71,10 @@ CI runs only on pushes to `main`, so no check is reported on the pull request. T
 3. A pull request stays open for a human when `git diff --name-only origin/main...HEAD` lists a path under `ledger-service/` or `custody-service/`, or when the change sends funds out (a payout, refund, sweep or withdrawal; judge this from the change's specs). Comment that `make check` passes locally, and **hand off** without merging.
 4. Otherwise `gh pr merge <pr> --merge --match-head-commit <sha> --delete-branch`.
 5. `git switch main`, `git pull --ff-only`, and wait for the `check` run of the merge commit with `gh run watch <run-id> --exit-status` as a background command (`gh run list --branch main --workflow check --limit 1` gives the id).
-6. On a failed run, `main` is broken: read `gh run view <run-id> --log-failed`, reopen the issue, and fix it on a new `fix/<n>-<what>` branch through steps 3, 4, 6 and 7. Two failed runs on `main` at most, then **hand off**, saying in the comment that `main` is red.
+6. On a failed run, `main` is broken: read `gh run view <run-id> --log-failed`, reopen the issue, and fix it on a new `fix/<n>-<what>` branch through steps 3, 4, 5, 7 and 8. Two failed runs on `main` at most, then **hand off**, saying in the comment that `main` is red.
 
 Done when the pull request is merged, the `check` run of its merge commit on `main` passed, the issue is closed, and `main` is checked out and up to date with `origin/main`.
 
 ## Hand off
 
-When a step says to hand off: comment on the issue with what blocks it and what a human must decide or do, `gh issue edit <n> --add-label ready-for-human --remove-label ready-for-agent --remove-assignee @me`, commit and push any work in progress to the branch, leave the branch and any pull request open, and `git switch main`. The run ends there; the next run picks another issue.
+When a step says to hand off: add anything the run learned to `docs/agents/learnings.md` (step 5), comment on the issue with what blocks it and what a human must decide or do, `gh issue edit <n> --add-label ready-for-human --remove-label ready-for-agent --remove-assignee @me`, commit and push any work in progress to the branch, leave the branch and any pull request open, and `git switch main`. The run ends there; the next run picks another issue.
