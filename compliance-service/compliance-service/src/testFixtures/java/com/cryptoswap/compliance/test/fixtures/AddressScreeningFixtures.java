@@ -1,5 +1,6 @@
 package com.cryptoswap.compliance.test.fixtures;
 
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
 import static lombok.AccessLevel.PRIVATE;
@@ -29,5 +30,10 @@ public final class AddressScreeningFixtures {
       .result(ScreeningResult.FLAGGED)
       .decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT);
+  }
+
+  // The same screening of a Bitcoin payout address.
+  public static AddressScreening.AddressScreeningBuilder btcAddressScreeningBuilder() {
+    return addressScreeningBuilder().asset(Asset.BTC).address(SOME_BTC_ADDRESS);
   }
 }

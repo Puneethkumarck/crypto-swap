@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 
 // Maps Didit's vocabulary onto clear, flagged or unavailable; what a result means is the Compliance policy's.
 // An answer that breaks Didit's contract is unavailable, so the policy fails closed on it.
-// The call is not retried here: Didit records every screening it is sent. A creation retried by
-// exchange-service screens again after an unavailable result.
+// The call is not retried here: it is a POST, and Didit's API takes no idempotency key. A creation
+// retried by exchange-service screens again after an unavailable result.
 @Slf4j
 @Component
 class DiditScreeningAdapter implements ScreeningProvider {

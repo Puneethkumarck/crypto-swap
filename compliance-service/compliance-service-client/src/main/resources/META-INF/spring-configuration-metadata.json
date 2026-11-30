@@ -4,18 +4,6 @@
       "name": "application.clients.compliance.url",
       "type": "java.lang.String",
       "description": "Base URL of compliance-service on the private network. Its internal routes take no credential (ADR-0017)."
-    },
-    {
-      "name": "application.clients.compliance.connect-timeout",
-      "type": "java.time.Duration",
-      "description": "Connect timeout of a call to compliance-service.",
-      "defaultValue": "2s"
-    },
-    {
-      "name": "application.clients.compliance.read-timeout",
-      "type": "java.time.Duration",
-      "description": "Read timeout of a call to compliance-service.",
-      "defaultValue": "5s"
     }
   ]
 }

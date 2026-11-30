@@ -2,12 +2,11 @@ package com.cryptoswap.compliance.infrastructure.db.screening;
 
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
 import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.SOME_SCREENED_AT;
-import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.addressScreeningBuilder;
+import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.btcAddressScreeningBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
-import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
@@ -34,7 +33,7 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
   @Test
   void shouldReturnTheSavedScreening() {
     // given
-    var screening = btcScreening(UUID.randomUUID()).build();
+    var screening = btcAddressScreeningBuilder().exchangeId(UUID.randomUUID()).build();
 
     // when
     var saved = repository.save(screening);
@@ -47,18 +46,24 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
   void shouldFindTheFirstSettledScreeningAndSkipUnavailableOnes() {
     // given
     var exchangeId = UUID.randomUUID();
-    var unavailableFirst = btcScreening(exchangeId).result(ScreeningResult.UNAVAILABLE).decision(Decision.REFUSE)
+    var unavailableFirst = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
+      .decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT).build();
-    var clear = btcScreening(exchangeId).result(ScreeningResult.CLEAR).decision(Decision.PROCEED)
+    var clear = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
+      .decision(Decision.PROCEED)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(30)).build();
     // A concurrent call whose vendor timed out lands after the clear result.
-    var unavailableLate = btcScreening(exchangeId).result(ScreeningResult.UNAVAILABLE).decision(Decision.REFUSE)
+    var unavailableLate = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
+      .decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(35)).build();
-    var flaggedLater = btcScreening(exchangeId).result(ScreeningResult.FLAGGED).decision(Decision.REFUSE)
+    var flaggedLater = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.FLAGGED)
+      .decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(40)).build();
     List.of(unavailableFirst, clear, unavailableLate, flaggedLater).forEach(repository::save);
-    repository.save(btcScreening(exchangeId).asset(Asset.ETH).screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build());
-    repository.save(btcScreening(UUID.randomUUID()).screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build());
+    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).asset(Asset.ETH)
+      .screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build());
+    repository.save(
+      btcAddressScreeningBuilder().exchangeId(UUID.randomUUID()).screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build());
 
     // when
     var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS);
@@ -71,7 +76,7 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
   void shouldFindNothingSettledWhileEveryScreeningWasUnavailable() {
     // given
     var exchangeId = UUID.randomUUID();
-    repository.save(btcScreening(exchangeId).result(ScreeningResult.UNAVAILABLE).build());
+    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE).build());
 
     // when
     var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS);
@@ -84,7 +89,8 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
   void shouldTellAddressesApartByLetterCase() {
     // given
     var exchangeId = UUID.randomUUID();
-    repository.save(btcScreening(exchangeId).result(ScreeningResult.CLEAR).decision(Decision.PROCEED).build());
+    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
+      .decision(Decision.PROCEED).build());
 
     // when
     var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS.toUpperCase(Locale.ROOT));
@@ -97,12 +103,14 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
   void shouldListEveryScreeningOfAnExchangeOldestFirst() {
     // given
     var exchangeId = UUID.randomUUID();
-    var later = btcScreening(exchangeId).result(ScreeningResult.CLEAR).decision(Decision.PROCEED)
+    var later = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
+      .decision(Decision.PROCEED)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(30)).build();
-    var earlier = btcScreening(exchangeId).result(ScreeningResult.UNAVAILABLE).screenedAt(SOME_SCREENED_AT).build();
+    var earlier = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
+      .screenedAt(SOME_SCREENED_AT).build();
     repository.save(later);
     repository.save(earlier);
-    repository.save(btcScreening(UUID.randomUUID()).build());
+    repository.save(btcAddressScreeningBuilder().exchangeId(UUID.randomUUID()).build());
 
     // when
     var actual = repository.findByExchangeId(exchangeId);
@@ -118,9 +126,5 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
 
     // then
     assertThat(actual).isEmpty();
-  }
-
-  private static AddressScreening.AddressScreeningBuilder btcScreening(UUID exchangeId) {
-    return addressScreeningBuilder().exchangeId(exchangeId).asset(Asset.BTC).address(SOME_BTC_ADDRESS);
   }
 }

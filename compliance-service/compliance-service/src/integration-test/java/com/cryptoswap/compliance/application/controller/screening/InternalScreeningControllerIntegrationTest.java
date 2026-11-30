@@ -1,7 +1,10 @@
 package com.cryptoswap.compliance.application.controller.screening;
 
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.recipientAddressScreeningRequestBuilder;
+import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.addressScreeningBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,14 +13,15 @@ import com.cryptoswap.compliance.api.model.Asset;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.InvalidRecipientAddressScreeningRequestProvider;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
-import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.compliance.application.controller.ErrorCodes;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.RestControllerAbstractTest;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -59,8 +63,51 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     // then
     assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
       .usingRecursiveComparison().isEqualTo(expected);
-    assertThat(responseReader.read(result, ScreeningDecisionResponse.class)).usingRecursiveComparison()
-      .isEqualTo(new ScreeningDecisionResponse(request.exchangeId(), decision));
+  }
+
+  @Test
+  void shouldAnswerFromAClearResultEvenWhenALaterScreeningWasUnavailable() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var clear = addressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
+      .decision(com.cryptoswap.compliance.domain.screening.model.core.Decision.PROCEED).build();
+    complianceRecord.save(clear);
+    complianceRecord.save(addressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
+      .screenedAt(clear.screenedAt().plusSeconds(5)).build());
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+
+    // when
+    var result = screen(objectMapper.writeValueAsString(request));
+
+    // then
+    assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
+      .usingRecursiveComparison()
+      .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "PROCEED")));
+    diditStubs.verifyNoWalletScreeningCalls();
+  }
+
+  @Test
+  void shouldScreenAnAddressThatDiffersOnlyInLetterCaseOnItsOwn() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var upperCase = SOME_BTC_ADDRESS.toUpperCase(Locale.ROOT);
+    diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"),
+      WalletScreeningAnswer.screened(false, "LOW"));
+    diditStubs.stubWalletScreening(new WalletScreeningRequest(upperCase, "BTC"),
+      WalletScreeningAnswer.screened(true, "LOW"));
+    var lowerCaseRequest = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).asset(Asset.BTC)
+      .address(SOME_BTC_ADDRESS).build();
+    screen(objectMapper.writeValueAsString(lowerCaseRequest));
+    var upperCaseRequest = lowerCaseRequest.toBuilder().address(upperCase).build();
+
+    // when
+    var result = screen(objectMapper.writeValueAsString(upperCaseRequest));
+
+    // then
+    assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
+      .usingRecursiveComparison()
+      .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "REFUSE")));
+    diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(upperCase, "BTC"));
   }
 
   @ParameterizedTest
@@ -73,7 +120,7 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     // then
     assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid",
       Map.of(field, List.of(message)));
-    assertNothingScreenedFor(request.exchangeId());
+    assertNothingScreenedFor(SOME_EXCHANGE_ID);
   }
 
   @Test
@@ -129,8 +176,6 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
 
   private void assertNothingScreenedFor(UUID exchangeId) {
     diditStubs.verifyNoWalletScreeningCalls();
-    if (exchangeId != null) {
-      assertThat(complianceRecord.findByExchangeId(exchangeId)).isEmpty();
-    }
+    assertThat(complianceRecord.findByExchangeId(exchangeId)).isEmpty();
   }
 }

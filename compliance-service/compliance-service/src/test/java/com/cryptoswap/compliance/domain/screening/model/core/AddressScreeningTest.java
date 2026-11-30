@@ -8,9 +8,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class AddressScreeningTest {
 
@@ -19,46 +21,49 @@ class AddressScreeningTest {
 
   @Test
   void shouldRecordWhatWasScreenedAndDecided() {
+    // given
+    var expected = addressScreeningBuilder().result(ScreeningResult.CLEAR).decision(Decision.PROCEED).build();
+
     // when
     var actual = AddressScreening.record(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, ScreeningResult.CLEAR,
       Decision.PROCEED, SOME_SCREENED_AT);
 
     // then
-    assertThat(actual).usingRecursiveComparison().ignoringFields("id").isEqualTo(addressScreeningBuilder()
-      .result(ScreeningResult.CLEAR).decision(Decision.PROCEED).build());
+    assertThat(actual).usingRecursiveComparison().ignoringFields("id").isEqualTo(expected);
   }
 
   @Test
   void shouldGiveEachRecordedScreeningATimeBasedIdOfItsOwn() {
-    // when
+    // given
     var first = AddressScreening.record(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, ScreeningResult.CLEAR,
       Decision.PROCEED, SOME_SCREENED_AT);
+
+    // when
     var second = AddressScreening.record(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS, ScreeningResult.CLEAR,
       Decision.PROCEED, SOME_SCREENED_AT);
 
     // then
-    assertThat(new Identity(first.id().version(), !first.id().equals(second.id())))
+    assertThat(new Identity(second.id().version(), !first.id().equals(second.id())))
       .isEqualTo(new Identity(1, true));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"id", "exchangeId", "asset", "address", "result", "decision", "screenedAt"})
-  void shouldRefuseAScreeningWithAMissingField(String field) {
-    // given
-    var builder = addressScreeningBuilder();
-    switch (field) {
-      case "id" -> builder.id(null);
-      case "exchangeId" -> builder.exchangeId(null);
-      case "asset" -> builder.asset(null);
-      case "address" -> builder.address(null);
-      case "result" -> builder.result(null);
-      case "decision" -> builder.decision(null);
-      default -> builder.screenedAt(null);
-    }
-
+  @MethodSource("screeningsWithAMissingField")
+  void shouldRefuseAScreeningWithAMissingField(AddressScreening.AddressScreeningBuilder builder, String field) {
     // when / then
     assertThatThrownBy(builder::build)
       .isInstanceOf(NullPointerException.class)
       .hasMessage(field);
+  }
+
+  private static Stream<Arguments> screeningsWithAMissingField() {
+    return Stream.of(
+      Arguments.of(addressScreeningBuilder().id(null), "id"),
+      Arguments.of(addressScreeningBuilder().exchangeId(null), "exchangeId"),
+      Arguments.of(addressScreeningBuilder().asset(null), "asset"),
+      Arguments.of(addressScreeningBuilder().address(null), "address"),
+      Arguments.of(addressScreeningBuilder().result(null), "result"),
+      Arguments.of(addressScreeningBuilder().decision(null), "decision"),
+      Arguments.of(addressScreeningBuilder().screenedAt(null), "screenedAt"));
   }
 }
