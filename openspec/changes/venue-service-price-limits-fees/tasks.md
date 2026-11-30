@@ -20,8 +20,8 @@
 ## 4. Binance adapter
 
 - [x] 4.1 Confirm the four Binance endpoints, their parameters and response fields against Binance's current API docs, and the six symbols; record any difference in design.md
-- [ ] 4.2 Test-first request signing (HMAC-SHA256 over the query string, `timestamp` from the injected `Clock`, `X-MBX-APIKEY` header); verify against a known vector
-- [ ] 4.3 Test-first the adapter against the WireMock stub: price, exchangeInfo, trade fee, capital config; 5xx, timeout, bad body and halted market become `VenueUnavailableException`; verify the integration tests and that signed requests carry key and signature but not the secret
+- [x] 4.2 Test-first request signing (HMAC-SHA256 over the query string, `timestamp` from the injected `Clock`, `X-MBX-APIKEY` header); verify against a known vector
+- [x] 4.3 Test-first the adapter against the WireMock stub: price, exchangeInfo, trade fee, capital config; 5xx, timeout, bad body and halted market become `VenueUnavailableException`; verify the integration tests and that signed requests carry key and signature but not the secret
 
 ## 5. Contract, controller and client
 
