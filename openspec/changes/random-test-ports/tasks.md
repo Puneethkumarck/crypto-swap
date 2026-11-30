@@ -17,8 +17,8 @@
 
 ## 4. Parallel runs
 
-- [ ] 4.1 Clone the branch into a scratch directory and run exchange-service's `integrationTest` and `businessTest` in both checkouts at the same time with `--no-build-cache --rerun-tasks`; verify both exit 0, both `businessTest` tasks executed, and their times overlap; keep the output for the pull request
-- [ ] 4.2 Run `make check` on the committed tree; verify it exits 0
+- [x] 4.1 Clone the branch into a scratch directory and run exchange-service's `integrationTest` and `businessTest` in both checkouts at the same time with `--no-build-cache --rerun-tasks`; verify both exit 0, both `businessTest` tasks executed, and their times overlap; keep the output for the pull request
+- [x] 4.2 Run `make check` on the committed tree; verify it exits 0
 
 ## Workflow follow-up
 
