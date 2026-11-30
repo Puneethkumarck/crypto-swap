@@ -31,9 +31,9 @@ Apply is blocked on the access decision in design.md, Open Questions. Groups 1 t
 - [ ] 5.2 Test-first the quote controller with MockMvc: 200 with every field, `CSW-VEN-0001` for equal Assets, `CSW-VEN-0002` for an unknown Asset, `CSW-VEN-0003` with 503 when the Venue is unavailable
 - [ ] 5.3 Test-first `VenueClient.quote` in `venue-service-client` returning `Quoted` or `VenueUnavailable`, against a WireMock stub of venue-service; verify both outcomes
 
-## 6. Internal access (after the decision, recorded as ADR-0017)
+## 6. Internal access (after the access ADR is on main)
 
-- [ ] 6.1 Write ADR-0017 with the chosen mechanism and update `harness.md` and the Architecture Standard's departures pointer if it names one
+- [ ] 6.1 Read the access ADR on main and adjust 6.2 and 6.3 to its mechanism; verify the token-protected scenarios still match it
 - [ ] 6.2 Test-first the token check on venue-service: no token and wrong token refused with 401 and no Venue call; every route but health refused without a token; verify MockMvc tests
 - [ ] 6.3 Make `VenueClient` send the configured token; verify the client test asserts the header
 

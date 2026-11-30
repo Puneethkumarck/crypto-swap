@@ -64,4 +64,4 @@ The service gets its own MySQL schema and Flyway with no table yet: nothing in t
 2. **HMAC-signed requests** with a shared secret per caller (timestamp + body signature): resists replay if the network is observed, but more code in every client and server.
 3. **Network isolation only, no token** (mTLS or private network): contradicts the issue's "token-protected" and moves the control to deployment, which v1 has not decided.
 
-Whichever is chosen is recorded as ADR-0017 and the token-protected scenarios in `specs/venue-quote/spec.md` stand as written.
+Whichever is chosen is recorded in one ADR on main before this change, #10 or #11 is applied. Options 1 and 2 leave the token-protected scenarios in `specs/venue-quote/spec.md` as written; option 3 would replace them.

@@ -52,7 +52,7 @@ When venue-service cannot get a complete, current quote from the Venue, it SHALL
 - **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
 
 ### Requirement: The query is token-protected
-The quote query SHALL be refused to a caller that does not present a valid service token, and venue-service SHALL expose no public route. How the token is issued, held and checked is set by the ADR on internal service access (see design.md, Open Questions).
+The quote query SHALL be refused to a caller that does not present a valid service token, and venue-service SHALL expose no public route. How the token is issued, held and checked is set by the ADR on internal service access.
 
 #### Scenario: No token
 - **WHEN** a caller asks for a quote without a token
@@ -98,3 +98,21 @@ The Binance API key and secret SHALL be read by venue-service from environment v
 #### Scenario: Signed request
 - **WHEN** venue-service calls a Binance endpoint that needs a signature
 - **THEN** the request carries the API key header and an HMAC-SHA256 signature made from the configured secret, and the secret is not sent
+
+### Requirement: venue-service owns its data and domain types
+venue-service SHALL have its own MySQL database, migrated by Flyway, that no other service reads, and its own `Asset` and `CryptoAmount` types, with no dependency on another service's domain code (ADR-0008, ADR-0013).
+
+#### Scenario: Database migrated on start
+- **WHEN** venue-service starts against an empty MySQL database
+- **THEN** Flyway migrates it and the service reports healthy
+
+#### Scenario: No foreign domain code
+- **WHEN** venue-service's modules are built
+- **THEN** none depends on an exchange-service module, and `Asset` and `CryptoAmount` are classes under `com.cryptoswap.venue`
+
+### Requirement: Business tests run locally with Binance stubbed
+venue-service SHALL have a business-test suite that starts the service on a random port and drives it through `venue-service-client`, with Binance played by a WireMock stub, so it runs on a developer machine with Docker and no Venue credentials.
+
+#### Scenario: Business tests without credentials
+- **WHEN** `make check` runs on a machine with Docker and no Binance credentials
+- **THEN** venue-service's business tests run against the WireMock stub and pass

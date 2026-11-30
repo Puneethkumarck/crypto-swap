@@ -28,4 +28,4 @@ An Estimate (#8) needs the Venue's current price for a pair, the Venue's limits,
 - New build `venue-service/` and a line in the root `settings.gradle`; Makefile targets and CI pick it up through the root tasks.
 - New version properties, if any, in the root `gradle.properties`.
 - exchange-service is not changed here; #8 consumes `venue-service-client`.
-- A new ADR (ADR-0017) on internal service access, once the decision is made; it will also govern custody-service (#10) and compliance-service (#11).
+- An ADR on internal service access, decided by a human and landed on main before apply; it will also govern custody-service (#10) and compliance-service (#11).
