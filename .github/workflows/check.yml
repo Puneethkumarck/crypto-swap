@@ -37,10 +37,6 @@ jobs:
           java-version: ${{ steps.versions.outputs.java }}
 
       - uses: gradle/actions/setup-gradle@v6
-        # TEMPORARY, reverted before merge: lets this pull request fill its own cache,
-        # to show the restore and the warm timing before a cache exists on main (#50).
-        with:
-          cache-read-only: false
 
       - name: make check
         run: make check
