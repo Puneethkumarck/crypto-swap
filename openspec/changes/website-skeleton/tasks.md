@@ -10,7 +10,7 @@
 ## 2. Home page
 
 - [x] 2.1 Write tests first for the home page (heading names crypto-swap) and the root layout (`lang="en"`, exported viewport at device width, initial scale 1); then add `src/app/layout.tsx`, `src/app/page.tsx` and fluid CSS; verify the tests pass
-- [ ] 2.2 Take screenshots at 375 and 1280 pixels wide from the production build with a one-off Playwright run, outside the repo; verify the heading is visible and `scrollWidth` ≤ `innerWidth` at both widths, and keep the result for the pull request
+- [x] 2.2 Take screenshots at 375 and 1280 pixels wide from the production build with a one-off Playwright run, outside the repo; verify the heading is visible and `scrollWidth` ≤ `innerWidth` at both widths, and keep the result for the pull request
 
 ## 3. Action-secret rule
 
@@ -19,7 +19,7 @@
 
 ## 4. Harness and docs
 
-- [ ] 4.1 Extend `.claude/hooks/format-after-edit.sh` to website source files; verify that editing a badly formatted `website/src/app/page.tsx` leaves it formatted
-- [ ] 4.2 Add npm and Node caching to `.github/workflows/check.yml`, keyed on the lockfile and `gradle.properties`
-- [ ] 4.3 Update `docs/agents/harness.md` (layout, prerequisites, commands-today table, versions note, hooks, the action-secret row); verify every command it states runs as written
+- [x] 4.1 Extend `.claude/hooks/format-after-edit.sh` to website source files; verify that editing a badly formatted `website/src/app/page.tsx` leaves it formatted
+- [x] 4.2 Add npm and Node caching to `.github/workflows/check.yml`, keyed on the lockfile and `gradle.properties`
+- [x] 4.3 Update `docs/agents/harness.md` (layout, prerequisites, commands-today table, versions note, hooks, the action-secret row); verify every command it states runs as written
 - [ ] 4.4 Run `make check` from a fresh clone with no `node_modules` or `.next`, using `GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"`; verify it exits 0

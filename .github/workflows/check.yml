@@ -36,6 +36,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # The website build downloads Node into website/.gradle/nodejs and npm ci fills
+      # ~/.npm; keeping both lets a run that changes nothing in the website install from disk.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            website/.gradle/nodejs
+          key: website-${{ runner.os }}-${{ hashFiles('website/package-lock.json', 'gradle.properties') }}
+          restore-keys: website-${{ runner.os }}-
+
       - name: make check
         run: make check
 
