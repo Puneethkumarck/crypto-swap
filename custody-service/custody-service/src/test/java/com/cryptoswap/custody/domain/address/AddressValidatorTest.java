@@ -1,0 +1,83 @@
+package com.cryptoswap.custody.domain.address;
+
+import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH32_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_LEGACY_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+
+import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.wallet.Wallet;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class AddressValidatorTest {
+
+  @Mock
+  private Wallet wallet;
+
+  @InjectMocks
+  private AddressValidator addressValidator;
+
+  @Test
+  void shouldAcceptAnAddressTheVendorAccepts() {
+    // given
+    given(wallet.isValidAddress(Asset.USDC_ERC20, SOME_ETH_ADDRESS)).willReturn(true);
+    var expected = new AddressValidation(Asset.USDC_ERC20, SOME_ETH_ADDRESS, true, null, null);
+
+    // when
+    var actual = addressValidator.validate(Asset.USDC_ERC20, SOME_ETH_ADDRESS);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldRefuseABitcoinAddressForEtherWithoutAskingTheVendor() {
+    // given
+    var expected = new AddressValidation(Asset.ETH, SOME_BTC_LEGACY_ADDRESS, false, AddressRefusalReason.WRONG_FORMAT,
+      "This address does not have the Ethereum format: 0x followed by 40 hexadecimal characters.");
+
+    // when
+    var actual = addressValidator.validate(Asset.ETH, SOME_BTC_LEGACY_ADDRESS);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    then(wallet).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRefuseAnEtherAddressForBitcoinWithoutAskingTheVendor() {
+    // given
+    var expected = new AddressValidation(Asset.BTC, SOME_ETH_ADDRESS, false, AddressRefusalReason.WRONG_FORMAT,
+      "This address does not have the Bitcoin format: a legacy address starting with 1 or 3, "
+        + "or a lower-case address starting with bc1.");
+
+    // when
+    var actual = addressValidator.validate(Asset.BTC, SOME_ETH_ADDRESS);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    then(wallet).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRefuseAnAddressTheVendorRejects() {
+    // given
+    given(wallet.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS)).willReturn(false);
+    var expected = new AddressValidation(Asset.BTC, SOME_BTC_BECH32_ADDRESS, false,
+      AddressRefusalReason.NOT_VALID_ON_NETWORK,
+      "This address is not a valid Bitcoin address. Check it for a mistyped or missing character.");
+
+    // when
+    var actual = addressValidator.validate(Asset.BTC, SOME_BTC_BECH32_ADDRESS);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+}
