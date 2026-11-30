@@ -31,7 +31,8 @@ class GlobalExceptionHandler {
   @ExceptionHandler(VenueUnavailableException.class)
   ResponseEntity<ApiError> handleVenueUnavailable(VenueUnavailableException exception) {
     log.warn("No quote, the Venue is unavailable: {}", exception.getMessage());
-    return error(HttpStatus.SERVICE_UNAVAILABLE, ApiError.VENUE_UNAVAILABLE, "The Venue is unavailable");
+    return error(HttpStatus.SERVICE_UNAVAILABLE, ApiError.VENUE_UNAVAILABLE,
+      HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase());
   }
 
   @ExceptionHandler(Exception.class)
@@ -42,10 +43,11 @@ class GlobalExceptionHandler {
       return error(status, ApiError.INVALID_REQUEST, String.valueOf(errorResponse.getBody().getDetail()));
     }
     log.error("Unexpected error", exception);
-    return error(HttpStatus.INTERNAL_SERVER_ERROR, ApiError.INTERNAL_ERROR, "An unexpected error occurred");
+    return error(HttpStatus.INTERNAL_SERVER_ERROR, ApiError.INTERNAL_ERROR,
+      HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
   }
 
   private static ResponseEntity<ApiError> error(HttpStatus status, String code, String message) {
-    return ResponseEntity.status(status).body(new ApiError(code, status.name(), message));
+    return ResponseEntity.status(status).body(new ApiError(code, status.name(), message, null));
   }
 }

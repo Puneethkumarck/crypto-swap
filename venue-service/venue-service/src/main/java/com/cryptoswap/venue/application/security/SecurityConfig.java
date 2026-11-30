@@ -1,4 +1,4 @@
-package com.cryptoswap.venue.application.config;
+package com.cryptoswap.venue.application.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -10,7 +10,7 @@ import org.springframework.security.web.SecurityFilterChain;
 // ADR-0017: internal routes are admitted by the private network, with no credential. venue-service
 // serves no public route (ADR-0012), and every other path, the actuator included, is refused.
 @Configuration(proxyBeanMethods = false)
-public class SecurityConfiguration {
+public class SecurityConfig {
 
   static final String INTERNAL_ROUTES = "/internal/v1/**";
 

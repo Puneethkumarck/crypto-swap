@@ -91,7 +91,7 @@ class VenueQuoteControllerIntegrationTest extends FullContextIntegrationTest {
     mockMvc.perform(get("/internal/v1/quotes").param("send", "USDT").param("receive", "BTC"))
       .andExpect(status().isServiceUnavailable())
       .andExpect(content().json("""
-        {"code": "CSW-VEN-0003", "status": "SERVICE_UNAVAILABLE", "message": "The Venue is unavailable"}
+        {"code": "CSW-VEN-0003", "status": "SERVICE_UNAVAILABLE", "message": "Service Unavailable", "details": null}
         """, org.springframework.test.json.JsonCompareMode.STRICT));
   }
 

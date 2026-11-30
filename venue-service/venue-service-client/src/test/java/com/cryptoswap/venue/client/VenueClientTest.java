@@ -118,7 +118,7 @@ class VenueClientTest {
       .isInstanceOfSatisfying(VenueServiceException.class, exception -> {
         assertThat(exception.status()).isEqualTo(400);
         assertThat(exception.error()).isEqualTo(
-          new ApiError("CSW-VEN-0001", "BAD_REQUEST", "A pair needs two different Assets"));
+          new ApiError("CSW-VEN-0001", "BAD_REQUEST", "A pair needs two different Assets", null));
       })
       .hasMessage("venue-service answered 400 CSW-VEN-0001");
   }

@@ -60,7 +60,7 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 
 #### Scenario: Routes are pinned
 - **WHEN** the route-pin test lists every path venue-service maps
-- **THEN** the mapped paths are exactly the pinned internal list, all under `/internal/v1/`
+- **THEN** the controller paths are exactly the pinned internal list, all under `/internal/v1/`, plus Spring's own `/error` page, which is refused like any other path outside the list
 
 #### Scenario: Any other route
 - **WHEN** a caller calls a venue-service path outside the pinned internal list, mapped or not, such as `/actuator/health` or `/v1/quotes`

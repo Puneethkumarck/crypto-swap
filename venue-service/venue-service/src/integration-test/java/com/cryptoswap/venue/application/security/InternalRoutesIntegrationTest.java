@@ -1,4 +1,4 @@
-package com.cryptoswap.venue.application.config;
+package com.cryptoswap.venue.application.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
@@ -10,6 +10,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,10 +68,13 @@ class InternalRoutesIntegrationTest {
       .collect(Collectors.toSet());
 
     // then
+    var expected = new HashSet<String>();
+    expected.addAll(PUBLIC_ROUTES);
+    expected.addAll(INTERNAL_ROUTES);
+    expected.add(ERROR_PAGE);
     assertThat(PUBLIC_ROUTES).isEmpty();
     assertThat(INTERNAL_ROUTES).allSatisfy(route -> assertThat(route).startsWith("/internal/v1/"));
-    assertThat(mapped).containsExactlyInAnyOrderElementsOf(
-      Set.of("/internal/v1/quotes", ERROR_PAGE));
+    assertThat(mapped).containsExactlyInAnyOrderElementsOf(expected);
   }
 
   @Test
