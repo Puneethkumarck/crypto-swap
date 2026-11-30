@@ -10,7 +10,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 // ADR-0017: other services reach /internal/v1/** through the private network with no
-// credential; custody-service serves no public route yet (its vendor webhook comes later);
+// credential. custody-service serves no public route yet (its vendor webhook comes later), and
 // every other route, the actuator included, is refused.
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
