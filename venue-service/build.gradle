@@ -1,0 +1,164 @@
+// Root build file of a service, from the Project Structure standard. To scaffold another
+// service, copy this build's files and add one includeBuild line to the repository's
+// settings.gradle. Differences from the standard are listed in docs/agents/harness.md.
+
+plugins {
+  id 'org.springframework.boot' apply false
+  id 'io.spring.dependency-management' apply false
+  id 'com.diffplug.spotless' apply false
+  id 'net.ltgt.errorprone' apply false
+  id 'info.solidsoft.pitest' apply false
+}
+
+allprojects {
+  group = 'com.cryptoswap.venue'
+  version = '0.1.0-SNAPSHOT'
+  repositories {
+    mavenCentral()
+  }
+}
+
+// config/ at the repository root is shared by every build.
+def sharedConfig = file('../config')
+
+subprojects {
+  apply plugin: 'java'
+  apply plugin: 'java-test-fixtures'
+  apply plugin: 'jacoco'
+  apply plugin: 'checkstyle'
+  apply plugin: 'io.spring.dependency-management'
+  apply plugin: 'com.diffplug.spotless'
+  apply plugin: 'net.ltgt.errorprone'
+
+  java {
+    toolchain {
+      languageVersion = JavaLanguageVersion.of(javaVersion)
+    }
+  }
+
+  // Pins Lombok over the version the Spring Boot BOM manages.
+  ext['lombok.version'] = lombokVersion
+
+  dependencyManagement {
+    imports {
+      mavenBom "org.springframework.boot:spring-boot-dependencies:$springBootVersion"
+    }
+  }
+
+  dependencies {
+    compileOnly "org.projectlombok:lombok"
+    annotationProcessor "org.projectlombok:lombok"
+    annotationProcessor "org.mapstruct:mapstruct-processor:$mapstructVersion"
+    annotationProcessor "org.projectlombok:lombok-mapstruct-binding:$lombokMapstructBindingVersion"
+    implementation "org.mapstruct:mapstruct:$mapstructVersion"
+    implementation "org.jspecify:jspecify:$jspecifyVersion"
+
+    testFixturesCompileOnly "org.projectlombok:lombok"
+    testFixturesAnnotationProcessor "org.projectlombok:lombok"
+    testFixturesImplementation "org.jspecify:jspecify:$jspecifyVersion"
+    testCompileOnly "org.projectlombok:lombok"
+    testAnnotationProcessor "org.projectlombok:lombok"
+    testImplementation "org.springframework.boot:spring-boot-starter-test"
+
+    errorprone "com.google.errorprone:error_prone_core:$errorProneVersion"
+    errorprone "com.uber.nullaway:nullaway:$nullawayVersion"
+  }
+
+  // Error Prone bug patterns and NullAway are errors, not warnings. NullAway checks
+  // production code and test fixtures; tests null freely (mocks, fixtures).
+  tasks.withType(JavaCompile).configureEach { compileTask ->
+    options.compilerArgs += ['-Werror']
+    // Lombok reads lombok.config from the source tree. Declared here so that a change to
+    // it recompiles instead of taking classes from the build cache.
+    inputs.file(rootProject.file('lombok.config'))
+      .withPropertyName('lombokConfig')
+      .withPathSensitivity(PathSensitivity.RELATIVE)
+    // javac warns about processor options no processor reads, so the MapStruct options
+    // go only to the source sets that run the MapStruct processor.
+    options.compilerArgumentProviders.add({
+      def runsMapstruct = compileTask.options.annotationProcessorPath?.any { it.name.startsWith('mapstruct-processor') }
+      runsMapstruct ? ['-Amapstruct.defaultComponentModel=spring', '-Amapstruct.unmappedTargetPolicy=ERROR'] : []
+    } as CommandLineArgumentProvider)
+    options.errorprone {
+      disableWarningsInGeneratedCode = true
+      option('NullAway:AnnotatedPackages', 'com.cryptoswap')
+      option('NullAway:JSpecifyMode', true)
+      option('NullAway:TreatGeneratedAsUnannotated', true)
+      if (name in ['compileJava', 'compileTestFixturesJava']) {
+        error('NullAway')
+      } else {
+        disable('NullAway')
+      }
+    }
+  }
+
+  // ArchitectureTest.java is carried verbatim from the Architecture Standard, so it is
+  // neither reformatted nor style-checked.
+  spotless {
+    // The default policy reads .gitattributes, the git configuration and every source file
+    // while the build is configured, so each edit would discard the configuration cache.
+    lineEndings = com.diffplug.spotless.LineEnding.UNIX
+    java {
+      targetExclude '**/ArchitectureTest.java'
+      toggleOffOn('@formatter:off', '@formatter:on')
+      removeUnusedImports()
+      importOrder('\\#', 'com.cryptoswap||java|jakarta|org')
+      eclipse().configFile(new File(sharedConfig, 'spotless/eclipse-formatter.xml'))
+      trimTrailingWhitespace()
+      endWithNewline()
+    }
+  }
+
+  checkstyle {
+    toolVersion = checkstyleVersion
+    configFile = new File(sharedConfig, 'checkstyle/checkstyle.xml')
+    maxWarnings = 0
+  }
+
+  tasks.withType(Checkstyle).configureEach {
+    exclude '**/ArchitectureTest.java'
+  }
+
+  jacoco {
+    toolVersion = jacocoVersion
+  }
+
+  tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    systemProperty 'mysqlImage', mysqlImage
+    systemProperty 'kafkaImage', kafkaImage
+    // A failing test prints its message, so the reason is in the build output.
+    testLogging {
+      events 'failed'
+      exceptionFormat = 'full'
+      showStackTraces = false
+    }
+  }
+
+  tasks.register('fast') {
+    group = 'verification'
+    description = 'Format check, compile checks, style, unit and architecture tests. Needs no containers.'
+    dependsOn 'spotlessCheck', 'test'
+    dependsOn tasks.withType(JavaCompile), tasks.withType(Checkstyle)
+  }
+
+  tasks.named('check') {
+    dependsOn 'fast'
+  }
+}
+
+// The entry points the repository root delegates to.
+tasks.register('spotlessApply') {
+  group = 'formatting'
+  dependsOn subprojects.collect { "${it.path}:spotlessApply" }
+}
+
+tasks.register('fast') {
+  group = 'verification'
+  dependsOn subprojects.collect { "${it.path}:fast" }
+}
+
+tasks.register('check') {
+  group = 'verification'
+  dependsOn subprojects.collect { "${it.path}:check" }
+}

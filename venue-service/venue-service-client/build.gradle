@@ -1,0 +1,15 @@
+plugins {
+  id 'java-library'
+}
+
+apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
+
+dependencies {
+  api project(":venue-service-api")
+  implementation "tools.jackson.core:jackson-databind"
+
+  testFixturesApi testFixtures(project(":venue-service-api"))
+  testImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
+  // Gradle runs JUnit through the platform launcher; only the Spring Boot plugin adds it by itself.
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}

@@ -2,10 +2,10 @@
 
 ## 1. Build skeleton
 
-- [ ] 1.1 Create `venue-service/` with `settings.gradle`, `build.gradle`, `lombok.config`, `gradle/scripts/publish-lib.gradle` and the three modules, copied from exchange-service and renamed to `com.cryptoswap.venue`; add `includeBuild 'venue-service'` to the root `settings.gradle`; verify `make fast` builds all six service modules
-- [ ] 1.2 Add `VenueServiceApplication`, the layer `package-info.java` files, base `application.yml` (port 8080, MySQL from environment variables, Binance settings from environment variables), `application-local.yml`, an empty `db/migration`; verify the context-load integration test passes against Testcontainers MySQL and the `HealthEndpoint` bean reports UP
-- [ ] 1.3 Add `ArchitectureTest` (verbatim from exchange-service), `CryptoSwapArchitectureTest` and `TestPackageArchitectureTest`; verify by a deliberate violation (domain class importing an infrastructure class) that `make fast` fails, then remove it
-- [ ] 1.4 Add test fixtures: `TestcontainersConfiguration`, `FullContextIntegrationTest`, a WireMock holder on a dynamic port and a `BusinessTest` base on `RANDOM_PORT` (ADR-0016); verify `verifyNoFixedTestPorts` passes
+- [x] 1.1 Create `venue-service/` with `settings.gradle`, `build.gradle`, `lombok.config`, `gradle/scripts/publish-lib.gradle` and the three modules, copied from exchange-service and renamed to `com.cryptoswap.venue`; add `includeBuild 'venue-service'` to the root `settings.gradle`; verify `make fast` builds all six service modules
+- [x] 1.2 Add `VenueServiceApplication`, the layer `package-info.java` files, base `application.yml` (port 8080, MySQL from environment variables, Binance settings from environment variables), `application-local.yml`, an empty `db/migration`; verify the context-load integration test passes against Testcontainers MySQL and the `HealthEndpoint` bean reports UP
+- [x] 1.3 Add `ArchitectureTest` (verbatim from exchange-service), `CryptoSwapArchitectureTest` and `TestPackageArchitectureTest`; verify by a deliberate violation (domain class importing an infrastructure class) that `make fast` fails, then remove it
+- [x] 1.4 Add test fixtures: `TestcontainersConfiguration`, `FullContextIntegrationTest`, a WireMock holder on a dynamic port and a `BusinessTest` base on `RANDOM_PORT` (ADR-0016); verify `verifyNoFixedTestPorts` passes
 
 ## 2. Domain types
 

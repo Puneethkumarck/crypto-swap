@@ -1,0 +1,36 @@
+apply plugin: 'maven-publish'
+
+java {
+  withSourcesJar()
+}
+
+// Without MAVEN_REPOSITORY_URL the library is published to build/repo of this build.
+// That local repository takes no credentials, and Gradle rejects empty ones.
+def remoteRepository = providers.environmentVariable('MAVEN_REPOSITORY_URL')
+
+publishing {
+  publications {
+    mavenJava(MavenPublication) {
+      from components.java
+    }
+  }
+  repositories {
+    maven {
+      name = 'internal'
+      url = uri(remoteRepository.getOrElse("${rootDir}/build/repo"))
+      if (remoteRepository.isPresent()) {
+        credentials {
+          username = providers.environmentVariable('MAVEN_REPOSITORY_USER').getOrNull()
+          password = providers.environmentVariable('MAVEN_REPOSITORY_PASSWORD').getOrNull()
+        }
+      }
+    }
+  }
+}
+
+// The dependency-management plugin writes the managed versions into the POM through a
+// hook that holds the project, which the configuration cache cannot store. A build that
+// generates a POM runs without the configuration cache; every other build keeps it.
+tasks.withType(GenerateMavenPom).configureEach {
+  notCompatibleWithConfigurationCache('io.spring.dependency-management customises the POM with a project reference')
+}

@@ -1,0 +1,40 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: venue-service
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  datasource:
+    url: jdbc:mysql://${DATABASE_HOST}:${DATABASE_PORT:3306}/${DATABASE_NAME}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+
+application:
+  # The Venue's credentials are held by venue-service only (ADR-0008, ADR-0015).
+  binance:
+    base-url: ${BINANCE_BASE_URL:https://api.binance.com}
+    api-key: ${BINANCE_API_KEY}
+    secret-key: ${BINANCE_SECRET_KEY}
+    connect-timeout: 2s
+    read-timeout: 5s
+
+logging:
+  level:
+    com.cryptoswap.venue: INFO
+    org.hibernate: WARN
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
