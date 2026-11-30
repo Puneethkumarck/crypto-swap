@@ -6,13 +6,13 @@
 
 ## 2. Amount types
 
-- [ ] 2.1 Write the `Asset` tests (four Assets, coin, network, decimals), then `Asset`
-- [ ] 2.2 Write the `CryptoAmount` tests (decimal limit, null refused, addition within an Asset, addition across Assets refused), then `CryptoAmount`
+- [x] 2.1 Write the `Asset` tests (four Assets, coin, network, decimals), then `Asset`
+- [x] 2.2 Write the `CryptoAmount` tests (decimal limit, null refused, addition within an Asset, addition across Assets refused), then `CryptoAmount`
 
 ## 3. Screening domain
 
-- [ ] 3.1 Write the `CompliancePolicy` tests (defaults; a configured hold on flagged), then `ScreeningResult`, `Decision` and `CompliancePolicy`
-- [ ] 3.2 Write the `RecipientAddressScreeningService` tests (clear, flagged, unavailable; repeat returns the recorded decision with no vendor call; repeat after unavailable screens again; each screening recorded with the Clock's time), then the `ScreeningProvider` and `ComplianceRecordRepository` ports, `AddressScreening` and the service
+- [x] 3.1 Write the `CompliancePolicy` tests (defaults; a configured hold on flagged), then `ScreeningResult`, `Decision` and `CompliancePolicy`
+- [x] 3.2 Write the `RecipientAddressScreeningService` tests (clear, flagged, unavailable; repeat returns the recorded decision with no vendor call; repeat after unavailable screens again; each screening recorded with the Clock's time), then the `ScreeningProvider` and `ComplianceRecordRepository` ports, `AddressScreening` and the service
 
 ## 4. Compliance record
 
