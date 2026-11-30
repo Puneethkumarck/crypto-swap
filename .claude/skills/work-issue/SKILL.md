@@ -46,7 +46,7 @@ Done when a round reports no accepted finding left unfixed and `make check` exit
 
 ### 5. Archive
 
-Run the `openspec-archive-change` skill so `openspec/specs/` carries the change's requirements for the next proposal, and commit.
+Run the `openspec-archive-change` skill so `openspec/specs/` carries the change's requirements for the next proposal, and commit. The archive folder is gitignored and stays local, so the commit holds the updated `openspec/specs/` and the removal of `openspec/changes/<change-name>`.
 
 Done when the change folder is under `openspec/changes/archive/` and `openspec validate --all` passes.
 

@@ -2,3 +2,6 @@ build/
 .gradle/
 .env*
 .claude/settings.local.json
+
+# Archived OpenSpec changes stay local; openspec/specs holds what they decided.
+openspec/changes/archive/
