@@ -33,4 +33,6 @@ ADR-0014 refines this: all asynchronous communication between services, requests
 
 ADR-0015 refines this: v1 uses no AWS service and no OAuth2. No service depends on Spring Cloud AWS, secrets come from environment variables, and the AWS resource prefix names nothing in v1.
 
+ADR-0016 refines this: tests listen on random ports, not the fixed ports of the Testing and Project Structure standards, so the container suites of several services can run at the same time.
+
 ADR-0005 stands: Temporal drives the Exchange lifecycle, a departure from the Architecture Standard's state machine, which ADR-0011 keeps as the fallback for a lifecycle that does not need Temporal.

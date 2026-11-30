@@ -12,8 +12,8 @@
 
 ## 3. Decision and docs
 
-- [ ] 3.1 Write `docs/adr/0016-random-ports-in-tests.md` (random service and WireMock ports, how a test learns each, the client URL from the injected port, considered options, consequences) and add "ADR-0016 refines this" to ADR-0010; verify the ADR names both ports, `@LocalServerPort`, the static `WireMockExtension` with `@DynamicPropertySource`, and the ADR-0010 departure
-- [ ] 3.2 Update `docs/agents/harness.md`: drop the #51 sentence in "A new service" and the fixed-port remark in the `org.gradle.parallel` row, add `verifyNoFixedTestPorts` to the `make fast` row and to the always-executing tasks, and add random ports under "Where the service build differs from the standard"; verify `grep -n '#51\|8080\|4444' docs/agents/harness.md` finds no fixed-port precondition
+- [x] 3.1 Write `docs/adr/0016-random-ports-in-tests.md` (random service and WireMock ports, how a test learns each, the client URL from the injected port, considered options, consequences) and add "ADR-0016 refines this" to ADR-0010; verify the ADR names both ports, `@LocalServerPort`, the static `WireMockExtension` with `@DynamicPropertySource`, and the ADR-0010 departure
+- [x] 3.2 Update `docs/agents/harness.md`: drop the #51 sentence in "A new service" and the fixed-port remark in the `org.gradle.parallel` row, add `verifyNoFixedTestPorts` to the `make fast` row and to the always-executing tasks, and add random ports under "Where the service build differs from the standard"; verify `grep -n '#51\|8080\|4444' docs/agents/harness.md` finds no fixed-port precondition
 
 ## 4. Parallel runs
 
