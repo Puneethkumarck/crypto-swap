@@ -56,6 +56,9 @@ tasks.named('compileTestJava') {
 }
 
 spotless {
+  // The default policy reads .gitattributes, the git configuration and every source file
+  // while the build is configured, so each edit would discard the configuration cache.
+  lineEndings = com.diffplug.spotless.LineEnding.UNIX
   java {
     toggleOffOn('@formatter:off', '@formatter:on')
     removeUnusedImports()

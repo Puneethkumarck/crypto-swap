@@ -9,14 +9,18 @@ export DOCKER_HOST := $(DOCKER_CONTEXT_HOST)
 endif
 endif
 
+# Extra Gradle arguments, for example to run without the caches (docs/agents/harness.md):
+#   make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
+GRADLE_ARGS ?=
+
 # Rewrites every backend source file to the project format.
 fmt:
-	./gradlew spotlessApply
+	./gradlew spotlessApply $(GRADLE_ARGS)
 
 # Format check, compile checks, style, unit and architecture tests. No containers.
 fast:
-	./gradlew fast
+	./gradlew fast $(GRADLE_ARGS)
 
 # fast, plus container tests and the coverage, mutation and compatibility gates. Needs Docker.
 check:
-	./gradlew check
+	./gradlew check $(GRADLE_ARGS)

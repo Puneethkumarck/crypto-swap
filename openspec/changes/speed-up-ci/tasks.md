@@ -13,17 +13,17 @@
 ## 3. Configuration cache
 
 - [x] 3.1 Add `org.gradle.configuration-cache=true` to the root `gradle.properties`, run `make check`, and fix each problem in the configuration cache report (the `japicmp` task's use of `project` at execution time among them); verify a second `make fast` prints that the configuration cache was reused. If a plugin cannot be made compatible, leave the setting out and record the plugin in harness.md and on issue #50
-- [ ] 3.2 Verify configuration-time file reads do not go stale: with a warm configuration cache, add a first domain class that references a web type and confirm `make fast` fails on the layering rule; add an untested domain class and confirm `make check` fails on the mutation gate; move a service's `CryptoSwapArchitectureTest` away and confirm `make fast` fails. Move any read Gradle does not track to execution time, and repeat
+- [x] 3.2 Verify configuration-time file reads do not go stale: with a warm configuration cache, add a first domain class that references a web type and confirm `make fast` fails on the layering rule; add an untested domain class and confirm `make check` fails on the mutation gate; move a service's `CryptoSwapArchitectureTest` away and confirm `make fast` fails. Move any read Gradle does not track to execution time, and repeat
 - [x] 3.3 Repeat 2.3 with the configuration cache on (tasks of one project now overlap) and confirm three cold runs exit 0
 
 ## 4. Cached results do not hide failures
 
-- [ ] 4.1 With every cache warm from a passing `make check`, apply each deliberate violation of the "A reused result never hides a failure" requirement in turn, run `make check` (or `make fast` where the rule lives there), and record exit code and message; verify each run exits non-zero with the violation's message, and that `make check` exits 0 after the last revert
+- [x] 4.1 With every cache warm from a passing `make check`, apply each deliberate violation of the "A reused result never hides a failure" requirement in turn, run `make check` (or `make fast` where the rule lives there), and record exit code and message; verify each run exits non-zero with the violation's message, and that `make check` exits 0 after the last revert
 
 ## 5. CI workflow
 
-- [ ] 5.1 In `.github/workflows/check.yml`, add the push trigger for `main`, key the concurrency group on the pull request number or the ref, and cancel in-progress runs only for pull requests; verify the file parses with `actionlint` when installed, or by the workflow running on the pull request
-- [ ] 5.2 Document the caches in `docs/agents/harness.md`: how the local and CI caches are filled, what `FROM-CACHE` and a reused configuration mean, how to run without them, how to delete each, and the updated CI line in Guardrails; verify each documented command runs as written
+- [x] 5.1 In `.github/workflows/check.yml`, add the push trigger for `main`, key the concurrency group on the pull request number or the ref, and cancel in-progress runs only for pull requests; verify the file parses with `actionlint` when installed, or by the workflow running on the pull request
+- [x] 5.2 Document the caches in `docs/agents/harness.md`: how the local and CI caches are filled, what `FROM-CACHE` and a reused configuration mean, how to run without them, how to delete each, and the updated CI line in Guardrails; verify each documented command runs as written
 
 ## Workflow follow-up
 
