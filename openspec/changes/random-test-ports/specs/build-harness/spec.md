@@ -43,8 +43,16 @@ No test source, test fixture or test resource of a backend build SHALL fix the p
 - **THEN** `make fast` fails and names the file and line
 
 #### Scenario: Fixed local URL in a test
-- **WHEN** a test source or test resource names `localhost` or `127.0.0.1` with a port number
+- **WHEN** a test source or test resource names a local HTTP URL (`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`) with a port number
 - **THEN** `make fast` fails and names the file and line
+
+#### Scenario: A local port nothing binds
+- **WHEN** a test line names a local port that no test server binds, such as a CORS origin, and carries the comment `fixed-port-ok` with a reason
+- **THEN** the check passes over that line
+
+#### Scenario: The check stops detecting
+- **WHEN** a change to the check means a line of its kept violating sample is no longer reported, or a line of its kept allowed sample is reported
+- **THEN** `make fast` fails and names the sample line
 
 #### Scenario: Test profile sets a port
 - **WHEN** a test resource sets a port to a non-zero number

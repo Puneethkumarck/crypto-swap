@@ -1,0 +1,24 @@
+@SpringBootTest(webEnvironment = RANDOM_PORT)
+ServiceHealthBusinessTest(@LocalServerPort int port) {
+this.serviceUrl = "http://localhost:" + port;
+WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+registry.add("ledger.url", wireMock::baseUrl);
+  port: 0
+server.port=0
+    bootstrap-servers: supplied-by-the-container:9092
+    url: jdbc:mysql://localhost:3306/test
+.withEnv("KAFKA_ADVERTISED_LISTENERS", "PLAINTEXT://localhost:9092")
+var transport = 2;
+int support = 3;
+var report = 1;
+String passport = "1234";
+  support: 3
+  export: 1
+  report: "2026-01-01"
+int x = 1; // was localhost:8080
+// @WireMockTest(httpPort = 4444)
+# server.port: 8080
+! server.port=8080
+/* DEFINED_PORT is forbidden, see ADR-0016 */
+ * http://localhost:8080
+.header("Origin", "http://localhost:3000"); // fixed-port-ok: the website origin in a CORS test, nothing binds it

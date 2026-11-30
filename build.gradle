@@ -114,48 +114,83 @@ tasks.register('verifySharedArchitectureRules') {
 
 // Tests learn their ports at run time, so the container suites of every service can run
 // at the same time (ADR-0016). The production port in src/main is not scanned.
+// A static method holds no reference to the project, so the configuration cache keeps it.
+class FixedTestPorts {
+  static final String ALLOW_MARKER = 'fixed-port-ok'
+
+  private static final String LOCAL_HOST = /(?i)(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/
+  private static final String CONSTANT = /[A-Z][A-Z0-9_]*/
+  private static final Map<String, java.util.regex.Pattern> RULES = [
+    'the service started on the port of its configuration (DEFINED_PORT); use RANDOM_PORT and @LocalServerPort':
+      /\bDEFINED_PORT\b/,
+    'WireMock on a fixed port; use a dynamic port':
+      /\bhttps?Port\s*=\s*(?:[1-9]|/ + CONSTANT + /)/
+        + /|\.(?:httpsP|p)ort\(\s*(?:[1-9]|/ + CONSTANT + /\s*\))/
+        + /|new\s+WireMockServer\(\s*(?:[1-9]|/ + CONSTANT + /\s*\))/
+        + /|["']/ + LOCAL_HOST + /["']\s*,\s*(?:[1-9]|/ + CONSTANT + /\s*\))/,
+    'a local HTTP URL with a fixed port; build it from the port the test learns at run time':
+      /(?i)https?\\?:\/\/(?:/ + LOCAL_HOST + /)\\?:\s*(?:\d|["']\s*\+\s*(?:\d|(?-i:/ + CONSTANT + /)\b))/,
+    'a fixed port setting; leave the port to be chosen at start-up':
+      /(?:^|[\s."'(\{,])(?:(?:[\w-]*[._-])?(?i:port)|[a-z]\w*Port)/
+        + /(?:["']\s*,\s*(?:\(\)\s*->\s*)?|\s*[:=]\s*)["']?(?:\$\{[^}:]*:)?[1-9]/,
+  ].collectEntries { what, regex -> [(what): java.util.regex.Pattern.compile(regex)] }
+
+  static List<String> problems(String path, List<String> lines) {
+    def found = []
+    lines.eachWithIndex { String line, int index ->
+      def trimmed = line.trim()
+      if (trimmed.contains(ALLOW_MARKER) || trimmed =~ /^(?:\/\/|#|!|\/\*|\*)/) {
+        return
+      }
+      // A trailing comment after code (the `//` of a URL has no space before it).
+      def code = line.replaceFirst(/\s(?:\/\/|#|\/\*).*$/, '')
+      RULES.each { what, pattern ->
+        if (pattern.matcher(code).find()) {
+          found << "${path}:${index + 1}: ${what}".toString()
+        }
+      }
+    }
+    found
+  }
+}
+
 tasks.register('verifyNoFixedTestPorts') {
   group = 'verification'
   description = 'Fails when a test source or test resource fixes the port of the service or of WireMock.'
 
   def root = rootDir
+  def samples = file('config/fixed-test-ports')
   def scanned = fileTree(root) {
     ['test', 'integration-test', 'business-test', 'testFixtures'].each { sourceSet ->
-      ['java', 'yml', 'yaml', 'properties'].each { extension ->
+      ['java', 'kt', 'groovy', 'yml', 'yaml', 'properties', 'json'].each { extension ->
         include "**/src/${sourceSet}/**/*.${extension}"
       }
     }
     exclude '**/build/**', '**/.gradle/**', '**/node_modules/**'
   }
-  def fixedPort = [
-    'the service started on the port of its configuration (DEFINED_PORT); use RANDOM_PORT and @LocalServerPort':
-      ~/\bDEFINED_PORT\b/,
-    'WireMock on a fixed port; use a dynamic port':
-      ~/\bhttps?Port\s*=\s*[1-9]|\.(?:https?P|p)ort\(\s*[1-9]|new\s+WireMockServer\(\s*[1-9]/,
-    'a local URL with a fixed port; build it from the port the test learns at run time':
-      ~/\b(?:localhost|127\.0\.0\.1):\d/,
-    'a fixed port setting; leave the port to be chosen at start-up':
-      ~/(?i)(?:^|[\s."'])[\w-]*port\s*[:=]\s*["']?[1-9]/,
-  ]
 
   doLast {
-    def problems = []
-    scanned.files.sort().each { File file ->
-      def path = root.toPath().relativize(file.toPath()).toString()
-      file.readLines().eachWithIndex { line, index ->
-        def trimmed = line.trim()
-        if (trimmed.startsWith('//') || trimmed.startsWith('#')) {
-          return
-        }
-        fixedPort.each { what, pattern ->
-          if (line =~ pattern) {
-            problems << "${path}:${index + 1}: ${what}"
-          }
-        }
+    // The check proves itself on every run: each line of the violating sample must be
+    // reported, and no line of the allowed sample.
+    def sampleProblems = []
+    new File(samples, 'violating.txt').readLines().eachWithIndex { line, index ->
+      if (line.trim() && FixedTestPorts.problems('violating.txt', [line]).isEmpty()) {
+        sampleProblems << "config/fixed-test-ports/violating.txt:${index + 1}: not reported: ${line.trim()}"
       }
     }
+    sampleProblems.addAll(FixedTestPorts.problems('config/fixed-test-ports/allowed.txt', new File(samples, 'allowed.txt').readLines())
+      .collect { "${it} (reported, but the sample allows it)" })
+    if (sampleProblems) {
+      throw new GradleException("The fixed-port check no longer matches its samples:\n  " + sampleProblems.join('\n  '))
+    }
+
+    def problems = []
+    scanned.files.sort().each { File file ->
+      problems.addAll(FixedTestPorts.problems(root.toPath().relativize(file.toPath()).toString(), file.readLines()))
+    }
     if (problems) {
-      throw new GradleException("Fixed port in tests:\n  " + problems.join('\n  '))
+      throw new GradleException("Fixed port in tests (ADR-0016):\n  " + problems.join('\n  ')
+        + "\n  A line that names a port nothing binds (a CORS origin) may carry the comment ${FixedTestPorts.ALLOW_MARKER} with a reason.")
     }
   }
 }

@@ -4,6 +4,7 @@
 
 - [x] 1.1 Add `verifyNoFixedTestPorts` to the root `build.gradle` as a dependency of `fast`, scanning test source sets for `DEFINED_PORT`, a WireMock port number, a `localhost`/`127.0.0.1` URL with a port, and a non-zero port setting; verify `./gradlew verifyNoFixedTestPorts` fails on today's `BusinessTest` (it names `DEFINED_PORT` and `localhost:8080` with file and line)
 - [x] 1.2 Plant one violation per pattern in a throwaway test file (`httpPort = 4444`, `.port(4444)`, `new WireMockServer(4444)`, `http://127.0.0.1:4444`, a test `application-test.yml` with `server.port: 8080`); verify each is reported with file and line, then remove the file
+- [x] 1.3 Keep the deliberate violations: move the rules into a `FixedTestPorts` class, add `config/fixed-test-ports/violating.txt` and `allowed.txt`, and make the task check itself against them first; verify a non-matching line added to `violating.txt` and a matching line added to `allowed.txt` each fail the task with the sample line named
 
 ## 2. Business tests on a random port
 
