@@ -62,7 +62,7 @@ Before starting: work on a feature branch, not `main`. Read the Project Structur
 
 ## 9. Integration check
 
-- [ ] 9.1 From a fresh clone of the branch on a machine without JDK 25, run `make fast` then `make check`. Verify: both exit 0 and the Java 25 toolchain was provisioned by the build
+- [x] 9.1 From a fresh clone of the branch on a machine without JDK 25, run `make fast` then `make check`. Verify: both exit 0 and the Java 25 toolchain was provisioned by the build
 - [ ] 9.2 Open the pull request for #4 with the kept failure outputs (5.5, 7.2, 7.3, 7.4), the `make fast` timing, the lists of removed and deferred dependencies and any version not at its latest release. Verify: every acceptance criterion in issue #4 is ticked or its difference explained, and CI is green
 
 ## Workflow follow-up
