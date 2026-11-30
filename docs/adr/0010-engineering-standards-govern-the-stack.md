@@ -29,4 +29,4 @@ The standards live as Claude artifacts, not in this repository. Agents read them
 - ADR-0005 is superseded by ADR-0011. ADR-0008 is refined: services own MySQL rather than Postgres databases, commands travel by SQS rather than HTTP from Activities, status events by SNS rather than Kafka, and domain code may carry Spring stereotype and transaction annotations.
 - The standards still contain template placeholders (`acme`, `orders`) and rules this ADR overrides; they are to be edited to point at the ADR wherever crypto-swap departs.
 
-ADR-0014 refines this: all asynchronous communication between services, requests as well as events, travels as Kafka events; SQS and SNS are not used.
+ADR-0014 refines this: all asynchronous communication between services, requests as well as events, travels as Kafka events; SQS and SNS are not used. It also records two more synchronous state changes, both operator actions on compliance-service: recording a review decision and linking a KYC document.
