@@ -29,11 +29,11 @@ The parent spec (#3) lists the four v1 Assets (BTC, ETH, USDT and USDC on Ethere
 | `api.model` (in `-api`) | `RecipientAddressScreeningRequest(UUID exchangeId, Asset asset, String address)`, `ScreeningDecisionResponse(UUID exchangeId, Decision decision)`, the contract enums `Asset` and `Decision`, and `ApiError` |
 | `client` (in `-client`) | `ComplianceServiceClient`: built from a base URL. It posts the request and returns the response, using `java.net.http` and Jackson so the module needs no web framework. A non-2xx answer throws `ComplianceServiceException` carrying the `ApiError` |
 | `domain.common.model` | `Asset` (enum: coin, network, decimals), `CryptoAmount` |
-| `domain.screening` | `ScreeningProvider` (port), `ScreeningResult` (CLEAR, FLAGGED, UNAVAILABLE), `Decision` (PROCEED, HOLD, REFUSE), `CompliancePolicy` (record: one Decision per result), `AddressScreening` (a record entry), `ComplianceRecordRepository` (port), `RecipientAddressScreeningService` |
+| `domain.screening` | `ScreeningProvider` (port), `ScreeningResult` (CLEAR, FLAGGED, UNAVAILABLE), `Decision` (PROCEED, HOLD, REFUSE), `CompliancePolicy` (record: one Decision per result), `AddressScreening` (a record entry), `ComplianceRecordRepository` (port: save, the latest entry for an Exchange ID, Asset and address, and every entry of an Exchange ID), `RecipientAddressScreeningService` |
 | `application.controller.screening` | `RecipientAddressScreeningController`, its MapStruct mapper |
 | `application.controller` | `GlobalExceptionHandler` |
 | `application.security` | `CallerAdmission` (seam), `CallerAdmissionFilter` |
-| `application.config` | `CompliancePolicyProperties`, `DiditProperties`, `ClockConfiguration`, `SecurityConfiguration` |
+| `application.config` | `CompliancePolicyProperties`, `DiditProperties`, `ComplianceConfiguration` (the `Clock` and the `CompliancePolicy` beans), `SecurityConfiguration` |
 | `infrastructure.didit` | `DiditScreeningAdapter implements ScreeningProvider`, Didit request and response records |
 | `infrastructure.db` | `AddressScreeningEntity`, its Spring Data repository, `ComplianceRecordRepositoryAdapter`, mapper |
 
@@ -46,6 +46,7 @@ The contract keeps its own `Asset` and `Decision` enums, because `api.model` may
 | Code | HTTP | When |
 | --- | --- | --- |
 | `CSW-CMP-0001` | 400 | Missing or invalid field, unreadable body, unknown Asset |
+| `CSW-CMP-0001` | 404, 405, 415 | Unknown route, wrong method or wrong media type, with Spring's own status |
 | `CSW-CMP-0002` | 401 | Caller not admitted |
 | `CSW-CMP-0500` | 500 | Anything unexpected; the message is sanitised |
 
@@ -67,13 +68,13 @@ Didit's docs ([wallet screening](https://docs.didit.me/management-api/transactio
 - Request: `POST {base-url}/v3/wallet-screening/` with header `x-api-key` and body `{"wallet_address": "...", "blockchain": "BTC" | "ETH"}`. USDT and USDC (ERC-20) are screened as `ETH` addresses, since Didit lists USDT and USDC only as legacy Ethereum aliases.
 - Response fields used: `status` (`SCREENED`, `PENDING`, `ERROR`), `sanctions_hit` (boolean), `severity` (`UNKNOWN`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`). Every other field is ignored, including `raw_response`.
 - Mapping: anything other than `SCREENED`, a non-2xx status, a timeout or an unreadable body gives UNAVAILABLE. `SCREENED` with `sanctions_hit` true, or with severity in `application.didit.flagged-severities` (default HIGH and CRITICAL), gives FLAGGED. Any other `SCREENED` answer gives CLEAR.
-- `RestClient` with connect and read timeouts from `DiditProperties` (defaults 2 s and 5 s), and the API key from the `DIDIT_API_KEY` environment variable (ADR-0015).
+- `RestClient` on the JDK HTTP client, pinned to HTTP/1.1 (its cleartext HTTP/2 upgrade is reset by some servers, WireMock among them), with connect and read timeouts from `DiditProperties` (defaults 2 s and 5 s), and the API key from the `DIDIT_API_KEY` environment variable (ADR-0015).
 
 Turning a severity into flagged is the adapter mapping the vendor's vocabulary onto the interface's three values. What flagged means for an Exchange stays with the policy.
 
 ### Compliance record table
 
-Flyway `V1__create_address_screening.sql`: `address_screening(id BINARY(16) PK, exchange_id BINARY(16) NOT NULL, asset VARCHAR(16), address VARCHAR(128), result VARCHAR(16), decision VARCHAR(16), screened_at TIMESTAMP(6))`, with an index on `(exchange_id, asset, address)`. `id` is time-based (internal). `exchange_id` is the caller's Exchange ID. `screened_at` comes from the injected `Clock`.
+Flyway `V1__create_address_screening.sql`: `address_screening(id BINARY(16) PK, exchange_id BINARY(16) NOT NULL, asset VARCHAR(16), address VARCHAR(128), result VARCHAR(16), decision VARCHAR(16), screened_at DATETIME(6))`, with an index on `(exchange_id, asset, address, screened_at)`. Hibernate validates the schema at start-up (`ddl-auto: validate`). `id` is time-based (internal). `exchange_id` is the caller's Exchange ID. `screened_at` comes from the injected `Clock`.
 
 ### Admission seam
 
@@ -81,9 +82,9 @@ Flyway `V1__create_address_screening.sql`: `address_screening(id BINARY(16) PK, 
 
 ### Tests
 
-- Unit (in `make fast`): `Asset`, `CryptoAmount`, `CompliancePolicy`, `RecipientAddressScreeningService` (BDDMockito), and the controller's mapper. PIT runs on `domain..`.
-- Integration: the Didit adapter against WireMock (one per-JVM `WireMockServer` holder on a dynamic port, in `testFixtures`), the JPA adapter on MySQL, the controller with MockMvc covering validation and the 401, and the filter.
-- Business: `RecipientAddressScreeningBusinessTest`, through `ComplianceServiceClient` against the service on `RANDOM_PORT`, with `DiditStubs` on the shared WireMock server. It checks the answers, the calls Didit received and the record through the `ComplianceRecordRepository` port.
+- Unit (in `make fast`): `Asset`, `CryptoAmount`, `CompliancePolicy`, `RecipientAddressScreeningService` (BDDMockito), both mappers, `CompliancePolicyProperties` bound from configuration, request validation (in `-api`), the admission filter with the production deny-all bean, and `ComplianceServiceClient` against WireMock (in `-client`). PIT runs on `domain..`.
+- Integration: the Didit adapter against WireMock (one per-JVM `WireMockServer` holder on a dynamic port, in `testFixtures`), the JPA adapter on MySQL, and the controller with MockMvc covering the decisions, validation, request errors, the 401 and health.
+- Business: `RecipientAddressScreeningBusinessTest`, through `ComplianceServiceClient` against the service on `RANDOM_PORT`, with `DiditStubs` on the shared WireMock server. It checks the answers, the calls Didit received and every entry of the Exchange's record, read through the `ComplianceRecordRepository` port.
 
 ## Risks / Trade-offs
 

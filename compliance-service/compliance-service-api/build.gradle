@@ -9,6 +9,8 @@ dependencies {
   api "org.jspecify:jspecify:$jspecifyVersion"
 
   testImplementation "org.springframework.boot:spring-boot-starter-test"
+  // Gradle runs JUnit through the platform launcher; only the Spring Boot plugin adds it by itself.
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
 
 // Binary compatibility with the last published version (japicmp). The baseline is

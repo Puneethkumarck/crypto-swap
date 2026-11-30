@@ -12,6 +12,7 @@ import com.cryptoswap.compliance.test.TestCallerAdmission;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import tools.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -116,6 +117,31 @@ class RecipientAddressScreeningControllerIntegrationTest extends FullContextInte
     assertThat(new HttpAnswer<>(result.getResponse().getStatus(), readAs(result, ApiError.class)))
       .usingRecursiveComparison().isEqualTo(expected);
     diditStubs.verifyNoWalletScreeningCalls();
+  }
+
+  @Test
+  void shouldAnswerRequestErrorsWithTheirOwnStatus() throws Exception {
+    // given
+    var expected = List.of(
+      new HttpAnswer<>(405, new ApiError("CSW-CMP-0001", "METHOD_NOT_ALLOWED", "Method Not Allowed", null)),
+      new HttpAnswer<>(404, new ApiError("CSW-CMP-0001", "NOT_FOUND", "Not Found", null)),
+      new HttpAnswer<>(415, new ApiError("CSW-CMP-0001", "UNSUPPORTED_MEDIA_TYPE", "Unsupported Media Type",
+        null)));
+
+    // when
+    var results = List.of(
+      mockMvc.perform(get(PATH).header(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED)).andReturn(),
+      mockMvc.perform(get("/v1/unknown").header(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED))
+        .andReturn(),
+      mockMvc.perform(post(PATH).header(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED)
+        .contentType(MediaType.TEXT_PLAIN).content("address")).andReturn());
+
+    // then
+    var actual = new ArrayList<HttpAnswer<ApiError>>();
+    for (var result : results) {
+      actual.add(new HttpAnswer<>(result.getResponse().getStatus(), readAs(result, ApiError.class)));
+    }
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
   @Test
