@@ -8,6 +8,10 @@ A no-sign-up crypto exchange: a Guest sends one coin and receives another in the
 The record of one Guest swap, from Estimate through deposit to payout, identified by its Exchange ID.
 _Avoid_: Order, swap, transaction (as nouns for this record)
 
+**Asset**:
+A coin on a specific network, such as USDT on Tron; every amount in an Exchange and the Ledger is counted in one Asset.
+_Avoid_: Currency, token (unqualified), coin (when the network matters)
+
 **Margin**:
 Our earnings on an Exchange, built into the Estimate's rate together with the network and Venue fees we pay; the Guest is shown no separate fee.
 _Avoid_: Fee, commission, spread (as the name for our earnings)

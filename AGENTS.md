@@ -1,3 +1,7 @@
+## Coding harness
+
+Checks, `make` targets, guardrails and the engineering standards (Claude artifacts, read through the Claude Docs connector) are in `docs/agents/harness.md`. Run `make fast` before ending a turn and `make check` before a PR. Where a standard and an ADR in `docs/adr/` disagree, the ADR wins.
+
 ## Agent skills
 
 ### Issue tracker
