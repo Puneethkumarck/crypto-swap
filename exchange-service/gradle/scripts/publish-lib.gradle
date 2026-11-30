@@ -27,3 +27,10 @@ publishing {
     }
   }
 }
+
+// The dependency-management plugin writes the managed versions into the POM through a
+// hook that holds the project, which the configuration cache cannot store. A build that
+// generates a POM runs without the configuration cache; every other build keeps it.
+tasks.withType(GenerateMavenPom).configureEach {
+  notCompatibleWithConfigurationCache('io.spring.dependency-management customises the POM with a project reference')
+}

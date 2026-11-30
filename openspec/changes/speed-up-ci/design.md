@@ -30,7 +30,7 @@ See proposal.md for the motivation and issue #50 for the measurements. The const
 
 *Alternative: let pull requests write too.* A pull request's second run would be warm even when `main` is stale, but every pull request would add a cache entry of several hundred megabytes to a 10 GB quota and push out the `main` entry that everyone depends on. Rejected.
 
-The concurrency group is the pull request number, or the ref for a push, and only pull request runs cancel an earlier run in progress. A cancelled `main` run would never save its cache.
+The concurrency group is the pull request number, or the commit for a push, and only pull request runs cancel an earlier run in progress. A cancelled `main` run would never save its cache, and a shared group for `main` would let a third push drop the run still waiting.
 
 ### The Gradle build cache carries task results, including container tests
 
@@ -42,7 +42,7 @@ A test task's inputs are its classpath, its system properties (the container ima
 
 ### Parallel execution and the configuration cache are on
 
-`org.gradle.parallel=true` and `org.gradle.configuration-cache=true`. With the configuration cache, tasks of one project also run in parallel, so the two container suites and PIT can overlap on a cold run. Each suite starts its own containers on random ports, so they do not share state; a few cold runs in a row confirm it holds on this machine and in CI.
+`org.gradle.parallel=true` and `org.gradle.configuration-cache=true`. With the configuration cache, tasks of one project also run in parallel, so the two container suites and PIT can overlap on a cold run. Each suite starts its own containers on random ports, so they do not share state; a few cold runs in a row confirm it holds on this machine and in CI. Within a service the two suites cannot overlap on the fixed business-test port, because only `businessTest` binds it. Across services they can: the business tests of two services would both bind 8080. There is one service today, so harness.md tells the author of the next one to give it its own port.
 
 The configuration cache is kept only if every plugin in the build accepts it. If one does not, the setting is left out, and the issue and harness.md record which plugin and why (the acceptance criterion allows this).
 
@@ -53,6 +53,18 @@ In CI the configuration cache itself is not carried between runs: `setup-gradle`
 Gradle records the files, directory listings, system properties and environment variables that build logic reads during configuration, and discards the cached configuration when one changes. This is verified, not assumed: with a warm configuration cache, adding the first domain class must switch on the two relaxed gates, and removing a service's `CryptoSwapArchitectureTest` must fail `verifySharedArchitectureRules`. Where Gradle does not detect the change, the read moves to execution time (a provider, or a task input) so it is evaluated on every run.
 
 Task actions that reach for `project` at execution time (`japicmp`) capture the values they need during configuration instead.
+
+### Spotless takes its line endings from the build, not from git
+
+Found while applying: Spotless's default line-ending policy reads `.gitattributes`, the git configuration and every source file while the build is configured. Each became an input of the configuration cache, so any source edit or commit discarded it. Both builds set `lineEndings` to `UNIX`. The repository has no `.gitattributes` and no CRLF file, so no file is reformatted; a CRLF checkout would now fail the format check, which harness.md states.
+
+### Publishing runs without the configuration cache
+
+Found while applying: `io.spring.dependency-management` customises the generated POM through a hook that holds the project, which cannot be stored. `publish-lib.gradle` marks `GenerateMavenPom` as not compatible, so a build that publishes runs without the configuration cache and every other build keeps it. Switching the plugin's POM customisation off would publish POMs without versions, so it was rejected. The `japicmp` task resolves its baseline through the configuration's files instead of the `Configuration`, so it can be stored once #5 names a baseline.
+
+### `make` passes extra Gradle arguments
+
+`GRADLE_ARGS` on the three targets, so the documented way to run without the caches still goes through the `Makefile`, which is what gives Testcontainers its Docker endpoint. Running `./gradlew` directly loses that on OrbStack, Colima and Rancher.
 
 ### The warm-cache violation check is run by hand for this change
 
@@ -66,6 +78,8 @@ Each deliberate violation in harness.md is applied to a tree whose caches are wa
 - [The first pull request after this merges has no `main` cache until the `main` run finishes] → Expected; the run takes its cold time once.
 - [This pull request cannot show a restore from `main`, since no `main` cache exists before it merges] → The restore and the timing are shown on this pull request through a temporary commit that lets the pull request write its own cache, reverted before merge; the pull request says so. After the merge, the `main` run's saved entry is confirmed and noted on the issue.
 - [Container suites and PIT overlapping on a small runner slow each other or time out] → Measured on cold runs in CI; if it is unstable, the suites are ordered again with a `mustRunAfter`.
+- [`setup-gradle`'s default caching provider is proprietary and a free preview for private repositories, and this repository is private] → Kept, since the workflow already used it and the open-source `basic` provider keys on build files only, so it would not carry new task results. Raised in the pull request for the owner to decide.
+- [A compile input that Gradle does not know, such as `lombok.config`, lets a cached compile hide a change] → `lombok.config` is declared as an input; a new file of that kind must be declared when it is added.
 - [The Actions cache quota fills] → Only `main` writes; GitHub evicts entries unused for seven days.
 
 ## Migration Plan

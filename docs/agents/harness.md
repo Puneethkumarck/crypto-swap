@@ -36,7 +36,7 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 
 **Versions.** No build file states a version and there is no version catalog. Each included build reads the root file through a committed symlink (`exchange-service/gradle.properties -> ../gradle.properties`). To change a version, edit the root `gradle.properties` only. `verifyVersionPins`, part of `make fast`, fails on an inline version, a `*.versions.toml` file, a `gradle.properties` that is a copy, or a wrapper that is not at `gradleVersion`.
 
-**A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package.
+**A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package. Give the service its own `server.port` and the same port in its `BusinessTest`: business tests bind a fixed port, and with parallel execution the business tests of two services run at the same time.
 
 ## Commands
 
@@ -66,9 +66,11 @@ The root `gradle.properties` switches on three things for the root build and eve
 | --- | --- | --- |
 | `org.gradle.caching` | The outputs of a task whose inputs are unchanged, test results included. The task prints `FROM-CACHE` | `~/.gradle/caches/build-cache-1`, on this machine only |
 | `org.gradle.configuration-cache` | The configured task graph, while no build file, `gradle.properties` or file read during configuration has changed. The build prints `Reusing configuration cache` | `.gradle/configuration-cache/` at the repository root |
-| `org.gradle.parallel` | Nothing; independent tasks run at the same time, so the integration tests, the business tests and PIT overlap, each with its own containers | |
+| `org.gradle.parallel` | Nothing; independent tasks run at the same time, so the integration tests, the business tests and PIT overlap; each container suite starts its own containers | |
 
-**How they fill.** Locally, by running any `make` target. In CI, `check.yml` also runs on every push to `main`, and that run saves the Gradle User Home (the Gradle distribution, dependencies and the build cache) to the GitHub Actions cache. A pull request run restores the newest entry from `main` and writes nothing back, so a pull request can never change what another one restores. The first pull request run after a change to `main` is slow until the run on `main` has finished. CI does not carry the configuration cache between runs: saving it needs an encryption key, and the workflow holds no secrets.
+A few tasks always execute, by design or because copying is cheaper than caching: `verifyVersionPins` and `verifySharedArchitectureRules` (they declare no inputs, so no cache can skip them), the `jar` tasks, `process*Resources` and `bootBuildInfo`.
+
+**How they fill.** Locally, by running any `make` target. In CI, `check.yml` also runs on every push to `main`, and that run saves the Gradle User Home (the Gradle distribution, dependencies and the build cache) to the GitHub Actions cache. A pull request run restores the newest entry from `main` and writes nothing back, so a pull request can never change what another one restores. The first pull request run after a change to `main` is slow until the run on `main` has finished. CI does not carry the configuration cache between runs: `setup-gradle` saves it only when given an encryption key, and the workflow holds no secrets. The cache uses `setup-gradle`'s default provider (Enhanced Caching), which its documentation calls a free preview for private repositories; the open-source `basic` provider keys its one entry on the build files alone, so it would not pick up new task results from `main`.
 
 **What a cached result means.** `FROM-CACHE` on `integrationTest`, `businessTest` or `pitest` means the same classes, dependencies and container image names passed before, here or on `main`; no container starts. Any change to code, tests, a version or an image name runs the task again. Two things are not inputs, so they do not: a new image published under the same tag (`mysql:8.4`), and the Docker environment.
 
@@ -86,7 +88,9 @@ make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
 | Local build cache | `rm -rf ~/.gradle/caches/build-cache-1` |
 | CI cache | `gh cache list`, then `gh cache delete --all`; the next push to `main` fills it again |
 
-**Keeping the configuration cache useful.** Build logic that reads a file while the build is configured makes that file an input of the configuration cache. Spotless's default line-ending policy reads `.gitattributes`, the git configuration and every source file, which discarded the cache on every edit; both builds set `lineEndings` to `UNIX` instead. A task action must not use `project` or the script's `logger`: capture the value while configuring, and log through the task (see the `japicmp` task).
+**Keeping the configuration cache useful.** Build logic that reads a file while the build is configured makes that file an input of the configuration cache. Spotless's default line-ending policy reads `.gitattributes`, the git configuration and every source file, which discarded the cache on every edit; both builds set `lineEndings` to `UNIX` instead. The forced `UNIX` also means a file checked out with CRLF line endings fails the format check. A task action must not use `project` or the script's `logger`: capture the value while configuring, and log through the task (see the `japicmp` task).
+
+**One exception.** Generating a POM (`publish`) runs without the configuration cache: the `io.spring.dependency-management` plugin writes the managed versions into the POM through a hook that holds the project. `publish-lib.gradle` marks the task as not compatible, so Gradle reports the problems and the build still passes.
 
 ## What the checks expect of code
 

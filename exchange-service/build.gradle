@@ -68,6 +68,11 @@ subprojects {
   // production code and test fixtures; tests null freely (mocks, fixtures).
   tasks.withType(JavaCompile).configureEach { compileTask ->
     options.compilerArgs += ['-Werror']
+    // Lombok reads lombok.config from the source tree. Declared here so that a change to
+    // it recompiles instead of taking classes from the build cache.
+    inputs.file(rootProject.file('lombok.config'))
+      .withPropertyName('lombokConfig')
+      .withPathSensitivity(PathSensitivity.RELATIVE)
     // javac warns about processor options no processor reads, so the MapStruct options
     // go only to the source sets that run the MapStruct processor.
     options.compilerArgumentProviders.add({
