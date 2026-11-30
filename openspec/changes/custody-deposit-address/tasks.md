@@ -2,13 +2,13 @@
 
 ## 1. Build skeleton
 
-- [ ] 1.1 Create `custody-service/` from exchange-service's build files and modules, renamed to `com.cryptoswap.custody`, with the `gradle.properties` symlink, no Kafka starter or container, and `includeBuild 'custody-service'` in the root `settings.gradle`; add `custodyServiceApiBaselineVersion=` to `gradle.properties`; verify `make fast` builds the three new modules and `verifySharedArchitectureRules` passes
-- [ ] 1.2 Add `CustodyServiceApplication`, the layer `package-info.java` files, base `application.yml` (port 8080, MySQL from environment variables), `application-local.yml`, `TestcontainersConfiguration` (MySQL only), `FullContextIntegrationTest`, `TestUtils` and a context test showing MySQL is reached and Flyway left nothing pending; verify with the integration suite
-- [ ] 1.3 Add `ArchitectureTest` (verbatim), `CryptoSwapArchitectureTest` and `TestPackageArchitectureTest` at `com.cryptoswap.custody`; add a row for custody-service to the layout table in `docs/agents/harness.md`; verify `make fast` passes
+- [x] 1.1 Create `custody-service/` from exchange-service's build files and modules, renamed to `com.cryptoswap.custody`, with the `gradle.properties` symlink, no Kafka starter or container, and `includeBuild 'custody-service'` in the root `settings.gradle`; add `custodyServiceApiBaselineVersion=` to `gradle.properties`; verify `make fast` builds the three new modules and `verifySharedArchitectureRules` passes
+- [x] 1.2 Add `CustodyServiceApplication`, the layer `package-info.java` files, base `application.yml` (port 8080, MySQL from environment variables), `application-local.yml`, `TestcontainersConfiguration` (MySQL only), `FullContextIntegrationTest`, `TestUtils` and a context test showing MySQL is reached and Flyway left nothing pending; verify with the integration suite
+- [x] 1.3 Add `ArchitectureTest` (verbatim), `CryptoSwapArchitectureTest` and `TestPackageArchitectureTest` at `com.cryptoswap.custody`; add a row for custody-service to the layout table in `docs/agents/harness.md`; verify `make fast` passes
 
 ## 2. Dependencies
 
-- [ ] 2.1 Add `springCloudVersion=2026.0.0` and `uuidCreatorVersion` to `gradle.properties`; import the Spring Cloud BOM in custody-service; add OpenFeign to the application and `-client` modules, `spring-boot-starter-security` to the application, and uuid-creator; verify the context test still starts (Spring Cloud's compatibility check accepts Boot 4.2.0) and `verifyVersionPins` passes
+- [x] 2.1 Add `springCloudVersion=2026.0.0` and `uuidCreatorVersion` to `gradle.properties`; import the Spring Cloud BOM in custody-service; add OpenFeign to the application and `-client` modules, `spring-boot-starter-security` to the application, and uuid-creator; verify the context test still starts (Spring Cloud's compatibility check accepts Boot 4.2.0) and `verifyVersionPins` passes
 
 ## 3. Access (ADR-0017)
 

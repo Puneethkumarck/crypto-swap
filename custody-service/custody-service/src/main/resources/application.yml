@@ -1,0 +1,70 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: custody-service
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  datasource:
+    url: jdbc:mysql://${DATABASE_HOST}:${DATABASE_PORT:3306}/${DATABASE_NAME}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+  cloud:
+    openfeign:
+      client:
+        config:
+          bitgo:
+            connect-timeout: 2000
+            read-timeout: 5000
+
+application:
+  api:
+    error-docs-url: ${API_ERROR_DOCS_URL:https://docs.crypto-swap.invalid/errors}
+  # Each Asset's pool holds at most this many Deposit Addresses, issued and free together.
+  deposit-address-pool:
+    capacity:
+      BTC: ${DEPOSIT_ADDRESS_POOL_CAPACITY_BTC:100}
+      ETH: ${DEPOSIT_ADDRESS_POOL_CAPACITY_ETH:100}
+      USDT_ERC20: ${DEPOSIT_ADDRESS_POOL_CAPACITY_USDT_ERC20:100}
+      USDC_ERC20: ${DEPOSIT_ADDRESS_POOL_CAPACITY_USDC_ERC20:100}
+  clients:
+    # BitGo Express, BitGo's local proxy. The access token stays in custody-service (ADR-0004).
+    bitgo:
+      url: ${BITGO_EXPRESS_URL}
+      access-token: ${BITGO_ACCESS_TOKEN}
+      wallets:
+        BTC:
+          coin: ${BITGO_BTC_COIN:btc}
+          wallet-id: ${BITGO_BTC_WALLET_ID}
+        ETH:
+          coin: ${BITGO_ETH_COIN:eth}
+          wallet-id: ${BITGO_ETH_WALLET_ID}
+        # ERC-20 tokens arrive at forwarder addresses of the Ethereum wallet.
+        USDT_ERC20:
+          coin: ${BITGO_ETH_COIN:eth}
+          wallet-id: ${BITGO_ETH_WALLET_ID}
+        USDC_ERC20:
+          coin: ${BITGO_ETH_COIN:eth}
+          wallet-id: ${BITGO_ETH_WALLET_ID}
+
+logging:
+  level:
+    com.cryptoswap.custody: INFO
+    org.hibernate: WARN
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

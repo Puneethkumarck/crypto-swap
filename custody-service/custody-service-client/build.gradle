@@ -1,0 +1,14 @@
+plugins {
+  id 'java-library'
+}
+
+apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
+
+dependencies {
+  api project(":custody-service-api")
+  api "org.springframework.cloud:spring-cloud-starter-openfeign"
+
+  testFixturesApi testFixtures(project(":custody-service-api"))
+  testImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
+  testImplementation "org.springframework.boot:spring-boot-starter-test"
+}
