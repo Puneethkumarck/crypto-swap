@@ -3,8 +3,8 @@ package com.cryptoswap.custody.test.fixtures;
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
-import com.cryptoswap.custody.domain.depositaddress.model.DepositAddress;
-import com.cryptoswap.custody.domain.depositaddress.model.PoolCapacities;
+import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
+import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
 import java.time.Instant;
@@ -27,7 +27,7 @@ public final class DepositAddressFixtures {
     Asset.BTC, 2, Asset.ETH, 3, Asset.USDT_ERC20, 3, Asset.USDC_ERC20, 3));
 
   public static DepositAddress freeAddress(Asset asset, String address) {
-    return DepositAddress.issue(asset, address, ISSUE_CLOCK);
+    return DepositAddress.createNew(asset, address, ISSUE_CLOCK);
   }
 
   public static DepositAddress heldAddress(Asset asset, String address, UUID exchangeId) {

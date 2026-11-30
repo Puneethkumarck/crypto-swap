@@ -36,7 +36,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 // The client as a consumer gets it: auto-configured from the base URL alone.
 @SpringBootTest(webEnvironment = WebEnvironment.NONE)
-class CustodyServiceClientTest {
+class CustodyServiceClientIntegrationTest {
 
   private static final WireMockServer CUSTODY_SERVICE = start();
   private static final UUID EXCHANGE_ID = CustodyApiFixtures.SOME_EXCHANGE_ID;
@@ -50,7 +50,7 @@ class CustodyServiceClientTest {
   }
 
   @Autowired
-  CustodyServiceClientTest(CustodyServiceClient client) {
+  CustodyServiceClientIntegrationTest(CustodyServiceClient client) {
     this.client = client;
   }
 

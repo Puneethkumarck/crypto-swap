@@ -12,6 +12,7 @@ import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.InvalidValidateAddressRequestProvider;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.cryptoswap.custody.test.RestControllerAbstractTest;
 import com.cryptoswap.custody.test.WireMockHolder;
@@ -20,6 +21,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -80,14 +83,16 @@ class InternalAddressControllerIntegrationTest extends RestControllerAbstractTes
     assertThat(read(result, AddressValidationResponse.class)).isEqualTo(expected);
   }
 
-  @Test
-  void shouldRefuseABlankAddress() throws Exception {
+  @ParameterizedTest
+  @ArgumentsSource(InvalidValidateAddressRequestProvider.class)
+  void shouldRefuseAnInvalidRequestNamingTheField(ValidateAddressRequest request, String field, String message)
+    throws Exception {
     // given
     var expected = new ApiError("CSW-CUS-0001", "Bad Request", "The request is not valid",
-      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of("address", List.of("must not be blank"))));
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of(field, List.of(message))));
 
     // when
-    var result = validate(json(new ValidateAddressRequest(AssetCode.BTC, " ")));
+    var result = validate(json(request));
 
     // then
     assertApiError(result, 400, expected);
@@ -96,12 +101,25 @@ class InternalAddressControllerIntegrationTest extends RestControllerAbstractTes
   @Test
   void shouldRefuseAnUnsupportedAsset() throws Exception {
     // given
+    var expected = new ApiError("CSW-CUS-0001", "Bad Request", "The request is not valid",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of("asset", List.of("is not a supported value: DOGE"))));
+
+    // when
+    var result = validate("{\"asset\": \"DOGE\", \"address\": \"D8vFz4p1L37jdg47HXKtSHA5uYLYxbGgPD\"}");
+
+    // then
+    assertApiError(result, 400, expected);
+  }
+
+  @Test
+  void shouldRefuseABodyThatIsNotJson() throws Exception {
+    // given
     var expected = new ApiError("CSW-CUS-0001", "Bad Request",
       "The request body could not be read; check that every Asset is one of BTC, ETH, USDT_ERC20, USDC_ERC20",
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of()));
 
     // when
-    var result = validate("{\"asset\": \"DOGE\", \"address\": \"D8vFz4p1L37jdg47HXKtSHA5uYLYxbGgPD\"}");
+    var result = validate("{\"asset\": ");
 
     // then
     assertApiError(result, 400, expected);

@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
-import com.cryptoswap.custody.domain.depositaddress.model.DepositAddressPool;
+import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddressPool;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;

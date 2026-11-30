@@ -1,7 +1,7 @@
 package com.cryptoswap.custody.domain.depositaddress;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
-import com.cryptoswap.custody.domain.depositaddress.model.DepositAddress;
+import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
 import java.util.Optional;
 import java.util.UUID;
 

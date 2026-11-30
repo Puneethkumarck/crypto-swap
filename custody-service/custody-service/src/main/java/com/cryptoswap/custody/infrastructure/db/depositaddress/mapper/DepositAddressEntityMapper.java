@@ -1,6 +1,6 @@
 package com.cryptoswap.custody.infrastructure.db.depositaddress.mapper;
 
-import com.cryptoswap.custody.domain.depositaddress.model.DepositAddress;
+import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
 import com.cryptoswap.custody.infrastructure.db.depositaddress.DepositAddressEntity;
 import org.mapstruct.Builder;
 import org.mapstruct.Mapper;

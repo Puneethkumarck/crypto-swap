@@ -5,7 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface DepositAddressJpaRepository extends JpaRepository<DepositAddressEntity, UUID> {
+interface DepositAddressJpaRepository extends JpaRepository<DepositAddressEntity, UUID> {
 
   Optional<DepositAddressEntity> findByExchangeId(UUID exchangeId);
 

@@ -1,4 +1,4 @@
-package com.cryptoswap.custody.domain.depositaddress.model;
+package com.cryptoswap.custody.domain.depositaddress.model.core;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import java.util.Arrays;

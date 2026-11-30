@@ -39,27 +39,6 @@ class CryptoAmountTest {
   }
 
   @Test
-  void shouldSubtractAmountsOfOneAsset() {
-    // when
-    var difference = CryptoAmount.of("1.5", Asset.BTC).minus(CryptoAmount.of("0.25", Asset.BTC));
-
-    // then
-    assertThat(difference).isEqualTo(CryptoAmount.of("1.25", Asset.BTC));
-  }
-
-  @Test
-  void shouldCompareAmountsOfOneAsset() {
-    // given
-    var larger = CryptoAmount.of("2", Asset.USDT_ERC20);
-    var smaller = CryptoAmount.of("1", Asset.USDT_ERC20);
-
-    // when / then
-    assertThat(larger.isGreaterThan(smaller)).isTrue();
-    assertThat(smaller.isGreaterThan(larger)).isFalse();
-    assertThat(larger.isGreaterThan(larger)).isFalse();
-  }
-
-  @Test
   void shouldRefuseAddingAcrossAssets() {
     // given
     var eth = CryptoAmount.of("1", Asset.ETH);
@@ -69,27 +48,5 @@ class CryptoAmountTest {
     assertThatThrownBy(() -> eth.plus(btc))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("Cannot combine ETH with BTC");
-  }
-
-  @Test
-  void shouldRefuseSubtractingAcrossAssets() {
-    // given
-    var usdt = CryptoAmount.of("1", Asset.USDT_ERC20);
-    var usdc = CryptoAmount.of("1", Asset.USDC_ERC20);
-
-    // when / then
-    assertThatThrownBy(() -> usdt.minus(usdc))
-      .isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("Cannot combine USDT_ERC20 with USDC_ERC20");
-  }
-
-  @Test
-  void shouldRefuseComparingAcrossAssets() {
-    // given
-    var usdt = CryptoAmount.of("1", Asset.USDT_ERC20);
-    var usdc = CryptoAmount.of("1", Asset.USDC_ERC20);
-
-    // when / then
-    assertThatThrownBy(() -> usdt.isGreaterThan(usdc)).isInstanceOf(IllegalArgumentException.class);
   }
 }

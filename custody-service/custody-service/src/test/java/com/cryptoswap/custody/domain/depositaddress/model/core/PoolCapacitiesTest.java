@@ -1,4 +1,4 @@
-package com.cryptoswap.custody.domain.depositaddress.model;
+package com.cryptoswap.custody.domain.depositaddress.model.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

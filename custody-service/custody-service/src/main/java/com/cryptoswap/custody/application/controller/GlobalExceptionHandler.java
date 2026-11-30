@@ -10,10 +10,12 @@ import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.exc.InvalidFormatException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -48,8 +50,13 @@ public class GlobalExceptionHandler {
     return clientError(HttpStatus.BAD_REQUEST, INVALID_REQUEST, "The request is not valid", errors, e);
   }
 
+  // A value Jackson cannot convert (an unsupported Asset) names its field; malformed JSON names none.
   @ExceptionHandler(HttpMessageNotReadableException.class)
   ResponseEntity<ApiError> unreadableBody(HttpMessageNotReadableException e) {
+    if (e.getMostSpecificCause() instanceof InvalidFormatException invalid && !invalid.getPath().isEmpty()) {
+      return clientError(HttpStatus.BAD_REQUEST, INVALID_REQUEST, "The request is not valid",
+        Map.of(fieldOf(invalid), List.of("is not a supported value: " + invalid.getValue())), e);
+    }
     return clientError(HttpStatus.BAD_REQUEST, INVALID_REQUEST,
       "The request body could not be read; check that every Asset is one of BTC, ETH, USDT_ERC20, USDC_ERC20",
       Map.of(), e);
@@ -91,9 +98,17 @@ public class GlobalExceptionHandler {
       .body(apiError(INTERNAL_ERROR, status, status.getReasonPhrase(), Map.of()));
   }
 
+  private static String fieldOf(InvalidFormatException invalid) {
+    return invalid.getPath().stream()
+      .map(reference -> reference.getPropertyName() != null
+        ? reference.getPropertyName()
+        : String.valueOf(reference.getIndex()))
+      .collect(Collectors.joining("."));
+  }
+
   private ResponseEntity<ApiError> clientError(HttpStatusCode status, String code, String message,
     Map<String, List<String>> errors, Exception e) {
-    log.info("Request refused with {} {}: {}", status.value(), code, e.getMessage());
+    log.info("Request refused status={} code={} reason={}", status.value(), code, e.getMessage());
     return ResponseEntity.status(status).body(apiError(code, status, message, errors));
   }
 

@@ -1,0 +1,21 @@
+package com.cryptoswap.custody.domain.exceptions;
+
+import com.cryptoswap.custody.domain.common.model.Asset;
+
+// The custody vendor refused our request with a 4xx. What it refuses (wallet, coin, token) is
+// our configuration, not the caller's request, so it is answered as a sanitised 500.
+public class WalletClientException extends InternalException {
+
+  private WalletClientException(String message, Throwable cause) {
+    super(message, cause);
+  }
+
+  public static WalletClientException whileIssuingAddress(Asset asset, Throwable cause) {
+    return new WalletClientException("The custody vendor refused to issue an address for %s".formatted(asset), cause);
+  }
+
+  public static WalletClientException whileVerifyingAddress(Asset asset, Throwable cause) {
+    return new WalletClientException("The custody vendor refused to verify an address for %s".formatted(asset),
+      cause);
+  }
+}

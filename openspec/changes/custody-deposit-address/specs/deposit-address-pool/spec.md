@@ -36,8 +36,12 @@ Asking again for the same Exchange ID SHALL return the same Deposit Address and 
 - **WHEN** two requests for the same Exchange ID and Asset arrive at the same time
 - **THEN** both answer with the same address and only one address is taken from the pool
 
+#### Scenario: Concurrent requests for one Exchange ID with different Assets
+- **WHEN** two requests for the same Exchange ID, one for ETH and one for BTC, arrive at the same time
+- **THEN** one is answered with an address and the other is refused with 422 and error code `CSW-CUS-0003`, and the Exchange holds one address
+
 ### Requirement: The pool is bounded per Asset
-Each Asset's pool SHALL hold at most its configured capacity of Deposit Addresses, issued and free together.
+Each Asset's pool SHALL hold at most its configured capacity of Deposit Addresses, issued and free together. The custody vendor SHALL be called with no transaction open and no lock held.
 
 #### Scenario: Last address raced for
 - **WHEN** two Exchanges ask for an address at the same time and the pool has room for one

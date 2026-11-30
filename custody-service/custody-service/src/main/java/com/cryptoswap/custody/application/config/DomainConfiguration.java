@@ -1,6 +1,6 @@
 package com.cryptoswap.custody.application.config;
 
-import com.cryptoswap.custody.domain.depositaddress.model.PoolCapacities;
+import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

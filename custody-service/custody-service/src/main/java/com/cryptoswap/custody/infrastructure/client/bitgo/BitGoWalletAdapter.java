@@ -3,7 +3,9 @@ package com.cryptoswap.custody.infrastructure.client.bitgo;
 import com.cryptoswap.custody.application.config.BitGoProperties;
 import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
-import com.cryptoswap.custody.domain.exceptions.WalletUnavailableException;
+import com.cryptoswap.custody.domain.exceptions.WalletClientException;
+import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
+import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 // Translates between our Wallet interface and BitGo Express; nothing else (ADR-0004).
+// A 4xx is logged at INFO, a 5xx, a timeout or a broken answer at ERROR.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -27,31 +30,38 @@ public class BitGoWalletAdapter implements Wallet {
     BitGoAddressResponse response;
     try {
       response = client.createAddress(wallet.coin(), wallet.walletId(), new BitGoCreateAddressRequest(ADDRESS_LABEL));
+    } catch (FeignException.FeignClientException e) {
+      log.info("BitGo refused to issue an address asset={} coin={} status={}", asset, wallet.coin(), e.status());
+      throw WalletClientException.whileIssuingAddress(asset, e);
     } catch (FeignException e) {
-      log.error("BitGo did not issue a {} address: status {}", asset, e.status());
-      throw WalletUnavailableException.whileIssuingAddress(asset, e);
+      log.error("BitGo failed to issue an address asset={} coin={} status={}", asset, wallet.coin(), e.status());
+      throw WalletServerException.whileIssuingAddress(asset, e);
     }
     var address = response == null ? null : response.address();
     if (address == null || address.isBlank()) {
-      log.error("BitGo answered a {} address request without an address", asset);
-      throw WalletUnavailableException.whileIssuingAddress(asset, new IllegalStateException("No address returned"));
+      log.error("BitGo answered an address request without an address asset={} coin={}", asset, wallet.coin());
+      throw WalletResponseException.unexpectedResponse("no address for " + asset);
     }
     return address;
   }
 
   @Override
   public boolean isValidAddress(Asset asset, String address) {
+    var coin = walletOf(asset).coin();
     BitGoVerifyAddressResponse response;
     try {
-      response = client.verifyAddress(walletOf(asset).coin(), new BitGoVerifyAddressRequest(address));
+      response = client.verifyAddress(coin, new BitGoVerifyAddressRequest(address));
+    } catch (FeignException.FeignClientException e) {
+      log.info("BitGo refused to verify an address asset={} coin={} status={}", asset, coin, e.status());
+      throw WalletClientException.whileVerifyingAddress(asset, e);
     } catch (FeignException e) {
-      log.error("BitGo did not verify a {} address: status {}", asset, e.status());
-      throw WalletUnavailableException.whileVerifyingAddress(asset, e);
+      log.error("BitGo failed to verify an address asset={} coin={} status={}", asset, coin, e.status());
+      throw WalletServerException.whileVerifyingAddress(asset, e);
     }
     var valid = response == null ? null : response.isValid();
     if (valid == null) {
-      log.error("BitGo answered a {} address check without isValid", asset);
-      throw WalletUnavailableException.whileVerifyingAddress(asset, new IllegalStateException("No isValid returned"));
+      log.error("BitGo answered an address check without isValid asset={} coin={}", asset, coin);
+      throw WalletResponseException.unexpectedResponse("no isValid for " + asset);
     }
     return valid;
   }

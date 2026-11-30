@@ -1,4 +1,4 @@
-package com.cryptoswap.custody.domain.depositaddress.model;
+package com.cryptoswap.custody.domain.depositaddress.model.core;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.ASSIGNED_AT;
@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class DepositAddressTest {
 
   @Test
-  void shouldIssueAFreeAddress() {
+  void shouldCreateAFreeAddress() {
     // given
     var expected = DepositAddress.builder()
       .asset(Asset.ETH)
@@ -25,7 +25,7 @@ class DepositAddressTest {
       .build();
 
     // when
-    var actual = DepositAddress.issue(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
+    var actual = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
 
     // then
     assertThat(actual).usingRecursiveComparison().ignoringFields("id").isEqualTo(expected);
@@ -34,10 +34,10 @@ class DepositAddressTest {
   }
 
   @Test
-  void shouldGiveEachIssuedAddressItsOwnId() {
+  void shouldGiveEachNewAddressItsOwnId() {
     // when
-    var first = DepositAddress.issue(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
-    var second = DepositAddress.issue(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
+    var first = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
+    var second = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
 
     // then
     assertThat(first.id()).isNotEqualTo(second.id());
@@ -46,7 +46,7 @@ class DepositAddressTest {
   @Test
   void shouldAssignAFreeAddressToAnExchange() {
     // given
-    var free = DepositAddress.issue(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
+    var free = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
     var expected = free.toBuilder().exchangeId(SOME_EXCHANGE_ID).assignedAt(ASSIGNED_AT).build();
 
     // when
@@ -55,14 +55,13 @@ class DepositAddressTest {
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     assertThat(actual.isHeld()).isTrue();
-    assertThat(actual.isHeldBy(SOME_EXCHANGE_ID)).isTrue();
-    assertThat(actual.isHeldBy(OTHER_EXCHANGE_ID)).isFalse();
   }
 
   @Test
   void shouldRefuseToAssignAHeldAddress() {
     // given
-    var held = DepositAddress.issue(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK).assignTo(SOME_EXCHANGE_ID, ASSIGN_CLOCK);
+    var held = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK).assignTo(SOME_EXCHANGE_ID,
+      ASSIGN_CLOCK);
 
     // when / then
     assertThatThrownBy(() -> held.assignTo(OTHER_EXCHANGE_ID, ASSIGN_CLOCK))

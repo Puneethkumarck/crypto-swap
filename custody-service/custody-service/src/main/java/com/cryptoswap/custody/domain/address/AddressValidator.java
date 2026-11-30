@@ -22,12 +22,12 @@ public class AddressValidator {
     var network = asset.network();
     var format = AddressFormat.of(network);
     if (!format.matches(address)) {
-      log.info("Refused a {} address: wrong format for {}", asset, network);
+      log.info("Address refused asset={} network={} reason={}", asset, network, WRONG_FORMAT);
       return AddressValidation.refused(asset, address, WRONG_FORMAT,
         "This address does not have the %s format: %s.".formatted(network.displayName(), format.description()));
     }
     if (!wallet.isValidAddress(asset, address)) {
-      log.info("Refused a {} address: the custody vendor does not accept it on {}", asset, network);
+      log.info("Address refused asset={} network={} reason={}", asset, network, NOT_VALID_ON_NETWORK);
       return AddressValidation.refused(asset, address, NOT_VALID_ON_NETWORK,
         "This address is not a valid %s address. Check it for a mistyped or missing character."
           .formatted(network.displayName()));

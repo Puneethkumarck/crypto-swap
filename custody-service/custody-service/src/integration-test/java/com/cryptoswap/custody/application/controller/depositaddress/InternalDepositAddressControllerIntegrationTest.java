@@ -17,6 +17,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
+import com.cryptoswap.custody.api.model.InvalidAssignDepositAddressRequestProvider;
 import com.cryptoswap.custody.test.RestControllerAbstractTest;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
@@ -26,6 +27,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -144,12 +147,28 @@ class InternalDepositAddressControllerIntegrationTest extends RestControllerAbst
     assertApiError(result, 400, expected);
   }
 
+  @ParameterizedTest
+  @ArgumentsSource(InvalidAssignDepositAddressRequestProvider.class)
+  void shouldRefuseAnInvalidAssignmentNamingTheField(AssignDepositAddressRequest request, String field,
+    String message) throws Exception {
+    // given
+    var expected = new ApiError("CSW-CUS-0001", "Bad Request", "The request is not valid",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of(field, List.of(message))));
+
+    // when
+    var result = mockMvc.perform(put("/internal/v1/exchanges/{exchangeId}/deposit-address", SOME_EXCHANGE_ID)
+      .contentType(MediaType.APPLICATION_JSON)
+      .content(json(request))).andReturn();
+
+    // then
+    assertApiError(result, 400, expected);
+  }
+
   @Test
   void shouldRefuseAnAssignmentOfAnUnsupportedAsset() throws Exception {
     // given
-    var expected = new ApiError("CSW-CUS-0001", "Bad Request",
-      "The request body could not be read; check that every Asset is one of BTC, ETH, USDT_ERC20, USDC_ERC20",
-      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of()));
+    var expected = new ApiError("CSW-CUS-0001", "Bad Request", "The request is not valid",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of("asset", List.of("is not a supported value: DOGE"))));
 
     // when
     var result = mockMvc.perform(put("/internal/v1/exchanges/{exchangeId}/deposit-address", SOME_EXCHANGE_ID)

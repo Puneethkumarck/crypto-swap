@@ -14,7 +14,8 @@ class AddressFormatTest {
     "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
     "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
     "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
-    "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297"})
+    "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297",
+    "BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ"})
   void shouldAcceptBitcoinAddresses(String address) {
     // when / then
     assertThat(AddressFormat.BITCOIN.matches(address)).isTrue();
@@ -26,7 +27,9 @@ class AddressFormatTest {
     "2A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
     "1A1zP1eP5QGefi2DMPTfTL5SLmv7Divf0a",
     "1A1z",
-    "BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ",
+    "BC1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+    "bc1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ",
+    "BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDB",
     "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdb",
     "tb1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
     "0x742d35Cc6634C0532925a3b844Bc454e4438f44e",

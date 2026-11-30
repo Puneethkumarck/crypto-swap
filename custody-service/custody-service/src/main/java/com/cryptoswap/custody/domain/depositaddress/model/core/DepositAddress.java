@@ -1,4 +1,4 @@
-package com.cryptoswap.custody.domain.depositaddress.model;
+package com.cryptoswap.custody.domain.depositaddress.model.core;
 
 import static lombok.AccessLevel.PACKAGE;
 
@@ -7,7 +7,6 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -22,16 +21,12 @@ public record DepositAddress(
   @Nullable Instant assignedAt,
   @Nullable Long version) {
 
-  public static DepositAddress issue(Asset asset, String address, Clock clock) {
+  public static DepositAddress createNew(Asset asset, String address, Clock clock) {
     return new DepositAddress(UuidCreator.getTimeOrderedEpoch(), asset, address, null, clock.instant(), null, null);
   }
 
   public boolean isHeld() {
     return exchangeId != null;
-  }
-
-  public boolean isHeldBy(UUID exchangeId) {
-    return Objects.equals(this.exchangeId, exchangeId);
   }
 
   public DepositAddress assignTo(UUID exchangeId, Clock clock) {

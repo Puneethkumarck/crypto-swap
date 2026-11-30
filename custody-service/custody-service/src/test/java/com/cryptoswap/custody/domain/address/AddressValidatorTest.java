@@ -56,7 +56,7 @@ class AddressValidatorTest {
     // given
     var expected = new AddressValidation(Asset.BTC, SOME_ETH_ADDRESS, false, AddressRefusalReason.WRONG_FORMAT,
       "This address does not have the Bitcoin format: a legacy address starting with 1 or 3, "
-        + "or a lower-case address starting with bc1.");
+        + "or a bech32 address starting with bc1, all in lower or all in upper case.");
 
     // when
     var actual = addressValidator.validate(Asset.BTC, SOME_ETH_ADDRESS);

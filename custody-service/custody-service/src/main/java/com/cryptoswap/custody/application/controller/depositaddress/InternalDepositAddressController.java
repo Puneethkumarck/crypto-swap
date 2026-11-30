@@ -5,8 +5,8 @@ import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
 import com.cryptoswap.custody.application.controller.depositaddress.mapper.DepositAddressApiMapper;
-import com.cryptoswap.custody.domain.depositaddress.AssignDepositAddressHandler;
 import com.cryptoswap.custody.domain.depositaddress.DepositAddressPoolQueryHandler;
+import com.cryptoswap.custody.domain.depositaddress.DepositAddressService;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import jakarta.validation.Valid;
@@ -23,14 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class InternalDepositAddressController {
 
-  private final AssignDepositAddressHandler assignHandler;
+  private final DepositAddressService depositAddressService;
   private final DepositAddressPoolQueryHandler poolQueryHandler;
   private final DepositAddressApiMapper mapper;
 
   @PutMapping("/exchanges/{exchangeId}/deposit-address")
   public DepositAddressResponse assign(@PathVariable("exchangeId") UUID exchangeId,
     @Valid @RequestBody AssignDepositAddressRequest request) {
-    return mapper.toResponse(assignHandler.assign(exchangeId, mapper.toAsset(request.asset())));
+    return mapper.toResponse(depositAddressService.assign(exchangeId, mapper.toAsset(request.asset())));
   }
 
   @GetMapping("/deposit-address-pools/{asset}")

@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface DepositAddressPoolJpaRepository extends JpaRepository<DepositAddressPoolEntity, Asset> {
+interface DepositAddressPoolJpaRepository extends JpaRepository<DepositAddressPoolEntity, Asset> {
 
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("""

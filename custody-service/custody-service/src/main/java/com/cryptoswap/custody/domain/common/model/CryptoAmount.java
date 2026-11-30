@@ -24,14 +24,6 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return new CryptoAmount(value.add(sameAsset(other).value), asset);
   }
 
-  public CryptoAmount minus(CryptoAmount other) {
-    return new CryptoAmount(value.subtract(sameAsset(other).value), asset);
-  }
-
-  public boolean isGreaterThan(CryptoAmount other) {
-    return value.compareTo(sameAsset(other).value) > 0;
-  }
-
   private CryptoAmount sameAsset(CryptoAmount other) {
     if (other.asset != asset) {
       throw new IllegalArgumentException("Cannot combine %s with %s".formatted(asset, other.asset));

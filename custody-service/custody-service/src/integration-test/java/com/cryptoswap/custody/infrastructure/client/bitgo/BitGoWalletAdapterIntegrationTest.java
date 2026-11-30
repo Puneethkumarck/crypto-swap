@@ -10,14 +10,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
-import com.cryptoswap.custody.domain.exceptions.WalletUnavailableException;
+import com.cryptoswap.custody.domain.exceptions.WalletClientException;
+import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
+import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import tools.jackson.databind.ObjectMapper;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
@@ -58,33 +63,47 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThat(address).isEqualTo(SOME_ETH_ADDRESS);
   }
 
-  @Test
-  void shouldReportAnErrorAnswerAsUnavailable() {
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "NOT_FOUND"})
+  void shouldReportARefusedIssueAsAClientFailure(HttpStatus status) {
     // given
-    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, HttpStatus.BAD_REQUEST);
+    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, status);
 
     // when / then
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))
-      .isInstanceOf(WalletUnavailableException.class)
+      .isInstanceOf(WalletClientException.class)
+      .hasMessage("The custody vendor refused to issue an address for BTC");
+  }
+
+  @Test
+  void shouldReportAFailedIssueAsAServerFailure() {
+    // given
+    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, HttpStatus.SERVICE_UNAVAILABLE);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))
+      .isInstanceOf(WalletServerException.class)
       .hasMessage("The custody vendor could not issue an address for BTC");
   }
 
   @Test
-  void shouldReportABrokenConnectionAsUnavailable() {
+  void shouldReportABrokenConnectionAsAServerFailure() {
     // given
     bitGo.stubCreateAddressConnectionReset(BTC_ADDRESS_CALL);
 
     // when / then
-    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC)).isInstanceOf(WalletUnavailableException.class);
+    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC)).isInstanceOf(WalletServerException.class);
   }
 
   @Test
-  void shouldReportAnAnswerWithoutAnAddressAsUnavailable() {
+  void shouldReportAnAnswerWithoutAnAddressAsUnexpected() {
     // given
     bitGo.stubCreateAddressWithoutAddress(BTC_ADDRESS_CALL);
 
     // when / then
-    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC)).isInstanceOf(WalletUnavailableException.class);
+    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))
+      .isInstanceOf(WalletResponseException.class)
+      .hasMessage("The custody vendor sent an unexpected response: no address for BTC");
   }
 
   @Test
@@ -93,43 +112,59 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
 
     // when / then
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.ETH))
-      .isInstanceOf(WalletUnavailableException.class)
+      .isInstanceOf(WalletClientException.class)
       .hasMessageNotContaining(BitGoStubs.ACCESS_TOKEN);
   }
 
-  @Test
-  void shouldVerifyAnAddressWithTheVendor() {
+  @ParameterizedTest
+  @MethodSource("vendorAnswers")
+  void shouldVerifyAnAddressWithTheVendor(Asset asset, String coin, String address, boolean vendorAnswer) {
     // given
-    bitGo.stubVerifyAddress(ETH_COIN, SOME_ETH_ADDRESS, true);
-    bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_BECH32_ADDRESS, false);
+    bitGo.stubVerifyAddress(coin, address, vendorAnswer);
 
     // when
-    var ethValid = adapter.isValidAddress(Asset.USDT_ERC20, SOME_ETH_ADDRESS);
-    var btcValid = adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS);
+    var valid = adapter.isValidAddress(asset, address);
 
     // then
-    assertThat(ethValid).isTrue();
-    assertThat(btcValid).isFalse();
+    assertThat(valid).isEqualTo(vendorAnswer);
   }
 
   @Test
-  void shouldReportAFailedCheckAsUnavailable() {
+  void shouldReportARefusedCheckAsAClientFailure() {
+    // given
+    bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_BECH32_ADDRESS, HttpStatus.BAD_REQUEST);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS))
+      .isInstanceOf(WalletClientException.class)
+      .hasMessage("The custody vendor refused to verify an address for BTC");
+  }
+
+  @Test
+  void shouldReportAFailedCheckAsAServerFailure() {
     // given
     bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_BECH32_ADDRESS, HttpStatus.INTERNAL_SERVER_ERROR);
 
     // when / then
     assertThatThrownBy(() -> adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS))
-      .isInstanceOf(WalletUnavailableException.class)
+      .isInstanceOf(WalletServerException.class)
       .hasMessage("The custody vendor could not verify an address for BTC");
   }
 
   @Test
-  void shouldReportACheckWithoutAnAnswerAsUnavailable() {
+  void shouldReportACheckWithoutAnAnswerAsUnexpected() {
     // given
     bitGo.stubVerifyAddressWithoutAnswer(BTC_COIN, SOME_BTC_BECH32_ADDRESS);
 
     // when / then
     assertThatThrownBy(() -> adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS))
-      .isInstanceOf(WalletUnavailableException.class);
+      .isInstanceOf(WalletResponseException.class)
+      .hasMessage("The custody vendor sent an unexpected response: no isValid for BTC");
+  }
+
+  private static Stream<Arguments> vendorAnswers() {
+    return Stream.of(
+      Arguments.of(Asset.USDT_ERC20, ETH_COIN, SOME_ETH_ADDRESS, true),
+      Arguments.of(Asset.BTC, BTC_COIN, SOME_BTC_BECH32_ADDRESS, false));
   }
 }

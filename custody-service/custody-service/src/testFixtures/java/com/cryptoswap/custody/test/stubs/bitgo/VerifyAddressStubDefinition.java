@@ -25,7 +25,7 @@ public class VerifyAddressStubDefinition extends StubDefinition<VerifyAddressCal
   }
 
   public static String path(String coin) {
-    return "/express/api/v2/%s/verifyaddress".formatted(coin);
+    return "/api/v2/%s/verifyaddress".formatted(coin);
   }
 
   private record AddressBody(String address) {

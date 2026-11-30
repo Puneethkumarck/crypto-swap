@@ -28,6 +28,10 @@ custody-service SHALL check an address's format for the Asset's network itself a
 - **WHEN** a lower-case bech32 Bitcoin address is checked for BTC
 - **THEN** the custody vendor is asked to verify it for BTC
 
+#### Scenario: Upper-case bech32
+- **WHEN** a bech32 Bitcoin address written all in upper case, as BIP-173 allows, is checked for BTC
+- **THEN** its format is accepted and the custody vendor is asked to verify it
+
 ### Requirement: Malformed requests are refused
 A validation request with an unsupported Asset or a blank address SHALL be refused with 400, error code `CSW-CUS-0001`, and the field at fault.
 
@@ -37,4 +41,4 @@ A validation request with an unsupported Asset or a blank address SHALL be refus
 
 #### Scenario: Unsupported Asset
 - **WHEN** a validation request names an Asset custody-service does not support
-- **THEN** it is refused with 400 and error code `CSW-CUS-0001`
+- **THEN** it is refused with 400, error code `CSW-CUS-0001`, and a message for the `asset` field

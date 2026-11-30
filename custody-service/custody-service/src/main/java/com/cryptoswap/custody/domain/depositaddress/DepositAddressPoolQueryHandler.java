@@ -1,8 +1,8 @@
 package com.cryptoswap.custody.domain.depositaddress;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
-import com.cryptoswap.custody.domain.depositaddress.model.DepositAddressPool;
-import com.cryptoswap.custody.domain.depositaddress.model.PoolCapacities;
+import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddressPool;
+import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
