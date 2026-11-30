@@ -1,0 +1,9 @@
+{
+  "properties": [
+    {
+      "name": "application.clients.custody-service.url",
+      "type": "java.lang.String",
+      "description": "Base URL of custody-service, for example http://custody-service:8080. Its internal routes are admitted by the private network (ADR-0017)."
+    }
+  ]
+}

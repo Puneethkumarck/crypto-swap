@@ -90,6 +90,13 @@ dependencies {
   developmentOnly "org.springframework.boot:spring-boot-devtools"
 }
 
+// ContractsHoldNoCredentialTest reads the -api and -client sources: declare them as inputs,
+// so a change there is not answered from the build cache.
+tasks.named('test') {
+  inputs.dir('../custody-service-api/src/main').withPropertyName('apiSources').withPathSensitivity(PathSensitivity.RELATIVE)
+  inputs.dir('../custody-service-client/src/main').withPropertyName('clientSources').withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // Two gates need domain code to check. While the domain holds no class they pass, and
 // they apply by themselves from the first class on, with nothing here to edit.
 // A value source is asked again on every build, and the configuration cache is discarded

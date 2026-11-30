@@ -1,0 +1,137 @@
+package com.cryptoswap.custody.client;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.jsonResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.cryptoswap.custody.api.model.AddressRefusalReason;
+import com.cryptoswap.custody.api.model.AddressValidationResponse;
+import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
+import com.cryptoswap.custody.api.model.CustodyApiFixtures;
+import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import feign.FeignException;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+// The client as a consumer gets it: auto-configured from the base URL alone.
+@SpringBootTest(webEnvironment = WebEnvironment.NONE)
+class CustodyServiceClientTest {
+
+  private static final WireMockServer CUSTODY_SERVICE = start();
+  private static final UUID EXCHANGE_ID = CustodyApiFixtures.SOME_EXCHANGE_ID;
+  private static final String ETH_ADDRESS = CustodyApiFixtures.SOME_ETH_ADDRESS;
+
+  private final CustodyServiceClient client;
+
+  @SpringBootConfiguration
+  @EnableAutoConfiguration
+  static class Consumer {
+  }
+
+  @Autowired
+  CustodyServiceClientTest(CustodyServiceClient client) {
+    this.client = client;
+  }
+
+  @DynamicPropertySource
+  static void custodyServiceUrl(DynamicPropertyRegistry registry) {
+    registry.add("application.clients.custody-service.url", CUSTODY_SERVICE::baseUrl);
+  }
+
+  @BeforeEach
+  void resetStubs() {
+    CUSTODY_SERVICE.resetAll();
+  }
+
+  @Test
+  void shouldAssignADepositAddressWithoutAnAuthorizationHeader() {
+    // given
+    var path = "/internal/v1/exchanges/%s/deposit-address".formatted(EXCHANGE_ID);
+    CUSTODY_SERVICE.stubFor(put(urlEqualTo(path))
+      .withHeader("Authorization", absent())
+      .withRequestBody(equalToJson("{\"asset\": \"ETH\"}"))
+      .willReturn(okJson("{\"exchangeId\": \"%s\", \"asset\": \"ETH\", \"address\": \"%s\"}"
+        .formatted(EXCHANGE_ID, ETH_ADDRESS))));
+
+    // when
+    var response = client.assignDepositAddress(EXCHANGE_ID, CustodyApiFixtures.ASSIGN_ETH_REQUEST);
+
+    // then
+    assertThat(response).isEqualTo(CustodyApiFixtures.SOME_ETH_DEPOSIT_ADDRESS);
+    CUSTODY_SERVICE.verify(1, putRequestedFor(urlEqualTo(path)).withHeader("Authorization", absent()));
+  }
+
+  @Test
+  void shouldReadAPool() {
+    // given
+    var path = "/internal/v1/deposit-address-pools/USDT_ERC20";
+    CUSTODY_SERVICE.stubFor(get(urlEqualTo(path))
+      .willReturn(okJson("{\"asset\": \"USDT_ERC20\", \"capacity\": 3, \"remaining\": 2}")));
+
+    // when
+    var response = client.depositAddressPool(AssetCode.USDT_ERC20);
+
+    // then
+    assertThat(response).isEqualTo(new DepositAddressPoolResponse(AssetCode.USDT_ERC20, 3, 2));
+    CUSTODY_SERVICE.verify(1, getRequestedFor(urlEqualTo(path)).withHeader("Authorization", absent()));
+  }
+
+  @Test
+  void shouldValidateAnAddress() {
+    // given
+    var path = "/internal/v1/address-validations";
+    CUSTODY_SERVICE.stubFor(post(urlEqualTo(path))
+      .withRequestBody(equalToJson("{\"asset\": \"BTC\", \"address\": \"%s\"}".formatted(ETH_ADDRESS)))
+      .willReturn(okJson("""
+        {"asset": "BTC", "address": "%s", "valid": false, "reason": "WRONG_FORMAT", "message": "Not Bitcoin."}
+        """.formatted(ETH_ADDRESS))));
+    var expected = new AddressValidationResponse(AssetCode.BTC, ETH_ADDRESS, false,
+      AddressRefusalReason.WRONG_FORMAT, "Not Bitcoin.");
+
+    // when
+    var response = client.validateAddress(CustodyApiFixtures.VALIDATE_ETH_ADDRESS_FOR_BTC);
+
+    // then
+    assertThat(response).isEqualTo(expected);
+    CUSTODY_SERVICE.verify(1, postRequestedFor(urlEqualTo(path)).withHeader("Authorization", absent()));
+  }
+
+  @Test
+  void shouldSurfaceARefusalWithItsStatus() {
+    // given
+    CUSTODY_SERVICE.stubFor(put(urlEqualTo("/internal/v1/exchanges/%s/deposit-address".formatted(EXCHANGE_ID)))
+      .willReturn(jsonResponse("{\"code\": \"CSW-CUS-0002\"}", 409)));
+
+    // when / then
+    assertThatThrownBy(() -> client.assignDepositAddress(EXCHANGE_ID, new AssignDepositAddressRequest(AssetCode.BTC)))
+      .isInstanceOf(FeignException.Conflict.class)
+      .satisfies(e -> assertThat(((FeignException) e).contentUTF8()).contains("CSW-CUS-0002"));
+  }
+
+  private static WireMockServer start() {
+    var server = new WireMockServer(wireMockConfig().dynamicPort());
+    server.start();
+    return server;
+  }
+}

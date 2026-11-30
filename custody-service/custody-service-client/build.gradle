@@ -11,4 +11,8 @@ dependencies {
   testFixturesApi testFixtures(project(":custody-service-api"))
   testImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
   testImplementation "org.springframework.boot:spring-boot-starter-test"
+  // A consumer's context: Jackson and the HTTP message converters the Feign client uses.
+  testImplementation "org.springframework.boot:spring-boot-starter-webmvc"
+  // Gradle starts the JUnit Platform only with its launcher on the test runtime classpath.
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
