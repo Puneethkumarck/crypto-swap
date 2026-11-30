@@ -66,13 +66,18 @@ tasks.register('japicmp', JavaExec) {
   description = 'Fails on a binary-incompatible change since the published baseline.'
 
   def newJar = tasks.named('jar').flatMap { it.archiveFile }
-  def baseline = japicmpBaseline
+  // A Configuration cannot be stored in the configuration cache; its files can.
+  def baseline = japicmpBaseline.incoming.files
   def report = layout.buildDirectory.file('reports/japicmp/japicmp.txt')
+  // The task actions run from the configuration cache, where the project and the
+  // script's logger no longer exist: they use these values and the task's own logger.
+  def moduleName = project.name
+  def coordinates = baselineCoordinates.toString()
   inputs.files(newJar, baseline)
   outputs.file(report)
-  onlyIf('a baseline version is named') {
+  onlyIf('a baseline version is named') { task ->
     if (!baselineVersion) {
-      logger.lifecycle("japicmp: compatibility check skipped for ${project.name}: no baseline is named " +
+      task.logger.lifecycle("japicmp: compatibility check skipped for ${moduleName}: no baseline is named " +
         "(${baselineProperty} is empty in gradle.properties).")
     }
     !baselineVersion.isEmpty()
@@ -84,9 +89,9 @@ tasks.register('japicmp', JavaExec) {
     ['--old', baseline.singleFile.path, '--new', newJar.get().asFile.path,
       '--only-modified', '--ignore-missing-classes', '--error-on-binary-incompatibility']
   } as CommandLineArgumentProvider)
-  doFirst {
-    logger.lifecycle("japicmp: comparing ${project.name} with ${baselineCoordinates}")
-    standardOutput = new org.apache.tools.ant.util.TeeOutputStream(System.out, report.get().asFile.newOutputStream())
+  doFirst { task ->
+    task.logger.lifecycle("japicmp: comparing ${moduleName} with ${coordinates}")
+    task.standardOutput = new org.apache.tools.ant.util.TeeOutputStream(System.out, report.get().asFile.newOutputStream())
   }
 }
 

@@ -29,14 +29,14 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 | Path | Holds |
 | --- | --- |
 | `settings.gradle`, `build.gradle` | The root composite build: one `includeBuild` line per build, and the `spotlessApply`, `fast` and `check` tasks that run the same task in each |
-| `gradle.properties` | Every version: Java, Gradle, plugins, libraries, test container images |
+| `gradle.properties` | Every version: Java, Gradle, plugins, libraries, test container images. Also the Gradle performance settings (see Caches) |
 | `config/` | The Spotless formatter profile and the Checkstyle rules, shared by every build |
 | `platform/architecture-rules/` | The crypto-swap ArchUnit rules, with a violating and a compliant sample per rule |
 | `exchange-service/` | The first service: `exchange-service`, `exchange-service-api`, `exchange-service-client` |
 
 **Versions.** No build file states a version and there is no version catalog. Each included build reads the root file through a committed symlink (`exchange-service/gradle.properties -> ../gradle.properties`). To change a version, edit the root `gradle.properties` only. `verifyVersionPins`, part of `make fast`, fails on an inline version, a `*.versions.toml` file, a `gradle.properties` that is a copy, or a wrapper that is not at `gradleVersion`.
 
-**A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package.
+**A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package. Before the second service is added, #51 must be settled: the container suites of two services would run at the same time and both bind the ports the standards fix (8080, and 4444 for WireMock).
 
 ## Commands
 
@@ -44,7 +44,7 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 | --- | --- | --- |
 | `make fmt` | Spotless apply, Prettier | After every edit (hook) |
 | `make fast` | Spotless check; compile with Error Prone and NullAway; Checkstyle; unit tests; `ArchitectureTest` and crypto-swap architecture rules; Stage-to-Status and state machine transition tests; website ESLint, `tsc --noEmit` and unit tests | Before an agent ends its turn (hook); target under a minute |
-| `make check` | `fast`, plus integration and business tests (Testcontainers: MySQL, Kafka), JaCoCo 80% line and 70% branch, japicmp on every `-api` module, OpenAPI drift, Ledger property tests, idempotency tests, PIT mutation testing on `domain..` (70% to start) | Before a PR, and in CI on every PR |
+| `make check` | `fast`, plus integration and business tests (Testcontainers: MySQL, Kafka), JaCoCo 80% line and 70% branch, japicmp on every `-api` module, OpenAPI drift, Ledger property tests, idempotency tests, PIT mutation testing on `domain..` (70% to start) | Before a PR, and in CI on every PR and every push to `main` |
 
 `./gradlew check` at the root runs every service through the composite build.
 
@@ -57,6 +57,40 @@ The table is the target. What runs today, after the build skeleton (#4):
 | `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module | OpenAPI drift; Ledger property tests; idempotency, public route, guest creation, webhook and Deposit Address tests |
 
 Warm, `make fast` takes about 1 second with nothing changed and about 8 seconds after an edit (Apple M1 Pro, one empty service).
+
+## Caches
+
+The root `gradle.properties` switches on three things for the root build and every included build. No other file sets them.
+
+| Setting | What is reused | Where it is kept |
+| --- | --- | --- |
+| `org.gradle.caching` | The outputs of a task whose inputs are unchanged, test results included. The task prints `FROM-CACHE` | `~/.gradle/caches/build-cache-1`, on this machine only |
+| `org.gradle.configuration-cache` | The configured task graph, while no build file, `gradle.properties` or file read during configuration has changed. The build prints `Reusing configuration cache` | `.gradle/configuration-cache/` at the repository root |
+| `org.gradle.parallel` | Nothing; independent tasks run at the same time, so PIT overlaps the container suites. Within a service `businessTest` always waits for `integrationTest` (`mustRunAfter`), because both bind the fixed ports 8080 and 4444 | |
+
+A few tasks always execute, by design or because copying is cheaper than caching: `verifyVersionPins` and `verifySharedArchitectureRules` (they declare no inputs, so no cache can skip them), the `jar` tasks, `process*Resources` and `bootBuildInfo`.
+
+**How they fill.** Locally, by running any `make` target. In CI, `check.yml` also runs on every push to `main`, and that run saves the Gradle User Home (the Gradle distribution, dependencies and the build cache) to the GitHub Actions cache. A pull request run restores the newest entry from `main` and writes nothing back, so a pull request can never change what another one restores. The first pull request run after a change to `main` is slow until the run on `main` has finished. CI does not carry the configuration cache between runs: `setup-gradle` saves it only when given an encryption key, and the workflow holds no secrets. The cache uses `setup-gradle`'s default provider (Enhanced Caching), which its documentation calls a free preview for private repositories; the open-source `basic` provider keys its one entry on the build files alone, so it would not pick up new task results from `main`.
+
+**What a cached result means.** `FROM-CACHE` on `integrationTest`, `businessTest` or `pitest` means the same classes, dependencies and container image names passed before, here or on `main`; no container starts. Any change to code, tests, a version or an image name runs the task again. Two things are not inputs, so they do not: a new image published under the same tag (`mysql:8.4`), and the Docker environment.
+
+**Running without them.** To rule a cache out, run everything from scratch:
+
+```
+make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
+```
+
+**Clearing them.**
+
+| Cache | Clear with |
+| --- | --- |
+| Configuration cache | `rm -rf .gradle/configuration-cache` |
+| Local build cache | `rm -rf ~/.gradle/caches/build-cache-1` |
+| CI cache | `gh cache list`, then `gh cache delete --all`; the next push to `main` fills it again |
+
+**Keeping the configuration cache useful.** Build logic that reads a file while the build is configured makes that file an input of the configuration cache. That is why the empty-domain check (below) is a `ValueSource`: it is asked on every build, and only a changed answer discards the cache. Spotless's default line-ending policy reads `.gitattributes`, the git configuration and every source file, which discarded the cache on every edit; both builds set `lineEndings` to `UNIX` instead. The forced `UNIX` also means a file checked out with CRLF line endings fails the format check. A task action must not use `project` or the script's `logger`: capture the value while configuring, and log through the task (see the `japicmp` task).
+
+**One exception.** Generating a POM (`publish`) runs without the configuration cache: the `io.spring.dependency-management` plugin writes the managed versions into the POM through a hook that holds the project. `publish-lib.gradle` marks the task as not compatible, so Gradle reports the problems and the build still passes.
 
 ## What the checks expect of code
 
@@ -121,4 +155,4 @@ Prove a new rule works by a deliberate violation that is seen to fail. A crypto-
 
 - `.claude/settings.json` denies reading `.env*` and secret files, and pushing to `main` or force-pushing; a hook also refuses a bare `git push` while `main` is checked out. These are rules of the agent harness, not of the operating system: keep real secrets out of the working tree. Its hooks run `make fmt` after every file edit and `make fast` before a turn ends; a failing `make fast` hands its output back once, then lets the turn end so a broken environment cannot trap an agent.
 - Agents never hold vendor credentials; tests use in-memory fakes and WireMock. Vendor sandboxes run only in CI with stored secrets, never for pull requests from forks.
-- CI is GitHub Actions running `make check` on every pull request (`.github/workflows/check.yml`), with read-only permissions and no secrets. Publishing to GitHub Packages, branch protection requiring a green `make check`, and CODEOWNERS approval for ledger-service, custody-service and payout code arrive with #5.
+- CI is GitHub Actions running `make check` on every pull request and on every push to `main` (`.github/workflows/check.yml`), with read-only permissions and no secrets. The run on `main` fills the cache that pull requests restore (see Caches). Publishing to GitHub Packages, branch protection requiring a green `make check`, and CODEOWNERS approval for ledger-service, custody-service and payout code arrive with #5.

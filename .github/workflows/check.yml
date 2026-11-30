@@ -1,16 +1,22 @@
-# Runs the full check on every pull request (docs/agents/harness.md).
-# It uses no secrets, so it is safe for pull requests from forks.
+# Runs the full check on every pull request and on every push to main
+# (docs/agents/harness.md). It uses no secrets, so it is safe for pull requests from forks.
 name: check
 
 on:
   pull_request:
+  # setup-gradle saves the Gradle User Home only on the default branch. The run on main
+  # fills the cache that pull request runs restore; they read it and never write it.
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+# A newer commit cancels a pull request's run in progress. Each push to main has a group
+# of its own, so its run is never cancelled or dropped: a cancelled run saves no cache.
 concurrency:
-  group: check-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -31,6 +37,10 @@ jobs:
           java-version: ${{ steps.versions.outputs.java }}
 
       - uses: gradle/actions/setup-gradle@v6
+        # TEMPORARY, reverted before merge: lets this pull request fill its own cache,
+        # to show the restore and the warm timing before a cache exists on main (#50).
+        with:
+          cache-read-only: false
 
       - name: make check
         run: make check
