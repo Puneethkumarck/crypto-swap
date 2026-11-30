@@ -28,6 +28,6 @@ Services talk in two ways. exchange-service calls the other four over HTTP, from
 - Shared code in the monorepo is limited to API and event contracts and test fixtures. Domain code is not shared between services.
 - Email becomes a service of its own when something other than exchange-service needs it, such as webhooks for Delegates (ADR-0006).
 
-ADR-0010 refines this: services own MySQL databases under the shared engineering standards; exchange-service sends commands to the other services by SQS and publishes Status changes by SNS, with Kafka used only for ordered history or replay; domain code may carry Spring stereotype and transaction annotations; and the one synchronous call is the Deposit Address assignment at creation. ADR-0011 replaces the Workflow and its Activities with our own state machine.
+ADR-0010 refines this: services own MySQL databases under the shared engineering standards; exchange-service sends commands to the other services by SQS and publishes Status changes by SNS, with Kafka used only for ordered history or replay; domain code may carry Spring stereotype and transaction annotations; and the one synchronous call is the Deposit Address assignment at creation.
 
 ADR-0014 refines this: all asynchronous communication between services, requests as well as events, travels as Kafka events; SQS and SNS are not used.

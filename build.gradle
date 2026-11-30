@@ -1,0 +1,113 @@
+// Root of the composite build. It has no source of its own: each task below
+// runs the task of the same name in every included build (see settings.gradle),
+// plus the repository-wide checks defined in this file.
+
+def includedBuilds = gradle.includedBuilds
+
+tasks.register('spotlessApply') {
+  group = 'formatting'
+  description = 'Formats the sources of every included build.'
+  dependsOn includedBuilds.collect { it.task(':spotlessApply') }
+}
+
+tasks.register('fast') {
+  group = 'verification'
+  description = 'Format check, compile checks, style, unit and architecture tests. Needs no containers.'
+  dependsOn includedBuilds.collect { it.task(':fast') }
+  dependsOn 'verifyVersionPins', 'verifySharedArchitectureRules'
+}
+
+tasks.register('check') {
+  group = 'verification'
+  description = 'Everything in fast, plus container tests and the coverage, mutation and compatibility gates.'
+  dependsOn 'fast'
+  dependsOn includedBuilds.collect { it.task(':check') }
+}
+
+// Every version is a property in the root gradle.properties (ADR-0010).
+tasks.register('verifyVersionPins') {
+  group = 'verification'
+  description = 'Fails on an inline version, a version catalog, or an included build that does not share the root gradle.properties.'
+
+  def root = rootDir
+  def pinnedGradleVersion = providers.gradleProperty('gradleVersion')
+  def includedDirs = includedBuilds.collect { it.projectDir }
+  def scanned = fileTree(root) {
+    include '**/*.gradle', '**/*.gradle.kts', '**/*.versions.toml'
+    exclude '**/build/**', '**/.gradle/**', '**/node_modules/**'
+  }
+  def inlineVersion = [
+    'a dependency with a literal version'      : ~/['"][\w.\-]+:[\w.\-]+:\d[^'"$]*['"]/,
+    'a plugin with a literal version'          : ~/\bid\s*\(?\s*['"][^'"]+['"]\s*\)?\s*version\s*\(?\s*['"]\d/,
+    'a tool or toolchain with a literal version': ~/\b\w+Version\s*=\s*['"]?\d|JavaLanguageVersion\.of\(\s*['"]?\d/,
+  ]
+
+  doLast {
+    def problems = []
+    def relative = { File file -> root.toPath().relativize(file.toPath()).toString() }
+
+    scanned.files.sort().each { File file ->
+      if (file.name.endsWith('.versions.toml')) {
+        problems << "${relative(file)}: version catalogs are not used; add the version to the root gradle.properties"
+        return
+      }
+      file.readLines().eachWithIndex { line, index ->
+        if (line.trim().startsWith('//')) {
+          return
+        }
+        inlineVersion.each { what, pattern ->
+          if (line =~ pattern) {
+            problems << "${relative(file)}:${index + 1}: ${what}; use a property from the root gradle.properties"
+          }
+        }
+      }
+    }
+
+    def rootProperties = new File(root, 'gradle.properties').toPath().toRealPath()
+    includedDirs.each { File dir ->
+      def link = new File(dir, 'gradle.properties').toPath()
+      def shared = java.nio.file.Files.isSymbolicLink(link) && link.toRealPath() == rootProperties
+      if (!shared) {
+        problems << "${relative(link.toFile())}: must be a symlink to the root gradle.properties"
+      }
+    }
+
+    def wrapper = new File(root, 'gradle/wrapper/gradle-wrapper.properties')
+    if (!wrapper.text.contains("/gradle-${pinnedGradleVersion.get()}-")) {
+      problems << "${relative(wrapper)}: the wrapper is not at gradleVersion=${pinnedGradleVersion.get()}"
+    }
+
+    if (problems) {
+      throw new GradleException("Version pinning violated:\n  " + problems.join('\n  '))
+    }
+  }
+}
+
+// A service is an included build with an application module named after it.
+// Each one must apply the shared crypto-swap rules (platform/architecture-rules).
+tasks.register('verifySharedArchitectureRules') {
+  group = 'verification'
+  description = 'Fails when an included service has no CryptoSwapArchitectureTest at its base package.'
+
+  def root = rootDir
+  def services = includedBuilds
+    .findAll { new File(it.projectDir, "${it.name}/build.gradle").exists() }
+    .collectEntries { [(it.name): it.projectDir] }
+
+  doLast {
+    def problems = []
+    services.each { String name, File dir ->
+      def basePackage = "com/cryptoswap/${name - '-service'}"
+      def test = new File(dir, "${name}/src/integration-test/java/${basePackage}/CryptoSwapArchitectureTest.java")
+      def path = root.toPath().relativize(test.toPath())
+      if (!test.exists()) {
+        problems << "${name}: ${path} is missing"
+      } else if (!test.text.contains('CryptoSwapArchitectureRules')) {
+        problems << "${name}: ${path} does not apply CryptoSwapArchitectureRules"
+      }
+    }
+    if (problems) {
+      throw new GradleException("Shared architecture rules not applied:\n  " + problems.join('\n  '))
+    }
+  }
+}

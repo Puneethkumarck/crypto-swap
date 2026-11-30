@@ -17,3 +17,5 @@ A webhook is accepted only with a valid vendor signature, and even then it is on
 
 - **Anonymous JWTs minted per Exchange**: satisfies the standard's letter, but tokens expire while a claim in Refund Pending does not, and it duplicates the action secret.
 - **Polling the custody vendor instead of a webhook**: no public endpoint, but deposits are seen minutes later.
+
+ADR-0015 refines this: v1 uses no OAuth2, so the routes that are not public stay deny-by-default but not by JWT. What admits operators and other services is decided by the first ticket that adds such a route.

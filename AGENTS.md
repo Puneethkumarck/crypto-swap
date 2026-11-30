@@ -4,6 +4,10 @@ Checks, `make` targets, guardrails and the engineering standards (Claude artifac
 
 ## Agent skills
 
+### Work loop
+
+`/work-issue` takes one `ready-for-agent` issue from pick to merged pull request. See the Work loop section of `docs/agents/harness.md`.
+
 ### Issue tracker
 
 Issues are tracked in this repo's GitHub Issues via the `gh` CLI. See `docs/agents/issue-tracker.md`.
