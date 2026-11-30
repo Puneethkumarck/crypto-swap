@@ -1,0 +1,100 @@
+# Spec Delta
+
+## Purpose
+
+Lets exchange-service learn from venue-service what an Estimate needs about a pair: the Venue's current price, its limits, its fees and current network fees, without ever reaching the Venue or its credentials itself.
+
+## ADDED Requirements
+
+### Requirement: Quote for every supported pair
+venue-service SHALL answer a quote for any ordered pair of two different Assets among BTC, ETH, USDT (ERC-20) and USDC (ERC-20), 12 pairs in all. A quote SHALL carry the Venue's current price of the pair, the Venue's minimum and maximum, the Venue's fee rate, and the current network fee of withdrawing the receive Asset.
+
+#### Scenario: Every pair is quoted
+- **WHEN** a caller with a valid token asks for a quote for each of the 12 pairs while the Venue is available
+- **THEN** each answer carries a positive price, a minimum below the maximum, a Venue fee rate and a network fee
+
+#### Scenario: Pair the Venue lists inverted
+- **WHEN** a caller asks for a quote for a pair the Venue lists only the other way round, such as USDT to BTC when the Venue lists BTC priced in USDT
+- **THEN** the price returned is the receive amount per one unit of the send Asset, derived from the Venue's market for the opposite direction
+
+#### Scenario: Same Asset on both sides
+- **WHEN** a caller asks for a quote with the same Asset on both sides
+- **THEN** the query is refused with a `CSW-VEN-NNNN` error code that says the pair is not supported
+
+#### Scenario: Unknown Asset
+- **WHEN** a caller asks for a quote naming an Asset outside the four supported Assets
+- **THEN** the query is refused with a `CSW-VEN-NNNN` error code and no Venue call is made
+
+### Requirement: Amounts are crypto amounts in their Asset
+Every amount in a quote SHALL be a crypto amount tied to its Asset (ADR-0013): the minimum and maximum in the send Asset and the network fee in the receive Asset, each with no more decimal places than its Asset allows. The price and the fee rate SHALL be decimal numbers, never binary floating point.
+
+#### Scenario: Amount fields name their Asset
+- **WHEN** a quote for BTC to ETH is returned
+- **THEN** the minimum and maximum are given in BTC and the network fee in ETH, each as a decimal string with its Asset
+
+#### Scenario: Venue reports more decimals than the Asset has
+- **WHEN** the Venue reports a limit or fee with more decimal places than its Asset allows
+- **THEN** the amount in the quote is rounded to the Asset's decimals in the direction that keeps the Exchange inside the Venue's limits (minimum up, maximum down, fee up)
+
+### Requirement: An unavailable Venue is reported as such
+When venue-service cannot get a complete, current quote from the Venue, it SHALL answer with a `CSW-VEN-NNNN` error that says the Venue is unavailable, never with a price, a default or a stale value.
+
+#### Scenario: Venue returns a server error
+- **WHEN** the Venue answers a price, limits or fee request with a 5xx status
+- **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
+
+#### Scenario: Venue does not answer in time
+- **WHEN** the Venue does not answer within the configured timeout
+- **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
+
+#### Scenario: Venue has the market halted
+- **WHEN** the Venue reports the pair's market as not trading
+- **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
+
+### Requirement: The query is token-protected
+The quote query SHALL be refused to a caller that does not present a valid service token, and venue-service SHALL expose no public route. How the token is issued, held and checked is set by the ADR on internal service access (see design.md, Open Questions).
+
+#### Scenario: No token
+- **WHEN** a caller asks for a quote without a token
+- **THEN** the query is refused with 401 and no Venue call is made
+
+#### Scenario: Wrong token
+- **WHEN** a caller asks for a quote with a token that is not valid
+- **THEN** the query is refused with 401 and no Venue call is made
+
+#### Scenario: Any other route
+- **WHEN** a caller without a token calls any venue-service route other than the health endpoint
+- **THEN** the call is refused
+
+### Requirement: exchange-service queries through the client module
+`venue-service-client` SHALL let a caller ask for a quote by pair and get back either the quote or a distinct Venue-unavailable outcome. The client SHALL send the service token it is configured with, and SHALL never turn an unavailable Venue into a price.
+
+#### Scenario: Quote through the client
+- **WHEN** a caller uses the client to ask for a quote while the Venue is available
+- **THEN** it receives the quote with all its fields
+
+#### Scenario: Unavailable Venue through the client
+- **WHEN** a caller uses the client to ask for a quote while the Venue is unavailable
+- **THEN** it receives the Venue-unavailable outcome and no quote
+
+### Requirement: All Venue access goes through the Venue port
+venue-service's domain and application code SHALL reach the Venue only through the Venue port. The Binance adapter SHALL only translate between the port and Binance's API, holding no business rule, and SHALL be tested against a WireMock stub of Binance.
+
+#### Scenario: Binance adapter against a stub
+- **WHEN** the Binance adapter's integration test runs
+- **THEN** it calls a WireMock stub of Binance on a random port and asserts the requests made and the quote parts returned, including signed requests
+
+#### Scenario: Domain reaches the adapter
+- **WHEN** a domain or application class references the Binance adapter or an HTTP client type
+- **THEN** `make fast` fails
+
+### Requirement: Venue credentials stay in venue-service
+The Binance API key and secret SHALL be read by venue-service from environment variables (ADR-0015) and SHALL appear in no other service, no `-api` or `-client` module, no response and no log line.
+
+#### Scenario: Credentials not in the contract
+- **WHEN** the `venue-service-api` and `venue-service-client` modules are built
+- **THEN** neither declares a property, field or configuration key for the Venue's credentials
+
+#### Scenario: Signed request
+- **WHEN** venue-service calls a Binance endpoint that needs a signature
+- **THEN** the request carries the API key header and an HMAC-SHA256 signature made from the configured secret, and the secret is not sent
