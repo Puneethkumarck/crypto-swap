@@ -13,11 +13,29 @@ spring:
     password: ${DATABASE_PASSWORD}
     hikari:
       maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   jackson:
     generator:
       write-bigdecimal-as-plain: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+
+application:
+  # What each screening result means for an Exchange; unavailable fails closed.
+  compliance-policy:
+    on-clear: PROCEED
+    on-flagged: REFUSE
+    on-unavailable: REFUSE
+  didit:
+    base-url: ${DIDIT_BASE_URL:https://verification.didit.me}
+    api-key: ${DIDIT_API_KEY}
+    connect-timeout: 2s
+    read-timeout: 5s
+    # Didit severities that count as flagged, beside any sanctions hit.
+    flagged-severities: HIGH,CRITICAL
 
 logging:
   level:

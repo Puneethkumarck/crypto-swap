@@ -12,6 +12,12 @@ spring:
       hibernate:
         format_sql: true
 
+application:
+  didit:
+    # The base URL is the shared WireMock server's, set at run time (ADR-0016).
+    api-key: test-api-key
+    read-timeout: 1s
+
 logging:
   level:
     com.cryptoswap.compliance: DEBUG
