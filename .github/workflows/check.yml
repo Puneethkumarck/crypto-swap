@@ -1,22 +1,20 @@
-# Runs the full check on every pull request and on every push to main
-# (docs/agents/harness.md). It uses no secrets, so it is safe for pull requests from forks.
+# Runs the full check on every push to main, which is every merged pull request
+# (docs/agents/harness.md). A pull request starts no run: make check passing on the
+# author's machine is the gate before merge. The workflow uses no secrets.
 name: check
 
 on:
-  pull_request:
-  # setup-gradle saves the Gradle User Home only on the default branch. The run on main
-  # fills the cache that pull request runs restore; they read it and never write it.
   push:
     branches: [main]
 
 permissions:
   contents: read
 
-# A newer commit cancels a pull request's run in progress. Each push to main has a group
-# of its own, so its run is never cancelled or dropped: a cancelled run saves no cache.
+# Each push has a group of its own, so no run is cancelled or dropped: a run that does
+# not finish saves no cache for the next one.
 concurrency:
-  group: check-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: check-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   check:
