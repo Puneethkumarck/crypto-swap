@@ -56,14 +56,14 @@ Before starting: work on a feature branch, not `main`. Read the Project Structur
 
 ## 8. CI and agent settings
 
-- [ ] 8.1 Add `.github/workflows/check.yml`: on `pull_request`, read-only permissions, Temurin 25, Gradle setup with caching, `make check`, reports uploaded on failure. Verify: the pull request for this change shows the job passing
+- [x] 8.1 Add `.github/workflows/check.yml`: on `pull_request`, read-only permissions, Temurin 25, Gradle setup with caching, `make check`, reports uploaded on failure. Verify: the pull request for this change shows the job passing
 - [x] 8.2 Add `.claude/settings.json` with the deny rules in D11, using the `update-config` skill for syntax. Verify: in a session, reading a scratch `.env` file, `git push origin main` and `git push --force` are each denied (use a dry run or a throwaway remote for the pushes), and pushing a feature branch is not
 - [x] 8.3 Add the hooks: `make fmt` after `Edit` and `Write`, `make fast` on `Stop` with the failure output returned and a re-entry guard. Verify: an agent edit that mis-formats a Java file is reformatted without being asked; with a temporary failing unit test the stop is blocked once with the output shown; remove the test
 
 ## 9. Integration check
 
 - [x] 9.1 From a fresh clone of the branch on a machine without JDK 25, run `make fast` then `make check`. Verify: both exit 0 and the Java 25 toolchain was provisioned by the build
-- [ ] 9.2 Open the pull request for #4 with the kept failure outputs (5.5, 7.2, 7.3, 7.4), the `make fast` timing, the lists of removed and deferred dependencies and any version not at its latest release. Verify: every acceptance criterion in issue #4 is ticked or its difference explained, and CI is green
+- [x] 9.2 Open the pull request for #4 with the kept failure outputs (5.5, 7.2, 7.3, 7.4), the `make fast` timing, the lists of removed and deferred dependencies and any version not at its latest release. Verify: every acceptance criterion in issue #4 is ticked or its difference explained, and CI is green
 
 ## Workflow follow-up
 
