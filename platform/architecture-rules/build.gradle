@@ -1,0 +1,93 @@
+// The crypto-swap architecture rules, shared by every service as a test fixture
+// (ADR-0008 allows shared test fixtures; domain code is never shared).
+
+plugins {
+  id 'java-library'
+  id 'checkstyle'
+  id 'com.diffplug.spotless'
+  id 'net.ltgt.errorprone'
+}
+
+group = 'com.cryptoswap.platform'
+version = '0.1.0-SNAPSHOT'
+
+def sharedConfig = file('../../config')
+
+repositories {
+  mavenCentral()
+}
+
+java {
+  toolchain {
+    languageVersion = JavaLanguageVersion.of(javaVersion)
+  }
+}
+
+dependencies {
+  api "com.tngtech.archunit:archunit:$archunitVersion"
+  api "org.jspecify:jspecify:$jspecifyVersion"
+
+  errorprone "com.google.errorprone:error_prone_core:$errorProneVersion"
+  errorprone "com.uber.nullaway:nullaway:$nullawayVersion"
+
+  // The Spring Boot BOM only supplies the test library versions the services use.
+  testImplementation platform("org.springframework.boot:spring-boot-dependencies:$springBootVersion")
+  testImplementation "org.junit.jupiter:junit-jupiter"
+  testImplementation "org.assertj:assertj-core"
+  testImplementation "com.neovisionaries:nv-i18n:$neovisionariesVersion"
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+// Error Prone bug patterns and NullAway are errors, not warnings.
+tasks.withType(JavaCompile).configureEach {
+  options.compilerArgs += ['-Werror']
+  options.errorprone {
+    disableWarningsInGeneratedCode = true
+    error('NullAway')
+    option('NullAway:AnnotatedPackages', 'com.cryptoswap')
+    option('NullAway:JSpecifyMode', true)
+    option('NullAway:TreatGeneratedAsUnannotated', true)
+  }
+}
+
+// Tests null freely (mocks, fixtures), so NullAway checks production code only.
+tasks.named('compileTestJava') {
+  options.errorprone.disable('NullAway')
+}
+
+spotless {
+  java {
+    toggleOffOn('@formatter:off', '@formatter:on')
+    removeUnusedImports()
+    importOrder('\\#', 'com.cryptoswap||java|jakarta|org')
+    eclipse().configFile(new File(sharedConfig, 'spotless/eclipse-formatter.xml'))
+    trimTrailingWhitespace()
+    endWithNewline()
+  }
+}
+
+checkstyle {
+  toolVersion = checkstyleVersion
+  configFile = new File(sharedConfig, 'checkstyle/checkstyle.xml')
+  maxWarnings = 0
+}
+
+tasks.withType(Test).configureEach {
+  useJUnitPlatform()
+  // A failing test prints its message, so the reason is in the build output.
+  testLogging {
+    events 'failed'
+    exceptionFormat = 'full'
+    showStackTraces = false
+  }
+}
+
+tasks.register('fast') {
+  group = 'verification'
+  description = 'Format check, compile checks, style and the rules\' own tests.'
+  dependsOn 'spotlessCheck', 'classes', 'testClasses', 'checkstyleMain', 'checkstyleTest', 'test'
+}
+
+tasks.named('check') {
+  dependsOn 'fast'
+}

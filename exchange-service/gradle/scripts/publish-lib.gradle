@@ -1,0 +1,29 @@
+apply plugin: 'maven-publish'
+
+java {
+  withSourcesJar()
+}
+
+// Without MAVEN_REPOSITORY_URL the library is published to build/repo of this build.
+// That local repository takes no credentials, and Gradle rejects empty ones.
+def remoteRepository = providers.environmentVariable('MAVEN_REPOSITORY_URL')
+
+publishing {
+  publications {
+    mavenJava(MavenPublication) {
+      from components.java
+    }
+  }
+  repositories {
+    maven {
+      name = 'internal'
+      url = uri(remoteRepository.getOrElse("${rootDir}/build/repo"))
+      if (remoteRepository.isPresent()) {
+        credentials {
+          username = providers.environmentVariable('MAVEN_REPOSITORY_USER').getOrNull()
+          password = providers.environmentVariable('MAVEN_REPOSITORY_PASSWORD').getOrNull()
+        }
+      }
+    }
+  }
+}

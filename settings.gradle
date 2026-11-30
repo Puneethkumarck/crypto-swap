@@ -1,0 +1,5 @@
+rootProject.name = 'crypto-swap'
+
+// Shared test fixtures, then one line per backend service.
+includeBuild 'platform/architecture-rules'
+includeBuild 'exchange-service'

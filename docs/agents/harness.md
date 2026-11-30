@@ -1,6 +1,6 @@
 # Coding harness
 
-How an agent gets fast, mechanical feedback in this repo. The rule behind it: when a mistake repeats, add a check, not more prose. Decisions behind the stack are in ADR-0010 to ADR-0013.
+How an agent gets fast, mechanical feedback in this repo. The rule behind it: when a mistake repeats, add a check, not more prose. Decisions behind the stack are in ADR-0010 to ADR-0015.
 
 ## Standards
 
@@ -16,6 +16,28 @@ Code, build and tests follow the shared engineering standards (ADR-0010). They a
 
 Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a standard and a check disagree, the check is what holds. Without connector access, rely on the checks and the ADRs.
 
+## Prerequisites
+
+- **Docker**, running, for `make check`. `make fmt` and `make fast` need none. Testcontainers does not follow the Docker CLI context, so the `Makefile` passes it the active context's endpoint when `DOCKER_HOST` is not set (OrbStack, Colima, Rancher).
+- **No JDK to install.** The build compiles with Java 25 and downloads that toolchain when the machine has none; any JDK 17 or later starts Gradle.
+- **Symlinks** in the checkout (macOS, Linux). Windows is not supported.
+- **`jq`**, for the agent hooks in `.claude/hooks/`. Without it a hook reports an error and does nothing; the deny rules still hold.
+- Run every command from the repository root. A service build is not run on its own.
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `settings.gradle`, `build.gradle` | The root composite build: one `includeBuild` line per build, and the `spotlessApply`, `fast` and `check` tasks that run the same task in each |
+| `gradle.properties` | Every version: Java, Gradle, plugins, libraries, test container images |
+| `config/` | The Spotless formatter profile and the Checkstyle rules, shared by every build |
+| `platform/architecture-rules/` | The crypto-swap ArchUnit rules, with a violating and a compliant sample per rule |
+| `exchange-service/` | The first service: `exchange-service`, `exchange-service-api`, `exchange-service-client` |
+
+**Versions.** No build file states a version and there is no version catalog. Each included build reads the root file through a committed symlink (`exchange-service/gradle.properties -> ../gradle.properties`). To change a version, edit the root `gradle.properties` only. `verifyVersionPins`, part of `make fast`, fails on an inline version, a `*.versions.toml` file, a `gradle.properties` that is a copy, or a wrapper that is not at `gradleVersion`.
+
+**A new service.** Copy `exchange-service/`, rename the modules, group and packages, keep the `gradle.properties` symlink, and add one `includeBuild` line to the root `settings.gradle`. `make fast` fails until the service has a `CryptoSwapArchitectureTest` at its base package.
+
 ## Commands
 
 | Command | Runs | When |
@@ -26,14 +48,58 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 
 `./gradlew check` at the root runs every service through the composite build.
 
+The table is the target. What runs today, after the build skeleton (#4):
+
+| Command | Runs today | Arrives with a later ticket |
+| --- | --- | --- |
+| `make fmt` | Spotless apply on every backend build | Prettier, with the website |
+| `make fast` | Version pins; no AWS or OAuth2 artifact on a classpath; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules | Stage-to-Status and state machine tests; Exchange ID test; website ESLint, `tsc` and unit tests |
+| `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module | OpenAPI drift; Ledger property tests; idempotency, public route, guest creation, webhook and Deposit Address tests |
+
+Warm, `make fast` takes about 1 second with nothing changed and about 8 seconds after an edit (Apple M1 Pro, one empty service).
+
+## What the checks expect of code
+
+- **Format.** Two-space indent and continuation, 120 columns. Imports: static first, then one block of `com.cryptoswap`, third-party, `java`, `jakarta`, `org`. `make fmt` does it; `// @formatter:off` and `// @formatter:on` fence a block. `ArchitectureTest.java` is carried verbatim from the Architecture Standard and is neither formatted nor style-checked: never edit it.
+- **Nulls.** Code under `com.cryptoswap` is non-null unless marked with JSpecify's `@Nullable`. NullAway checks production code and test fixtures; it is off in tests.
+- **Warnings are errors.** Every Error Prone and javac warning fails compilation, in tests too. Fix the code; suppress one finding with `@SuppressWarnings("CheckName")` and a comment that says why.
+- **To-dos** name their GitHub issue: `// TODO(#123): ...`. Checkstyle rejects any other `TODO`.
+- **No commented-out code.** A line comment that ends in `;`, `{` or `}` is treated as code. If it flags prose, reword the comment.
+- **No field injection, also in test fixtures.** The architecture rules see the test fixtures. A test takes its beans through an `@Autowired` constructor (see `FullContextIntegrationTest`).
+- **No AWS, LocalStack or OAuth2 library** on any classpath of any module (ADR-0015). `verifyNoAwsOrOauth`, part of `make fast`, names the artifact and the classpaths it is on. The standards' build files still list these; do not copy them back.
+- **Failed tests print their message** in the build output, so read the output before opening a report.
+
+## Gates on a service with no domain code
+
+exchange-service has no domain class yet. Two gates cannot check an empty domain, so the build lets them pass while `src/main/java/.../domain` holds no Java source other than `package-info.java`, and applies them by itself from the first class on. Nothing is edited to switch them on.
+
+- The standard's two domain rules in `ArchitectureTest` fail when they select no class. The `architectureTest` task sets ArchUnit's `archRule.failOnEmptyShould` to `false` only while the domain is empty.
+- PIT's `failWhenNoMutations` is `false` only while the domain is empty.
+- japicmp is skipped, with a line in the output, while `exchangeServiceApiBaselineVersion` in `gradle.properties` is empty. #5 publishes the first version and sets it.
+
+The first ticket that adds domain code confirms in its own `make check` that the domain rules, the coverage gate and the mutation gate ran against it, and that the amount rule fires on the real `CryptoAmount`.
+
+## Where the service build differs from the standard
+
+The build files come from the Project Structure standard. They differ in these ways:
+
+- **Removed for v1** (ADR-0014, ADR-0015): the Spring Cloud AWS BOM and its SQS, SNS and Secrets Manager starters, `spring-cloud-aws-testcontainers`, LocalStack and `localstackImage`, the OAuth2 resource-server and client starters, `spring-boot-starter-security-test`, and their configuration keys.
+- **Deferred until a ticket uses them**: the Spring Cloud BOM, Spring Cloud Stream and its test binder, Namastack outbox, OpenFeign, ShedLock, Sentry, `nv-i18n`, `uuid-creator`, the called-service lines, PDF and CSV. Add each back from the standard, with its version in `gradle.properties`.
+- **Added**: Spring Boot's Kafka starter, JSpecify, Spotless, Error Prone with NullAway, Checkstyle, PIT, japicmp, the `architecture-rules` fixture, the `architectureTest` task, and the foojay toolchain resolver.
+- **Changed, because the standard's line does not work here**:
+  - The MapStruct compiler options go only to source sets that run the MapStruct processor. javac warns about options no processor reads, and warnings are errors.
+  - `bootBuildInfo` leaves out the build time. With it the jar changes on every build and every test task reruns.
+  - `publish-lib.gradle` sets repository credentials only when `MAVEN_REPOSITORY_URL` is set. Gradle rejects empty credentials on the local `build/repo` fallback.
+  - `FullContextIntegrationTest` takes the `ObjectMapper` through its constructor, because `ArchitectureTest` forbids field injection and sees the test fixtures.
+
 ## Checks beyond the standards
 
 | Check | Proves | Where |
 | --- | --- | --- |
 | Stage-to-Status mapping | Every Stage maps to exactly one Status | `fast` |
 | State machine transitions | Only listed transitions are allowed (ADR-0011) | `fast` |
-| Injected `Clock` | No system clock in domain or jobs, so timers are testable (ADR-0011) | `fast`, ArchUnit |
-| Amount placement | `CryptoAmount` for coin amounts, `CurrencyCode` never in crypto domain code, no `double` or `float` (ADR-0013) | `fast`, ArchUnit |
+| Injected `Clock` | No system clock in domain or jobs, so timers are testable (ADR-0011) | `fast`, ArchUnit, `platform/architecture-rules` |
+| Amount placement | A class never uses `CryptoAmount` or `Asset` beside `Money` or `CurrencyCode`; no `double` or `float` in domain, contracts or persistence models (ADR-0013). That every coin amount is a `CryptoAmount` stays a review matter | `fast`, ArchUnit, `platform/architecture-rules` |
 | Public routes | Only `/v1/guest/**` and `/webhooks/{vendor}/**` are public (ADR-0012) | `check` |
 | Guest creation | A replay never returns a secret; non-UUID keys refused; same key with a different payload refused (ADR-0012) | `check` |
 | Exchange ID | Public ID is random, never time-based (ADR-0012) | `fast` |
@@ -44,10 +110,10 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 | Mutation score | Tests assert behaviour, not just coverage (PIT) | `check` |
 | Action secret on the website | Only client code touches it (ADR-0012) | ESLint rule |
 
-Prove a new rule works by committing a deliberate violation once and watching it fail.
+Prove a new rule works by a deliberate violation that is seen to fail. A crypto-swap rule keeps its violation as a sample class in `platform/architecture-rules`, where a test asserts the rule rejects it.
 
 ## Guardrails
 
-- `.claude/settings.json` denies reading `.env*` and secret files, and pushing to `main` or force-pushing.
+- `.claude/settings.json` denies reading `.env*` and secret files, and pushing to `main` or force-pushing; a hook also refuses a bare `git push` while `main` is checked out. These are rules of the agent harness, not of the operating system: keep real secrets out of the working tree. Its hooks run `make fmt` after every file edit and `make fast` before a turn ends; a failing `make fast` hands its output back once, then lets the turn end so a broken environment cannot trap an agent.
 - Agents never hold vendor credentials; tests use in-memory fakes and WireMock. Vendor sandboxes run only in CI with stored secrets, never for pull requests from forks.
-- CI is GitHub Actions running `make check`; artifacts publish to GitHub Packages. Branch protection requires a green `make check` and CODEOWNERS approval for ledger-service, custody-service and payout code.
+- CI is GitHub Actions running `make check` on every pull request (`.github/workflows/check.yml`), with read-only permissions and no secrets. Publishing to GitHub Packages, branch protection requiring a green `make check`, and CODEOWNERS approval for ledger-service, custody-service and payout code arrive with #5.

@@ -1,0 +1,12 @@
+plugins {
+  id 'java-library'
+}
+
+apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
+
+dependencies {
+  api project(":exchange-service-api")
+
+  testFixturesApi testFixtures(project(":exchange-service-api"))
+  testImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
+}

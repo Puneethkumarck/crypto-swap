@@ -1,0 +1,4 @@
+build/
+.gradle/
+.env*
+.claude/settings.local.json
