@@ -37,7 +37,9 @@
 - [x] 7.2 Add compliance-service to the layout table in `docs/agents/harness.md`
 - [x] 7.3 Run `make check`. Confirm in its output that the domain rules, JaCoCo and PIT ran against compliance-service's domain, and that the amount rule sees the real `CryptoAmount`
 
-## 8. Caller admission (waits on the open question in design.md)
+## 8. Admitted routes (ADR-0017)
 
-- [ ] 8.1 Record the decision on how one service is admitted to another's internal API in an ADR
-- [ ] 8.2 Implement the chosen `CallerAdmission` in place of the deny-all bean, with its tests, and send the credential from `ComplianceServiceClient`
+- [x] 8.1 Record the decision on how one service is admitted to another's internal API in an ADR (ADR-0017)
+- [ ] 8.2 Move the route to `/internal/v1/screenings/recipient-address` in the controller, `ComplianceServiceClient` and their tests, and drop the client's extra headers, with a client test that no `Authorization` header is sent
+- [ ] 8.3 Write the route-list test and the refused-path integration and business tests, then add Spring Security with `SecurityConfiguration` and `NotAdmittedEntryPoint`, and remove `CallerAdmission`, `CallerAdmissionFilter` and `TestCallerAdmission`
+- [ ] 8.4 Run `make check`

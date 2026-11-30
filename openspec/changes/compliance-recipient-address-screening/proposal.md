@@ -11,8 +11,8 @@ Creating an Exchange (#12) must not agree to pay out to a flagged Recipient Addr
 - A Screening interface (domain port) that screens an address on an Asset's network and returns clear, flagged or unavailable; its first adapter calls Didit's wallet screening API and is kept thin.
 - A configurable Compliance policy that turns a screening result into proceed, hold or refuse. Defaults: clear proceeds, flagged is refused, unavailable is refused (fails closed).
 - A compliance record in compliance-service's database: each screening result and the decision taken, keyed by Exchange ID.
-- An internal HTTP call, `POST /v1/screenings/recipient-address`, that screens a Recipient Address for an Exchange ID and returns only the decision. The `-api` module holds its contract and `-client` a client for exchange-service. A repeated call for the same Exchange ID and address returns the recorded decision without screening again, unless the earlier result was unavailable.
-- The call is deny-by-default behind one admission seam. **Open question:** ADR-0015 leaves how one service is admitted to another's internal API to the first ticket that adds such a route, "recorded in its own ADR". No ADR settles it yet, so this change does not choose; it hands the question to a human (see design.md).
+- An internal HTTP call, `POST /internal/v1/screenings/recipient-address` (ADR-0017), that screens a Recipient Address for an Exchange ID and returns only the decision. The `-api` module holds its contract and `-client` a client for exchange-service. A repeated call for the same Exchange ID and address returns the recorded decision without screening again, unless the earlier result was unavailable.
+- Spring Security admits only named routes (ADR-0017): `/internal/v1/**` with no credential, plus the health and info endpoints; compliance-service serves no public route (ADR-0012), and every other path is refused with 401. A test pins the lists and shows a path outside them is refused. `compliance-service-client` reads only its base URL and sends no `Authorization` header.
 
 ## Capabilities
 
@@ -27,5 +27,5 @@ None. compliance-service joins the root build under the existing "One build cove
 
 - New: `compliance-service/` (three modules), one `includeBuild` line in `settings.gradle`, `complianceServiceApiBaselineVersion=` in `gradle.properties`.
 - `docs/agents/harness.md`: the layout table gains compliance-service.
-- Dependencies: none new to the repository; compliance-service uses the libraries exchange-service already pins (Spring Boot web, JPA, Flyway, MySQL, Kafka, WireMock, Testcontainers).
+- Dependencies: `spring-boot-starter-security` is new to the repository (version from the Spring Boot BOM), as ADR-0017 places the route rule in Spring Security. Otherwise compliance-service uses the libraries exchange-service already pins (Spring Boot web, JPA, Flyway, MySQL, Kafka, WireMock, Testcontainers).
 - Consumers: exchange-service's creation flow (#12) will call this through `compliance-service-client`. Deposit screening (#20) and review decisions (#37) extend the same record.

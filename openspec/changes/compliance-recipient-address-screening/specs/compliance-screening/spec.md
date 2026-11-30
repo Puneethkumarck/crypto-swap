@@ -44,22 +44,22 @@ compliance-service SHALL have business tests that start the service on a random 
 - **THEN** compliance-service's business tests pass, and every call to Didit they cause is answered by the stub
 
 ### Requirement: Screening a Recipient Address returns only a decision
-compliance-service SHALL offer an internal call that takes an Exchange ID, an Asset and a Recipient Address, screens the address on that Asset's network, and answers with the Exchange ID and one decision: proceed, hold or refuse. The answer SHALL NOT carry the vendor's result, score or name.
+compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017), that takes an Exchange ID, an Asset and a Recipient Address, screens the address on that Asset's network, and answers with the Exchange ID and one decision: proceed, hold or refuse. The answer SHALL NOT carry the vendor's result, score or name.
 
 #### Scenario: Clear address
-- **WHEN** an admitted caller screens a Recipient Address that the vendor reports clean
+- **WHEN** a caller screens a Recipient Address that the vendor reports clean
 - **THEN** the answer is 200 with the Exchange ID and the decision proceed
 
 #### Scenario: Flagged address
-- **WHEN** an admitted caller screens a Recipient Address that the vendor flags
+- **WHEN** a caller screens a Recipient Address that the vendor flags
 - **THEN** the answer is 200 with the decision refuse, under the default Compliance policy
 
 #### Scenario: Vendor unavailable
-- **WHEN** an admitted caller screens a Recipient Address and the vendor does not answer usably
+- **WHEN** a caller screens a Recipient Address and the vendor does not answer usably
 - **THEN** the answer is 200 with the decision refuse, under the default Compliance policy
 
 #### Scenario: Invalid request
-- **WHEN** an admitted caller sends no Exchange ID, an unknown Asset or a blank address
+- **WHEN** a caller sends no Exchange ID, an unknown Asset or a blank address
 - **THEN** the answer is 400 with error code `CSW-CMP-0001`, and no screening is made or recorded
 
 ### Requirement: A repeated screening returns the recorded decision
@@ -73,16 +73,28 @@ A screening for an Exchange ID, Asset and address already screened with a clear 
 - **WHEN** the vendor was unavailable for the first screening and reports the address clean on the second
 - **THEN** the second answer is proceed, and the compliance record holds both results
 
-### Requirement: The internal call is deny-by-default
-The screening call SHALL be refused with 401 and error code `CSW-CMP-0002` to any caller the service does not admit. How a calling service is admitted is not settled by any ADR (ADR-0015) and is left to a decision recorded in its own ADR; until then the service admits no caller in production.
+### Requirement: Only named routes are admitted
+compliance-service SHALL admit, with no credential, its internal routes under `/internal/v1/**` (ADR-0017), the public routes of ADR-0012 that it serves (none) and its health and info endpoints, and SHALL refuse every other path with 401 and error code `CSW-CMP-0002`. The lists SHALL be pinned by a test. `compliance-service-client` SHALL send no `Authorization` header and read only its base URL from configuration.
 
-#### Scenario: Caller not admitted
-- **WHEN** a caller that is not admitted sends a screening request
+#### Scenario: Internal call without a credential
+- **WHEN** a caller on the private network sends a screening request to `/internal/v1/screenings/recipient-address` with no credential
+- **THEN** the request is admitted and answered
+
+#### Scenario: Path outside the lists
+- **WHEN** a request is sent to a path outside the admitted lists, such as `/v1/screenings/recipient-address`, `/internalx/v1/screenings/recipient-address` or `/actuator/env`
 - **THEN** the answer is 401 with error code `CSW-CMP-0002`, and no screening is made or recorded
 
+#### Scenario: Route lists pinned
+- **WHEN** a route is added to or removed from the admitted lists
+- **THEN** the test that pins them fails until it is updated
+
 #### Scenario: Health stays reachable
-- **WHEN** the service's health endpoint is requested without admission
+- **WHEN** the service's health endpoint is requested with no credential
 - **THEN** it answers 200
+
+#### Scenario: Client sends no credential
+- **WHEN** `compliance-service-client` screens a Recipient Address
+- **THEN** its request carries no `Authorization` header
 
 ### Requirement: The Screening interface returns clear, flagged or unavailable
 compliance-service's Screening interface SHALL screen an address on an Asset's network and return exactly one of clear, flagged or unavailable. What a result means for the Exchange SHALL be decided by the Compliance policy, not by the vendor adapter.
