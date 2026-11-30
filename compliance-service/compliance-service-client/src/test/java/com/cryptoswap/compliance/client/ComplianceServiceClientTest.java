@@ -1,7 +1,7 @@
 package com.cryptoswap.compliance.client;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -17,7 +17,6 @@ import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.net.URI;
 import java.time.Duration;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,7 +26,7 @@ import org.junit.jupiter.api.Test;
 class ComplianceServiceClientTest {
 
   private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
-  private static final String PATH = "/v1/screenings/recipient-address";
+  private static final String PATH = "/internal/v1/screenings/recipient-address";
   private static final UUID EXCHANGE_ID = UUID.fromString("5b0c6a3e-8d0f-4f5e-9a51-2a8f6c3d7e10");
   private static final String ADDRESS = "0x94f1b9b64e2932f6a2db338f616844400cd58e8a";
   private static final String REQUEST_BODY = """
@@ -49,15 +48,14 @@ class ComplianceServiceClientTest {
   @BeforeEach
   void setUp() {
     SERVER.resetAll();
-    client = new ComplianceServiceClient(URI.create(SERVER.baseUrl()), Map.of("X-Caller", "exchange-service"),
-      Duration.ofSeconds(2));
+    client = new ComplianceServiceClient(URI.create(SERVER.baseUrl()), Duration.ofSeconds(2));
   }
 
   @Test
-  void shouldReturnTheDecision() {
+  void shouldReturnTheDecisionWithoutSendingACredential() {
     // given
     SERVER.stubFor(post(urlEqualTo(PATH))
-      .withHeader("X-Caller", equalTo("exchange-service"))
+      .withHeader("Authorization", absent())
       .withRequestBody(equalToJson(REQUEST_BODY))
       .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
         .withBody("{\"exchangeId\": \"%s\", \"decision\": \"REFUSE\"}".formatted(EXCHANGE_ID))));
@@ -109,7 +107,7 @@ class ComplianceServiceClientTest {
     // given
     var stopped = new WireMockServer(wireMockConfig().dynamicPort());
     stopped.start();
-    var unreachable = new ComplianceServiceClient(URI.create(stopped.baseUrl()), Map.of(), Duration.ofSeconds(2));
+    var unreachable = new ComplianceServiceClient(URI.create(stopped.baseUrl()), Duration.ofSeconds(2));
     stopped.stop();
 
     // when

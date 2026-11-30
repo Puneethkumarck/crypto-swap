@@ -11,24 +11,21 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-// The client exchange-service uses to call compliance-service. Each extra header is sent with every
-// request; the caller's credential will travel in one once an ADR settles how services are admitted.
+// The client exchange-service uses to call compliance-service. Internal routes are admitted by the
+// private network, so it sends no credential (ADR-0017).
 public class ComplianceServiceClient {
 
-  private static final String RECIPIENT_ADDRESS_PATH = "/v1/screenings/recipient-address";
+  private static final String RECIPIENT_ADDRESS_PATH = "/internal/v1/screenings/recipient-address";
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final URI baseUri;
-  private final Map<String, String> headers;
   private final Duration timeout;
   private final HttpClient httpClient;
 
-  public ComplianceServiceClient(URI baseUri, Map<String, String> headers, Duration timeout) {
+  public ComplianceServiceClient(URI baseUri, Duration timeout) {
     this.baseUri = baseUri;
-    this.headers = Map.copyOf(headers);
     this.timeout = timeout;
     this.httpClient = HttpClient.newBuilder()
       .version(HttpClient.Version.HTTP_1_1)
@@ -36,14 +33,14 @@ public class ComplianceServiceClient {
       .build();
   }
 
-  public ScreeningDecisionResponse screenRecipientAddress(RecipientAddressScreeningRequest request) {
-    var builder = HttpRequest.newBuilder(baseUri.resolve(RECIPIENT_ADDRESS_PATH))
+  public ScreeningDecisionResponse screenRecipientAddress(RecipientAddressScreeningRequest screening) {
+    var request = HttpRequest.newBuilder(baseUri.resolve(RECIPIENT_ADDRESS_PATH))
       .timeout(timeout)
       .header("Content-Type", "application/json")
       .header("Accept", "application/json")
-      .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(request)));
-    headers.forEach(builder::header);
-    var response = send(builder.build());
+      .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(screening)))
+      .build();
+    var response = send(request);
     if (response.statusCode() != 200) {
       throw new ComplianceServiceException(response.statusCode(), errorOf(response.body()));
     }

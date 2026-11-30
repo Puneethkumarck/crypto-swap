@@ -11,7 +11,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest
 @ActiveProfiles("test")
-@Import({TestcontainersConfiguration.class, TestCallerAdmission.class})
+@Import(TestcontainersConfiguration.class)
 public abstract class FullContextIntegrationTest {
 
   protected final ObjectMapper objectMapper;

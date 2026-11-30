@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: compliance-service
+  autoconfigure:
+    # No user signs in to this service (ADR-0017); skip the generated in-memory user.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   flyway:
     locations: classpath:db/migration
     baseline-on-migrate: false

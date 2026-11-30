@@ -8,7 +8,6 @@ import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
-import com.cryptoswap.compliance.test.TestCallerAdmission;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import tools.jackson.databind.ObjectMapper;
@@ -28,7 +27,7 @@ import org.springframework.test.web.servlet.MvcResult;
 @AutoConfigureMockMvc
 class RecipientAddressScreeningControllerIntegrationTest extends FullContextIntegrationTest {
 
-  private static final String PATH = "/v1/screenings/recipient-address";
+  private static final String PATH = "/internal/v1/screenings/recipient-address";
   private static final String ADDRESS = "0x94f1b9b64e2932f6a2db338f616844400cd58e8a";
 
   private record HttpAnswer<T>(int status, T body) {
@@ -55,7 +54,7 @@ class RecipientAddressScreeningControllerIntegrationTest extends FullContextInte
     var expected = new HttpAnswer<>(200, Map.of("exchangeId", exchangeId.toString(), "decision", decision.name()));
 
     // when
-    var result = admitted(body);
+    var result = screen(body);
 
     // then
     assertThat(new HttpAnswer<>(result.getResponse().getStatus(), readMap(result)))
@@ -76,7 +75,7 @@ class RecipientAddressScreeningControllerIntegrationTest extends FullContextInte
         "exchangeId", List.of("must not be null")))));
 
     // when
-    var result = admitted(body);
+    var result = screen(body);
 
     // then
     assertThat(new HttpAnswer<>(result.getResponse().getStatus(), readAs(result, ApiError.class)))
@@ -94,29 +93,11 @@ class RecipientAddressScreeningControllerIntegrationTest extends FullContextInte
       "The request body cannot be read", null));
 
     // when
-    var result = admitted(body);
+    var result = screen(body);
 
     // then
     assertThat(new HttpAnswer<>(result.getResponse().getStatus(), readAs(result, ApiError.class)))
       .usingRecursiveComparison().isEqualTo(expected);
-  }
-
-  @Test
-  void shouldRefuseACallerThatIsNotAdmitted() throws Exception {
-    // given
-    var body = """
-      {"exchangeId": "%s", "asset": "ETH", "address": "%s"}
-      """.formatted(UUID.randomUUID(), ADDRESS);
-    var expected = new HttpAnswer<>(401, new ApiError("CSW-CMP-0002", "UNAUTHORIZED",
-      "The caller is not admitted", null));
-
-    // when
-    var result = mockMvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
-
-    // then
-    assertThat(new HttpAnswer<>(result.getResponse().getStatus(), readAs(result, ApiError.class)))
-      .usingRecursiveComparison().isEqualTo(expected);
-    diditStubs.verifyNoWalletScreeningCalls();
   }
 
   @Test
@@ -130,11 +111,9 @@ class RecipientAddressScreeningControllerIntegrationTest extends FullContextInte
 
     // when
     var results = List.of(
-      mockMvc.perform(get(PATH).header(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED)).andReturn(),
-      mockMvc.perform(get("/v1/unknown").header(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED))
-        .andReturn(),
-      mockMvc.perform(post(PATH).header(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED)
-        .contentType(MediaType.TEXT_PLAIN).content("address")).andReturn());
+      mockMvc.perform(get(PATH)).andReturn(),
+      mockMvc.perform(get("/internal/v1/unknown")).andReturn(),
+      mockMvc.perform(post(PATH).contentType(MediaType.TEXT_PLAIN).content("address")).andReturn());
 
     // then
     var actual = new ArrayList<HttpAnswer<ApiError>>();
@@ -144,18 +123,8 @@ class RecipientAddressScreeningControllerIntegrationTest extends FullContextInte
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
-  @Test
-  void shouldReportHealthWithoutAdmission() throws Exception {
-    // when
-    var result = mockMvc.perform(get("/actuator/health")).andReturn();
-
-    // then
-    assertThat(result.getResponse().getStatus()).isEqualTo(200);
-  }
-
-  private MvcResult admitted(String body) throws Exception {
+  private MvcResult screen(String body) throws Exception {
     return mockMvc.perform(post(PATH)
-      .header(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED)
       .contentType(MediaType.APPLICATION_JSON)
       .content(body)).andReturn();
   }

@@ -55,6 +55,8 @@ dependencies {
   implementation "org.springframework.boot:spring-boot-starter-webmvc"
   implementation "org.springframework.boot:spring-boot-starter-validation"
   implementation "org.springframework.boot:spring-boot-starter-actuator"
+  // Admits only the named routes (ADR-0017)
+  implementation "org.springframework.boot:spring-boot-starter-security"
   runtimeOnly "io.micrometer:micrometer-registry-prometheus"
 
   // Messaging: Kafka (ADR-0014)

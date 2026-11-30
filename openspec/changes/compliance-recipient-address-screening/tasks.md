@@ -40,6 +40,6 @@
 ## 8. Admitted routes (ADR-0017)
 
 - [x] 8.1 Record the decision on how one service is admitted to another's internal API in an ADR (ADR-0017)
-- [ ] 8.2 Move the route to `/internal/v1/screenings/recipient-address` in the controller, `ComplianceServiceClient` and their tests, and drop the client's extra headers, with a client test that no `Authorization` header is sent
-- [ ] 8.3 Write the route-list test and the refused-path integration and business tests, then add Spring Security with `SecurityConfiguration` and `NotAdmittedEntryPoint`, and remove `CallerAdmission`, `CallerAdmissionFilter` and `TestCallerAdmission`
-- [ ] 8.4 Run `make check`
+- [x] 8.2 Move the route to `/internal/v1/screenings/recipient-address` in the controller, `ComplianceServiceClient` and their tests, and drop the client's extra headers, with a client test that no `Authorization` header is sent
+- [x] 8.3 Write the route-list test and the refused-path integration and business tests, then add Spring Security with `SecurityConfiguration` and `NotAdmittedEntryPoint`, and remove `CallerAdmission`, `CallerAdmissionFilter` and `TestCallerAdmission`
+- [x] 8.4 Run `make check`

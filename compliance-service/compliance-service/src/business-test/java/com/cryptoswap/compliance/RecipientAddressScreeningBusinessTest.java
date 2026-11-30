@@ -9,13 +9,11 @@ import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.compliance.client.ComplianceServiceClient;
 import com.cryptoswap.compliance.domain.screening.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
-import com.cryptoswap.compliance.test.TestCallerAdmission;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,8 +43,7 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
   @Autowired
   RecipientAddressScreeningBusinessTest(@LocalServerPort int port, ComplianceRecordRepository complianceRecord) {
     super(port);
-    this.client = new ComplianceServiceClient(URI.create(serviceUrl),
-      Map.of(TestCallerAdmission.HEADER, TestCallerAdmission.ADMITTED), Duration.ofSeconds(10));
+    this.client = new ComplianceServiceClient(URI.create(serviceUrl), Duration.ofSeconds(10));
     this.complianceRecord = complianceRecord;
   }
 

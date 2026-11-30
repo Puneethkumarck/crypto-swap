@@ -2,7 +2,6 @@ package com.cryptoswap.compliance;
 
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
-import com.cryptoswap.compliance.test.TestCallerAdmission;
 import com.cryptoswap.compliance.test.TestcontainersConfiguration;
 import com.cryptoswap.compliance.test.WireMockHolder;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
@@ -20,7 +19,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext
-@Import({TestcontainersConfiguration.class, TestCallerAdmission.class})
+@Import(TestcontainersConfiguration.class)
 public abstract class BusinessTest {
 
   protected final String serviceUrl;
