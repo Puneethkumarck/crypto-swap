@@ -25,10 +25,10 @@
 
 ## 5. Contract, controller and client
 
-- [ ] 5.1 Add `VenueQuoteResponse` and the amount type to `venue-service-api`; verify japicmp baseline handling for a first version matches exchange-service's
-- [ ] 5.2 Test-first the quote controller with MockMvc: 200 with every field, `CSW-VEN-0001` for equal Assets, `CSW-VEN-0002` for an unknown Asset, `CSW-VEN-0003` with 503 when the Venue is unavailable
-- [ ] 5.3 Test-first `VenueClient.quote` in `venue-service-client` returning `Quoted` or `VenueUnavailable`, against a WireMock stub of venue-service; verify both outcomes and that the request goes to `/internal/v1/quotes` with no `Authorization` header
-- [ ] 5.4 Test-first internal access (ADR-0017): `SecurityConfiguration` permitting `/internal/v1/**` with no credential and denying everything else; a route-pin integration test that reads the mapped paths from `RequestMappingHandlerMapping` and asserts they equal the pinned internal list, and that `/actuator/health` and an unmapped path are refused over HTTP with no Venue call
+- [x] 5.1 Add `VenueQuoteResponse` and the amount type to `venue-service-api`; verify japicmp baseline handling for a first version matches exchange-service's
+- [x] 5.2 Test-first the quote controller with MockMvc: 200 with every field, `CSW-VEN-0001` for equal Assets, `CSW-VEN-0002` for an unknown Asset, `CSW-VEN-0003` with 503 when the Venue is unavailable
+- [x] 5.3 Test-first `VenueClient.quote` in `venue-service-client` returning `Quoted` or `VenueUnavailable`, against a WireMock stub of venue-service; verify both outcomes and that the request goes to `/internal/v1/quotes` with no `Authorization` header
+- [x] 5.4 Test-first internal access (ADR-0017): `SecurityConfiguration` permitting `/internal/v1/**` with no credential and denying everything else; a route-pin integration test that reads the mapped paths from `RequestMappingHandlerMapping` and asserts they equal the pinned internal list, and that `/actuator/health` and an unmapped path are refused over HTTP with no Venue call
 
 ## 6. Business flows and full check
 

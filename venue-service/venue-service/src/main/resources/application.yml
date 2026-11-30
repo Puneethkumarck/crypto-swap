@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: venue-service
+  autoconfigure:
+    # No route takes a user or password (ADR-0017), so no generated default user either.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   flyway:
     locations: classpath:db/migration
     baseline-on-migrate: false
