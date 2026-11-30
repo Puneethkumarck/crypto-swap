@@ -22,7 +22,7 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 | --- | --- | --- |
 | `make fmt` | Spotless apply, Prettier | After every edit (hook) |
 | `make fast` | Spotless check; compile with Error Prone and NullAway; Checkstyle; unit tests; `ArchitectureTest` and crypto-swap architecture rules; Stage-to-Status and state machine transition tests; website ESLint, `tsc --noEmit` and unit tests | Before an agent ends its turn (hook); target under a minute |
-| `make check` | `fast`, plus integration and business tests (Testcontainers: MySQL, Kafka, LocalStack), JaCoCo 80% line and 70% branch, japicmp on every `-api` module, OpenAPI drift, Ledger property tests, idempotency tests, PIT mutation testing on `domain..` (70% to start) | Before a PR, and in CI on every PR |
+| `make check` | `fast`, plus integration and business tests (Testcontainers: MySQL, Kafka), JaCoCo 80% line and 70% branch, japicmp on every `-api` module, OpenAPI drift, Ledger property tests, idempotency tests, PIT mutation testing on `domain..` (70% to start) | Before a PR, and in CI on every PR |
 
 `./gradlew check` at the root runs every service through the composite build.
 
