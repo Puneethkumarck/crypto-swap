@@ -19,3 +19,5 @@ A webhook is accepted only with a valid vendor signature, and even then it is on
 - **Polling the custody vendor instead of a webhook**: no public endpoint, but deposits are seen minutes later.
 
 ADR-0015 refines this: v1 uses no OAuth2, so the routes that are not public stay deny-by-default but not by JWT. What admits operators and other services is decided by the first ticket that adds such a route.
+
+ADR-0017 makes the service-to-service half of that decision: internal routes live under `/internal/v1/**` and are admitted by the private network, not by a credential.
