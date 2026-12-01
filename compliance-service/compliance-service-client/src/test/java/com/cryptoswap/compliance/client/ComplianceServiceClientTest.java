@@ -2,8 +2,14 @@ package com.cryptoswap.compliance.client;
 
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST;
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_DOCUMENT_REFERENCE;
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_KYC_DOCUMENT_LINK_REQUEST;
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_OPERATOR;
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_REVIEW_DECISION_REQUEST;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -16,7 +22,12 @@ import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.Asset;
 import com.cryptoswap.compliance.api.model.ComplianceRecordResponse;
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.compliance.api.model.KycDocumentLinkRequest;
+import com.cryptoswap.compliance.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
+import com.cryptoswap.compliance.api.model.ReviewDecisionRequest;
+import com.cryptoswap.compliance.api.model.ReviewDecisionResponse;
+import com.cryptoswap.compliance.api.model.ReviewOutcome;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.compliance.api.model.ScreeningResult;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -46,6 +57,8 @@ class ComplianceServiceClientTest {
   private static final String REQUEST_BODY = """
     {"exchangeId": "%s", "asset": "USDT", "address": "%s"}
     """.formatted(SOME_EXCHANGE_ID, SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST.address());
+  private static final String REVIEW_DECISIONS_PATH = "/internal/v1/compliance-records/" + SOME_EXCHANGE_ID
+    + "/review-decisions";
   private static final String DECISION_BODY = """
     {"exchangeId": "%s", "decision": "REFUSE"}
     """.formatted(SOME_EXCHANGE_ID);
@@ -102,14 +115,22 @@ class ComplianceServiceClientTest {
            "decision": "PROCEED", "screenedAt": "2026-11-30T10:15:30.123456Z"}],
          "depositScreenings": [{"reference": "%1$s:DEPOSIT", "asset": "USDT", "depositAddress": "0xdef",
            "transactionHash": "0x123", "amount": 250.125, "result": "FLAGGED", "decision": "HOLD",
-           "screenedAt": "2026-11-30T11:15:30Z"}]}
+           "screenedAt": "2026-11-30T11:15:30Z"}],
+         "reviewDecisions": [{"idempotencyKey": "VERIFYING-1", "outcome": "RELEASE", "operator": "ops-alice",
+           "decidedAt": "2026-11-30T12:15:30Z"}],
+         "kycDocuments": [{"idempotencyKey": "KYC-1", "documentReference": "passport.pdf", "operator": "ops-bob",
+           "linkedAt": "2026-11-30T12:00:00Z"}]}
         """.formatted(SOME_EXCHANGE_ID))));
     var expected = new ComplianceRecordResponse(SOME_EXCHANGE_ID,
       List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.USDT, "0xabc", ScreeningResult.CLEAR,
         Decision.PROCEED, Instant.parse("2026-11-30T10:15:30.123456Z"))),
       List.of(new ComplianceRecordResponse.DepositScreening(SOME_EXCHANGE_ID + ":DEPOSIT", Asset.USDT, "0xdef",
         "0x123", new BigDecimal("250.125"), ScreeningResult.FLAGGED, Decision.HOLD,
-        Instant.parse("2026-11-30T11:15:30Z"))));
+        Instant.parse("2026-11-30T11:15:30Z"))),
+      List.of(new ComplianceRecordResponse.ReviewDecision("VERIFYING-1", ReviewOutcome.RELEASE, "ops-alice",
+        Instant.parse("2026-11-30T12:15:30Z"))),
+      List.of(new ComplianceRecordResponse.KycDocument("KYC-1", "passport.pdf", "ops-bob",
+        Instant.parse("2026-11-30T12:00:00Z"))));
 
     // when
     var actual = withClient(contextRunner, SERVER.baseUrl(), client -> client.getComplianceRecord(SOME_EXCHANGE_ID));
@@ -131,6 +152,76 @@ class ComplianceServiceClientTest {
     // then
     assertThat(actual).usingRecursiveComparison()
       .isEqualTo(new Failure(503, Optional.empty(), "compliance-service answered 503"));
+  }
+
+  @Test
+  void shouldRecordAReviewDecisionUnderItsIdempotencyKeyWithoutSendingACredential() {
+    // given
+    SERVER.stubFor(post(urlEqualTo(REVIEW_DECISIONS_PATH))
+      .withHeader("Authorization", absent())
+      .withHeader("Idempotency-Key", equalTo(SOME_IDEMPOTENCY_KEY))
+      .withRequestBody(equalToJson("""
+        {"outcome": "RELEASE", "operator": "ops-alice"}
+        """))
+      .willReturn(okJson("""
+        {"exchangeId": "%s", "idempotencyKey": "VERIFYING-1", "outcome": "RELEASE", "operator": "ops-alice",
+         "decidedAt": "2026-12-01T09:30:00.123456Z"}
+        """.formatted(SOME_EXCHANGE_ID))));
+    var expected = new ReviewDecisionResponse(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      SOME_OPERATOR, Instant.parse("2026-12-01T09:30:00.123456Z"));
+
+    // when
+    var actual = withClient(contextRunner, SERVER.baseUrl(),
+      client -> client.recordReviewDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, SOME_REVIEW_DECISION_REQUEST));
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldThrowTheApiErrorOfAReusedIdempotencyKey() {
+    // given
+    SERVER.stubFor(post(urlEqualTo(REVIEW_DECISIONS_PATH)).willReturn(aResponse().withStatus(422)
+      .withHeader("Content-Type", "application/json")
+      .withBody("""
+        {"code": "CSW-CMP-0008", "status": "UNPROCESSABLE_CONTENT", "message": "Key reused",
+         "details": {"documentLink": "https://errors.test/CSW-CMP-0008", "errors": {}}}
+        """)));
+    var expected = new Failure(422, Optional.of(new ApiError("CSW-CMP-0008", "UNPROCESSABLE_CONTENT",
+      "Key reused", new ApiError.Detail("https://errors.test/CSW-CMP-0008", Map.<String, List<String>>of()))),
+      "compliance-service answered 422 CSW-CMP-0008");
+
+    // when
+    var actual = withClient(contextRunner, SERVER.baseUrl(), client -> Failure.of(catchThrowableOfType(
+      ComplianceServiceException.class,
+      () -> client.recordReviewDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, SOME_REVIEW_DECISION_REQUEST))));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldLinkAKycDocumentUnderItsIdempotencyKeyWithoutSendingACredential() {
+    // given
+    SERVER.stubFor(post(urlEqualTo("/internal/v1/compliance-records/" + SOME_EXCHANGE_ID + "/kyc-documents"))
+      .withHeader("Authorization", absent())
+      .withHeader("Idempotency-Key", equalTo(SOME_IDEMPOTENCY_KEY))
+      .withRequestBody(equalToJson("""
+        {"documentReference": "%s", "operator": "ops-alice"}
+        """.formatted(SOME_DOCUMENT_REFERENCE)))
+      .willReturn(okJson("""
+        {"exchangeId": "%s", "idempotencyKey": "VERIFYING-1", "documentReference": "%s", "operator": "ops-alice",
+         "linkedAt": "2026-12-01T09:30:00Z"}
+        """.formatted(SOME_EXCHANGE_ID, SOME_DOCUMENT_REFERENCE))));
+    var expected = new KycDocumentLinkResponse(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, SOME_DOCUMENT_REFERENCE,
+      SOME_OPERATOR, Instant.parse("2026-12-01T09:30:00Z"));
+
+    // when
+    var actual = withClient(contextRunner, SERVER.baseUrl(),
+      client -> client.linkKycDocument(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, SOME_KYC_DOCUMENT_LINK_REQUEST));
+
+    // then
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test
@@ -245,7 +336,21 @@ class ComplianceServiceClientTest {
 
       @Override
       public ComplianceRecordResponse getComplianceRecord(UUID exchangeId) {
-        return new ComplianceRecordResponse(exchangeId, List.of(), List.of());
+        return new ComplianceRecordResponse(exchangeId, List.of(), List.of(), List.of(), List.of());
+      }
+
+      @Override
+      public ReviewDecisionResponse recordReviewDecision(UUID exchangeId, String idempotencyKey,
+        ReviewDecisionRequest request) {
+        return new ReviewDecisionResponse(exchangeId, idempotencyKey, request.outcome(), request.operator(),
+          Instant.EPOCH);
+      }
+
+      @Override
+      public KycDocumentLinkResponse linkKycDocument(UUID exchangeId, String idempotencyKey,
+        KycDocumentLinkRequest request) {
+        return new KycDocumentLinkResponse(exchangeId, idempotencyKey, request.documentReference(),
+          request.operator(), Instant.EPOCH);
       }
     };
 

@@ -2,7 +2,11 @@ package com.cryptoswap.compliance.client;
 
 import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.ComplianceRecordResponse;
+import com.cryptoswap.compliance.api.model.KycDocumentLinkRequest;
+import com.cryptoswap.compliance.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
+import com.cryptoswap.compliance.api.model.ReviewDecisionRequest;
+import com.cryptoswap.compliance.api.model.ReviewDecisionResponse;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import feign.Feign;
 import feign.FeignException;
@@ -63,6 +67,18 @@ public class DefaultComplianceServiceClient implements ComplianceServiceClient {
   @Override
   public ComplianceRecordResponse getComplianceRecord(UUID exchangeId) {
     return call(() -> feignClient.getComplianceRecord(exchangeId));
+  }
+
+  @Override
+  public ReviewDecisionResponse recordReviewDecision(UUID exchangeId, String idempotencyKey,
+    ReviewDecisionRequest request) {
+    return call(() -> feignClient.recordReviewDecision(exchangeId, idempotencyKey, request));
+  }
+
+  @Override
+  public KycDocumentLinkResponse linkKycDocument(UUID exchangeId, String idempotencyKey,
+    KycDocumentLinkRequest request) {
+    return call(() -> feignClient.linkKycDocument(exchangeId, idempotencyKey, request));
   }
 
   private static <T> T call(Supplier<T> call) {

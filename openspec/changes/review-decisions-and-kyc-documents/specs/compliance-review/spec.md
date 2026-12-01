@@ -70,15 +70,15 @@ A link posted again for the same Exchange with the same `Idempotency-Key`, docum
 The answer to `GET /internal/v1/compliance-records/{exchangeId}` SHALL also carry every review decision on record for the Exchange, with its idempotency key, outcome, operator and time, and every KYC document link, with its idempotency key, document reference, operator and time, each list oldest first, beside the screenings.
 
 #### Scenario: Record with a review decision and a KYC document
-- **WHEN** a deposit of an Exchange has been screened, an operator has recorded a release decision for it and linked a KYC document, and its compliance record is read through `compliance-service-client`
-- **THEN** the answer is 200 with the deposit screening, the release decision with its operator and time, and the KYC document link with its operator and time
+- **WHEN** the Recipient Address of an Exchange has been screened, an operator has recorded a release decision for it and linked a KYC document, and its compliance record is read through `compliance-service-client`
+- **THEN** the answer is 200 with the Recipient Address screening, the release decision with its operator and time, and the KYC document link with its operator and time
 
 #### Scenario: Exchange with no review
 - **WHEN** the compliance record is read for an Exchange ID with no review decision or KYC document on record
 - **THEN** the answer is 200 with empty lists of review decisions and KYC documents
 
 ### Requirement: Review and KYC requests are validated
-compliance-service SHALL refuse with 400 and error code `CSW-CMP-0001`, recording nothing, a review decision or KYC link whose path segment is not a UUID, whose `Idempotency-Key` header is missing or is not 3 to 36 visible ASCII characters, whose operator is missing, blank or longer than 128 characters, whose review outcome is missing or not release or refund, or whose document reference is missing, blank or longer than 256 characters.
+compliance-service SHALL refuse with 400 and error code `CSW-CMP-0001`, recording nothing, a review decision or KYC link whose path segment is not a UUID, whose `Idempotency-Key` header is missing or is not 3 to 36 visible ASCII characters, whose operator is missing, blank, longer than 128 characters or starts or ends with a space, whose outcome is not release or refund, or whose document reference is missing, blank, longer than 256 characters or starts or ends with a space.
 
 #### Scenario: Missing idempotency key
 - **WHEN** a review decision is posted without an `Idempotency-Key` header
@@ -89,7 +89,7 @@ compliance-service SHALL refuse with 400 and error code `CSW-CMP-0001`, recordin
 - **THEN** the answer is 400 with error code `CSW-CMP-0001`, and nothing is recorded
 
 #### Scenario: Invalid body
-- **WHEN** a review decision is posted with a blank operator, an operator of 129 characters, no outcome, or the outcome `APPROVE`; or a KYC link with a blank document reference or one of 257 characters
+- **WHEN** a review decision is posted with a blank operator, an operator of 129 characters, an operator ending in a space, no outcome, or the outcome `APPROVE`; or a KYC link with a blank document reference, one of 257 characters, or one starting with a space
 - **THEN** the answer is 400 with error code `CSW-CMP-0001`, and nothing is recorded
 
 #### Scenario: Not an Exchange ID
