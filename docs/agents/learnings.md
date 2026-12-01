@@ -155,3 +155,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `withSystemProperties("X=")` removes X rather than setting it empty
 
 #77, 2026-12-01. Spring Boot's `TestPropertyValues` (behind `ApplicationContextRunner.withSystemProperties` and `withPropertyValues`) treats an empty value as "clear the property", so a test of an empty environment variable runs with `application.yml`'s default instead. Add a `SystemEnvironmentPropertySource` with the empty value through `withInitializer` instead, as `custody-service/.../application/config/DepositConfirmationsPropertiesTest` does.
+
+### `encodeURIComponent` throws on text a Guest typed or pasted
+
+#16, 2026-12-01. A lone UTF-16 surrogate (half an emoji from a cut paste) makes `encodeURIComponent` throw `URIError`, so a form that builds a link from free text silently does nothing. Replace lone surrogates with U+FFFD first, with the regex in `website/src/support/support-mailto.ts` (`String.prototype.toWellFormed` is missing from browsers Next.js still targets, such as Firefox before 119) and test it with `'\uD83D'`; a review round found it on #16.
+
+### Guest-facing copy must not state a figure that is configuration
+
+#16, 2026-12-01. The Exchange expiry and the Estimate drift threshold are configuration (#3, story 77), even where an ADR gives an example value, so copy that says "24 hours" or "2%" goes stale when an operator changes them and costs a review round. Describe the behaviour and point to what the Exchange's own pages show, or read the figure from the same configuration the service uses.
