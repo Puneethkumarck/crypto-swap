@@ -9,6 +9,7 @@ import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.VENUE_UNAVAILABL
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.cryptoswap.exchange.domain.exceptions.InternalException;
 import com.cryptoswap.exchange.domain.exceptions.RetryableException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
@@ -63,16 +64,31 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
       .hasMessage("venue-service reports the Venue unavailable");
   }
 
+  // ADR-0019: a refused call is our bug, so it is internal and not worth retrying. venue-service's
+  // answer is in the message, for the ERROR log; the Guest never sees it.
   @Test
-  void shouldReportARefusedQuery() {
+  void shouldReportARefusedQueryAsInternal() {
     // given
     venueService.stubError(QuoteQuery.BTC_ETH, 400, UNSUPPORTED_PAIR_ERROR);
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH))
       .isInstanceOf(VenueServiceClientException.class)
+      .isInstanceOf(InternalException.class)
       .isNotInstanceOf(RetryableException.class)
-      .hasMessage("venue-service refused the quote query with 400");
+      .hasMessage("venue-service refused the quote query with 400 CSW-VEN-0001: "
+        + "A pair needs two different Assets, got ETH and ETH");
+  }
+
+  @Test
+  void shouldReportARefusalWithoutAnErrorBody() {
+    // given
+    venueService.stubBody(QuoteQuery.BTC_ETH, 422, "");
+
+    // when / then
+    assertThatThrownBy(() -> adapter.terms(BTC_ETH))
+      .isInstanceOf(VenueServiceClientException.class)
+      .hasMessage("venue-service refused the quote query with 422");
   }
 
   @Test
