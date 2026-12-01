@@ -49,7 +49,8 @@ class VenueOutboxHandlerTest {
 
   @BeforeEach
   void setUp() {
-    var routing = new EventRouting(Map.of("DepositCreditedEvent", new Route(Channel.KAFKA, DESTINATION)));
+    var routing = new EventRouting(Map.of("WatchDepositCommand", "commands"),
+      Map.of("DepositCreditedEvent", new Route(Channel.KAFKA, DESTINATION)));
     handler = new VenueOutboxHandler(streamBridge, routing, meterRegistry);
   }
 

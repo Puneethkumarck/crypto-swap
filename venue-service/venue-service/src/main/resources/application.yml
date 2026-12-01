@@ -31,7 +31,7 @@ spring:
       bindings:
         # A record is tried three times in all; one that can never succeed is dead-lettered at once (ADR-0014).
         watchDeposit-in-0:
-          destination: ${application.resource-name-prefix}venue-watch-deposit-commands
+          destination: ${application.event-routing.inbound.WatchDepositCommand}
           group: ${application.resource-name-prefix}venue-service
           consumer:
             max-attempts: 3
@@ -43,7 +43,7 @@ spring:
               tools.jackson.core.JacksonException: false
         # Counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014).
         watchDepositDeadLetters-in-0:
-          destination: ${application.resource-name-prefix}venue-watch-deposit-commands-dlq
+          destination: ${application.event-routing.inbound.WatchDepositCommand}-dlq
           group: ${application.resource-name-prefix}venue-service-dead-letters
       kafka:
         # A send returns only once the broker has the record, so the outbox handler sees a failure
@@ -55,7 +55,7 @@ spring:
           watchDeposit-in-0:
             consumer:
               enable-dlq: true
-              dlq-name: ${application.resource-name-prefix}venue-watch-deposit-commands-dlq
+              dlq-name: ${application.event-routing.inbound.WatchDepositCommand}-dlq
     openfeign:
       client:
         config:
@@ -92,6 +92,8 @@ application:
   # Prefixes every topic name, so environments sharing a broker do not share topics.
   resource-name-prefix: ${RESOURCE_NAME_PREFIX:}
   event-routing:
+    inbound:
+      WatchDepositCommand: ${application.resource-name-prefix}venue-watch-deposit-commands
     outbound:
       DepositCreditedEvent:
         channel: KAFKA

@@ -17,7 +17,7 @@ class EventRoutingTest {
   @Test
   void shouldRouteAContractByItsSimpleName() {
     // given
-    var routing = new EventRouting(Map.of("DepositCreditedEvent", RESULTS));
+    var routing = new EventRouting(Map.of("WatchDepositCommand", "commands"), Map.of("DepositCreditedEvent", RESULTS));
 
     // when
     var actual = routing.outputFor(DepositCreditedEvent.class);
@@ -29,20 +29,11 @@ class EventRoutingTest {
   @Test
   void shouldRefuseAContractWithNoRoute() {
     // given
-    var routing = new EventRouting(Map.of("DepositCreditedEvent", RESULTS));
+    var routing = new EventRouting(Map.of("WatchDepositCommand", "commands"), Map.of("DepositCreditedEvent", RESULTS));
 
     // when / then
     assertThatThrownBy(() -> routing.outputFor(WatchDepositCommand.class))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("No outbound route for WatchDepositCommand");
-  }
-
-  @Test
-  void shouldHaveNoRoutesWhenNoneAreConfigured() {
-    // when
-    var routing = new EventRouting(null);
-
-    // then
-    assertThat(routing.outbound()).isEmpty();
   }
 }

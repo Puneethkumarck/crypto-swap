@@ -5,6 +5,7 @@ import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.REFERENCE;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.REQUESTED_AT;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.REQUEST_CLOCK;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.TRANSACTION_HASH;
+import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.WATCHING_SINCE_REQUEST;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.aWatchDeposit;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.openWatch;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,10 +44,6 @@ class DepositWatchTest {
   private static final CryptoAmount AMOUNT = new CryptoAmount(new BigDecimal("1250.5"), Asset.USDT);
   private static final String REASON = "unusable credit";
 
-  private static StatusHistory watching() {
-    return new StatusHistory(Status.WATCHING, REQUESTED_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, null);
-  }
-
   @Test
   void shouldCreateAWatchingWatchForTheRequest() {
     // when
@@ -57,7 +54,7 @@ class DepositWatchTest {
       .isEqualTo(DepositWatch.builder().id(watch.id()).publicId(watch.publicId()).exchangeId(EXCHANGE_ID)
         .idempotencyReference(REFERENCE).asset(Asset.USDT)
         .transactionHash(TRANSACTION_HASH).requestedAt(REQUESTED_AT).failedChecks(0)
-        .statusHistory(List.of(watching())).build());
+        .statusHistory(List.of(WATCHING_SINCE_REQUEST)).build());
     assertThat(watch.getCurrentState()).isEqualTo(Status.WATCHING);
     assertThat(watch.isWatching()).isTrue();
     assertThat(watch.getIdentifier()).isEqualTo(watch.publicId());
@@ -108,7 +105,7 @@ class DepositWatchTest {
 
     // then
     assertThat(result).isEqualTo(new DepositWatchChangeResult(watch.toBuilder().creditedAmount(AMOUNT)
-      .creditedAt(SEEN_AT).statusHistory(List.of(watching(),
+      .creditedAt(SEEN_AT).statusHistory(List.of(WATCHING_SINCE_REQUEST,
         new StatusHistory(Status.CREDITED, SEEN_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, null)))
       .build(),
       new DepositCredited(watch.publicId(), EXCHANGE_ID, REFERENCE, Asset.USDT, TRANSACTION_HASH, AMOUNT, SEEN_AT)));
@@ -170,7 +167,7 @@ class DepositWatchTest {
 
     // then
     assertThat(result).isEqualTo(new DepositWatchChangeResult(watch.toBuilder().failedChecks(2)
-      .statusHistory(List.of(watching(),
+      .statusHistory(List.of(WATCHING_SINCE_REQUEST,
         new StatusHistory(Status.FAILED, SEEN_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, REASON)))
       .build(), null));
     assertThat(result.depositWatch().getCurrentState()).isEqualTo(Status.FAILED);
@@ -196,6 +193,15 @@ class DepositWatchTest {
     // then
     assertThat(transitions).containsExactlyInAnyOrder(new Transition<>(Status.WATCHING, Status.CREDITED),
       new Transition<>(Status.WATCHING, Status.FAILED));
+  }
+
+  @Test
+  void shouldMarkOnlyTheClosingExternalStatusesFinal() {
+    // when
+    var finals = Arrays.stream(ExternalStatus.values()).filter(ExternalStatus::isFinalState).toList();
+
+    // then
+    assertThat(finals).containsExactly(ExternalStatus.COMPLETED, ExternalStatus.FAILED);
   }
 
   // ADR-0011: every internal status maps to exactly one external status.

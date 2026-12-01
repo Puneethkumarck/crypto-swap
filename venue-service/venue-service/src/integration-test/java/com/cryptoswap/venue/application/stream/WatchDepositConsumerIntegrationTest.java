@@ -1,5 +1,6 @@
 package com.cryptoswap.venue.application.stream;
 
+import static com.cryptoswap.venue.api.model.DepositWatchContractFixtures.aNewWatchDepositCommand;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -46,7 +47,7 @@ class WatchDepositConsumerIntegrationTest extends FullContextIntegrationTest {
   @Test
   void shouldTryATransientFailureThreeTimesThenDeadLetterIt() {
     // given
-    var command = command();
+    var command = aNewWatchDepositCommand(Asset.ETH);
     var request = new WatchDeposit(command.exchangeId(), command.idempotencyReference(),
       com.cryptoswap.venue.domain.common.model.Asset.ETH, command.transactionHash());
     willThrow(DepositWatchRaceException.referenceTaken(command.idempotencyReference(), new IllegalStateException()))
@@ -80,8 +81,4 @@ class WatchDepositConsumerIntegrationTest extends FullContextIntegrationTest {
       .stream().anyMatch(record -> key.equals(record.key()));
   }
 
-  private static WatchDepositCommand command() {
-    var exchangeId = UUID.randomUUID();
-    return new WatchDepositCommand(exchangeId, "sweep-" + exchangeId, Asset.ETH, "0x" + "ab".repeat(32));
-  }
 }

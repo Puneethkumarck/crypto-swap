@@ -1,5 +1,6 @@
 package com.cryptoswap.venue;
 
+import static com.cryptoswap.venue.api.model.DepositWatchContractFixtures.aNewWatchDepositCommand;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.PENDING;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.SUCCESS;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.absentFor;
@@ -75,7 +76,7 @@ class DepositCreditBusinessTest extends BusinessTest {
   @Test
   void shouldReportACreditKeyedByTheExchangeId() {
     // given
-    var command = command(Asset.USDT);
+    var command = aNewWatchDepositCommand(Asset.USDT);
     binance.stubDepositHistory("USDT", command.transactionHash(),
       List.of(deposit("USDT", "ETH", command.transactionHash(), SUCCESS, "1250.5")));
 
@@ -97,7 +98,7 @@ class DepositCreditBusinessTest extends BusinessTest {
   @Test
   void shouldReportALateCreditWhenItHappens() {
     // given
-    var command = command(Asset.ETH);
+    var command = aNewWatchDepositCommand(Asset.ETH);
     var hash = command.transactionHash();
     binance.scriptDepositHistory("ETH", hash, List.of(
       absentFor(1),
@@ -118,7 +119,7 @@ class DepositCreditBusinessTest extends BusinessTest {
   @Test
   void shouldStartNoSecondWatchForARedeliveredRequest() {
     // given
-    var command = command(Asset.BTC);
+    var command = aNewWatchDepositCommand(Asset.BTC);
     var hash = command.transactionHash();
     binance.scriptDepositHistory("BTC", hash, List.of(
       answerFor(6, deposit("BTC", "BTC", hash, PENDING, "0.01")),
@@ -136,7 +137,7 @@ class DepositCreditBusinessTest extends BusinessTest {
   @Test
   void shouldPublishNoSecondCreditForARequestRedeliveredAfterTheCredit() {
     // given
-    var command = command(Asset.USDC);
+    var command = aNewWatchDepositCommand(Asset.USDC);
     binance.stubDepositHistory("USDC", command.transactionHash(),
       List.of(deposit("USDC", "ETH", command.transactionHash(), SUCCESS, "99.99")));
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
@@ -153,7 +154,7 @@ class DepositCreditBusinessTest extends BusinessTest {
   @Test
   void shouldDeadLetterAReferenceReusedForAnotherDeposit() {
     // given
-    var command = command(Asset.ETH);
+    var command = aNewWatchDepositCommand(Asset.ETH);
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
     var reused = new WatchDepositCommand(command.exchangeId(), command.idempotencyReference(), Asset.ETH,
       "0x" + "ab".repeat(32));
@@ -192,14 +193,6 @@ class DepositCreditBusinessTest extends BusinessTest {
 
     // then
     assertThat(deadLettersFor(exchangeId)).hasSize(1);
-  }
-
-  private static WatchDepositCommand command(Asset asset) {
-    var exchangeId = UUID.randomUUID();
-    var hash = asset == Asset.BTC
-      ? UUID.randomUUID().toString().replace("-", "").repeat(2)
-      : "0x" + UUID.randomUUID().toString().replace("-", "").repeat(2);
-    return new WatchDepositCommand(exchangeId, "sweep-" + exchangeId, asset, hash);
   }
 
   // Waits for the number of results for the command's Exchange, then reads a little longer, so a

@@ -26,7 +26,8 @@ class DepositCreditPollJob {
       try {
         outcome = depositCreditService.check(watchId);
       } catch (RuntimeException e) {
-        log.error("Deposit watch check failed watchId={}", watchId, e);
+        // Any failure of one watch, expected or not, must not hold the head of the queue (ADR-0021).
+        log.error("Deposit watch check failed internalId={}", watchId, e);
         continue;
       }
       if (outcome == CheckOutcome.VENUE_DOWN) {

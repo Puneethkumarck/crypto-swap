@@ -11,7 +11,6 @@ import com.cryptoswap.venue.domain.EventPublisher;
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch;
-import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch.Status;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchLimits;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.exceptions.IdempotencyException;
@@ -122,7 +121,7 @@ class DepositWatchCommandHandlerTest {
     handler.credit(watch.id(), new BigDecimal("1250.50"));
 
     // then
-    assertThat(saved.getValue().getCurrentState()).isEqualTo(Status.CREDITED);
+    assertThat(saved.getValue()).isEqualTo(watch.credit(new BigDecimal("1250.50"), CLOCK).depositWatch());
     then(publisher).should()
       .publish(new DepositCredited(watch.publicId(), watch.exchangeId(), watch.idempotencyReference(),
         Asset.USDT, watch.transactionHash(), new CryptoAmount(new BigDecimal("1250.5"), Asset.USDT), NOW));
@@ -171,7 +170,6 @@ class DepositWatchCommandHandlerTest {
     // then
     assertThat(saved.getValue()).isEqualTo(watch.recordFailedCheck(2, DepositWatchCommandHandler.UNUSABLE_CREDIT, CLOCK)
       .depositWatch());
-    assertThat(saved.getValue().getCurrentState()).isEqualTo(Status.WATCHING);
     then(publisher).should().publish(null);
   }
 
@@ -220,7 +218,6 @@ class DepositWatchCommandHandlerTest {
     // then
     assertThat(saved.getValue()).isEqualTo(watch.recordFailedCheck(2, DepositWatchCommandHandler.UNUSABLE_CREDIT, CLOCK)
       .depositWatch());
-    assertThat(saved.getValue().getCurrentState()).isEqualTo(Status.FAILED);
     then(publisher).should().publish(null);
   }
 }

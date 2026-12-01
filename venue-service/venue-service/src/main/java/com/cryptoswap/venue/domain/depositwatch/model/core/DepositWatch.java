@@ -56,7 +56,19 @@ public record DepositWatch(
   }
 
   public enum ExternalStatus {
-    PROCESSING, COMPLETED, FAILED
+
+    PROCESSING(false), COMPLETED(true), FAILED(true);
+
+    private final boolean finalState;
+
+    ExternalStatus(boolean finalState) {
+      this.finalState = finalState;
+    }
+
+    // Whether the watch can change no more.
+    public boolean isFinalState() {
+      return finalState;
+    }
   }
 
   static final StateMachine<Status, DepositWatch> STATE_MACHINE = StateMachine.<Status, DepositWatch>builder()
