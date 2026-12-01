@@ -78,6 +78,21 @@ class BitGoWebhookControllerIntegrationTest extends RestControllerAbstractTest {
   }
 
   @Test
+  void shouldRefuseABodyLargerThanANotificationCanBeBeforeCheckingIt() throws Exception {
+    // given
+    var body = "x".repeat(BitGoWebhookController.MAX_BODY + 1);
+    var expected = new ApiError("CSW-CUS-0001", "Bad Request", "The webhook's body is larger than 65536 bytes",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0001", Map.of()));
+
+    // when
+    var result = deliver(body, sign(body));
+
+    // then
+    assertApiError(result, 400, expected);
+    assertThat(bitGo.getTransferRequests()).isZero();
+  }
+
+  @Test
   void shouldRefuseASignedWebhookNamingAMalformedTransfer() throws Exception {
     // given
     var body = transferNotification(ETH_WALLET_ID, ETH_COIN, "../../wallet", SOME_TX_HASH, "confirmed");

@@ -130,6 +130,18 @@ class BitGoWebhookReaderTest {
     assertThat(actual).isEmpty();
   }
 
+  @Test
+  void shouldIgnoreAWebhookForAnotherWalletWhateverItsTransferId() {
+    // given
+    var body = transferNotification("ffffffffffffffffffffffffffffffff", "eth", "not-an-id", SOME_TX_HASH, "confirmed");
+
+    // when
+    var actual = reader.read(bytes(body), sign(body));
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"59CD72485007A239FB00282ED480DA1F", "59cd72485007a239fb00282ed480da1", "../../../etc",
     "59cd72485007a239fb00282ed480da1f?x=1"})

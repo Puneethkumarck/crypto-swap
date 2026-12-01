@@ -88,10 +88,8 @@ public class GlobalExceptionHandler {
   // ADR-0012: an unsigned or forged webhook is refused before anything is fetched or recorded.
   @ExceptionHandler(WebhookSignatureException.class)
   ResponseEntity<ApiError> webhookSignatureInvalid(WebhookSignatureException e) {
-    log.warn("Webhook refused: {}", e.getMessage());
-    var status = HttpStatus.UNAUTHORIZED;
-    return ResponseEntity.status(status)
-      .body(apiError(WEBHOOK_SIGNATURE_INVALID, status, "The webhook's signature is missing or not valid", Map.of()));
+    return clientError(HttpStatus.UNAUTHORIZED, WEBHOOK_SIGNATURE_INVALID,
+      "The webhook's signature is missing or not valid", Map.of(), e);
   }
 
   @ExceptionHandler(InvalidWebhookException.class)

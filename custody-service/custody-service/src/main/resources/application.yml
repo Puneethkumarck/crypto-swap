@@ -42,6 +42,11 @@ spring:
           # The outbox handler sets the record key (the Exchange ID or the Deposit Address) as a String.
           producer-properties:
             key.serializer: org.apache.kafka.common.serialization.StringSerializer
+        default:
+          producer:
+            # StreamBridge.send returns only once the broker has the record, so a failed send
+            # throws in the outbox handler and the outbox retries it instead of completing it.
+            sync: true
 
 # Architecture standard, "Transactional outbox with Namastack".
 namastack:
@@ -69,13 +74,12 @@ namastack:
 application:
   api:
     error-docs-url: ${API_ERROR_DOCS_URL:https://docs.crypto-swap.invalid/errors}
-  # {env}-cswap-, the prefix of every topic this service publishes to.
-  resource-name-prefix: ${RESOURCE_NAME_PREFIX}
+  # ADR-0015: the {env}-cswap- resource prefix names nothing in v1, so topics carry none.
   event-routing:
     outbound:
       DepositNotification:
         channel: KAFKA
-        destination: ${application.resource-name-prefix}custody.deposit-notifications.v1
+        destination: custody.deposit-notifications.v1
   # Each Asset's pool holds at most this many slots, reserved, free and held together.
   deposit-address-pool:
     capacity:

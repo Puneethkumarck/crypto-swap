@@ -85,13 +85,13 @@ class DepositRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
     var further = seen.confirmedFurther(deposit(4, credit), credit, CONFIRM_CLOCK).orElseThrow();
 
     // when
-    deposits.save(further);
+    var saved = deposits.save(further);
 
     // then
-    assertThat(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
-      .get()
-      .extracting(Deposit::confirmations, Deposit::version)
-      .containsExactly(4, 1L);
+    var expected = new Deposit(further.id(), further.transferId(), further.address(), further.exchangeId(),
+      further.amount(), further.transactionHash(), 4, further.firstSeenAt(), further.updatedAt(), 1L);
+    assertThat(saved).isEqualTo(expected);
+    assertThat(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).contains(expected);
   }
 
   @Test

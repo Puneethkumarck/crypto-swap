@@ -58,6 +58,15 @@ public class BitGoStubs {
     return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, entries);
   }
 
+  public static final String SENDER = "0x0000000000000000000000000000000000000001";
+
+  // 0.5 ETH from SENDER into the address of our Ethereum wallet, as one transfer reports it.
+  public static BitGoTransferResponse ethDeposit(String address, int confirmations, String state) {
+    return transfer(ETH_COIN, ETH_WALLET_ID, "59cd72485007a239fb00282ed480da1f",
+      "0x8a3d7a0e5e0c2b8f4c1d9e6b7a5f3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b", confirmations, state, RECEIVE,
+      List.of(entry(SENDER, null, "-500000000000000000"), entry(address, ETH_WALLET_ID, "500000000000000000")));
+  }
+
   public static BitGoTransferResponse.Entry entry(String address, @Nullable String walletId, String valueString) {
     return new BitGoTransferResponse.Entry(address, walletId, valueString);
   }

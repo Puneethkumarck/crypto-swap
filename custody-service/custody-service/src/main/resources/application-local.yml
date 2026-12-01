@@ -12,7 +12,6 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
 application:
-  resource-name-prefix: ${RESOURCE_NAME_PREFIX:local-cswap-}
   clients:
     bitgo:
       url: ${BITGO_EXPRESS_URL:http://localhost:3080}

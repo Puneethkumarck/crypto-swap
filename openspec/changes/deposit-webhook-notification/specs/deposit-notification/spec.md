@@ -36,6 +36,14 @@ custody-service SHALL use a signed webhook's body only to choose which transfer 
 - **WHEN** a signed webhook's type is not a transfer
 - **THEN** it is answered 200, the vendor is not called and nothing is published
 
+#### Scenario: Unreadable signed body
+- **WHEN** a signed webhook's body is not JSON, or a transfer webhook for one of our wallets lacks its wallet, coin or transfer
+- **THEN** it is refused with 400 and error code `CSW-CUS-0001`, and the vendor is not called
+
+#### Scenario: Body too large
+- **WHEN** a webhook's body is larger than 64 KiB
+- **THEN** it is refused with 400 and error code `CSW-CUS-0001` before its signature is checked
+
 #### Scenario: Malformed transfer ID
 - **WHEN** a signed webhook names a transfer ID that is not 32 lowercase hex characters
 - **THEN** it is refused with 400 and error code `CSW-CUS-0001`, and the vendor is not called
@@ -45,8 +53,12 @@ custody-service SHALL use a signed webhook's body only to choose which transfer 
 - **THEN** the webhook is answered 200 and nothing is published
 
 #### Scenario: Vendor unavailable while fetching
-- **WHEN** the vendor times out, cannot be reached or answers 5xx while the transfer is fetched
+- **WHEN** the vendor times out, cannot be reached, answers 5xx or limits us (429, 418) while the transfer is fetched
 - **THEN** the webhook is answered 503 with error code `CSW-CUS-0006`, nothing is recorded, and the vendor may deliver it again (ADR-0019)
+
+#### Scenario: Vendor refuses or breaks the fetch
+- **WHEN** the vendor answers the fetch with another 4xx, or with a transfer that lacks its hash or confirmations
+- **THEN** the webhook is answered with a sanitised 500 and error code `CSW-CUS-0004`, and nothing is recorded (ADR-0019)
 
 ### Requirement: A deposit is published when first seen and as it gains confirmations
 For each address of our wallet that a fetched incoming transfer credits, custody-service SHALL publish a deposit notification the first time that transfer and address are seen, and again each time the vendor reports more confirmations than the last notification carried.
@@ -62,6 +74,10 @@ For each address of our wallet that a fetched incoming transfer credits, custody
 #### Scenario: Confirmations do not rise
 - **WHEN** a later webhook's transfer has the same or fewer confirmations than the last notification carried
 - **THEN** nothing is published
+
+#### Scenario: One address paid twice in one transfer
+- **WHEN** one vendor transfer lists two credits to the same Deposit Address
+- **THEN** one deposit notification is published with their sum
 
 #### Scenario: One transfer credits two of our addresses
 - **WHEN** one vendor transfer credits two Deposit Addresses of our wallet
@@ -99,7 +115,7 @@ A deposit notification SHALL carry the Exchange ID holding the Deposit Address w
 
 #### Scenario: Ethereum address in another case
 - **WHEN** the vendor reports a credit to a Deposit Address in a different letter case than the one recorded in the pool
-- **THEN** it is matched to the same Deposit Address and its Exchange
+- **THEN** it is matched to the same Deposit Address and its Exchange, and the notification names the address as the pool records it
 
 ### Requirement: Notifications go through the outbox
 custody-service SHALL write each deposit notification through its outbox in the same commit as the deposit record and send it to the deposit notification topic only after commit, keyed by the Exchange ID or, when there is none, by the Deposit Address (ADR-0014). The contract SHALL live in `custody-service-api`.
@@ -108,6 +124,10 @@ custody-service SHALL write each deposit notification through its outbox in the 
 - **WHEN** a deposit notification is recorded
 - **THEN** a record with that key and the contract's fields arrives on the deposit notification topic
 
+#### Scenario: Broker does not take the record
+- **WHEN** the broker does not acknowledge a notification the outbox sends
+- **THEN** the send fails and the outbox tries it again, rather than counting it as sent
+
 #### Scenario: Sending keeps failing
 - **WHEN** the outbox cannot send a notification after its bounded retries
-- **THEN** the record is marked failed, logged at ERROR with its record ID and key, and counted in the `outbox.records.failed` metric for alerting
+- **THEN** the record is marked failed, logged at ERROR with its record ID and key, and counted in the `outbox.records.failed` metric, and the `outbox.records` gauge reports it under status `FAILED` for alerting

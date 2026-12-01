@@ -3,9 +3,7 @@ package com.cryptoswap.custody.infrastructure.stream;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -23,7 +21,6 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cloud.stream.function.StreamBridge;
@@ -55,22 +52,19 @@ class CustodyOutboxHandlerTest {
   @Test
   void shouldSendTheRecordToItsTopicKeyedAsTheOutboxKeyedIt() {
     // given
-    given(streamBridge.send(eq(TOPIC), any(Object.class))).willReturn(true);
+    given(streamBridge.send(toTopic(), keyedNotification())).willReturn(true);
 
     // when
     handler.handle(NOTIFICATION, METADATA);
 
     // then
-    var sent = ArgumentCaptor.forClass(Message.class);
-    then(streamBridge).should().send(eq(TOPIC), sent.capture());
-    assertThat(sent.getValue().getPayload()).isEqualTo(NOTIFICATION);
-    assertThat(sent.getValue().getHeaders().get(KafkaHeaders.KEY)).isEqualTo(SOME_EXCHANGE_ID.toString());
+    then(streamBridge).should().send(toTopic(), keyedNotification());
   }
 
   @Test
   void shouldThrowWhenTheSendFailsSoTheOutboxRetries() {
     // given
-    given(streamBridge.send(anyString(), any(Object.class))).willReturn(false);
+    given(streamBridge.send(toTopic(), keyedNotification())).willReturn(false);
 
     // when / then
     assertThatThrownBy(() -> handler.handle(NOTIFICATION, METADATA))
@@ -98,5 +92,16 @@ class CustodyOutboxHandlerTest {
 
     // then
     assertThat(meterRegistry.counter(CustodyOutboxHandler.FAILED_RECORDS).count()).isEqualTo(1.0);
+  }
+
+  private static String toTopic() {
+    return argThat(TOPIC::equals);
+  }
+
+  // Matches the message the handler builds: the contract as payload and the outbox key as Kafka key.
+  private static Object keyedNotification() {
+    return argThat((Object sent) -> sent instanceof Message<?> message
+      && NOTIFICATION.equals(message.getPayload())
+      && SOME_EXCHANGE_ID.toString().equals(message.getHeaders().get(KafkaHeaders.KEY)));
   }
 }

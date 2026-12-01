@@ -46,7 +46,13 @@ public final class DepositFixtures {
 
   public static Deposit seenDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
     int confirmations) {
+    return seenDeposit(address, amount, exchangeId, confirmations, SEEN_CLOCK);
+  }
+
+  // A deposit first seen on the clock; compare it ignoring its random ID.
+  public static Deposit seenDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
+    int confirmations, Clock clock) {
     return Deposit.firstSeen(deposit(confirmations, credit(address, amount)), credit(address, amount), exchangeId,
-      SEEN_CLOCK);
+      clock);
   }
 }

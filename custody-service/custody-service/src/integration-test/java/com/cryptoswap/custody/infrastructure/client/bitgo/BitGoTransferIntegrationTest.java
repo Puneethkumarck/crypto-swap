@@ -180,8 +180,10 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(strings = {
-    "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"confirmations\":1,\"state\":\"confirmed\"}",
-    "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"txid\":\"0x1\",\"state\":\"confirmed\"}",
+    "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"confirmations\":1,"
+      + "\"type\":\"receive\",\"state\":\"confirmed\"}",
+    "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"txid\":\"0x1\","
+      + "\"type\":\"receive\",\"state\":\"confirmed\"}",
     "{\"id\":\"6a1e2b3c4d5f60718293a4b5c6d7e8f9\",\"coin\":\"eth\",\"txid\":\"0x1\",\"confirmations\":1}",
     "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"txid\":\"0x1\",\"confirmations\":1,"
       + "\"type\":\"receive\",\"state\":\"confirmed\",\"entries\":[{\"address\":\"0xa\","
@@ -203,6 +205,35 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
     assertThatThrownBy(() -> adapter.fetchTransfer(ETH_NOTICE))
       .isInstanceOf(WalletResponseException.class)
       .hasMessageStartingWith("The custody vendor sent an unexpected response: ");
+  }
+
+  @Test
+  void shouldReportASendWithoutAHashAsNotADepositRatherThanBroken() {
+    // given
+    bitGo.stubGetTransferAnswering(ETH_CALL, HttpStatus.OK,
+      "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"type\":\"send\",\"state\":\"failed\"}");
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, "", 0, false, false, List.of()));
+  }
+
+  @Test
+  void shouldAddUpEntriesForTheSameAddress() {
+    // given
+    var call = new GetTransferCall(BTC_COIN, BTC_WALLET_ID, SOME_TRANSFER_ID);
+    bitGo.stubGetTransfer(call, transfer(BTC_COIN, BTC_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, 1, CONFIRMED,
+      RECEIVE, List.of(entry(SOME_BTC_BECH32_ADDRESS, BTC_WALLET_ID, "150000"),
+        entry(SOME_BTC_BECH32_ADDRESS, BTC_WALLET_ID, "50000"))));
+
+    // when
+    var actual = adapter.fetchTransfer(new TransferNotice(Asset.BTC, SOME_TRANSFER_ID));
+
+    // then
+    assertThat(actual.credits())
+      .containsExactly(new Credit(SOME_BTC_BECH32_ADDRESS, CryptoAmount.of("0.002", Asset.BTC)));
   }
 
   @Test
@@ -229,7 +260,8 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
   }
 
   @ParameterizedTest
-  @EnumSource(value = HttpStatus.class, names = {"INTERNAL_SERVER_ERROR", "BAD_GATEWAY", "SERVICE_UNAVAILABLE"})
+  @EnumSource(value = HttpStatus.class, names = {"INTERNAL_SERVER_ERROR", "BAD_GATEWAY", "SERVICE_UNAVAILABLE",
+    "TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
   void shouldReportAFailedFetchAsAServerFailure(HttpStatus status) {
     // given
     bitGo.stubGetTransfer(ETH_CALL, status);

@@ -53,15 +53,20 @@ class BitGoWebhookReader {
     }
     var wallet = required(notification.wallet(), "wallet");
     var coin = required(notification.coin(), "coin");
-    var transferId = required(notification.transfer(), "transfer");
-    if (!TRANSFER_ID.matcher(transferId).matches()) {
-      throw InvalidWebhookException.malformedTransferId();
+    if (!isOurWallet(wallet)) {
+      log.warn("BitGo webhook ignored: not one of our wallets wallet={} coin={}", wallet, coin);
+      return Optional.empty();
     }
     var asset = assetOf(wallet, coin);
     if (asset.isEmpty()) {
-      log.warn("BitGo webhook ignored: no Asset uses its wallet and coin wallet={} coin={} transferId={}", wallet,
-        coin, transferId);
+      // Coins we hold for someone but cannot express as an Asset: an operator must handle them.
+      log.error("BitGo reported a transfer into our wallet in a coin no Asset uses; nothing is published wallet={} "
+        + "coin={} transfer={}", wallet, coin, notification.transfer());
       return Optional.empty();
+    }
+    var transferId = required(notification.transfer(), "transfer");
+    if (!TRANSFER_ID.matcher(transferId).matches()) {
+      throw InvalidWebhookException.malformedTransferId();
     }
     return Optional.of(new TransferNotice(asset.get(), transferId));
   }
@@ -97,6 +102,10 @@ class BitGoWebhookReader {
     } catch (JacksonException e) {
       throw InvalidWebhookException.unreadable(e);
     }
+  }
+
+  private boolean isOurWallet(String wallet) {
+    return properties.wallets().values().stream().anyMatch(configured -> configured.walletId().equals(wallet));
   }
 
   private Optional<Asset> assetOf(String wallet, String coin) {

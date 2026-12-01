@@ -59,10 +59,13 @@ public class DepositCommandHandler {
   private Optional<Deposit> changed(IncomingTransfer transfer, Credit credit) {
     var known = deposits.findByTransferIdAndAddress(transfer.transferId(), credit.address());
     if (known.isEmpty()) {
-      var exchangeId = depositAddresses.findByAddress(credit.address()).map(DepositAddress::exchangeId).orElse(null);
+      var slot = depositAddresses.findByAddress(credit.address());
+      var exchangeId = slot.map(DepositAddress::exchangeId).orElse(null);
+      // The pool's spelling of an address it holds, so one address is always one key.
+      var address = slot.map(DepositAddress::address).orElse(credit.address());
       log.info("Deposit seen transferId={} address={} exchangeId={} asset={} confirmations={}",
-        transfer.transferId(), credit.address(), exchangeId, credit.amount().asset(), transfer.confirmations());
-      return Optional.of(Deposit.firstSeen(transfer, credit, exchangeId, clock));
+        transfer.transferId(), address, exchangeId, credit.amount().asset(), transfer.confirmations());
+      return Optional.of(Deposit.firstSeen(transfer, new Credit(address, credit.amount()), exchangeId, clock));
     }
     var further = known.get().confirmedFurther(transfer, credit, clock);
     if (further.isPresent()) {

@@ -28,7 +28,6 @@ namastack:
         initial-delay: 100ms
 
 application:
-  resource-name-prefix: test-cswap-
   deposit-address-pool:
     capacity:
       BTC: 2

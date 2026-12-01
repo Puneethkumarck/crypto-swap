@@ -13,6 +13,7 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.RECEIVE;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.UNCONFIRMED;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDC_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.entry;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ethDeposit;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.transfer;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.SIGNATURE_HEADER;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.sign;
@@ -23,8 +24,8 @@ import com.cryptoswap.custody.BusinessTest;
 import com.cryptoswap.custody.api.event.DepositNotification;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
-import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.test.KafkaTopicReader;
+import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -60,7 +61,6 @@ class DepositNotificationBusinessTest extends BusinessTest {
   // Long enough for the outbox to have sent anything a test must show was not sent.
   private static final Duration QUIET = Duration.ofSeconds(3);
   private static final GetTransferCall ETH_CALL = new GetTransferCall(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID);
-  private static final String SENDER = "0x0000000000000000000000000000000000000001";
   private static final String WEBHOOK = transferNotification(ETH_WALLET_ID, ETH_COIN, SOME_TRANSFER_ID,
     SOME_TX_HASH, CONFIRMED);
 
@@ -95,9 +95,10 @@ class DepositNotificationBusinessTest extends BusinessTest {
   void shouldPublishADepositWhenFirstSeenAndAgainAsItGainsConfirmations() throws Exception {
     // given
     var exchangeId = exchangeHolding(SOME_ETH_ADDRESS, AssetCode.ETH);
-    var credited = SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT);
-    bitGo.stubGetTransferReports(ETH_CALL, List.of(ethDeposit(credited, 0, UNCONFIRMED),
-      ethDeposit(credited, 3, CONFIRMED)));
+    // BitGo reports the address in lower case; the pool spells it as it was issued.
+    var reported = SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT);
+    bitGo.stubGetTransferReports(ETH_CALL, List.of(ethDeposit(reported, 0, UNCONFIRMED),
+      ethDeposit(reported, 3, CONFIRMED)));
 
     // when
     var answers = List.of(deliver(WEBHOOK, sign(WEBHOOK)), deliver(WEBHOOK, sign(WEBHOOK)));
@@ -107,15 +108,12 @@ class DepositNotificationBusinessTest extends BusinessTest {
     var records = topicReader.read(2, WAIT);
     assertThat(records).extracting(ConsumerRecord::key).containsExactly(exchangeId.toString(),
       exchangeId.toString());
-    assertThat(notificationsIn(records))
-      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("firstSeenAt")
-      .containsExactly(
-        new DepositNotification(exchangeId, credited, SOME_TRANSFER_ID, SOME_TX_HASH, 0, AssetCode.ETH,
-          new BigDecimal("0.5"), null),
-        new DepositNotification(exchangeId, credited, SOME_TRANSFER_ID, SOME_TX_HASH, 3, AssetCode.ETH,
-          new BigDecimal("0.5"), null));
-    assertThat(notificationsIn(records)).extracting(DepositNotification::firstSeenAt).doesNotContainNull()
-      .containsOnly(notificationsIn(records).getFirst().firstSeenAt());
+    var firstSeenAt = notificationsIn(records).getFirst().firstSeenAt();
+    assertThat(notificationsIn(records)).containsExactly(
+      new DepositNotification(exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0, AssetCode.ETH,
+        new BigDecimal("0.5"), firstSeenAt),
+      new DepositNotification(exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 3, AssetCode.ETH,
+        new BigDecimal("0.5"), firstSeenAt));
   }
 
   @Test
@@ -177,7 +175,7 @@ class DepositNotificationBusinessTest extends BusinessTest {
     var exchangeId = exchangeHolding(SOME_ETH_ADDRESS, AssetCode.ETH);
     var claim = transferNotification(ETH_WALLET_ID, ETH_COIN, SOME_TRANSFER_ID, OTHER_TX_HASH, CONFIRMED);
     bitGo.stubGetTransfer(ETH_CALL, transfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, 0,
-      UNCONFIRMED, RECEIVE, List.of(entry(SENDER, null, "-20000000000000000"),
+      UNCONFIRMED, RECEIVE, List.of(entry(BitGoStubs.SENDER, null, "-20000000000000000"),
         entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "20000000000000000"))));
 
     // when
@@ -203,11 +201,10 @@ class DepositNotificationBusinessTest extends BusinessTest {
     assertThat(answer).isEqualTo(200);
     var records = topicReader.read(1, WAIT);
     assertThat(records).singleElement().extracting(ConsumerRecord::key).isEqualTo(OTHER_ETH_ADDRESS);
-    assertThat(notificationsIn(records)).singleElement().satisfies(notification -> {
-      assertThat(notification.exchangeId()).isNull();
-      assertThat(notification.depositAddress()).isEqualTo(OTHER_ETH_ADDRESS);
-      assertThat(notification.transferId()).isEqualTo(SOME_TRANSFER_ID);
-    });
+    assertThat(notificationsIn(records))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("firstSeenAt")
+      .containsExactly(new DepositNotification(null, OTHER_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 1,
+        AssetCode.ETH, new BigDecimal("0.5"), null));
   }
 
   @Test
@@ -224,11 +221,10 @@ class DepositNotificationBusinessTest extends BusinessTest {
 
     // then
     assertThat(answer).isEqualTo(200);
-    assertThat(notificationsIn(topicReader.read(1, WAIT))).singleElement().satisfies(notification -> {
-      assertThat(notification.exchangeId()).isEqualTo(exchangeId);
-      assertThat(notification.asset()).isEqualTo(AssetCode.USDC_ERC20);
-      assertThat(notification.amount()).isEqualByComparingTo("99.5");
-    });
+    assertThat(notificationsIn(topicReader.read(1, WAIT)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("firstSeenAt")
+      .containsExactly(new DepositNotification(exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 1,
+        AssetCode.USDC_ERC20, new BigDecimal("99.5"), null));
   }
 
   @Test
@@ -255,11 +251,6 @@ class DepositNotificationBusinessTest extends BusinessTest {
     var exchangeId = UUID.randomUUID();
     custodyService.assignDepositAddress(exchangeId, new AssignDepositAddressRequest(asset));
     return exchangeId;
-  }
-
-  private static BitGoTransferResponse ethDeposit(String address, int confirmations, String state) {
-    return transfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, confirmations, state, RECEIVE,
-      List.of(entry(SENDER, null, "-500000000000000000"), entry(address, ETH_WALLET_ID, "500000000000000000")));
   }
 
   private List<DepositNotification> notificationsIn(List<ConsumerRecord<String, String>> records) {

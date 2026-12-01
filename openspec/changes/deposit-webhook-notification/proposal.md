@@ -12,7 +12,7 @@ A Guest's deposit is the event every later step of an Exchange waits on, and tod
 - custody-service records each deposit it has seen (vendor transfer ID and receiving address) with the confirmations it last published, and publishes a deposit notification the first time a deposit is seen and again each time its confirmations rise. A replayed webhook, or one whose transfer has not changed, publishes nothing new.
 - A deposit notification carries the Exchange ID that holds the Deposit Address (none when no Exchange holds it), the Deposit Address, the vendor's transfer ID, the transaction hash, the confirmations and the amount in the Asset actually received. It is keyed by the Exchange ID, or by the Deposit Address when there is none (ADR-0014).
 - Notifications are written through a transactional outbox (Namastack Outbox, as the Architecture standard requires) in the same commit as the deposit record, and sent to a Kafka topic after commit. The contract lives in `custody-service-api` and is checked by japicmp.
-- New configuration: the BitGo webhook secret, the BitGo coin name of each Asset's transfers, the resource name prefix and the event routing. Kafka is added to custody-service and its test containers.
+- New configuration: the BitGo webhook secret, the BitGo coin name of each Asset's transfers and the event routing. Kafka is added to custody-service and its test containers.
 
 ## Capabilities
 
@@ -29,5 +29,5 @@ A Guest's deposit is the event every later step of an Exchange waits on, and tod
 - `custody-service/custody-service`: new controller, domain service and records for deposits, Wallet interface methods and their BitGo implementation, outbox publisher and handler, Flyway migration for the deposit and outbox tables, configuration.
 - `custody-service/custody-service-api`: new `DepositNotification` event contract (additive; japicmp has no baseline yet).
 - Dependencies (custody-service only): Namastack Outbox 2.0.0 (`namastackVersion` in the root `gradle.properties`), Spring Cloud Stream with the Kafka binder (from the Spring Cloud BOM already imported), Testcontainers Kafka in the test fixtures.
-- Deployment: new environment variables `BITGO_WEBHOOK_SECRET`, `KAFKA_BOOTSTRAP_SERVERS` and `RESOURCE_NAME_PREFIX`; the ingress forwards `/webhooks/bitgo/**` to custody-service (ADR-0017).
+- Deployment: new environment variables `BITGO_WEBHOOK_SECRET` and `KAFKA_BOOTSTRAP_SERVERS`; the ingress forwards `/webhooks/bitgo/**` to custody-service (ADR-0017).
 - Out of scope: consuming the notification (exchange-service, #18), so this change adds no Kafka consumer and no dead-letter topic; ADR-0014 already names the Deposit Address as the key of a notification with no Exchange ID, so no ADR edit is needed.

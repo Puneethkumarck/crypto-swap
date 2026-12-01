@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
+import org.springframework.core.env.Environment;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -36,13 +37,16 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   private final TransactionTemplate transaction;
   private final KafkaConnectionDetails kafka;
   private final String topic;
+  private final Environment environment;
   private KafkaTopicReader topicReader;
 
   @Autowired
   OutboxEventPublisherIntegrationTest(ObjectMapper objectMapper, EventPublisher<DepositNotified> publisher,
     TransactionTemplate transaction, KafkaConnectionDetails kafka,
-    @Value("${application.event-routing.outbound.DepositNotification.destination}") String topic) {
+    @Value("${application.event-routing.outbound.DepositNotification.destination}") String topic,
+    Environment environment) {
     super(objectMapper);
+    this.environment = environment;
     this.publisher = publisher;
     this.transaction = transaction;
     this.kafka = kafka;
@@ -77,6 +81,43 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
         new DepositNotification(exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 2, AssetCode.ETH,
           new BigDecimal("0.5"), FIRST_SEEN_AT));
     });
+  }
+
+  @Test
+  void shouldWriteTheContractsFieldsOnTheWire() {
+    // given
+    var exchangeId = UUID.fromString("6f1c1b0e-8d0e-4a8a-9a57-3f6b1e2c4d5a");
+    var event = new DepositNotified(exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 2,
+      CryptoAmount.of("0.000000000000000001", Asset.ETH), FIRST_SEEN_AT);
+    var expected = objectMapper.readTree("""
+      {"exchangeId": "6f1c1b0e-8d0e-4a8a-9a57-3f6b1e2c4d5a",
+       "depositAddress": "%s",
+       "transferId": "%s",
+       "transactionHash": "%s",
+       "confirmations": 2,
+       "asset": "ETH",
+       "amount": 0.000000000000000001,
+       "firstSeenAt": "2026-12-01T09:00:00Z"}
+      """.formatted(SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH));
+
+    // when
+    transaction.executeWithoutResult(status -> publisher.publish(event));
+
+    // then
+    var records = topicReader.read(1, WAIT);
+    assertThat(records).singleElement()
+      .satisfies(record -> assertThat(objectMapper.readTree(record.value())).isEqualTo(expected));
+  }
+
+  // The Kafka binder's defaults for every producer binding, StreamBridge's dynamic ones included,
+  // live under spring.cloud.stream.kafka.default; the binder reads them in its own child context.
+  @Test
+  void shouldWaitForTheBrokerBeforeCountingASendAsDone() {
+    // when
+    var sync = environment.getProperty("spring.cloud.stream.kafka.default.producer.sync", Boolean.class);
+
+    // then
+    assertThat(sync).isTrue();
   }
 
   @Test
