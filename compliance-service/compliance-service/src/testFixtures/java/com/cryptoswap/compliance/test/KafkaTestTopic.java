@@ -7,26 +7,27 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
-import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.awaitility.Awaitility;
-import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 
 // Reads one topic from its beginning, in a consumer group of its own, so a test sees every record on it whatever
-// the service's own listeners do.
+// the service's own consumers do.
 public final class KafkaTestTopic implements AutoCloseable {
 
   private static final Duration POLL = Duration.ofMillis(200);
 
-  private final Consumer<String, String> consumer;
+  private final KafkaConsumer<String, String> consumer;
   private final List<ConsumerRecord<String, String>> seen = new ArrayList<>();
 
-  public KafkaTestTopic(Map<String, Object> consumerProperties, String topic) {
-    var factory = new DefaultKafkaConsumerFactory<>(consumerProperties, new StringDeserializer(),
-      new StringDeserializer());
-    this.consumer = factory.createConsumer("test-" + UUID.randomUUID(), null);
+  public KafkaTestTopic(String bootstrapServers, String topic) {
+    this.consumer = new KafkaConsumer<>(Map.of(
+      ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
+      ConsumerConfig.GROUP_ID_CONFIG, "test-" + UUID.randomUUID()),
+      new StringDeserializer(), new StringDeserializer());
     var partitions = Objects.requireNonNull(consumer.partitionsFor(topic, Duration.ofSeconds(10)),
       () -> "No topic " + topic).stream()
       .map(partition -> new TopicPartition(topic, partition.partition()))

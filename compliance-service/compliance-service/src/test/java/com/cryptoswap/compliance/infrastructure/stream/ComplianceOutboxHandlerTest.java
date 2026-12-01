@@ -3,6 +3,8 @@ package com.cryptoswap.compliance.infrastructure.stream;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
@@ -13,13 +15,16 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.namastack.outbox.handler.OutboxFailureContext;
 import io.namastack.outbox.handler.OutboxRecordMetadata;
 import tools.jackson.databind.json.JsonMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.Test;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
+import org.mockito.ArgumentCaptor;
+import org.springframework.cloud.stream.function.StreamBridge;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageDeliveryException;
+import org.springframework.messaging.MessageHeaders;
 
 class ComplianceOutboxHandlerTest {
 
@@ -29,32 +34,54 @@ class ComplianceOutboxHandlerTest {
   private static final String JSON = """
     {"exchangeId":"%s","reference":"ref","decision":"HOLD"}""".formatted(SOME_EXCHANGE_ID);
 
-  @SuppressWarnings("unchecked")
-  private final KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
+  private final StreamBridge streamBridge = mock(StreamBridge.class);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-  private final ComplianceOutboxHandler handler = new ComplianceOutboxHandler(kafkaTemplate,
+  private final ComplianceOutboxHandler handler = new ComplianceOutboxHandler(streamBridge,
     new EventRouting(Map.of(), Map.of(DepositScreeningDecision.class.getSimpleName(),
       new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC))),
     JsonMapper.builder().build(), meterRegistry);
 
+  // What the handler puts on the wire, without the headers Spring adds to every message.
+  private record Sent(String json, String key, Object contentType) {
+
+    static Sent of(Message<?> message) {
+      return new Sent(new String((byte[]) message.getPayload(), StandardCharsets.UTF_8),
+        new String((byte[]) message.getHeaders().get(KafkaHeaders.KEY), StandardCharsets.UTF_8),
+        message.getHeaders().get(MessageHeaders.CONTENT_TYPE));
+    }
+  }
+
   @Test
   void shouldSendThePayloadAsJsonUnderTheRecordKey() {
     // given
-    given(kafkaTemplate.send(TOPIC, SOME_EXCHANGE_ID.toString(), JSON))
-      .willReturn(CompletableFuture.completedFuture(new SendResult<>(null, null)));
+    var sent = ArgumentCaptor.<Message<?>>captor();
+    given(streamBridge.send(eq(TOPIC), sent.capture())).willReturn(true);
 
     // when
-    var thrown = catchThrowable(() -> handler.handle(PAYLOAD, metadata()));
+    handler.handle(PAYLOAD, metadata());
 
     // then
-    assertThat(thrown).isNull();
+    assertThat(Sent.of(sent.getValue())).isEqualTo(new Sent(JSON, SOME_EXCHANGE_ID.toString(), "application/json"));
   }
 
   @Test
   void shouldThrowWhenTheSendFailsSoTheOutboxRetries() {
     // given
-    given(kafkaTemplate.send(TOPIC, SOME_EXCHANGE_ID.toString(), JSON))
-      .willReturn(CompletableFuture.failedFuture(new TimeoutException("no broker")));
+    given(streamBridge.send(eq(TOPIC), any(Message.class)))
+      .willThrow(new MessageDeliveryException("no broker"));
+
+    // when
+    var thrown = catchThrowable(() -> handler.handle(PAYLOAD, metadata()));
+
+    // then
+    assertThat(thrown).isInstanceOf(IllegalStateException.class).hasMessage("Send failed to " + TOPIC)
+      .hasCauseInstanceOf(MessageDeliveryException.class);
+  }
+
+  @Test
+  void shouldThrowWhenTheBinderRefusesTheSendSoTheOutboxRetries() {
+    // given
+    given(streamBridge.send(eq(TOPIC), any(Message.class))).willReturn(false);
 
     // when
     var thrown = catchThrowable(() -> handler.handle(PAYLOAD, metadata()));
