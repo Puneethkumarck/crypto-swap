@@ -19,6 +19,7 @@ import com.cryptoswap.compliance.api.model.ScreeningResult;
 import com.cryptoswap.compliance.client.ComplianceServiceException;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,20 +33,6 @@ class ReviewBusinessTest extends BusinessTest {
 
   private static final String REVIEW_KEY = "VERIFYING-1";
   private static final String KYC_KEY = "KYC-1";
-
-  // The compliance record without the times the service takes from its own clock.
-  private record RecordSeen(List<String> screenings, List<String> decisions, List<String> documents) {
-
-    static RecordSeen of(ComplianceRecordResponse response) {
-      return new RecordSeen(
-        response.recipientAddressScreenings().stream()
-          .map(screening -> screening.address() + " " + screening.result() + " " + screening.decision()).toList(),
-        response.reviewDecisions().stream()
-          .map(decision -> decision.idempotencyKey() + " " + decision.outcome() + " " + decision.operator()).toList(),
-        response.kycDocuments().stream()
-          .map(link -> link.idempotencyKey() + " " + link.documentReference() + " " + link.operator()).toList());
-    }
-  }
 
   private record Refusal(int httpStatus, Optional<String> code) {
   }
@@ -65,16 +52,21 @@ class ReviewBusinessTest extends BusinessTest {
       .asset(Asset.USDT).address(SOME_ETH_ADDRESS).build());
     client.recordReviewDecision(exchangeId, REVIEW_KEY, SOME_REVIEW_DECISION_REQUEST);
     client.linkKycDocument(exchangeId, KYC_KEY, SOME_KYC_DOCUMENT_LINK_REQUEST);
-    var expected = new RecordSeen(
-      List.of(SOME_ETH_ADDRESS + " " + ScreeningResult.CLEAR + " " + Decision.PROCEED),
-      List.of(REVIEW_KEY + " " + ReviewOutcome.RELEASE + " " + SOME_OPERATOR),
-      List.of(KYC_KEY + " " + SOME_DOCUMENT_REFERENCE + " " + SOME_OPERATOR));
+    var expected = new ComplianceRecordResponse(exchangeId,
+      List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.USDT, SOME_ETH_ADDRESS,
+        ScreeningResult.CLEAR, Decision.PROCEED, Instant.EPOCH)),
+      List.of(),
+      List.of(new ComplianceRecordResponse.ReviewDecision(REVIEW_KEY, ReviewOutcome.RELEASE, SOME_OPERATOR,
+        Instant.EPOCH)),
+      List.of(new ComplianceRecordResponse.KycDocument(KYC_KEY, SOME_DOCUMENT_REFERENCE, SOME_OPERATOR,
+        Instant.EPOCH)));
 
     // when
     var actual = client.getComplianceRecord(exchangeId);
 
     // then
-    assertThat(RecordSeen.of(actual)).isEqualTo(expected);
+    // The service takes the times from its own clock.
+    assertThat(actual).usingRecursiveComparison().ignoringFieldsOfTypes(Instant.class).isEqualTo(expected);
   }
 
   @Test

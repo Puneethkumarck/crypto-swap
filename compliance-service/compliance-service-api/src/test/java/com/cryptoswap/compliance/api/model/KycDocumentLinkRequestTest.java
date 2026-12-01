@@ -55,9 +55,24 @@ class KycDocumentLinkRequestTest {
     assertThat(actual).isEqualTo(Map.of(field, message));
   }
 
+  @Test
+  void shouldRefuseABlankDocumentReference() {
+    // given
+    var request = SOME_KYC_DOCUMENT_LINK_REQUEST.toBuilder().documentReference(" ").build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEqualTo(Map.of("documentReference",
+      "must not be blank; must not start or end with a space"));
+  }
+
   private static Map<String, String> violationsOf(KycDocumentLinkRequest request) {
     return VALIDATOR.validate(request).stream()
       .collect(Collectors.toMap(violation -> violation.getPropertyPath().toString(),
-        ConstraintViolation::getMessage));
+        ConstraintViolation::getMessage, (first, second) -> first.compareTo(second) < 0
+          ? first + "; " + second
+          : second + "; " + first));
   }
 }

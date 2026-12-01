@@ -330,6 +330,35 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
     assertThat(recordedFor(exchangeId, result)).isEqualTo(new Recorded(400, List.of(), List.of()));
   }
 
+  @Test
+  void shouldRefuseABlankOperator() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+
+    // when
+    var result = recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, reviewDecisionRequestBuilder().operator(" ").build());
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, INVALID,
+      Map.of("operator", List.of("must not be blank", "must not start or end with a space")));
+    assertThat(recordedFor(exchangeId, result)).isEqualTo(new Recorded(400, List.of(), List.of()));
+  }
+
+  @Test
+  void shouldRefuseABlankDocumentReference() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+
+    // when
+    var result = linkKycDocument(exchangeId, SOME_IDEMPOTENCY_KEY,
+      SOME_KYC_DOCUMENT_LINK_REQUEST.toBuilder().documentReference(" ").build());
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, INVALID,
+      Map.of("documentReference", List.of("must not be blank", "must not start or end with a space")));
+    assertThat(recordedFor(exchangeId, result)).isEqualTo(new Recorded(400, List.of(), List.of()));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"/review-decisions", "/kyc-documents"})
   void shouldRefuseARequestWithoutAnIdempotencyKey(String route) throws Exception {
