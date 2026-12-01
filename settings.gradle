@@ -6,6 +6,7 @@ includeBuild 'exchange-service'
 includeBuild 'venue-service'
 includeBuild 'compliance-service'
 includeBuild 'custody-service'
+includeBuild 'ledger-service'
 
 // The Guest website (Next.js), checked by the same root tasks.
 includeBuild 'website'
