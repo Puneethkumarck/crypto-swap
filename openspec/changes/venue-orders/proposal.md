@@ -6,7 +6,7 @@ Once the Venue has credited a swept deposit (#23), exchange-service has to trade
 
 - venue-service consumes `PlaceVenueOrderCommand` from `${prefix}venue-place-order-commands`. Each command carries the Exchange ID, an idempotent reference, the amount to sell in the Asset sent, and the Asset to receive. Records that break the contract are dead-lettered.
 - Each request is recorded as a Venue Order under its reference before Binance is asked. The Venue Order is the standard aggregate, with a state machine PLACE_TRIGGERED to PLACE_COMPLETED or PLACE_FAILED.
-- A delivery holds the order with a committed claim while it calls Binance (ADR-0022). It commits that a placement was attempted just before the call. It gives Binance the order's public ID as `newClientOrderId`, and before any later attempt it looks the order up by that ID. A redelivered or retried request is therefore placed once.
+- A delivery holds the order with a committed claim while it calls Binance (ADR-0022). It commits that a placement was attempted just before the call. It gives Binance the order's public ID as `newClientOrderId`. Once an attempt's outcome is unknown, every later attempt only looks the order up by that ID and never places it again; only a placement Binance provably did not take is placed again. A redelivered or retried request is therefore placed at most once.
 - The order is a Binance MARKET order:
   - Selling a market's base Asset sends `quantity`, rounded down to the market's step size.
   - Selling its quote Asset sends `quoteOrderQty`.
@@ -14,7 +14,7 @@ Once the Venue has credited a swept deposit (#23), exchange-service has to trade
   - **Completed**: the Venue's order reference, the amount sold, the unfilled remainder, the gross proceeds in the Asset received, the Venue fee in that Asset, and the average price.
   - **Failed**: the reason.
 - A partly filled order (Binance EXPIRED with part executed) is completed with its unfilled remainder, for exchange-service to re-price.
-- A Binance answer whose outcome is unknown leaves the order in flight. This covers a 5xx or timeout, an order not yet final, a fee charged in another coin, and a 401 or 403. The order is then retried within the binding's bounded attempts, which outlast the claim, and finally dead-lettered for an operator. It is never given a guessed result.
+- A Binance answer whose outcome is unknown leaves the order in flight. This covers a 5xx or timeout, an order not yet final, a fee charged in another coin, and a refused look-up. A 4xx on the placement means Binance executed nothing, so the attempt is forgotten and placed again. The order is then retried within the binding's bounded attempts, which outlast the claim, and finally dead-lettered for an operator. It is never given a guessed result.
 - The order topic gets a dead-letter topic, a dead-letter binding that counts `messaging.dlq.messages`, and dead letters placed by key.
 - The Binance stub is extended with the new-order, query-order and account-trades endpoints. It can script a full fill, a partial fill, a rejected order, an order Binance has not seen and an unavailable Venue.
 

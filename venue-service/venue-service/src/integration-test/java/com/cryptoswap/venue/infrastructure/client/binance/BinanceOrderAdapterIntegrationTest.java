@@ -1,10 +1,11 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
+import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.marketOrder;
+import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.venueFill;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.BTC_USDT;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.ETH_USDT;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.FILTER_FAILURE;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.NEW_ORDER_REJECTED;
-import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.ORDER_ID;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.TRADING;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.buy;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.exchangeInfoOf;
@@ -21,24 +22,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
-import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.exceptions.PlacementNotTakenException;
 import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueServerException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
-import com.cryptoswap.venue.domain.quote.model.core.Pair;
 import com.cryptoswap.venue.domain.venueorder.VenueOrders;
-import com.cryptoswap.venue.domain.venueorder.model.core.MarketOrder;
-import com.cryptoswap.venue.domain.venueorder.model.core.VenueFill;
 import com.cryptoswap.venue.domain.venueorder.model.core.VenuePlacement;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
 import com.cryptoswap.venue.test.WireMockHolder;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubs;
 import tools.jackson.databind.ObjectMapper;
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -50,7 +45,6 @@ import org.springframework.http.HttpStatus;
 class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String ORDER_PATH = "/api/v3/order";
-  private static final String REFERENCE = Long.toString(ORDER_ID);
 
   private final BinanceStubs stubs;
   private final VenueOrders orders;
@@ -60,20 +54,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     super(objectMapper);
     this.stubs = new BinanceStubs(objectMapper, WireMockHolder.server());
     this.orders = orders;
-  }
-
-  private static MarketOrder sellEth(String amount) {
-    return new MarketOrder(UUID.randomUUID().toString(), new Pair(Asset.ETH, Asset.USDT),
-      new CryptoAmount(new BigDecimal(amount), Asset.ETH));
-  }
-
-  private static MarketOrder buyBtcWithUsdt(String amount) {
-    return new MarketOrder(UUID.randomUUID().toString(), new Pair(Asset.USDT, Asset.BTC),
-      new CryptoAmount(new BigDecimal(amount), Asset.USDT));
-  }
-
-  private static VenueFill venueFill(String sold, String proceeds, String fee) {
-    return new VenueFill(REFERENCE, new BigDecimal(sold), new BigDecimal(proceeds), new BigDecimal(fee));
   }
 
   @BeforeEach
@@ -93,7 +73,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         fill("3001.00000000", "0.25000000", "0.75012500", "USDT")));
 
       // when
-      var placement = orders.place(sellEth("0.5"));
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
 
       // then
       assertThat(placement).usingRecursiveComparison()
@@ -107,7 +87,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         fill("3000.00000000", "0.12340000", "0.37020000", "USDT")));
 
       // when
-      var placement = orders.place(sellEth("0.123456789"));
+      var placement = orders.place(marketOrder(Asset.ETH, "0.123456789", Asset.USDT));
 
       // then
       assertThat(placement).usingRecursiveComparison()
@@ -117,7 +97,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     @Test
     void shouldRejectAnAmountBelowOneStepWithoutPlacingIt() {
       // when
-      var placement = orders.place(sellEth("0.00005"));
+      var placement = orders.place(marketOrder(Asset.ETH, "0.00005", Asset.USDT));
 
       // then
       assertThat(placement).isEqualTo(
@@ -132,7 +112,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         fill("50000.00000000", "0.01200000", "0.00001200", "BTC")));
 
       // when
-      var placement = orders.place(buyBtcWithUsdt("1000"));
+      var placement = orders.place(marketOrder(Asset.USDT, "1000", Asset.BTC));
 
       // then
       assertThat(placement).usingRecursiveComparison()
@@ -146,7 +126,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         fill("3000.00000000", "0.50000000", "0.00000000", "BNB")));
 
       // when
-      var placement = orders.place(sellEth("0.5"));
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
 
       // then
       assertThat(placement).usingRecursiveComparison()
@@ -156,7 +136,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     @Test
     void shouldRefuseAnAnswerWithACommissionInAnotherCoin() {
       // given
-      var order = sellEth("0.5");
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
       stubs.stubOrder(sell(ETH_USDT, "0.5"), placed(ETH_USDT, "SELL", "FILLED", "0.50000000", "1500.00000000",
         fill("3000.00000000", "0.50000000", "0.00150000", "BNB")));
 
@@ -172,7 +152,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       stubs.stubOrder(sell(ETH_USDT, "0.5"), placed(ETH_USDT, "SELL", "REJECTED", "0.00000000", "0.00000000"));
 
       // when
-      var placement = orders.place(sellEth("0.5"));
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
 
       // then
       assertThat(placement).isEqualTo(new VenuePlacement.Rejected("Binance reported the order REJECTED"));
@@ -181,7 +161,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     @Test
     void shouldRefuseAnOrderThatIsNotFinal() {
       // given
-      var order = sellEth("0.5");
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
       stubs.stubOrder(sell(ETH_USDT, "0.5"), placed(ETH_USDT, "SELL", "NEW", "0.00000000", "0.00000000"));
 
       // when / then
@@ -191,34 +171,61 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     }
 
     @Test
-    void shouldTellARefusalThatMayBeADuplicate() {
+    void shouldReportAnOrderBinanceRefusedForTheBalance() {
       // given
       stubs.stubRejectedOrder(sell(ETH_USDT, "0.5"), NEW_ORDER_REJECTED);
 
       // when
-      var placement = orders.place(sellEth("0.5"));
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
 
       // then
-      assertThat(placement)
-        .isEqualTo(new VenuePlacement.RejectedMaybeDuplicate("Binance refused the order with 400 and code -2010"));
+      assertThat(placement).isEqualTo(new VenuePlacement.Rejected("Binance refused the order with 400 and code -2010"));
     }
 
     @Test
-    void shouldTellARefusalForAnotherReason() {
+    void shouldReportAnOrderBinanceRefusedForAFilter() {
       // given
       stubs.stubRejectedOrder(sell(ETH_USDT, "0.5"), FILTER_FAILURE);
 
       // when
-      var placement = orders.place(sellEth("0.5"));
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
 
       // then
       assertThat(placement).isEqualTo(new VenuePlacement.Rejected("Binance refused the order with 400 and code -1013"));
     }
 
+    // A stale timestamp or a bad signature is refused before anything is executed, and is no
+    // decision about the order.
+    @Test
+    void shouldReportThatBinanceDidNotTakeARequestItRefusedForAnotherCode() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.newOrder().refuses(sell(ETH_USDT, "0.5"), -1021,
+        "Timestamp for this request is outside of the recvWindow.");
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(PlacementNotTakenException.class)
+        .hasMessage("The Venue did not take order " + order.clientOrderId());
+    }
+
+    @Test
+    void shouldReportThatNothingWasPlacedWhenTheStepCannotBeRead() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.exchangeInfo().answersEveryRequestWith(HttpStatus.SERVICE_UNAVAILABLE);
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(PlacementNotTakenException.class)
+        .hasMessage("The Venue did not take order " + order.clientOrderId());
+      assertThat(WireMockHolder.server().findAll(postRequestedFor(urlPathEqualTo(ORDER_PATH)))).isEmpty();
+    }
+
     @Test
     void shouldReportThatBinanceDidNotTakeAnOrderItRateLimited() {
       // given
-      var order = sellEth("0.5");
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
       stubs.newOrder().answersEveryRequestWith(HttpStatus.TOO_MANY_REQUESTS);
 
       // when / then
@@ -233,7 +240,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       stubs.newOrder().answersEveryRequestWith(HttpStatus.SERVICE_UNAVAILABLE);
 
       // when / then
-      assertThatThrownBy(() -> orders.place(sellEth("0.5")))
+      assertThatThrownBy(() -> orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT)))
         .isExactlyInstanceOf(VenueServerException.class)
         .hasMessage("Binance did not answer");
     }
@@ -244,20 +251,21 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       stubs.newOrder().answersEveryRequestWith(okJson("{}").withFixedDelay(1500));
 
       // when / then
-      assertThatThrownBy(() -> orders.place(sellEth("0.5")))
+      assertThatThrownBy(() -> orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT)))
         .isExactlyInstanceOf(VenueServerException.class)
         .hasMessage("Binance did not answer");
     }
 
     @Test
-    void shouldReportARefusedConfiguration() {
+    void shouldReportThatBinanceDidNotTakeAnOrderItRefusedOurCredentialsFor() {
       // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
       stubs.newOrder().answersEveryRequestWith(aResponse().withStatus(HttpStatus.UNAUTHORIZED.value()));
 
       // when / then
-      assertThatThrownBy(() -> orders.place(sellEth("0.5")))
-        .isExactlyInstanceOf(VenueRefusedException.class)
-        .hasMessage("Binance refused a request built from our configuration with 401");
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(PlacementNotTakenException.class)
+        .hasMessage("The Venue did not take order " + order.clientOrderId());
     }
   }
 
@@ -270,7 +278,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       stubs.stubNoOtherOrders();
 
       // when
-      var placement = orders.find(sellEth("0.5"));
+      var placement = orders.find(marketOrder(Asset.ETH, "0.5", Asset.USDT));
 
       // then
       assertThat(placement).isEmpty();
@@ -279,7 +287,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     @Test
     void shouldReadTheFeeOfAFoundOrderFromItsTrades() {
       // given
-      var order = sellEth("0.5");
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
       stubs.stubFoundOrder(ETH_USDT.symbol(), order.clientOrderId(),
         found(ETH_USDT, order.clientOrderId(), "SELL", "FILLED", "0.50000000", "1500.25000000"),
         List.of(trade(ETH_USDT, "3000.00000000", "0.25000000", "750.00000000", "0.75000000", "USDT"),
@@ -296,7 +304,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     @Test
     void shouldRefuseAFoundOrderThatIsNotFinal() {
       // given
-      var order = sellEth("0.5");
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
       stubs.stubFoundOrder(ETH_USDT.symbol(), order.clientOrderId(),
         found(ETH_USDT, order.clientOrderId(), "SELL", "PARTIALLY_FILLED", "0.20000000", "600.00000000"), List.of());
 
@@ -307,12 +315,23 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     }
 
     @Test
+    void shouldReportARefusedConfigurationOfTheLookUp() {
+      // given
+      stubs.queryOrder().answersEveryRequestWith(HttpStatus.UNAUTHORIZED);
+
+      // when / then
+      assertThatThrownBy(() -> orders.find(marketOrder(Asset.ETH, "0.5", Asset.USDT)))
+        .isExactlyInstanceOf(VenueRefusedException.class)
+        .hasMessage("Binance refused a request built from our configuration with 401");
+    }
+
+    @Test
     void shouldReportAServerErrorOfTheLookUp() {
       // given
       stubs.queryOrder().answersEveryRequestWith(HttpStatus.INTERNAL_SERVER_ERROR);
 
       // when / then
-      assertThatThrownBy(() -> orders.find(sellEth("0.5")))
+      assertThatThrownBy(() -> orders.find(marketOrder(Asset.ETH, "0.5", Asset.USDT)))
         .isExactlyInstanceOf(VenueServerException.class)
         .hasMessage("Binance did not answer");
     }

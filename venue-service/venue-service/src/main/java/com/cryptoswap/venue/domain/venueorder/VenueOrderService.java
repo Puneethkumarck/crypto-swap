@@ -13,23 +13,23 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 
-// Places each Venue Order request on the Venue once (ADR-0002, ADR-0022). It records and claims the
-// request first, then asks the Venue with no transaction open, then settles the order as this
-// delivery last saved it. Just before the Venue is asked to place the order, it commits that a
-// placement was attempted. An order an earlier delivery attempted to place is looked up at the
-// Venue by its client order ID before anything else, so a redelivery never places twice: the Venue
-// keeps client order IDs unique only among open orders, so this look-up, with the claim, is the
-// guard. A refusal that may be the Venue's refusal of a duplicate fails the order only on a first
-// attempt. Any answer that does not settle the order leaves it in flight, and the exception goes
-// back to the consumer, which tries the request again and at last dead-letters it for an operator.
-// A delivery that does not settle the order gives up its claim, so the next one may start at once, and
-// when the Venue did not take its placement, it forgets the attempt too.
+// Places each Venue Order request on the Venue at most once (ADR-0002, ADR-0022). It records and
+// claims the request first, then asks the Venue with no transaction open, then settles the order as
+// this delivery last saved it. Just before the Venue is asked to place the order, it commits that a
+// placement was attempted. The Venue keeps client order IDs unique only among open orders, so it
+// would take a second market order under the same ID once the first filled, and its look-up may not
+// yet show an order it has just taken. An attempt whose outcome is unknown (a timeout, a 5xx) is
+// therefore never placed again: every later delivery only looks the order up, and while the Venue
+// shows none the order stays in flight and is at last dead-lettered for an operator. Only a
+// placement the Venue provably did not take (it refused the request before executing it, or it was
+// never sent) forgets the attempt, so the next delivery places it again. A delivery that does not
+// settle the order gives up its claim, so the next one may start at once.
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
 
-  static final String REFUSED_AFTER_AN_ATTEMPT = "the Venue refused a placement an earlier attempt may have made: %s";
+  static final String NOT_FOUND_AFTER_AN_ATTEMPT = "an earlier attempt may have placed it, and the Venue shows no order under its client order ID";
 
   private final VenueOrderCommandHandler commandHandler;
   private final VenueOrders venue;
@@ -40,44 +40,34 @@ public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
     if (!recorded.isInFlight()) {
       return;
     }
-    // Read before this delivery marks its own attempt.
-    var attemptedEarlier = recorded.placementAttempted();
     var order = recorded.order();
     try (var claim = new HeldClaim(recorded)) {
-      if (attemptedEarlier) {
+      if (recorded.placementAttempted()) {
         var earlier = ask(order.clientOrderId(), () -> venue.find(order));
-        if (earlier.isPresent()) {
-          log.info("Venue Order found at the Venue under its client order ID venueOrderId={}", recorded.publicId());
-          settle(claim, earlier.get(), false);
-          return;
+        if (earlier.isEmpty()) {
+          throw VenueOrderUnsettledException.of(order.clientOrderId(), NOT_FOUND_AFTER_AN_ATTEMPT);
         }
+        log.info("Venue Order found at the Venue under its client order ID venueOrderId={}", recorded.publicId());
+        settle(claim, earlier.get());
+        return;
       }
       claim.update(commandHandler.recordPlacementAttempt(claim.order()));
       VenuePlacement answer;
       try {
         answer = ask(order.clientOrderId(), () -> venue.place(order));
       } catch (PlacementNotTakenException e) {
-        claim.placementNotTaken(!attemptedEarlier);
+        claim.placementNotTaken();
         throw e;
       }
-      settle(claim, answer, !attemptedEarlier);
+      settle(claim, answer);
     }
   }
 
-  // Settles the order from the Venue's answer. A refusal that may be about the client order ID
-  // fails it only on a first attempt.
-  private void settle(HeldClaim claim, VenuePlacement answer, boolean firstAttempt) {
+  private void settle(HeldClaim claim, VenuePlacement answer) {
     var held = claim.order();
     switch (answer) {
       case VenuePlacement.Placed placed -> commandHandler.complete(held, placed.fill());
       case VenuePlacement.Rejected rejected -> commandHandler.fail(held, rejected.reason());
-      case VenuePlacement.RejectedMaybeDuplicate rejected -> {
-        if (!firstAttempt) {
-          throw VenueOrderUnsettledException.of(held.publicId().toString(),
-            REFUSED_AFTER_AN_ATTEMPT.formatted(rejected.reason()));
-        }
-        commandHandler.fail(held, rejected.reason());
-      }
     }
     claim.settled();
   }
@@ -117,9 +107,9 @@ public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
       settled = true;
     }
 
-    // The Venue did not take this delivery's placement; forget is whether no earlier one was attempted.
-    void placementNotTaken(boolean forget) {
-      forgetPlacementAttempt = forget;
+    // The Venue did not take this delivery's placement, so the next delivery may place it again.
+    void placementNotTaken() {
+      forgetPlacementAttempt = true;
     }
 
     @Override
@@ -128,7 +118,7 @@ public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
         return;
       }
       log.warn("Venue Order left in flight, to be tried again venueOrderId={} reference={} placementAttempted={}",
-        order.publicId(), order.idempotencyReference(), order.placementAttempted());
+        order.publicId(), order.idempotencyReference(), !forgetPlacementAttempt && order.placementAttempted());
       commandHandler.unclaim(order, forgetPlacementAttempt);
     }
   }

@@ -8,9 +8,9 @@ spring:
       bindings:
         placeVenueOrder-in-0:
           consumer:
-            back-off-initial-interval: 200
+            back-off-initial-interval: 400
             back-off-multiplier: 3.0
-            back-off-max-interval: 6000
+            back-off-max-interval: 12000
     openfeign:
       client:
         config:
@@ -30,10 +30,10 @@ spring:
 
 application:
   resource-name-prefix: test-
-  # The production shape scaled down: a 3 s claim, and the placeVenueOrder binding's waits of 0.2,
-  # 0.6, 1.8 and 5.4 s outlast it.
+  # The production shape scaled down: a 7 s claim outlasts two Binance calls of 2 s connect and 1 s
+  # read, and the placeVenueOrder binding's waits of 0.4, 1.2, 3.6 and 10.8 s (16 s) outlast it.
   venue-order:
-    claim: 3s
+    claim: 7s
   api:
     error-docs-url: https://errors.test/venue
   # Shorter than the base file's, so a slow Venue reaches it within a test.

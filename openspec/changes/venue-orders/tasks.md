@@ -2,7 +2,7 @@
 
 ## 1. Contracts
 
-- [x] 1.1 Add `PlaceVenueOrderCommand` (with validation), `VenueOrderSettledEvent`, `VenueOrderOutcome` and the order topic names to `venue-service-api`, plus `VenueOrderContractFixtures` and an `InvalidPlaceVenueOrderCommandProvider` in its test fixtures. Verify with `PlaceVenueOrderCommandTest`, which covers each rule: a missing field, the same Asset on both sides, an amount that is not positive, and more decimals than the Asset has.
+- [x] 1.1 Add `PlaceVenueOrderCommand` (with validation), `VenueOrderSettledEvent`, `VenueOrderOutcome` and the order topic names to `venue-service-api`, plus `VenueOrderContractFixtures` and an `InvalidPlaceVenueOrderCommandProvider` in its test fixtures. Verify with `PlaceVenueOrderCommandTest`, which covers each constraint: a missing field, a blank or long reference, and an amount that is not positive or out of bounds. The same Asset on both sides and more decimals than the Asset has are refused when the command becomes a domain request (`PlaceVenueOrderMapperTest`, `PlaceVenueOrderTest`).
 
 ## 2. Domain
 
@@ -18,11 +18,10 @@
 - [x] 2.3 Add `VenueOrderService` (the ADR-0022 flow with `HeldClaim`). Verify with `VenueOrderServiceTest`, covering:
   - first placement;
   - settled already;
-  - look-up found or not found;
+  - look-up found, or not found and never placed again;
   - each `VenuePlacement`;
-  - -2010 on a first attempt and on a resend;
   - not taken, with the attempt forgotten;
-  - an unavailable Venue giving the claim up.
+  - an unknown outcome giving the claim up and keeping the attempt.
 
 ## 3. Persistence
 
@@ -39,13 +38,13 @@
   - SELL and BUY;
   - step rounding and a quantity below one step;
   - partial fill;
-  - -2010, -1013 and -2013;
-  - 503, 401, 429 and a timeout;
+  - -2010 and -1013 rejected, -1021 and 401 not taken, -2013 not found;
+  - 503, 429, a timeout, and a step that cannot be read before the placement;
   - a not-final status, REJECTED, and a BNB fee.
 
 ## 5. Messaging
 
-- [x] 5.1 Add `PlaceVenueOrderConsumer` and its mapper, turn `DeadLetterConsumer` into a base class with one component per dead-letter binding, and add `MessagingConfiguration` (`DlqPartitionFunction`). Update the `application.yml` bindings, `EventRouting` inbound and outbound, the claim property, and both test profiles. Verify with `PlaceVenueOrderConsumerIntegrationTest` (valid, invalid and dead letter) and the updated `DeadLetterConsumerTest` and `EventRoutingTest`.
+- [x] 5.1 Add `PlaceVenueOrderConsumer` and its mapper, turn `DeadLetterConsumer` into a base class with one component per dead-letter binding, and add `MessagingConfiguration` (`DlqPartitionFunction`). Update the `application.yml` bindings, `EventRouting` inbound and outbound, the claim property, and both test profiles. Verify with `PlaceVenueOrderConsumerIntegrationTest` (valid, invalid, not a request, and five attempts then a dead letter), `DeadLetterPartitionIntegrationTest` (a dead letter on its key's partition), and the existing `DeadLetterConsumerTest` and `EventRoutingTest`, which still pass.
 - [x] 5.2 Add the `VenueOrderSettled` case to `OutboxEventPublisher` with a `VenueOrderEventMapper`. Verify with `OutboxEventPublisherTest` and `VenueOrderEventMapperTest`.
 
 ## 6. Business tests
@@ -58,14 +57,15 @@
   - in flight and found by look-up;
   - delivered twice;
   - a seeded live claim;
-  - unavailable until dead-lettered and counted;
+  - not taken at first, then placed with the same client order ID;
+  - unavailable: placed once, then only looked up until dead-lettered and counted;
   - an invalid command.
 
   Each checks the Binance calls, the shared client order ID and the result record keyed by the Exchange ID. Verify that `make check` passes.
 
 ## 7. Docs
 
-- [x] 7.1 Update `docs/agents/harness.md` (the venue-service layout row) and `CONTEXT.md` if needed. Verify that the docs name the Venue Order topics and the stub's endpoints.
+- [x] 7.1 Update `docs/agents/harness.md` (the venue-service layout row); `CONTEXT.md` already defines Venue Order. Verify that the row names the Venue Order topics and the stub's order endpoints.
 
 ## Workflow follow-up
 

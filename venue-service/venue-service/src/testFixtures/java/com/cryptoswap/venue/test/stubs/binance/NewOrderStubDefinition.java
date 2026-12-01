@@ -17,6 +17,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.matching.StringValuePattern;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import tools.jackson.databind.ObjectMapper;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -62,6 +63,15 @@ public class NewOrderStubDefinition extends StubDefinition<NewOrderRequest, Orde
     server.stubFor(requestMatcher(request).willReturn(aResponse().withStatus(HttpStatus.BAD_REQUEST.value())
       .withHeader("Content-Type", "application/json")
       .withBody(objectMapper.writeValueAsString(new ErrorResponse(code, message)))));
+  }
+
+  // Refuses the first placement with the status, then answers every later one as the order given.
+  public void refusesOnceThenRespondsWith(NewOrderRequest request, HttpStatus status, OrderResponse response) {
+    var scenario = "placement of " + request;
+    server.stubFor(requestMatcher(request).inScenario(scenario).whenScenarioStateIs(Scenario.STARTED)
+      .willReturn(aResponse().withStatus(status.value())).willSetStateTo("refused"));
+    server.stubFor(requestMatcher(request).inScenario(scenario).whenScenarioStateIs("refused")
+      .willReturn(okJson(objectMapper.writeValueAsString(response)).withTransformers("response-template")));
   }
 
   @Override

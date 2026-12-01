@@ -50,7 +50,7 @@ class VenueOrderEventMapperTest {
     var contract = mapper.toEvent(event);
 
     // then
-    assertThat(contract).usingRecursiveComparison().comparingOnlyFields("sold", "unfilled", "venueFee", "price")
+    assertThat(contract).usingRecursiveComparison()
       .isEqualTo(new VenueOrderSettledEvent(order.publicId(), order.exchangeId(), order.idempotencyReference(),
         Asset.USDT, Asset.BTC, new CryptoAmountResponse("1000", Asset.USDT), VenueOrderOutcome.COMPLETED, "1",
         new CryptoAmountResponse("1000", Asset.USDT), new CryptoAmountResponse("0", Asset.USDT),

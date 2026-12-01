@@ -150,16 +150,16 @@ class VenueOrderTest {
     @Test
     void shouldReportTheWholeAmountUnfilledAndNoPriceWhenNothingSold() {
       // given
+      var order = newOrder();
       var fill = new VenueFill(VENUE_ORDER_REFERENCE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
 
       // when
-      var event = (VenueOrderSettled) newOrder().complete(fill, SETTLE_CLOCK).event();
+      var event = order.complete(fill, SETTLE_CLOCK).event();
 
       // then
-      assertThat(event).usingRecursiveComparison().comparingOnlyFields("sold", "unfilled", "proceeds", "venueFee",
-        "price").isEqualTo(
-          new VenueOrderSettled(UUID.randomUUID(), UUID.randomUUID(), "", Asset.ETH, Asset.USDT,
-            eth("0.5"), true, null, eth("0"), eth("0.5"), usdt("0"), usdt("0"), null, null, SETTLED_AT));
+      assertThat(event).usingRecursiveComparison().isEqualTo(new VenueOrderSettled(order.publicId(),
+        order.exchangeId(), order.idempotencyReference(), Asset.ETH, Asset.USDT, eth("0.5"), true,
+        VENUE_ORDER_REFERENCE, eth("0"), eth("0.5"), usdt("0"), usdt("0"), null, null, SETTLED_AT));
     }
 
     @Test

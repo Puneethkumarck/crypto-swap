@@ -5,6 +5,8 @@ import static lombok.AccessLevel.PRIVATE;
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.common.model.UserDetails;
+import com.cryptoswap.venue.domain.quote.model.core.Pair;
+import com.cryptoswap.venue.domain.venueorder.model.core.MarketOrder;
 import com.cryptoswap.venue.domain.venueorder.model.core.StatusHistory;
 import com.cryptoswap.venue.domain.venueorder.model.core.VenueFill;
 import com.cryptoswap.venue.domain.venueorder.model.core.VenueOrder;
@@ -38,6 +40,17 @@ public final class VenueOrderFixtures {
   public static final VenueFill SOME_FILL = new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal("0.5"),
     new BigDecimal("1500.25"), new BigDecimal("1.500125"));
   public static final String SOME_REJECTION = "Binance refused the order with 400 and code -2010";
+
+  // A market order under a new client order ID, selling the amount of the send Asset.
+  public static MarketOrder marketOrder(Asset send, String amount, Asset receive) {
+    return new MarketOrder(UUID.randomUUID().toString(), new Pair(send, receive),
+      new CryptoAmount(new BigDecimal(amount), send));
+  }
+
+  // A fill of the order VENUE_ORDER_REFERENCE names.
+  public static VenueFill venueFill(String sold, String proceeds, String fee) {
+    return new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal(sold), new BigDecimal(proceeds), new BigDecimal(fee));
+  }
 
   @Builder(builderMethodName = "placeVenueOrderBuilder", builderClassName = "PlaceVenueOrderBuilder")
   private static PlaceVenueOrder placeVenueOrder(UUID exchangeId, String idempotencyReference, CryptoAmount amount,

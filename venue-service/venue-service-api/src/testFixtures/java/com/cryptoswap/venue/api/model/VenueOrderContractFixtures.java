@@ -31,6 +31,10 @@ public final class VenueOrderContractFixtures {
       .receiveAsset(Asset.USDT);
   }
 
+  public static CryptoAmountResponse amountOf(String value, Asset asset) {
+    return new CryptoAmountResponse(value, asset);
+  }
+
   // An order request for a new Exchange, so tests sharing a broker and a database never see each
   // other's records.
   public static PlaceVenueOrderCommand aNewPlaceVenueOrderCommand(Asset sendAsset, String amount, Asset receiveAsset) {

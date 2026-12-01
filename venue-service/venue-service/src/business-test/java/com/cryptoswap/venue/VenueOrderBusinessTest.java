@@ -1,6 +1,7 @@
 package com.cryptoswap.venue;
 
 import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.aNewPlaceVenueOrderCommand;
+import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.amountOf;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.BTC_USDT;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.ETH_USDT;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.NEW_ORDER_REJECTED;
@@ -20,7 +21,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.venue.api.model.Asset;
-import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.VenueOrderOutcome;
 import com.cryptoswap.venue.api.model.VenueOrderSettledEvent;
@@ -34,6 +34,7 @@ import com.cryptoswap.venue.test.stubs.binance.BinanceStubs;
 import com.cryptoswap.venue.test.utility.KafkaTestClient;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import tools.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -55,7 +56,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 // exchange-service's view: it publishes PlaceVenueOrderCommand on Kafka and reads VenueOrderSettledEvent,
 // keyed by the Exchange ID (ADR-0014). Binance's order endpoints are the WireMock stub. The test profile
-// claims an order for 3 s and retries a record five times over 8 s, the production shape scaled down.
+// claims an order for 7 s and retries a record five times over 16 s, the production shape scaled down.
 class VenueOrderBusinessTest extends BusinessTest {
 
   private static final String PREFIX = "test-";
@@ -64,7 +65,7 @@ class VenueOrderBusinessTest extends BusinessTest {
   private static final String RESULTS = PREFIX + VenueTopics.VENUE_ORDER_STATUS_NOTIFICATIONS;
   private static final Duration WAIT = Duration.ofSeconds(30);
   private static final Duration QUIET = Duration.ofSeconds(4);
-  private static final Duration CLAIM = Duration.ofSeconds(3);
+  private static final Duration CLAIM = Duration.ofSeconds(7);
   private static final String ORDER_PATH = "/api/v3/order";
   private static final String VENUE_ORDER_REFERENCE = Long.toString(ORDER_ID);
 
@@ -94,25 +95,11 @@ class VenueOrderBusinessTest extends BusinessTest {
     binance.stubNoOtherOrders();
   }
 
-  private static CryptoAmountResponse eth(String value) {
-    return new CryptoAmountResponse(value, Asset.ETH);
-  }
-
-  private static CryptoAmountResponse usdt(String value) {
-    return new CryptoAmountResponse(value, Asset.USDT);
-  }
-
-  private void stubFilledSale(String quantity, String proceeds) {
-    binance.stubOrder(sell(ETH_USDT, quantity), placed(ETH_USDT, "SELL", "FILLED", quantity, proceeds,
-      fill("3000.00000000", "0.25000000", "0.75000000", "USDT"),
-      fill("3001.00000000", "0.25000000", "0.75012500", "USDT")));
-  }
-
   @Test
   void shouldReportAFilledOrderKeyedByTheExchangeId() {
     // given
     var command = aNewPlaceVenueOrderCommand(Asset.ETH, "0.5", Asset.USDT);
-    stubFilledSale("0.5", "1500.25000000");
+    binance.stubFilledSale(ETH_USDT, "0.5", "1500.25000000");
 
     // when
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
@@ -124,8 +111,9 @@ class VenueOrderBusinessTest extends BusinessTest {
     assertThat(kafka.read(results.getFirst(), VenueOrderSettledEvent.class))
       .usingRecursiveComparison().ignoringFields("settledAt")
       .isEqualTo(new VenueOrderSettledEvent(publicIdOf(command), command.exchangeId(),
-        command.idempotencyReference(), Asset.ETH, Asset.USDT, eth("0.5"), VenueOrderOutcome.COMPLETED,
-        VENUE_ORDER_REFERENCE, eth("0.5"), eth("0"), usdt("1500.25"), usdt("1.500125"), "3000.5", null, null));
+        command.idempotencyReference(), Asset.ETH, Asset.USDT, amountOf("0.5", Asset.ETH), VenueOrderOutcome.COMPLETED,
+        VENUE_ORDER_REFERENCE, amountOf("0.5", Asset.ETH), amountOf("0", Asset.ETH), amountOf("1500.25", Asset.USDT),
+        amountOf("1.500125", Asset.USDT), "3000.5", null, null));
   }
 
   @Test
@@ -144,8 +132,9 @@ class VenueOrderBusinessTest extends BusinessTest {
     assertThat(kafka.read(results.getFirst(), VenueOrderSettledEvent.class))
       .usingRecursiveComparison().ignoringFields("settledAt")
       .isEqualTo(new VenueOrderSettledEvent(publicIdOf(command), command.exchangeId(),
-        command.idempotencyReference(), Asset.ETH, Asset.USDT, eth("2"), VenueOrderOutcome.COMPLETED,
-        VENUE_ORDER_REFERENCE, eth("1.2"), eth("0.8"), usdt("3600"), usdt("3.6"), "3000", null, null));
+        command.idempotencyReference(), Asset.ETH, Asset.USDT, amountOf("2", Asset.ETH), VenueOrderOutcome.COMPLETED,
+        VENUE_ORDER_REFERENCE, amountOf("1.2", Asset.ETH), amountOf("0.8", Asset.ETH), amountOf("3600", Asset.USDT),
+        amountOf("3.6", Asset.USDT), "3000", null, null));
   }
 
   @Test
@@ -164,9 +153,10 @@ class VenueOrderBusinessTest extends BusinessTest {
     assertThat(kafka.read(results.getFirst(), VenueOrderSettledEvent.class))
       .usingRecursiveComparison().ignoringFields("settledAt")
       .isEqualTo(new VenueOrderSettledEvent(publicIdOf(command), command.exchangeId(),
-        command.idempotencyReference(), Asset.USDT, Asset.BTC, usdt("1000"), VenueOrderOutcome.COMPLETED,
-        VENUE_ORDER_REFERENCE, usdt("600"), usdt("400"), new CryptoAmountResponse("0.012", Asset.BTC),
-        new CryptoAmountResponse("0.000012", Asset.BTC), "0.00002", null, null));
+        command.idempotencyReference(), Asset.USDT, Asset.BTC, amountOf("1000", Asset.USDT),
+        VenueOrderOutcome.COMPLETED,
+        VENUE_ORDER_REFERENCE, amountOf("600", Asset.USDT), amountOf("400", Asset.USDT), amountOf("0.012", Asset.BTC),
+        amountOf("0.000012", Asset.BTC), "0.00002", null, null));
   }
 
   @Test
@@ -184,7 +174,8 @@ class VenueOrderBusinessTest extends BusinessTest {
     assertThat(kafka.read(results.getFirst(), VenueOrderSettledEvent.class))
       .usingRecursiveComparison().ignoringFields("settledAt")
       .isEqualTo(new VenueOrderSettledEvent(publicIdOf(command), command.exchangeId(),
-        command.idempotencyReference(), Asset.ETH, Asset.USDT, eth("0.75"), VenueOrderOutcome.FAILED, null, null,
+        command.idempotencyReference(), Asset.ETH, Asset.USDT, amountOf("0.75", Asset.ETH), VenueOrderOutcome.FAILED,
+        null, null,
         null, null, null, null, "Binance refused the order with 400 and code -2010", null));
     assertThat(placementsOf(publicIdOf(command))).hasSize(1);
   }
@@ -193,7 +184,7 @@ class VenueOrderBusinessTest extends BusinessTest {
   void shouldNotPlaceARequestRedeliveredAfterItSettled() {
     // given
     var command = aNewPlaceVenueOrderCommand(Asset.ETH, "0.5", Asset.USDT);
-    stubFilledSale("0.5", "1500.25000000");
+    binance.stubFilledSale(ETH_USDT, "0.5", "1500.25000000");
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
     resultsFor(command, 1);
 
@@ -210,7 +201,7 @@ class VenueOrderBusinessTest extends BusinessTest {
   void shouldPlaceTheSameRequestPublishedTwiceOnce() {
     // given
     var command = aNewPlaceVenueOrderCommand(Asset.ETH, "0.5", Asset.USDT);
-    stubFilledSale("0.5", "1500.25000000");
+    binance.stubFilledSale(ETH_USDT, "0.5", "1500.25000000");
 
     // when
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
@@ -226,7 +217,7 @@ class VenueOrderBusinessTest extends BusinessTest {
   void shouldSettleAnOrderInFlightFromBinancesRecordWithoutPlacingItAgain() {
     // given
     var command = aNewPlaceVenueOrderCommand(Asset.ETH, "0.5", Asset.USDT);
-    var seeded = seedAttemptedOrder(command, Clock.offset(Clock.systemUTC(), CLAIM.negated().multipliedBy(2)));
+    var seeded = seedAttemptedOrder(command, Clock.offset(Clock.systemUTC(), CLAIM.multipliedBy(-2)));
     var clientOrderId = seeded.publicId().toString();
     binance.stubFoundOrder(ETH_USDT.symbol(), clientOrderId,
       found(ETH_USDT, clientOrderId, "SELL", "FILLED", "0.50000000", "1500.25000000"),
@@ -267,6 +258,41 @@ class VenueOrderBusinessTest extends BusinessTest {
   }
 
   @Test
+  void shouldPlaceAgainWithTheSameClientOrderIdAnOrderBinanceDidNotTake() {
+    // given
+    var command = aNewPlaceVenueOrderCommand(Asset.ETH, "0.4", Asset.USDT);
+    binance.stubOrderTakenOnTheSecondTry(sell(ETH_USDT, "0.4"), placed(ETH_USDT, "SELL", "FILLED", "0.40000000",
+      "1200.00000000", fill("3000.00000000", "0.40000000", "1.20000000", "USDT")));
+
+    // when
+    kafka.send(COMMANDS, command.exchangeId().toString(), command);
+
+    // then
+    var results = resultsFor(command, 1);
+    assertThat(results).hasSize(1);
+    assertThat(kafka.read(results.getFirst(), VenueOrderSettledEvent.class).outcome())
+      .isEqualTo(VenueOrderOutcome.COMPLETED);
+    assertThat(placementsOf(publicIdOf(command))).hasSize(2);
+  }
+
+  @Test
+  void shouldDeadLetterAnInvalidCommandWithoutRecordingIt() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var invalid = new PlaceVenueOrderCommand(exchangeId, "venue-order-" + exchangeId, Asset.ETH,
+      new BigDecimal("0.5"), Asset.ETH);
+
+    // when
+    kafka.send(COMMANDS, exchangeId.toString(), invalid);
+
+    // then
+    assertThat(deadLettersFor(exchangeId, WAIT)).hasSize(1);
+    assertThat(Objects.requireNonNull(jdbcTemplate.queryForObject(
+      "select count(*) from venue_order where exchange_id = ?", Integer.class, exchangeId.toString()))).isZero();
+  }
+
+  // A placement whose outcome is unknown is never placed again: every later attempt only looks it up.
+  @Test
   void shouldDeadLetterAnOrderWhileBinanceIsUnavailableUsingOneClientOrderId() {
     // given
     var command = aNewPlaceVenueOrderCommand(Asset.ETH, "0.25", Asset.USDT);
@@ -280,7 +306,7 @@ class VenueOrderBusinessTest extends BusinessTest {
     assertThat(kafka.records(RESULTS, QUIET).stream()
       .filter(record -> command.exchangeId().toString().equals(record.key()))).isEmpty();
     var publicId = publicIdOf(command);
-    assertThat(placementsOf(publicId)).hasSize(5);
+    assertThat(placementsOf(publicId)).hasSize(1);
     assertThat(orderRequestsNamingAnotherClientOrderIdThan(publicId)).isEmpty();
     assertThat(deadLettersCounted()).isGreaterThan(0);
   }

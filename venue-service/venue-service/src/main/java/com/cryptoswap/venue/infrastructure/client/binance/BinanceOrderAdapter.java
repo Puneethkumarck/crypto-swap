@@ -6,6 +6,7 @@ import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.tr
 
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.exceptions.PlacementNotTakenException;
+import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.venue.domain.venueorder.VenueOrders;
 import com.cryptoswap.venue.domain.venueorder.model.core.MarketOrder;
@@ -20,6 +21,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,9 +34,12 @@ import org.springframework.stereotype.Component;
 // Translates between the VenueOrders port and Binance's spot order API (ADR-0002, ADR-0022). An order
 // is a MARKET order: selling the market's base Asset sends quantity, rounded down to the market's
 // step size; selling its quote Asset sends quoteOrderQty, which Binance spends up to. The client
-// order ID is the one the domain gives. No call is retried here: a placement is retried only through
-// the consumer, after a look-up (Architecture standard, retries on writes). The error codes and
-// statuses are from Binance's documentation, unverified until the vendor sandbox check (#47).
+// order ID is the one the domain gives. No call is retried here (Architecture standard, retries on
+// writes). Binance answers a 4xx before it executes anything and a 5xx or a timeout with the outcome
+// unknown, so a placement is: Rejected for the codes that refuse the order itself; not taken
+// (PlacementNotTakenException) for any other 4xx, a connection never made, or a failure before the
+// placement call; and otherwise unknown. The error codes and statuses are from Binance's
+// documentation, unverified until the vendor sandbox check (#47).
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -40,9 +47,11 @@ class BinanceOrderAdapter implements VenueOrders {
 
   static final String MARKET = "MARKET";
   static final String FULL = "FULL";
-  // Binance's NEW_ORDER_REJECTED: also its answer to a second order under the client order ID of an
-  // open one.
+  // Binance's NEW_ORDER_REJECTED (such as an insufficient balance) and FILTER_FAILURE: the codes
+  // that refuse the order itself.
   static final int NEW_ORDER_REJECTED = -2010;
+  static final int FILTER_FAILURE = -1013;
+  private static final Set<Integer> ORDER_REFUSALS = Set.of(NEW_ORDER_REJECTED, FILTER_FAILURE);
   // Binance's NO_SUCH_ORDER: no order under the client order ID.
   static final int NO_SUCH_ORDER = -2013;
   static final String REFUSED = "Binance refused the order with %d and code %s";
@@ -50,8 +59,6 @@ class BinanceOrderAdapter implements VenueOrders {
   static final String BELOW_ONE_STEP = "The amount %s %s is below one step (%s) of the %s market";
 
   private static final int BAD_REQUEST = 400;
-  private static final int TOO_MANY_REQUESTS = 429;
-  private static final int RATE_LIMIT_BAN = 418;
   private static final String REJECTED = "REJECTED";
   // Statuses after which an order fills no more.
   private static final Set<String> FINAL = Set.of("FILLED", "EXPIRED", "EXPIRED_IN_MATCH", "CANCELED");
@@ -68,7 +75,7 @@ class BinanceOrderAdapter implements VenueOrders {
     String quoteOrderQty = null;
     String side;
     if (market.sellsBase(order.pair())) {
-      var step = stepSize(symbol);
+      var step = stepSizeBeforePlacing(symbol, order);
       var stepped = amount.divide(step, 0, RoundingMode.DOWN).multiply(step);
       if (stepped.signum() == 0) {
         return new VenuePlacement.Rejected(BELOW_ONE_STEP.formatted(amount.toPlainString(), order.amount().asset(),
@@ -85,18 +92,16 @@ class BinanceOrderAdapter implements VenueOrders {
       answer = binance.newOrder(symbol, side, MARKET, quantity, quoteOrderQty, order.clientOrderId(), FULL);
     } catch (FeignException e) {
       var status = e.status();
-      if (status == TOO_MANY_REQUESTS || status == RATE_LIMIT_BAN) {
-        throw PlacementNotTakenException.of(order.clientOrderId(), e);
-      }
-      if (status == BAD_REQUEST) {
-        var code = errorCodeOf(e);
+      var code = status == BAD_REQUEST ? errorCodeOf(e) : null;
+      if (code != null && ORDER_REFUSALS.contains(code)) {
         log.warn("Binance refused the order clientOrderId={} symbol={} side={} status={} code={}",
           order.clientOrderId(), symbol, side, status, code);
-        var reason = REFUSED.formatted(status, code == null ? "none" : code.toString());
-        // A refusal with no code may be the refusal of a duplicate too.
-        return code == null || code == NEW_ORDER_REJECTED
-          ? new VenuePlacement.RejectedMaybeDuplicate(reason)
-          : new VenuePlacement.Rejected(reason);
+        return new VenuePlacement.Rejected(REFUSED.formatted(status, code));
+      }
+      if (isNotTaken(e)) {
+        log.warn("Binance did not take the order clientOrderId={} symbol={} side={} status={} code={}",
+          order.clientOrderId(), symbol, side, status, code);
+        throw PlacementNotTakenException.of(order.clientOrderId(), e);
       }
       throw translate(e);
     }
@@ -209,6 +214,26 @@ class BinanceOrderAdapter implements VenueOrders {
         answer.clientOrderId(), order.clientOrderId()));
     }
     return answer;
+  }
+
+  // Binance answers a 4xx before executing anything. With no status, the request was sent only when
+  // a connection was made: a refused connection or an unknown host sent nothing, a timeout may have.
+  static boolean isNotTaken(FeignException e) {
+    var status = e.status();
+    if (status >= 400 && status < 500) {
+      return true;
+    }
+    return status <= 0 && (e.getCause() instanceof ConnectException || e.getCause() instanceof UnknownHostException
+      || e.getCause() instanceof NoRouteToHostException);
+  }
+
+  // The step is read before the placement is sent, so a failure to read it placed nothing.
+  private BigDecimal stepSizeBeforePlacing(String symbol, MarketOrder order) {
+    try {
+      return stepSize(symbol);
+    } catch (VenueUnavailableException | VenueRefusedException e) {
+      throw PlacementNotTakenException.of(order.clientOrderId(), e);
+    }
   }
 
   private BigDecimal stepSize(String symbol) {

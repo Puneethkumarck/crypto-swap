@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 
 // Binance's endpoints as venue-service calls them, one StubDefinition each, with answers
 // shaped like Binance's documented responses.
@@ -138,6 +139,18 @@ public class BinanceStubs {
   // The order is placed, and Binance answers it as the order given.
   public void stubOrder(NewOrderRequest request, OrderResponse answer) {
     newOrder.respondsWith(request, answer);
+  }
+
+  // A SELL of the quantity, filled in two trades with their commissions in the quote Asset.
+  public void stubFilledSale(Market market, String quantity, String proceeds) {
+    stubOrder(sell(market, quantity), placed(market, "SELL", "FILLED", quantity, proceeds,
+      fill("3000.00000000", "0.25000000", "0.75000000", market.quote()),
+      fill("3001.00000000", "0.25000000", "0.75012500", market.quote())));
+  }
+
+  // Binance limits the first placement (429), then places the order and answers it as the order given.
+  public void stubOrderTakenOnTheSecondTry(NewOrderRequest request, OrderResponse answer) {
+    newOrder.refusesOnceThenRespondsWith(request, HttpStatus.TOO_MANY_REQUESTS, answer);
   }
 
   // Binance refuses the order with 400 and the code.

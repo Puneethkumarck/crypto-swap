@@ -36,11 +36,21 @@ public class KafkaTestClient {
   }
 
   public void sendRaw(String topic, String key, String body) {
+    send(new ProducerRecord<>(topic, key, body));
+  }
+
+  // To the partition given, whatever the key would select.
+  public void sendRaw(String topic, int partition, String key, String body) {
+    send(new ProducerRecord<>(topic, partition, key, body));
+  }
+
+  private void send(ProducerRecord<String, String> record) {
+    var topic = record.topic();
     try (var producer = new KafkaProducer<String, String>(Map.of(
       ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
       ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
       ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class))) {
-      producer.send(new ProducerRecord<>(topic, key, body)).get(10, TimeUnit.SECONDS);
+      producer.send(record).get(10, TimeUnit.SECONDS);
     } catch (ExecutionException | TimeoutException e) {
       throw new IllegalStateException("Could not send to " + topic, e);
     } catch (InterruptedException e) {
