@@ -1,10 +1,10 @@
-# Spec Delta
+# compliance-screening Specification
 
 ## Purpose
 
 compliance-service screens the addresses an Exchange pays out to, turns each screening result into proceed, hold or refuse under a configurable Compliance policy, and keeps every result in its own compliance record, so exchange-service only ever sees a decision.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: compliance-service is a service of the root build
 The root build SHALL include compliance-service as its own build, with an application module, an `-api` contracts module and a `-client` module under group `com.cryptoswap.compliance`. It SHALL own a MySQL database migrated by Flyway, and SHALL be checked by the standard's `ArchitectureTest` and the crypto-swap architecture rules.
