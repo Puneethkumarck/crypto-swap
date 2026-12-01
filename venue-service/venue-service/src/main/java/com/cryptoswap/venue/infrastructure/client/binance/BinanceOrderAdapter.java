@@ -189,7 +189,8 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     var trades = present(fills).map(fill -> new Trade(commissionOf(fill.commission()), fill.commissionAsset()))
       .toList();
     if (trades.isEmpty()) {
-      throw VenueUnavailableException.unexpectedAnswer("Binance lists no fills for filled order " + order.clientOrderId());
+      throw VenueUnavailableException
+        .unexpectedAnswer("Binance lists no fills for filled order " + order.clientOrderId());
     }
     return trades;
   }
