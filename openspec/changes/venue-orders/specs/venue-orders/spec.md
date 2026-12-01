@@ -84,7 +84,7 @@ When Binance reports the order in a final state with trades (FILLED, or EXPIRED 
 
 #### Scenario: Nothing filled before the order expired
 - **WHEN** Binance answers the order with status EXPIRED and nothing executed
-- **THEN** a completed result is published with nothing sold, the whole amount as the remainder, no proceeds, no fee and no price
+- **THEN** a completed result is published with nothing sold, the whole amount as the remainder, proceeds and fee of zero, and no price
 
 #### Scenario: Fee charged in another coin
 - **WHEN** a trade of the order carries a positive commission in a coin other than the Asset received (BNB)
