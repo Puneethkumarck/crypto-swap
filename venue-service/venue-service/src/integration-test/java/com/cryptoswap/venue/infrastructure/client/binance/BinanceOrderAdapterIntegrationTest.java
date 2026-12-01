@@ -20,6 +20,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.exceptions.PlacementNotTakenException;
@@ -31,6 +32,7 @@ import com.cryptoswap.venue.domain.venueorder.model.core.VenuePlacement;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
 import com.cryptoswap.venue.test.WireMockHolder;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubs;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
@@ -118,6 +120,50 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       // then
       assertThat(placement).usingRecursiveComparison()
         .isEqualTo(new VenuePlacement.Placed(venueFill("600", "0.012", "0.000012")));
+    }
+
+    // Self-trade prevention expired the rest of the order: it fills no more.
+    @Test
+    void shouldReportAPartFillThatExpiredInMatch() {
+      // given
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placed(ETH_USDT, "SELL", "EXPIRED_IN_MATCH", "0.20000000", "600.00000000",
+        fill("3000.00000000", "0.20000000", "0.60000000", "USDT")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("0.2", "600", "0.6")));
+    }
+
+    @Test
+    void shouldRefuseAPlacementWhoseFillsDoNotAddUpToTheExecutedQuantity() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placed(ETH_USDT, "SELL", "FILLED", "0.50000000", "1500.25000000",
+        fill("3000.00000000", "0.25000000", "0.75000000", "USDT")));
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(VenueUnavailableException.class)
+        .hasMessage("Binance lists trades of 0.25 for order %s, which executed 0.5".formatted(order.clientOrderId()));
+    }
+
+    // The connection closed after the placement was sent: Binance may have executed it, so it is
+    // sent once and its outcome is unknown, never "not taken".
+    @Test
+    void shouldSendAPlacementOnceWhenTheConnectionClosesWithoutAnAnswer() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.newOrder().answersEveryRequestWith(aResponse().withFault(Fault.EMPTY_RESPONSE));
+
+      // when
+      var thrown = catchThrowable(() -> orders.place(order));
+
+      // then
+      assertThat(thrown).isExactlyInstanceOf(VenueServerException.class).hasMessage("Binance did not answer");
+      assertThat(WireMockHolder.server().findAll(postRequestedFor(urlPathEqualTo(ORDER_PATH)))).hasSize(1);
     }
 
     @Test
@@ -376,6 +422,21 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       // then
       assertThat(placement).usingRecursiveComparison()
         .isEqualTo(Optional.of(new VenuePlacement.Placed(venueFill("0.5", "1500.25", "1.500125"))));
+    }
+
+    // The trade list lags the order, or holds more trades than one page: the fee cannot be told.
+    @Test
+    void shouldRefuseAFoundOrderWhoseTradesDoNotAddUpToTheExecutedQuantity() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.stubFoundOrder(ETH_USDT.symbol(), order.clientOrderId(),
+        found(ETH_USDT, order.clientOrderId(), "SELL", "FILLED", "0.50000000", "1500.25000000"),
+        List.of(trade(ETH_USDT, "3000.00000000", "0.25000000", "750.00000000", "0.75000000", "USDT")));
+
+      // when / then
+      assertThatThrownBy(() -> orders.find(order))
+        .isExactlyInstanceOf(VenueUnavailableException.class)
+        .hasMessage("Binance lists trades of 0.25 for order %s, which executed 0.5".formatted(order.clientOrderId()));
     }
 
     @Test

@@ -133,7 +133,7 @@ class BinanceOrderAdapter implements VenueOrderGateway {
   }
 
   // A trade's quantity, commission and the coin the commission is charged in.
-  private record Trade(BigDecimal commission, @Nullable String commissionAsset) {
+  private record Trade(BigDecimal quantity, BigDecimal commission, @Nullable String commissionAsset) {
   }
 
   private interface TradesReader {
@@ -159,11 +159,25 @@ class BinanceOrderAdapter implements VenueOrderGateway {
         "Binance gave no executed quantities for order " + order.clientOrderId());
     }
     var receive = order.pair().receive();
-    var fee = executed.signum() == 0 ? BigDecimal.ZERO : feeOf(trades.read(), receive, order);
+    var fee = executed.signum() == 0
+      ? BigDecimal.ZERO
+      : feeOf(tradesOf(executed, trades.read(), order), receive, order);
     var sellsBase = market.sellsBase(order.pair());
     var sold = sellsBase ? executed : quoteQuantity;
     var proceeds = sellsBase ? quoteQuantity : executed;
     return new VenuePlacement.Placed(new VenueFill(venueOrderId.toString(), sold, proceeds, fee));
+  }
+
+  // The trades of an order that executed, when they are all of them: a trade list that lags the
+  // order, or holds more trades than one page, would understate the fee.
+  private static List<Trade> tradesOf(BigDecimal executed, List<Trade> trades, MarketOrder order) {
+    var traded = trades.stream().map(Trade::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+    if (traded.compareTo(executed) != 0) {
+      throw VenueUnavailableException.unexpectedAnswer("Binance lists trades of %s for order %s, which executed %s"
+        .formatted(traded.stripTrailingZeros().toPlainString(), order.clientOrderId(),
+          executed.stripTrailingZeros().toPlainString()));
+    }
+    return trades;
   }
 
   // The sum of the commissions, all in the Asset received. A commission in another coin (BNB) cannot
@@ -186,7 +200,8 @@ class BinanceOrderAdapter implements VenueOrderGateway {
 
   // A FULL answer carries the order's fills; an order that executed has at least one.
   private static List<Trade> trades(@Nullable List<BinanceResponses.@Nullable Fill> fills, MarketOrder order) {
-    var trades = present(fills).map(fill -> new Trade(commissionOf(fill.commission()), fill.commissionAsset()))
+    var trades = present(fills)
+      .map(fill -> new Trade(quantityOf(fill.qty()), commissionOf(fill.commission()), fill.commissionAsset()))
       .toList();
     if (trades.isEmpty()) {
       throw VenueUnavailableException
@@ -205,11 +220,19 @@ class BinanceOrderAdapter implements VenueOrderGateway {
       throw translate(e);
     }
     var trades = present(answer).filter(trade -> orderId.equals(trade.orderId()))
-      .map(trade -> new Trade(commissionOf(trade.commission()), trade.commissionAsset())).toList();
+      .map(trade -> new Trade(quantityOf(trade.qty()), commissionOf(trade.commission()), trade.commissionAsset()))
+      .toList();
     if (trades.isEmpty()) {
       throw VenueUnavailableException.unexpectedAnswer("Binance lists no trades for filled order " + orderId);
     }
     return trades;
+  }
+
+  private static BigDecimal quantityOf(@Nullable BigDecimal quantity) {
+    if (quantity == null) {
+      throw VenueUnavailableException.unexpectedAnswer("Binance gave a trade without its quantity");
+    }
+    return quantity;
   }
 
   private static BigDecimal commissionOf(@Nullable BigDecimal commission) {
@@ -234,7 +257,9 @@ class BinanceOrderAdapter implements VenueOrderGateway {
   // refused, or a stale timestamp. Any other 4xx may carry an unknown execution status (Binance's
   // TIMEOUT -1007 and UNEXPECTED_RESP -1006), so it is not one. With no status, the request was sent
   // only when a connection was made: a refused connection or an unknown host sent nothing, a timeout
-  // may have.
+  // or a connection closed without an answer may have. The client sends a POST once and retries only
+  // a connection it could not make (BinanceFeignConfiguration), so a ConnectException never follows
+  // a placement already sent.
   private static boolean isNotTaken(FeignException e, @Nullable Integer code) {
     var status = e.status();
     if (NOT_TAKEN_STATUSES.contains(status)) {

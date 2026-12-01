@@ -30,7 +30,7 @@ venue-service SHALL consume `PlaceVenueOrderCommand` from `${prefix}venue-place-
 - **THEN** it is dead-lettered after a single attempt, nothing is recorded and Binance is not called
 
 ### Requirement: Each request is recorded under its reference and placed at most once
-venue-service SHALL record each request under its reference before Binance is asked, and use one client order ID for every placement and look-up of it. A delivery SHALL hold the order by a committed claim while it calls Binance (ADR-0022) and commit that a placement was attempted just before placing. After an attempt whose outcome is unknown, a delivery SHALL only look the order up and SHALL never place it again.
+venue-service SHALL record each request under its reference before Binance is asked, and use one client order ID for every placement and look-up of it. A delivery SHALL hold the order by a committed claim while it calls Binance (ADR-0022) and commit that a placement was attempted just before placing. After an attempt whose outcome is unknown, a delivery SHALL only look the order up and SHALL never place it again. The HTTP client SHALL send a placement once and never resend it by itself.
 
 #### Scenario: Redelivered after it settled
 - **WHEN** a request that already has a result is delivered again
@@ -39,6 +39,10 @@ venue-service SHALL record each request under its reference before Binance is as
 #### Scenario: Redelivered while in flight
 - **WHEN** a request whose placement was attempted but whose outcome is unknown is delivered again, and Binance holds an order under its client order ID
 - **THEN** the result is published from Binance's record of that order and its trades, and no order is placed
+
+#### Scenario: Connection closed without an answer
+- **WHEN** Binance takes the placement and closes the connection without answering
+- **THEN** the placement is sent once, no result is published and the placement attempt is kept
 
 #### Scenario: Not found after an attempt
 - **WHEN** a request whose placement was attempted with an unknown outcome is delivered again, and Binance shows no order under its client order ID
@@ -68,7 +72,7 @@ venue-service SHALL record each request under its reference before Binance is as
 - **AND** the next attempt places the order again with the same client order ID
 
 ### Requirement: A filled order reports its fill, proceeds, fee and reference
-When Binance reports the order final (FILLED, EXPIRED or CANCELED), venue-service SHALL publish one completed result. It carries the Venue's order ID; the amount requested, the amount sold and the remainder, in the Asset sent; the gross proceeds and the Venue fee, in the Asset received; and the average price. Figures SHALL keep their Asset's decimals: proceeds rounded down, fee and amount sold rounded up.
+When Binance reports the order final (FILLED, EXPIRED, EXPIRED_IN_MATCH or CANCELED), venue-service SHALL publish one completed result. It carries the Venue's order ID; the amount requested, the amount sold and the remainder, in the Asset sent; the gross proceeds and the Venue fee, in the Asset received; and the average price. Figures SHALL keep their Asset's decimals: proceeds rounded down, fee and amount sold rounded up.
 
 #### Scenario: Fully filled
 - **WHEN** Binance fills a SELL of 0.5 ETH on ETHUSDT in two trades for 1500.25 USDT, with commissions of 0.75 and 0.750125 USDT
@@ -116,7 +120,11 @@ venue-service SHALL publish one failed result when Binance refuses the order its
 - **THEN** a failed result is published
 
 ### Requirement: An unknown outcome is never guessed
-When Binance's answer does not say whether or how the order filled, venue-service SHALL publish nothing, keep the order in flight and let the consumer try again (ADR-0019). Such answers are a timeout, a 5xx, a 4xx to the placement other than a refusal of the order or one that provably executed nothing, an unreadable answer, a filled order without its trades, an order not yet in a final state, or a refused look-up. After its bounded attempts the request SHALL be dead-lettered for an operator.
+When Binance's answer does not say whether or how the order filled, venue-service SHALL publish nothing, keep the order in flight and let the consumer try again (ADR-0019); the scenarios below list such answers. After its bounded attempts the request SHALL be dead-lettered for an operator.
+
+#### Scenario: Answers that do not say how the order filled
+- **WHEN** Binance answers with a timeout, a 5xx, a 4xx to the placement other than a refusal of the order or one that provably executed nothing, an unreadable answer, a filled order without its trades, trades that do not add up to the quantity executed, an order not yet in a final state, or a refused look-up
+- **THEN** no result is published and the order stays in flight
 
 #### Scenario: Venue unavailable
 - **WHEN** Binance answers 503 to the placement of a request, and shows no order under its client order ID
@@ -132,6 +140,10 @@ When Binance's answer does not say whether or how the order filled, venue-servic
 #### Scenario: Filled order without its trades
 - **WHEN** Binance answers the placement with status FILLED and lists no fills
 - **THEN** no result is published and the order stays in flight
+
+#### Scenario: Trades that do not add up to the order
+- **WHEN** a look-up finds the order FILLED with 0.5 ETH executed, and Binance's trade list for it holds trades of 0.25 ETH only
+- **THEN** no result is published and the order stays in flight, since the Venue fee of the missing trades would be understated
 
 #### Scenario: Order not yet final
 - **WHEN** Binance answers the placement with status NEW or PARTIALLY_FILLED

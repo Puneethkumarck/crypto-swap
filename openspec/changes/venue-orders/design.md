@@ -61,16 +61,18 @@ Following learning #22, each answer the domain must tell apart has its own type.
 
 | Answer | Type | Consequence |
 | --- | --- | --- |
-| Final status with its fill | `Placed(VenueFill)` | Completed |
+| Final status (FILLED, EXPIRED, EXPIRED_IN_MATCH, CANCELED) with its fill | `Placed(VenueFill)` | Completed |
 | 400 with -2010 (NEW_ORDER_REJECTED) or -1013 (filter failure), a REJECTED status, or a quantity below one step | `Rejected(reason)` | Failed |
 | 429, 418, 401, 403, or 400 with -1021 (INVALID_TIMESTAMP), a refused connection or unknown host, a failure to read the step before the POST | `PlacementNotTakenException` | Attempt forgotten, retried |
-| 5xx, timeout, unreadable answer, not-final status, fee in another coin, a filled answer without fills | `VenueUnavailableException` | In flight, never placed again |
+| 5xx, timeout, connection closed without an answer, unreadable answer, not-final status, fee in another coin, a filled answer without fills, fills or trades whose quantities do not add up to `executedQty` | `VenueUnavailableException` | In flight, never placed again |
 | Any other 4xx to the placement (such as 408 or 400 with -1007 TIMEOUT or -1006 UNEXPECTED_RESP, whose execution status is unknown, or no readable code), a refused look-up (401, 403) | `VenueRefusedException` | In flight, never placed again |
 
 The look-up returns `Optional<VenuePlacement>`:
 - An empty result comes from a 400 with -2013 (NO_SUCH_ORDER).
 - A found order whose status is final has its trades read from `myTrades?orderId=`, since `GET /api/v3/order` carries no commissions.
 - After a placement, the `FULL` response's `fills` give the commissions directly.
+- Either list is used only when its quantities add up to the order's `executedQty`; a trade list that lags the order or runs past one page would understate the fee.
+- The Binance client runs on the JDK HTTP client (`feign-java11`). Feign's default `HttpURLConnection` client sends a POST again by itself when the connection ends before an answer (`sun.net.http.retryPost`), which could place an order twice under the same client order ID; the JDK client retries only a connection it could not make.
 
 The adapter reads Binance's `{code,msg}` error body from the `FeignException`, and passes only the code on.
 
