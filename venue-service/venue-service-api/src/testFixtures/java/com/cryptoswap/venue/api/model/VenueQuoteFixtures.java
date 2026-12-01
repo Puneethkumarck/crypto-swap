@@ -13,10 +13,10 @@ public final class VenueQuoteFixtures {
     "16.666666666666666666", new CryptoAmountResponse("0.0001", Asset.BTC), new CryptoAmountResponse("6000", Asset.BTC),
     "0.001", new CryptoAmountResponse("0.0008", Asset.ETH));
 
-  public static final ApiError VENUE_UNAVAILABLE_ERROR = new ApiError("CSW-VEN-0003", "SERVICE_UNAVAILABLE",
+  public static final ApiError VENUE_UNAVAILABLE_ERROR = new ApiError("CSW-VEN-0003", "Service Unavailable",
     "Service Unavailable", new ApiError.Detail("https://errors.test/venue/CSW-VEN-0003", Map.of()));
 
-  public static final ApiError UNSUPPORTED_PAIR_ERROR = new ApiError("CSW-VEN-0001", "BAD_REQUEST",
+  public static final ApiError UNSUPPORTED_PAIR_ERROR = new ApiError("CSW-VEN-0001", "Bad Request",
     "A pair needs two different Assets, got ETH and ETH",
     new ApiError.Detail("https://errors.test/venue/CSW-VEN-0001", Map.of()));
 }

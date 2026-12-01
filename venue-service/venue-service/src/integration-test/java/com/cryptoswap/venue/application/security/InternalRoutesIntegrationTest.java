@@ -66,8 +66,7 @@ class InternalRoutesIntegrationTest extends RestControllerAbstractTest {
     binance.stubEveryMarket();
 
     // when
-    var mvcResult = mockMvc.perform(get("/internal/v1/quotes").param("send", "ETH").param("receive", "USDT"))
-      .andReturn();
+    var mvcResult = perform(get("/internal/v1/quotes").param("send", "ETH").param("receive", "USDT"));
 
     // then
     assertThat(mvcResult.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
@@ -83,7 +82,7 @@ class InternalRoutesIntegrationTest extends RestControllerAbstractTest {
     binance.stubEveryMarket();
 
     // when
-    var mvcResult = mockMvc.perform(get(path).param("send", "ETH").param("receive", "USDT")).andReturn();
+    var mvcResult = perform(get(path).param("send", "ETH").param("receive", "USDT"));
 
     // then
     assertForbidden(mvcResult);
@@ -98,11 +97,10 @@ class InternalRoutesIntegrationTest extends RestControllerAbstractTest {
     binance.stubEveryMarket();
 
     // when
-    var mvcResult = mockMvc.perform(get("/internal/v1/other").param("send", "ETH").param("receive", "USDT"))
-      .andReturn();
+    var mvcResult = perform(get("/internal/v1/other").param("send", "ETH").param("receive", "USDT"));
 
     // then
-    assertApiError(mvcResult, HttpStatus.NOT_FOUND, "CSW-VEN-0004", "No static resource internal/v1/other.");
+    assertApiError(mvcResult, HttpStatus.NOT_FOUND, "CSW-VEN-0005", "No static resource internal/v1/other.");
     assertThat(WireMockHolder.server().getAllServeEvents()).isEmpty();
   }
 }

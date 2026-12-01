@@ -66,7 +66,8 @@ class GlobalExceptionHandler {
 
   @ExceptionHandler(Exception.class)
   ResponseEntity<ApiError> handleUnexpected(Exception exception) {
-    // Spring's own request errors (missing parameter, unknown route, wrong method) keep their 4xx status.
+    // Spring's own request errors (missing parameter, unknown route, wrong method) keep their 4xx
+    // status, each kind with its own code.
     if (exception instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
       return handleRequestError(errorResponse);
     }
@@ -78,12 +79,17 @@ class GlobalExceptionHandler {
   private ResponseEntity<ApiError> handleRequestError(ErrorResponse errorResponse) {
     var status = HttpStatus.valueOf(errorResponse.getStatusCode().value());
     var detail = String.valueOf(errorResponse.getBody().getDetail());
-    log.info("Refused a request code={} status={} reason={}", ErrorCodes.INVALID_REQUEST, status.value(), detail);
-    return error(status, ErrorCodes.INVALID_REQUEST, detail);
+    var code = switch (status) {
+      case NOT_FOUND -> ErrorCodes.NO_SUCH_ROUTE;
+      case METHOD_NOT_ALLOWED -> ErrorCodes.METHOD_NOT_ALLOWED;
+      default -> ErrorCodes.INVALID_REQUEST;
+    };
+    log.info("Refused a request code={} status={} reason={}", code, status.value(), detail);
+    return error(status, code, detail);
   }
 
   private ResponseEntity<ApiError> error(HttpStatus status, String code, String message) {
     var details = new ApiError.Detail(errorDocsUrl + "/" + code, Map.of());
-    return ResponseEntity.status(status).body(new ApiError(code, status.name(), message, details));
+    return ResponseEntity.status(status).body(new ApiError(code, status.getReasonPhrase(), message, details));
   }
 }

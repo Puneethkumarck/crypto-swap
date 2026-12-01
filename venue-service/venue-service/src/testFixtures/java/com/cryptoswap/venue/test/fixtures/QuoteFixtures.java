@@ -22,14 +22,15 @@ public final class QuoteFixtures {
     BTC_USDT_MARKET.minNotional(), BTC_USDT_MARKET.maxNotional(), SOME_TAKER_FEE_RATE);
 
   public static final VenueMarket ETH_USDC_MARKET = new VenueMarket(Asset.ETH, Asset.USDC, true,
-    new BigDecimal("3000"), new BigDecimal("0.0001"), new BigDecimal("9000"), new BigDecimal("5"),
-    new BigDecimal("9000000"), new BigDecimal("0.00075"));
+    new BigDecimal("3000"), cryptoAmount("0.0001", Asset.ETH), cryptoAmount("9000", Asset.ETH),
+    cryptoAmount("5", Asset.USDC), cryptoAmount("9000000", Asset.USDC), new BigDecimal("0.00075"));
 
   // A trading market with the taker fee rate of SOME_TAKER_FEE_RATE.
   public static VenueMarket venueMarket(Asset base, Asset quote, String lastPrice, String minQuantity,
     String maxQuantity, String minNotional, String maxNotional) {
-    return new VenueMarket(base, quote, true, new BigDecimal(lastPrice), new BigDecimal(minQuantity),
-      new BigDecimal(maxQuantity), new BigDecimal(minNotional), new BigDecimal(maxNotional), SOME_TAKER_FEE_RATE);
+    return new VenueMarket(base, quote, true, new BigDecimal(lastPrice), cryptoAmount(minQuantity, base),
+      cryptoAmount(maxQuantity, base), cryptoAmount(minNotional, quote), cryptoAmount(maxNotional, quote),
+      SOME_TAKER_FEE_RATE);
   }
 
   public static CryptoAmount cryptoAmount(String value, Asset asset) {

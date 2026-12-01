@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class VenueQuoteService {
 
-  private final Venue venue;
+  private final VenueTermsProvider venue;
 
   public VenueQuote quote(Pair pair) {
     var market = venue.market(pair);

@@ -5,31 +5,32 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-// The fields venue-service reads from Binance's answers; everything else is ignored.
-final class BinanceResponses {
+// The fields venue-service reads from Binance's answers; everything else is ignored. Public for the
+// mapper in the mapper subpackage only; nothing outside this adapter reads them.
+public final class BinanceResponses {
 
   private BinanceResponses() {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record TickerPrice(@Nullable String symbol, @Nullable BigDecimal price) {
+  public record TickerPrice(@Nullable String symbol, @Nullable BigDecimal price) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record ExchangeInfo(@Nullable List<SymbolInfo> symbols) {
+  public record ExchangeInfo(@Nullable List<@Nullable SymbolInfo> symbols) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record SymbolInfo(
+  public record SymbolInfo(
     @Nullable String symbol,
     @Nullable String status,
     @Nullable String baseAsset,
     @Nullable String quoteAsset,
-    @Nullable List<Filter> filters) {
+    @Nullable List<@Nullable Filter> filters) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record Filter(
+  public record Filter(
     @Nullable String filterType,
     @Nullable BigDecimal minQty,
     @Nullable BigDecimal maxQty,
@@ -38,14 +39,14 @@ final class BinanceResponses {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record TradeFee(@Nullable String symbol, @Nullable BigDecimal takerCommission) {
+  public record TradeFee(@Nullable String symbol, @Nullable BigDecimal takerCommission) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record CoinConfig(@Nullable String coin, @Nullable List<NetworkConfig> networkList) {
+  public record CoinConfig(@Nullable String coin, @Nullable List<@Nullable NetworkConfig> networkList) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record NetworkConfig(@Nullable String network, @Nullable BigDecimal withdrawFee) {
+  public record NetworkConfig(@Nullable String network, @Nullable BigDecimal withdrawFee) {
   }
 }

@@ -1,5 +1,6 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
+import static com.cryptoswap.venue.test.fixtures.QuoteFixtures.cryptoAmount;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -10,10 +11,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
+import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueServerException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
-import com.cryptoswap.venue.domain.quote.Venue;
+import com.cryptoswap.venue.domain.quote.VenueTermsProvider;
 import com.cryptoswap.venue.domain.quote.model.core.Pair;
 import com.cryptoswap.venue.domain.quote.model.core.VenueMarket;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
@@ -33,6 +35,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
@@ -45,7 +48,7 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private final WireMockServer server = WireMockHolder.server();
   private final BinanceStubs stubs;
-  private final Venue adapter;
+  private final VenueTermsProvider adapter;
 
   enum Endpoint {
 
@@ -61,7 +64,7 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Autowired
-  BinanceVenueAdapterIntegrationTest(ObjectMapper objectMapper, Venue adapter) {
+  BinanceVenueAdapterIntegrationTest(ObjectMapper objectMapper, VenueTermsProvider adapter) {
     super(objectMapper);
     this.stubs = new BinanceStubs(objectMapper, WireMockHolder.server());
     this.adapter = adapter;
@@ -72,8 +75,8 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
     // given
     stubs.stubEveryMarket();
     var expected = new VenueMarket(Asset.BTC, Asset.USDT, true, new BigDecimal("50000.00000000"),
-      new BigDecimal("0.00001000"), new BigDecimal("9000.00000000"), new BigDecimal("5.00000000"),
-      new BigDecimal("9000000.00000000"), new BigDecimal("0.001"));
+      cryptoAmount("0.00001", Asset.BTC), cryptoAmount("9000", Asset.BTC), cryptoAmount("5", Asset.USDT),
+      cryptoAmount("9000000", Asset.USDT), new BigDecimal("0.001"));
 
     // when
     var actual = adapter.market(BTC_USDT);
@@ -151,7 +154,7 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
     var actual = adapter.withdrawalFee(asset);
 
     // then
-    assertThat(actual).isEqualTo(new BigDecimal(expected));
+    assertThat(actual).isEqualTo(cryptoAmount(expected, asset));
   }
 
   @Test
@@ -267,6 +270,35 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
     server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tickerPrice().path())));
   }
 
+  // Feign makes any error answer with a Retry-After header a RetryableException, whatever its
+  // status, so a refusal that carries one must still be read as a refusal (ADR-0019).
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN"})
+  void shouldReportAClientErrorWithRetryAfterAsARefusalWithoutTryingAgain(HttpStatus status) {
+    // given
+    stubs.stubEveryMarket();
+    stubs.tradeFee().answersEveryRequestWith(aResponse().withStatus(status.value()).withHeader("Retry-After", "1"));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.market(BTC_USDT))
+      .isInstanceOf(VenueRefusedException.class)
+      .hasMessage("Binance refused a request built from our configuration with " + status.value());
+    server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tradeFee().path())));
+  }
+
+  @Test
+  void shouldTryAServerErrorWithRetryAfterAgain() {
+    // given
+    stubs.stubEveryMarket();
+    stubs.tickerPrice().answersEveryRequestWith(aResponse().withStatus(503).withHeader("Retry-After", "0"));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.market(BTC_USDT))
+      .isInstanceOf(VenueServerException.class)
+      .hasMessage("Binance did not answer");
+    server.verify(3, getRequestedFor(urlPathEqualTo(stubs.tickerPrice().path())));
+  }
+
   @Test
   void shouldReportAnUnreadableBodyAsUnavailableWithoutTryingAgain() {
     // given
@@ -320,6 +352,90 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThatThrownBy(() -> adapter.market(BTC_USDT))
       .isInstanceOf(VenueUnavailableException.class)
       .hasMessage("Binance lists BTCUSDT as USDT/BTC, expected BTC/USDT");
+  }
+
+  // An answer whose lists hold a null is one we cannot use (ADR-0019), never a 500.
+  @ParameterizedTest
+  @EnumSource(Endpoint.class)
+  void shouldReportAListHoldingANullAsUnavailable(Endpoint endpoint) {
+    // given
+    stubs.stubEveryMarket();
+    var body = switch (endpoint) {
+      case TICKER_PRICE -> "null";
+      case EXCHANGE_INFO -> "{\"symbols\": [null]}";
+      case TRADE_FEE -> "[null]";
+    };
+    endpoint.of(stubs).answersEveryRequestWith(okJson(body));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.market(BTC_USDT))
+      .isInstanceOf(VenueUnavailableException.class)
+      .isNotInstanceOf(VenueServerException.class);
+  }
+
+  @Test
+  void shouldReportAFilterListHoldingANullAsUnavailable() {
+    // given
+    stubs.stubEveryMarket();
+    stubs.exchangeInfo().answersEveryRequestWith(okJson("""
+      {"symbols": [{"symbol": "BTCUSDT", "status": "TRADING", "baseAsset": "BTC", "quoteAsset": "USDT",
+        "filters": [null]}]}
+      """));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.market(BTC_USDT))
+      .isInstanceOf(VenueUnavailableException.class)
+      .hasMessage("Binance gave no LOT_SIZE and NOTIONAL limits for BTCUSDT");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"[null]", "[{\"coin\": \"ETH\", \"networkList\": [null]}]"})
+  void shouldReportACoinListHoldingANullAsUnavailable(String body) {
+    // given
+    stubs.capitalConfig().answersEveryRequestWith(okJson(body));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.withdrawalFee(Asset.ETH))
+      .isInstanceOf(VenueUnavailableException.class)
+      .hasMessage("Binance reports no withdrawal fee for ETH on ETH");
+  }
+
+  @Test
+  void shouldRoundLimitsFinerThanTheirAssetInward() {
+    // given
+    stubs.stubEveryMarket();
+    stubs.exchangeInfo().answersEveryRequestWith(okJson("""
+      {"symbols": [{"symbol": "BTCUSDT", "status": "TRADING", "baseAsset": "BTC", "quoteAsset": "USDT",
+        "filters": [{"filterType": "LOT_SIZE", "minQty": "0.000010001", "maxQty": "9000.000000009"},
+          {"filterType": "NOTIONAL", "minNotional": "5.0000001", "maxNotional": "9000000.0000009"}]}]}
+      """));
+    var expected = new Limits(cryptoAmount("0.00001001", Asset.BTC), cryptoAmount("9000", Asset.BTC),
+      cryptoAmount("5.000001", Asset.USDT), cryptoAmount("9000000", Asset.USDT));
+
+    // when
+    var market = adapter.market(BTC_USDT);
+
+    // then
+    assertThat(new Limits(market.minQuantity(), market.maxQuantity(), market.minNotional(), market.maxNotional()))
+      .isEqualTo(expected);
+  }
+
+  @Test
+  void shouldRoundAWithdrawalFeeFinerThanItsAssetUp() {
+    // given
+    stubs.capitalConfig().answersEveryRequestWith(okJson("""
+      [{"coin": "USDT", "networkList": [{"network": "ETH", "withdrawFee": "3.0000001"}]}]
+      """));
+
+    // when
+    var actual = adapter.withdrawalFee(Asset.USDT);
+
+    // then
+    assertThat(actual).isEqualTo(cryptoAmount("3.000001", Asset.USDT));
+  }
+
+  private record Limits(CryptoAmount minQuantity, CryptoAmount maxQuantity, CryptoAmount minNotional,
+    CryptoAmount maxNotional) {
   }
 
   @Test

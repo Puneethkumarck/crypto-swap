@@ -107,6 +107,24 @@ class VenueQuoteBusinessTest extends BusinessTest {
       .isInstanceOf(VenueUnavailableException.class);
   }
 
+  // Each Binance call answers in time, but the four together outlast the quote budget (2 s in the test
+  // profile): venue-service answers 503 at the budget, inside the client's own read timeout.
+  @Test
+  void shouldReportAVenueSlowerThanTheQuoteBudgetAsUnavailable() {
+    // given
+    binance.stubEveryMarket();
+    WireMockHolder.server().setGlobalFixedDelay(900);
+
+    // when / then
+    try {
+      assertThatThrownBy(() -> venueServiceClient.quote(Asset.ETH, Asset.USDC))
+        .isInstanceOfSatisfying(VenueUnavailableException.class,
+          exception -> assertThat(exception.error().code()).isEqualTo(VenueUnavailableException.CODE));
+    } finally {
+      WireMockHolder.server().setGlobalFixedDelay(0);
+    }
+  }
+
   @Test
   void shouldRefuseAPathOutsideTheInternalRoutes() throws Exception {
     // given

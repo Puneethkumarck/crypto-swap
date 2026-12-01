@@ -22,7 +22,7 @@ public abstract class FullContextIntegrationTest {
 
   @DynamicPropertySource
   static void vendorUrls(DynamicPropertyRegistry registry) {
-    registry.add("application.binance.base-url", () -> WireMockHolder.server().baseUrl());
+    registry.add("application.clients.binance.url", () -> WireMockHolder.server().baseUrl());
   }
 
   @BeforeEach

@@ -21,8 +21,13 @@ public record VenueQuote(
   private static final int INVERTED_PRICE_SCALE = 18;
 
   // Limits round to the send Asset's decimals so that the Exchange stays inside the Venue's
-  // limits: the minimum up, the maximum down. The network fee rounds up.
-  public static VenueQuote from(Pair pair, VenueMarket market, BigDecimal withdrawalFee) {
+  // limits: the minimum up, the maximum down. The network fee is the withdrawal fee of the receive
+  // Asset.
+  public static VenueQuote from(Pair pair, VenueMarket market, CryptoAmount withdrawalFee) {
+    if (withdrawalFee.asset() != pair.receive()) {
+      throw new IllegalArgumentException(
+        "The network fee must be in %s, got %s".formatted(pair.receive(), withdrawalFee.asset()));
+    }
     var sellsBase = sellsBase(pair, market);
     if (!market.trading()) {
       throw VenueUnavailableException.marketNotTrading(market.name());
@@ -32,17 +37,21 @@ public record VenueQuote(
       throw VenueUnavailableException.noPositivePrice(market.name());
     }
     var send = pair.send();
+    var minQuantity = market.minQuantity().value();
+    var maxQuantity = market.maxQuantity().value();
+    var minNotional = market.minNotional().value();
+    var maxNotional = market.maxNotional().value();
     BigDecimal price;
     BigDecimal minimum;
     BigDecimal maximum;
     if (sellsBase) {
       price = lastPrice;
-      minimum = market.minQuantity().max(market.minNotional().divide(lastPrice, MathContext.DECIMAL128));
-      maximum = market.maxQuantity().min(market.maxNotional().divide(lastPrice, MathContext.DECIMAL128));
+      minimum = minQuantity.max(minNotional.divide(lastPrice, MathContext.DECIMAL128));
+      maximum = maxQuantity.min(maxNotional.divide(lastPrice, MathContext.DECIMAL128));
     } else {
       price = BigDecimal.ONE.divide(lastPrice, INVERTED_PRICE_SCALE, RoundingMode.DOWN);
-      minimum = market.minNotional().max(market.minQuantity().multiply(lastPrice));
-      maximum = market.maxNotional().min(market.maxQuantity().multiply(lastPrice));
+      minimum = minNotional.max(minQuantity.multiply(lastPrice));
+      maximum = maxNotional.min(maxQuantity.multiply(lastPrice));
     }
     var minimumAmount = CryptoAmount.roundedUp(minimum, send);
     var maximumAmount = CryptoAmount.roundedDown(maximum, send);
@@ -50,7 +59,13 @@ public record VenueQuote(
       throw VenueUnavailableException.noAmountBetween(market.name(), minimumAmount, maximumAmount);
     }
     return new VenueQuote(pair, price.stripTrailingZeros(), minimumAmount, maximumAmount, market.takerFeeRate(),
-      CryptoAmount.roundedUp(withdrawalFee, pair.receive()));
+      withdrawalFee);
+  }
+
+  // A fee the Venue reports more finely than its Asset allows is rounded up, so that it is never
+  // understated.
+  public static CryptoAmount networkFee(BigDecimal reported, Asset asset) {
+    return CryptoAmount.roundedUp(reported, asset);
   }
 
   private static boolean sellsBase(Pair pair, VenueMarket market) {

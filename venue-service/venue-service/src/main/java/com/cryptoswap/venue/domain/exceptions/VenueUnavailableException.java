@@ -1,6 +1,7 @@
 package com.cryptoswap.venue.domain.exceptions;
 
 import com.cryptoswap.venue.domain.common.model.CryptoAmount;
+import java.time.Duration;
 
 // The Venue gave no complete, current answer, so there is no quote.
 public class VenueUnavailableException extends RuntimeException {
@@ -32,6 +33,10 @@ public class VenueUnavailableException extends RuntimeException {
 
   public static VenueUnavailableException unreadableAnswer(String venue, Throwable cause) {
     return new VenueUnavailableException("%s gave an answer that cannot be read".formatted(venue), cause);
+  }
+
+  public static VenueUnavailableException noAnswerWithin(Duration budget) {
+    return new VenueUnavailableException("The Venue gave no quote within %d ms".formatted(budget.toMillis()));
   }
 
   // The Venue asks us to slow down; trying again at once would make it worse.

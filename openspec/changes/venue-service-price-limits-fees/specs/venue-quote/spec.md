@@ -34,7 +34,7 @@ Every amount in a quote SHALL be a crypto amount tied to its Asset (ADR-0013): t
 
 #### Scenario: Venue reports more decimals than the Asset has
 - **WHEN** the Venue reports a limit or fee with more decimal places than its Asset allows
-- **THEN** the amount in the quote is rounded to the Asset's decimals in the direction that keeps the Exchange inside the Venue's limits (minimum up, maximum down, fee up)
+- **THEN** the amount is rounded to the Asset's decimals where it enters the domain, in the direction that keeps the Exchange inside the Venue's limits (lower limits up, upper limits down, fee up), and the quote's amounts are rounded the same way
 
 #### Scenario: Equal amounts written with different scales
 - **WHEN** two crypto amounts of the same Asset and value are written with a different number of trailing zeros
@@ -51,6 +51,14 @@ When venue-service cannot get a complete, current quote from the Venue, it SHALL
 - **WHEN** the Venue does not answer within the configured timeout
 - **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
 
+#### Scenario: Venue slower than the quote budget
+- **WHEN** the Venue's answers to one quote, each in time, together take longer than the quote budget (10 s by default)
+- **THEN** the quote query answers 503 with the Venue-unavailable error code at the budget, before `venue-service-client`'s own read timeout, and the client raises `VenueUnavailableException`
+
+#### Scenario: Venue gives an answer we cannot use
+- **WHEN** the Venue answers a price, limits or fee request with a body that cannot be read, lacks a field venue-service needs, or holds a null where a list element is expected
+- **THEN** venue-service does not try the request again, and the quote query answers 503 with the Venue-unavailable error code and no price
+
 #### Scenario: Venue has the market halted
 - **WHEN** the Venue reports the pair's market as not trading
 - **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
@@ -60,7 +68,7 @@ When venue-service cannot get a complete, current quote from the Venue, it SHALL
 - **THEN** venue-service does not try the request again at once, and the quote query answers 503 with the Venue-unavailable error code and no price
 
 #### Scenario: Venue refuses our request
-- **WHEN** the Venue answers a price, limits or fee request with a 4xx status other than 429 or 418, such as 401 for a key it does not accept
+- **WHEN** the Venue answers a price, limits or fee request with a 4xx status other than 429 or 418, such as 401 for a key it does not accept, with or without a `Retry-After` header
 - **THEN** venue-service does not try the request again, logs the Venue's answer at ERROR, and the quote query answers 500 with the unexpected-error code, the reason phrase as its message and no price
 
 ### Requirement: The query is an internal route
@@ -106,12 +114,16 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 - **THEN** the request goes to `/internal/v1/quotes` and carries no `Authorization` header
 
 #### Scenario: Unavailable Venue through the client
-- **WHEN** a caller uses the client to ask for a quote while the Venue is unavailable
+- **WHEN** a caller uses the client to ask for a quote while the Venue is unavailable, whether or not the 503 carries a `Retry-After` header
 - **THEN** the client raises `VenueUnavailableException`, which is not a `VenueServiceException`, and returns no quote
 
 #### Scenario: An answer that is not a quote
-- **WHEN** venue-service, or anything in front of it, answers the client with an error other than the Venue-unavailable 503, with a 200 whose body is not a complete quote, or not at all
+- **WHEN** venue-service, or anything in front of it, answers the client with an error other than the Venue-unavailable 503, with a 200 whose body is not a complete quote (a field missing, or an amount without its value or Asset), or not at all
 - **THEN** the client raises a `VenueServiceException` and returns no quote
+
+#### Scenario: Client timeouts
+- **WHEN** a consuming service sets no timeout for the client
+- **THEN** the client connects within 2 s and reads within 11 s, one second past venue-service's quote budget
 
 #### Scenario: Base URL with a path
 - **WHEN** the client's base URL carries a path, such as `http://gateway/venue`

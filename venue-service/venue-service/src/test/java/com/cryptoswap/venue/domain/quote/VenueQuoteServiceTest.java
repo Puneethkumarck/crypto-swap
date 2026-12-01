@@ -23,7 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class VenueQuoteServiceTest {
 
   @Mock
-  private Venue venue;
+  private VenueTermsProvider venue;
 
   @InjectMocks
   private VenueQuoteService service;
@@ -33,7 +33,7 @@ class VenueQuoteServiceTest {
     // given
     var pair = new Pair(Asset.USDC, Asset.ETH);
     given(venue.market(pair)).willReturn(ETH_USDC_MARKET);
-    given(venue.withdrawalFee(Asset.ETH)).willReturn(new BigDecimal("0.0012"));
+    given(venue.withdrawalFee(Asset.ETH)).willReturn(cryptoAmount("0.0012", Asset.ETH));
     var expected = new VenueQuote(pair, new BigDecimal("0.000333333333333333"), cryptoAmount("5", Asset.USDC),
       cryptoAmount("9000000", Asset.USDC), new BigDecimal("0.00075"), cryptoAmount("0.0012", Asset.ETH));
 

@@ -54,6 +54,16 @@
 - [x] 8.6 Cite the amended ADR-0019 in design.md for 429/418 and unusable answers giving 503, and drop the open item it settles
 - [x] 8.7 `make check` exits 0 on the committed clean tree after 8.6
 
+## 9. Final review
+
+- [x] 9.1 Test-first: the adapter reads the status before Feign's exception type, so a 4xx with `Retry-After` is a refusal (500, not retried) and a 5xx with it is retried
+- [x] 9.2 Test-first: a null element in any list of a Binance answer answers 503, never a 500
+- [x] 9.3 Test-first: the client reads a `Retry-After` 503 by status and body (`VenueUnavailableException`) and refuses a 200 whose amount lacks its value or Asset
+- [x] 9.4 Test-first: a quote answers within its 10 s budget (`WebAsyncTask`), and the client ships 2 s connect and 11 s read timeouts, also through `VenueServiceClients.create`; the business test runs on the shipped client timeouts
+- [x] 9.5 `CryptoAmount` across the port (`VenueMarket` limits, `withdrawalFee`), rounded where it enters the domain by domain factories; a MapStruct `BinanceMarketMapper`
+- [x] 9.6 `VenueTermsProvider`, `BinanceClient`, `application.clients.binance.url`, the client's `spring-configuration-metadata.json`, the standard's `ApiError` with the reason phrase, `CSW-VEN-0005` and `CSW-VEN-0006` for 404 and 405
+- [x] 9.7 `make check` exits 0 on the committed clean tree
+
 ## Workflow follow-up
 
 - Review, learnings, archive and pull request are later stages of `/work-issue`.

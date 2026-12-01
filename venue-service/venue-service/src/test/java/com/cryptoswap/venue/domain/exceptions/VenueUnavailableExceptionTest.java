@@ -3,6 +3,7 @@ package com.cryptoswap.venue.domain.exceptions;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class VenueUnavailableExceptionTest {
@@ -31,5 +32,15 @@ class VenueUnavailableExceptionTest {
     assertThat(exception).isNotInstanceOf(VenueServerException.class)
       .hasMessage("Binance limited our request rate with 429")
       .hasCause(cause);
+  }
+
+  @Test
+  void shouldNameTheBudgetTheVenueOutlasted() {
+    // when
+    var exception = VenueUnavailableException.noAnswerWithin(Duration.ofSeconds(10));
+
+    // then
+    assertThat(exception).isNotInstanceOf(VenueServerException.class)
+      .hasMessage("The Venue gave no quote within 10000 ms");
   }
 }

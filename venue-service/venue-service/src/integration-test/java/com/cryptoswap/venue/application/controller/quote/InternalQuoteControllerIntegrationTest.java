@@ -3,6 +3,7 @@ package com.cryptoswap.venue.application.controller.quote;
 import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.BTC_ETH_QUOTE_RESPONSE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import com.cryptoswap.venue.test.RestControllerAbstractTest;
@@ -33,7 +34,7 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
     binance.stubEveryMarket();
 
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC").param("receive", "ETH")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "BTC").param("receive", "ETH"));
 
     // then
     assertThat(mvcResult.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
@@ -44,7 +45,7 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
   @Test
   void shouldRefuseTheSameAssetOnBothSides() throws Exception {
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "ETH").param("receive", "ETH")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "ETH").param("receive", "ETH"));
 
     // then
     assertBadRequestApiError(mvcResult, "CSW-VEN-0001", "A pair needs two different Assets, got ETH and ETH");
@@ -54,7 +55,7 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
   @Test
   void shouldRefuseAnUnknownAssetWithoutCallingTheVenue() throws Exception {
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "DOGE").param("receive", "ETH")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "DOGE").param("receive", "ETH"));
 
     // then
     assertBadRequestApiError(mvcResult, "CSW-VEN-0002", "Unknown Asset DOGE");
@@ -64,10 +65,20 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
   @Test
   void shouldRefuseAQueryWithoutBothAssets() throws Exception {
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "BTC"));
 
     // then
     assertBadRequestApiError(mvcResult, "CSW-VEN-0004", "Required parameter 'receive' is not present.");
+    assertThat(WireMockHolder.server().getAllServeEvents()).isEmpty();
+  }
+
+  @Test
+  void shouldRefuseAMethodTheRouteDoesNotServe() throws Exception {
+    // when
+    var mvcResult = perform(post(QUOTES).param("send", "BTC").param("receive", "ETH"));
+
+    // then
+    assertApiError(mvcResult, HttpStatus.METHOD_NOT_ALLOWED, "CSW-VEN-0006", "Method 'POST' is not supported.");
     assertThat(WireMockHolder.server().getAllServeEvents()).isEmpty();
   }
 
@@ -78,7 +89,7 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
     binance.tickerPrice().answersEveryRequestWith(HttpStatus.SERVICE_UNAVAILABLE);
 
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "USDT").param("receive", "BTC")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "USDT").param("receive", "BTC"));
 
     // then
     assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");
@@ -93,7 +104,7 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
     binance.tradeFee().answersEveryRequestWith(HttpStatus.UNAUTHORIZED);
 
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC").param("receive", "USDT")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "BTC").param("receive", "USDT"));
 
     // then
     assertApiError(mvcResult, HttpStatus.INTERNAL_SERVER_ERROR, "CSW-VEN-0500", "Internal Server Error");
@@ -106,7 +117,7 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
     binance.tickerPrice().answersEveryRequestWith(HttpStatus.TOO_MANY_REQUESTS);
 
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC").param("receive", "USDT")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "BTC").param("receive", "USDT"));
 
     // then
     assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");
@@ -119,7 +130,7 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
     binance.stubMarket(BinanceStubs.ETH_USDC, "BREAK");
 
     // when
-    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "ETH").param("receive", "USDC")).andReturn();
+    var mvcResult = perform(get(QUOTES).param("send", "ETH").param("receive", "USDC"));
 
     // then
     assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");

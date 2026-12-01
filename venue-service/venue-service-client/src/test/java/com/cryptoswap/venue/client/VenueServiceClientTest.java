@@ -23,6 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -106,6 +108,35 @@ class VenueServiceClientTest {
       .hasMessage("venue-service reports the Venue unavailable");
   }
 
+  // Feign makes any error answer with a Retry-After header a RetryableException; a proxy in front of
+  // venue-service may add one.
+  @Test
+  void shouldRaiseAnUnavailableVenueThatSaysWhenToRetryAsItsOwnRetryableException() {
+    // given
+    server.stubFor(get(urlPathEqualTo(QUOTES))
+      .willReturn(jsonResponse(JSON.writeValueAsString(VENUE_UNAVAILABLE_ERROR), 503).withHeader("Retry-After", "1")));
+
+    // when / then
+    assertThatThrownBy(() -> client.quote(Asset.ETH, Asset.BTC))
+      .isInstanceOfSatisfying(VenueUnavailableException.class,
+        exception -> assertThat(exception.error()).usingRecursiveComparison().isEqualTo(VENUE_UNAVAILABLE_ERROR))
+      .hasMessage("venue-service reports the Venue unavailable");
+  }
+
+  @Test
+  void shouldRaiseAnErrorThatSaysWhenToRetryWithItsStatus() {
+    // given
+    server.stubFor(get(urlPathEqualTo(QUOTES))
+      .willReturn(jsonResponse(JSON.writeValueAsString(UNSUPPORTED_PAIR_ERROR), 429).withHeader("Retry-After", "1")));
+
+    // when / then
+    assertThatThrownBy(() -> client.quote(Asset.ETH, Asset.BTC))
+      .isInstanceOfSatisfying(VenueServiceException.class,
+        exception -> assertThat(new Failure(exception.status(), exception.error()))
+          .usingRecursiveComparison().isEqualTo(new Failure(429, Optional.of(UNSUPPORTED_PAIR_ERROR))))
+      .hasMessage("venue-service answered 429 CSW-VEN-0001");
+  }
+
   @Test
   void shouldKeepTheVenueUnavailableCodeAsItsOwnConstant() {
     assertThat(VenueUnavailableException.CODE).isEqualTo(VENUE_UNAVAILABLE_ERROR.code());
@@ -170,6 +201,24 @@ class VenueServiceClientTest {
 
     // when / then
     assertThatThrownBy(() -> client.quote(Asset.ETH, Asset.BTC))
+      .isInstanceOf(VenueServiceException.class)
+      .hasMessage("venue-service answered 200 without a quote");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    """
+      {"send": "BTC", "receive": "ETH", "price": "1", "minimum": {}, "maximum": {}, "venueFeeRate": "0.001",
+       "networkFee": {}}""",
+    """
+      {"send": "BTC", "receive": "ETH", "price": "1", "minimum": {"value": "1", "asset": "BTC"},
+       "maximum": {"value": "2", "asset": "BTC"}, "venueFeeRate": "0.001", "networkFee": {"value": "0.1"}}"""})
+  void shouldRaiseASuccessfulAnswerWithAnIncompleteAmount(String body) {
+    // given
+    server.stubFor(get(urlPathEqualTo(QUOTES)).willReturn(okJson(body)));
+
+    // when / then
+    assertThatThrownBy(() -> client.quote(Asset.BTC, Asset.ETH))
       .isInstanceOf(VenueServiceException.class)
       .hasMessage("venue-service answered 200 without a quote");
   }
