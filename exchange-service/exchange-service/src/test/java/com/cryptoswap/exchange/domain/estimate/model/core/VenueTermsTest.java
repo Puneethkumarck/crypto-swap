@@ -14,11 +14,15 @@ class VenueTermsTest {
 
   @Test
   void shouldTakeTermsInThePairsAssets() {
+    // given
+    var expected = new VenueTerms(BTC_ETH, new BigDecimal("20"), cryptoAmount("0.0001", Asset.BTC),
+      cryptoAmount("100", Asset.BTC), BigDecimal.ZERO, cryptoAmount("0", Asset.ETH));
+
     // when
     var actual = venueTermsBuilder().venueFeeRate(BigDecimal.ZERO).networkFee(cryptoAmount("0", Asset.ETH)).build();
 
     // then
-    assertThat(actual.pair()).isEqualTo(BTC_ETH);
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test

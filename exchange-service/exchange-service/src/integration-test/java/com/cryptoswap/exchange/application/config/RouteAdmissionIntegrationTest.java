@@ -9,6 +9,7 @@ import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -52,9 +53,11 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
   @Test
   void shouldPinTheAdmittedLists() {
+    // when
+    var admitted = List.of(SecurityConfiguration.PUBLIC_ROUTES, SecurityConfiguration.INTERNAL_ROUTES);
+
     // then
-    assertThat(SecurityConfiguration.PUBLIC_ROUTES).containsExactly("/v1/guest/**");
-    assertThat(SecurityConfiguration.INTERNAL_ROUTES).containsExactly("/internal/v1/**");
+    assertThat(admitted).isEqualTo(List.of(List.of("/v1/guest/**"), List.of("/internal/v1/**")));
   }
 
   @Test

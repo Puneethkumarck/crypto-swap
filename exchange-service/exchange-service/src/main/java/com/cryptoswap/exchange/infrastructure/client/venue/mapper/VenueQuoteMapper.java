@@ -6,12 +6,12 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.VenueTerms;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
-import java.math.BigDecimal;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 
-// Between venue-service's quote contract and the domain's terms. Any field the domain cannot accept
-// (an Asset other than asked, a number that does not parse, an amount finer than its Asset) throws
-// IllegalArgumentException: the quote is not usable.
+// Between venue-service's quote contract and the domain's terms. A field the domain cannot accept (a
+// number that does not parse, an amount finer than its Asset, terms out of range) throws
+// IllegalArgumentException.
 @Mapper
 public interface VenueQuoteMapper {
 
@@ -19,16 +19,13 @@ public interface VenueQuoteMapper {
 
   Asset toDomain(com.cryptoswap.venue.api.model.Asset asset);
 
-  default VenueTerms toDomain(Pair pair, VenueQuoteResponse quote) {
-    if (toDomain(quote.send()) != pair.send() || toDomain(quote.receive()) != pair.receive()) {
-      throw new IllegalArgumentException("venue-service quoted %s to %s for %s".formatted(quote.send(),
-        quote.receive(), pair));
-    }
-    return new VenueTerms(pair, new BigDecimal(quote.price()), toDomain(quote.minimum()), toDomain(quote.maximum()),
-      new BigDecimal(quote.venueFeeRate()), toDomain(quote.networkFee()));
-  }
+  @Mapping(target = "pair", source = "pair")
+  @Mapping(target = "price", source = "quote.price")
+  @Mapping(target = "venueMinimum", source = "quote.minimum")
+  @Mapping(target = "venueMaximum", source = "quote.maximum")
+  @Mapping(target = "venueFeeRate", source = "quote.venueFeeRate")
+  @Mapping(target = "networkFee", source = "quote.networkFee")
+  VenueTerms toDomain(Pair pair, VenueQuoteResponse quote);
 
-  default CryptoAmount toDomain(CryptoAmountResponse amount) {
-    return new CryptoAmount(new BigDecimal(amount.value()), toDomain(amount.asset()));
-  }
+  CryptoAmount toDomain(CryptoAmountResponse amount);
 }

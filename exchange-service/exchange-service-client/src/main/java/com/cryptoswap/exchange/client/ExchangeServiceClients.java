@@ -12,9 +12,10 @@ import java.time.Duration;
 public final class ExchangeServiceClients {
 
   public static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
-  // A guest query asks venue-service once, and venue-service-client reads for 13 s; reading for 15 s
-  // lets the 503 or 500 that a slow venue-service causes reach the caller before its own timeout.
-  public static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
+  // A guest query asks venue-service once. venue-service-client connects within 2 s and reads within
+  // 13 s, so exchange-service has its answer, or its 503 or 500, by 15 s; reading for 17 s leaves the
+  // caller 2 s to receive it before its own timeout.
+  public static final Duration READ_TIMEOUT = Duration.ofSeconds(17);
 
   public static ExchangeServiceClient create(String baseUrl) {
     return new DefaultExchangeServiceClient(

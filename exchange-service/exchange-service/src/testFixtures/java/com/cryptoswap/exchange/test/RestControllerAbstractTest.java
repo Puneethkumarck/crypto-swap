@@ -30,7 +30,8 @@ public abstract class RestControllerAbstractTest extends FullContextIntegrationT
   }
 
   public static ApiError apiError(HttpStatus status, String code, String message) {
-    return new ApiError(code, status.name(), message, new ApiError.Detail(ERROR_DOCS_URL + "/" + code, Map.of()));
+    return new ApiError(code, status.getReasonPhrase(), message,
+      new ApiError.Detail(ERROR_DOCS_URL + "/" + code, Map.of()));
   }
 
   protected void assertApiError(MvcResult result, HttpStatus status, String code, String message)

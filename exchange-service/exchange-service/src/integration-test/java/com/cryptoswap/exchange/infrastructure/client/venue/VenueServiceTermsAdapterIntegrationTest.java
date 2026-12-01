@@ -9,13 +9,17 @@ import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.VENUE_UNAVAILABL
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.cryptoswap.exchange.domain.exceptions.VenueServiceFailureException;
+import com.cryptoswap.exchange.domain.exceptions.RetryableException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +28,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 // The adapter against a WireMock venue-service, through the real venue-service-client.
 class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest {
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final VenueServiceTermsAdapter adapter;
 
@@ -58,39 +64,55 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
   }
 
   @Test
-  void shouldTreatAnyOtherErrorAnswerAsAFailure() {
+  void shouldReportARefusedQuery() {
     // given
     venueService.stubError(QuoteQuery.BTC_ETH, 400, UNSUPPORTED_PAIR_ERROR);
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH))
-      .isInstanceOf(VenueServiceFailureException.class)
-      .hasMessage("venue-service gave no usable quote");
+      .isInstanceOf(VenueServiceClientException.class)
+      .isNotInstanceOf(RetryableException.class)
+      .hasMessage("venue-service refused the quote query with 400");
   }
 
   @Test
-  void shouldTreatAServerErrorAsAFailure() {
+  void shouldReportAServerErrorAsRetryable() {
     // given
     venueService.stubBody(QuoteQuery.BTC_ETH, 500, "{}");
 
     // when / then
-    assertThatThrownBy(() -> adapter.terms(BTC_ETH)).isInstanceOf(VenueServiceFailureException.class);
+    assertThatThrownBy(() -> adapter.terms(BTC_ETH))
+      .isInstanceOf(VenueServiceServerException.class)
+      .isInstanceOf(RetryableException.class)
+      .hasMessage("venue-service answered 500");
   }
 
   @Test
-  void shouldTreatNoAnswerAsAFailure() {
+  void shouldReportNoAnswerAsRetryable() {
     // given
     venueService.stubConnectionReset(QuoteQuery.BTC_ETH);
 
     // when / then
-    assertThatThrownBy(() -> adapter.terms(BTC_ETH)).isInstanceOf(VenueServiceFailureException.class);
+    assertThatThrownBy(() -> adapter.terms(BTC_ETH))
+      .isInstanceOf(VenueServiceServerException.class)
+      .hasMessage("venue-service gave no answer");
   }
 
-  static Stream<VenueQuoteResponse> unusableQuotes() {
+  @Test
+  void shouldReportAQuoteForAnotherPair() {
+    // given
+    venueService.stubBody(QuoteQuery.BTC_ETH, 200, objectMapper.writeValueAsString(ETH_USDT_QUOTE));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.terms(BTC_ETH))
+      .isInstanceOf(VenueServiceResponseException.class)
+      .hasMessage("venue-service quoted ETH to USDT when asked for BTC to ETH");
+  }
+
+  static Stream<String> unusableQuotes() {
     var btc = com.cryptoswap.venue.api.model.Asset.BTC;
     var eth = com.cryptoswap.venue.api.model.Asset.ETH;
     return Stream.of(
-      ETH_USDT_QUOTE,
       new VenueQuoteResponse(btc, eth, "twenty", BTC_ETH_QUOTE.minimum(), BTC_ETH_QUOTE.maximum(), "0.001",
         BTC_ETH_QUOTE.networkFee()),
       new VenueQuoteResponse(btc, eth, "20", new CryptoAmountResponse("0.000000001", btc), BTC_ETH_QUOTE.maximum(),
@@ -98,18 +120,33 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
       new VenueQuoteResponse(btc, eth, "20", BTC_ETH_QUOTE.minimum(), BTC_ETH_QUOTE.maximum(), "0.001",
         new CryptoAmountResponse("0.001", btc)),
       new VenueQuoteResponse(btc, eth, "-20", BTC_ETH_QUOTE.minimum(), BTC_ETH_QUOTE.maximum(), "0.001",
-        BTC_ETH_QUOTE.networkFee()));
+        BTC_ETH_QUOTE.networkFee()))
+      .map(JSON::writeValueAsString);
   }
 
-  // venue-service answered 200 with terms the domain cannot use: another pair, a number that does not
-  // parse, an amount finer than its Asset, a fee in the wrong Asset, a price that is not positive.
+  // venue-service answered 200 with terms the domain cannot use: a number that does not parse, an
+  // amount finer than its Asset, a fee in the wrong Asset, a price that is not positive; or with a
+  // body that is not a quote at all.
   @ParameterizedTest
   @MethodSource("unusableQuotes")
-  void shouldTreatAnUnusableQuoteAsAFailure(VenueQuoteResponse quote) {
+  void shouldReportAnUnusableQuote(String body) {
     // given
-    venueService.stubBody(QuoteQuery.BTC_ETH, 200, objectMapper.writeValueAsString(quote));
+    venueService.stubBody(QuoteQuery.BTC_ETH, 200, body);
 
     // when / then
-    assertThatThrownBy(() -> adapter.terms(BTC_ETH)).isInstanceOf(VenueServiceFailureException.class);
+    assertThatThrownBy(() -> adapter.terms(BTC_ETH))
+      .isInstanceOf(VenueServiceResponseException.class)
+      .hasMessage("venue-service answered without a usable quote");
+  }
+
+  @Test
+  void shouldReportABodyThatIsNotAQuote() {
+    // given
+    venueService.stubBody(QuoteQuery.BTC_ETH, 200, "{}");
+
+    // when / then
+    assertThatThrownBy(() -> adapter.terms(BTC_ETH))
+      .isInstanceOf(VenueServiceResponseException.class)
+      .hasMessage("venue-service answered without a usable quote");
   }
 }

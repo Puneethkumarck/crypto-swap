@@ -64,8 +64,8 @@ class CryptoAmountTest {
     assertThat(large.isGreaterThan(small)).isTrue();
     assertThat(small.isGreaterThan(large)).isFalse();
     assertThat(small.isGreaterThan(small)).isFalse();
-    assertThat(small.max(large)).isEqualTo(large);
-    assertThat(large.max(small)).isEqualTo(large);
+    assertThat(CryptoAmount.larger(small, large)).isEqualTo(large);
+    assertThat(CryptoAmount.larger(large, small)).isEqualTo(large);
   }
 
   @Test

@@ -2,6 +2,8 @@ package com.cryptoswap.exchange.domain.estimate.model.core;
 
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_LIMITS;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_RECEIVE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_TERMS;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
@@ -33,10 +35,10 @@ class PricingTest {
   @Test
   void shouldKeepTheVenueMinimumWhenItIsLarger() {
     // given
-    var terms = venueTermsBuilder().venueMinimum(cryptoAmount("0.01", Asset.BTC)).build();
+    var pricing = new Pricing(venueTermsBuilder().venueMinimum(cryptoAmount("0.01", Asset.BTC)).build(), SOME_MARGIN);
 
     // when
-    var actual = new Pricing(terms, SOME_MARGIN).limits();
+    var actual = pricing.limits();
 
     // then
     assertThat(actual).isEqualTo(new Limits(cryptoAmount("0.01", Asset.BTC), cryptoAmount("100", Asset.BTC)));
@@ -45,98 +47,115 @@ class PricingTest {
   @Test
   void shouldKeepTheVenueMinimumWhenThereIsNoNetworkFee() {
     // given
-    var terms = venueTermsBuilder().networkFee(cryptoAmount("0", Asset.ETH)).build();
+    var pricing = new Pricing(venueTermsBuilder().networkFee(cryptoAmount("0", Asset.ETH)).build(), SOME_MARGIN);
 
     // when
-    var actual = new Pricing(terms, SOME_MARGIN).limits();
+    var actual = pricing.limits();
 
     // then
-    assertThat(actual.minimum()).isEqualTo(cryptoAmount("0.0001", Asset.BTC));
+    assertThat(actual).isEqualTo(new Limits(cryptoAmount("0.0001", Asset.BTC), cryptoAmount("100", Asset.BTC)));
   }
 
   @Test
   void shouldReportAPairWithNoAmountBetweenItsLimitsAsUnavailable() {
-    // given a network fee so large that covering it needs more than the Venue's maximum
-    var terms = venueTermsBuilder().venueMaximum(cryptoAmount("1", Asset.BTC)).networkFee(cryptoAmount("10", Asset.ETH))
-      .build();
+    // given a network fee that needs more than the Venue's maximum to cover
+    var pricing = new Pricing(venueTermsBuilder().venueMaximum(cryptoAmount("1", Asset.BTC))
+      .networkFee(cryptoAmount("10", Asset.ETH)).build(), SOME_MARGIN);
 
     // when / then
-    assertThatThrownBy(() -> new Pricing(terms, SOME_MARGIN).limits())
+    assertThatThrownBy(pricing::limits)
       .isInstanceOf(VenueUnavailableException.class)
       .hasMessage("No amount can be exchanged between the minimum 1.00603116 BTC and the maximum 1 BTC");
   }
 
   @Test
   void shouldEstimateAnAmountSent() {
-    // given
-    var expected = new Estimate(BTC_ETH, Side.SEND, cryptoAmount("0.5", Asset.BTC),
-      cryptoAmount("9.93905", Asset.ETH), BTC_ETH_LIMITS);
-
     // when
     var actual = PRICING.estimate(new EnteredAmount(Side.SEND, cryptoAmount("0.5", Asset.BTC)));
 
     // then
-    assertThat(actual).isEqualTo(expected);
+    assertThat(actual).isEqualTo(BTC_ETH_SEND_ESTIMATE);
   }
 
+  // A price finer than ETH's 18 decimals, with no fee or Margin: 1 x 0.0000000000000000019 ETH is
+  // rounded down.
   @Test
   void shouldRoundTheEstimateDown() {
-    // given a price with more decimals than ETH, and no fee or Margin
+    // given
     var terms = venueTermsBuilder().price(new BigDecimal("0.0000000000000000019")).venueFeeRate(BigDecimal.ZERO)
       .networkFee(cryptoAmount("0", Asset.ETH)).build();
     var pricing = new Pricing(terms, new Margin(BigDecimal.ZERO));
+    var expected = new Estimate(BTC_ETH, Side.SEND, cryptoAmount("1", Asset.BTC),
+      cryptoAmount("0.000000000000000001", Asset.ETH),
+      new Limits(cryptoAmount("0.0001", Asset.BTC), cryptoAmount("100", Asset.BTC)));
 
     // when
     var actual = pricing.estimate(new EnteredAmount(Side.SEND, cryptoAmount("1", Asset.BTC)));
 
-    // then 1 x 0.0000000000000000019 = 0.0000000000000000019, rounded down to 18 decimals
-    assertThat(actual.receive()).isEqualTo(cryptoAmount("0.000000000000000001", Asset.ETH));
+    // then
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test
   void shouldGiveTheSendAmountForAnAmountToReceive() {
-    // given
-    var expected = new Estimate(BTC_ETH, Side.RECEIVE, cryptoAmount("0.50306588", Asset.BTC),
-      cryptoAmount("10", Asset.ETH), BTC_ETH_LIMITS);
-
     // when
     var actual = PRICING.estimate(new EnteredAmount(Side.RECEIVE, cryptoAmount("10", Asset.ETH)));
+
+    // then
+    assertThat(actual).isEqualTo(BTC_ETH_RECEIVE_ESTIMATE);
+  }
+
+  // The send amount answered for 10 ETH, 0.50306588 BTC, gives an Estimate of at least 10 ETH.
+  @Test
+  void shouldGiveASendAmountWhoseEstimateCoversTheAmountToReceive() {
+    // given
+    var send = BTC_ETH_RECEIVE_ESTIMATE.send();
+    var expected = new Estimate(BTC_ETH, Side.SEND, send, cryptoAmount("10.000000000988", Asset.ETH), BTC_ETH_LIMITS);
+
+    // when
+    var actual = PRICING.estimate(new EnteredAmount(Side.SEND, send));
 
     // then
     assertThat(actual).isEqualTo(expected);
   }
 
   @Test
-  void shouldGiveASendAmountWhoseEstimateCoversTheAmountToReceive() {
-    // given
-    var receive = cryptoAmount("10", Asset.ETH);
-    var send = PRICING.estimate(new EnteredAmount(Side.RECEIVE, receive)).send();
-
-    // when
-    var actual = PRICING.estimate(new EnteredAmount(Side.SEND, send)).receive();
-
-    // then
-    assertThat(actual.isLessThan(receive)).isFalse();
-  }
-
-  @Test
   void shouldRoundTripTheWorkedExample() {
+    // given
+    var expected = new Estimate(BTC_ETH, Side.RECEIVE, cryptoAmount("0.5", Asset.BTC),
+      cryptoAmount("9.93905", Asset.ETH), BTC_ETH_LIMITS);
+
     // when
     var actual = PRICING.estimate(new EnteredAmount(Side.RECEIVE, cryptoAmount("9.93905", Asset.ETH)));
 
     // then
-    assertThat(actual.send()).isEqualTo(cryptoAmount("0.5", Asset.BTC));
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test
-  void shouldAcceptTheLimitsThemselves() {
+  void shouldAcceptTheMinimum() {
+    // given
+    var expected = new Estimate(BTC_ETH, Side.SEND, BTC_ETH_LIMITS.minimum(), cryptoAmount("0.001000136861", Asset.ETH),
+      BTC_ETH_LIMITS);
+
     // when
-    var atMinimum = PRICING.estimate(new EnteredAmount(Side.SEND, BTC_ETH_LIMITS.minimum()));
-    var atMaximum = PRICING.estimate(new EnteredAmount(Side.SEND, BTC_ETH_LIMITS.maximum()));
+    var actual = PRICING.estimate(new EnteredAmount(Side.SEND, BTC_ETH_LIMITS.minimum()));
 
     // then
-    assertThat(atMinimum.receive().isLessThan(BTC_ETH_TERMS.networkFee())).isFalse();
-    assertThat(atMaximum.send()).isEqualTo(BTC_ETH_LIMITS.maximum());
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldAcceptTheMaximum() {
+    // given
+    var expected = new Estimate(BTC_ETH, Side.SEND, BTC_ETH_LIMITS.maximum(), cryptoAmount("1988.009", Asset.ETH),
+      BTC_ETH_LIMITS);
+
+    // when
+    var actual = PRICING.estimate(new EnteredAmount(Side.SEND, BTC_ETH_LIMITS.maximum()));
+
+    // then
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test
@@ -171,5 +190,16 @@ class PricingTest {
       cryptoAmount("0.000000000000000001", Asset.ETH))))
       .isInstanceOf(BelowMinimumException.class)
       .hasMessage("The amount to send is below the minimum of 0.00010061 BTC");
+  }
+
+  @Test
+  void shouldRefuseAnAmountInAnotherAssetThanItsSide() {
+    // when / then
+    assertThatThrownBy(() -> PRICING.estimate(new EnteredAmount(Side.RECEIVE, cryptoAmount("10", Asset.BTC))))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("An amount to receive of BTC to ETH must be in ETH, got 10 BTC");
+    assertThatThrownBy(() -> PRICING.estimate(new EnteredAmount(Side.SEND, cryptoAmount("1", Asset.ETH))))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("An amount to send of BTC to ETH must be in BTC, got 1 ETH");
   }
 }

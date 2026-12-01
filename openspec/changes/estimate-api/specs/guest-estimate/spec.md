@@ -191,4 +191,8 @@ exchange-service SHALL have a business-test suite that starts it on a random por
 
 #### Scenario: Client outlasts venue-service's client
 - **WHEN** a consuming service sets no timeout for `exchange-service-client`
-- **THEN** the client reads for longer than `venue-service-client`'s 13 s (it reads an answer that takes 14 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
+- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes 16 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
+
+#### Scenario: Slow venue-service through the client
+- **WHEN** a business test asks for an Estimate while the venue-service stub answers after 14 s, with neither client's timeout shortened
+- **THEN** the client receives exchange-service's sanitised 500, not its own timeout

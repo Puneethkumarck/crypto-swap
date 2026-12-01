@@ -6,6 +6,7 @@ import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.util.Locale;
 import java.util.Objects;
 
 // The Venue's terms with our Margin built in. The rate factor k is the price less the Venue fee
@@ -27,7 +28,7 @@ public record Pricing(VenueTerms terms, Margin margin) {
     var send = terms.pair().send();
     var coversNetworkFee = CryptoAmount.roundedUp(
       terms.networkFee().value().multiply(NETWORK_FEES_IN_MINIMUM).divide(factor(), MathContext.DECIMAL128), send);
-    var minimum = terms.venueMinimum().max(coversNetworkFee);
+    var minimum = CryptoAmount.larger(terms.venueMinimum(), coversNetworkFee);
     var maximum = terms.venueMaximum();
     if (!minimum.isLessThan(maximum)) {
       throw VenueUnavailableException.noAmountBetween(minimum, maximum);
@@ -37,8 +38,13 @@ public record Pricing(VenueTerms terms, Margin margin) {
 
   // Send amount x k less the network fee, rounded down so it never promises more than the price gives.
   public Estimate estimate(EnteredAmount entered) {
-    var limits = limits();
     var pair = terms.pair();
+    var asset = entered.side() == Side.SEND ? pair.send() : pair.receive();
+    if (entered.amount().asset() != asset) {
+      throw new IllegalArgumentException("An amount to %s of %s must be in %s, got %s".formatted(
+        entered.side().name().toLowerCase(Locale.ROOT), pair, asset, entered.amount()));
+    }
+    var limits = limits();
     return switch (entered.side()) {
       case SEND -> {
         var send = entered.amount();

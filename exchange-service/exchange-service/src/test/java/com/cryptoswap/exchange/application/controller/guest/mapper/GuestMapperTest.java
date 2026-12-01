@@ -5,13 +5,12 @@ import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RES
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_SEND_ESTIMATE_RESPONSE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_LIMITS;
-import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
-import com.cryptoswap.exchange.domain.estimate.model.core.Estimate;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -52,12 +51,8 @@ class GuestMapperTest {
 
   @Test
   void shouldMapAnEstimate() {
-    // given
-    var estimate = new Estimate(BTC_ETH, Side.SEND, cryptoAmount("0.5", Asset.BTC), cryptoAmount("9.93905", Asset.ETH),
-      BTC_ETH_LIMITS);
-
     // when
-    var actual = mapper.toResponse(estimate);
+    var actual = mapper.toResponse(BTC_ETH_SEND_ESTIMATE);
 
     // then
     assertThat(actual).isEqualTo(BTC_ETH_SEND_ESTIMATE_RESPONSE);
@@ -75,9 +70,20 @@ class GuestMapperTest {
   }
 
   @Test
-  void shouldMapTheRequestsAssetAndSide() {
+  void shouldMapTheRequestsAsset() {
+    // when
+    var actual = mapper.toDomain(com.cryptoswap.exchange.api.model.Asset.USDC);
+
     // then
-    assertThat(mapper.toDomain(com.cryptoswap.exchange.api.model.Asset.USDC)).isEqualTo(Asset.USDC);
-    assertThat(mapper.toDomain(com.cryptoswap.exchange.api.model.Side.RECEIVE)).isEqualTo(Side.RECEIVE);
+    assertThat(actual).isEqualTo(Asset.USDC);
+  }
+
+  @Test
+  void shouldMapTheRequestsSide() {
+    // when
+    var actual = mapper.toDomain(com.cryptoswap.exchange.api.model.Side.RECEIVE);
+
+    // then
+    assertThat(actual).isEqualTo(Side.RECEIVE);
   }
 }

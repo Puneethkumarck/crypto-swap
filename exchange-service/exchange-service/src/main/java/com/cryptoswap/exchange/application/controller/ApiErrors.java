@@ -17,6 +17,7 @@ public class ApiErrors {
   }
 
   public ApiError of(String code, HttpStatus status, String message) {
-    return new ApiError(code, status.name(), message, new ApiError.Detail(errorDocsUrl + "/" + code, Map.of()));
+    return new ApiError(code, status.getReasonPhrase(), message,
+      new ApiError.Detail(errorDocsUrl + "/" + code, Map.of()));
   }
 }

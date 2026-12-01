@@ -26,7 +26,8 @@ public class NotAdmittedEntryPoint implements AuthenticationEntryPoint {
   @Override
   public void commence(HttpServletRequest request, HttpServletResponse response,
     @Nullable AuthenticationException exception) throws IOException {
-    log.info("Refused {} {}: outside the admitted routes", request.getMethod(), request.getRequestURI());
+    log.info("Refused a request code={} method={} path={} reason=outside-the-admitted-routes",
+      ErrorCodes.NOT_ADMITTED, request.getMethod(), request.getRequestURI());
     var status = HttpStatus.UNAUTHORIZED;
     response.setStatus(status.value());
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);

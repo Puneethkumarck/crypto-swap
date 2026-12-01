@@ -3,7 +3,6 @@ package com.cryptoswap.exchange.infrastructure.client.venue.mapper;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_TERMS;
-import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.ETH_USDT_QUOTE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -27,18 +26,21 @@ class VenueQuoteMapperTest {
   }
 
   @Test
-  void shouldNameTheAssetsAsVenueServiceDoes() {
+  void shouldNameAnAssetAsVenueServiceDoes() {
+    // when
+    var actual = mapper.toRequest(Asset.USDT);
+
     // then
-    assertThat(mapper.toRequest(Asset.USDT)).isEqualTo(com.cryptoswap.venue.api.model.Asset.USDT);
-    assertThat(mapper.toDomain(com.cryptoswap.venue.api.model.Asset.BTC)).isEqualTo(Asset.BTC);
+    assertThat(actual).isEqualTo(com.cryptoswap.venue.api.model.Asset.USDT);
   }
 
   @Test
-  void shouldRefuseAQuoteForAnotherPair() {
-    // when / then
-    assertThatThrownBy(() -> mapper.toDomain(BTC_ETH, ETH_USDT_QUOTE))
-      .isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("venue-service quoted ETH to USDT for BTC to ETH");
+  void shouldReadAnAssetVenueServiceNames() {
+    // when
+    var actual = mapper.toDomain(com.cryptoswap.venue.api.model.Asset.BTC);
+
+    // then
+    assertThat(actual).isEqualTo(Asset.BTC);
   }
 
   @Test

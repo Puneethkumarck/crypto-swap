@@ -9,6 +9,7 @@ import com.cryptoswap.venue.api.model.VenueRoutes;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
 
 // venue-service as exchange-service sees it: the quote route of venue-service-api, answered from
 // venue-service's own contract types.
@@ -24,6 +25,10 @@ public class VenueServiceStubs {
 
   public void stubQuote(VenueQuoteResponse response) {
     quote.respondsWith(QuoteQuery.of(response), response);
+  }
+
+  public void stubQuoteLate(VenueQuoteResponse response, Duration delay) {
+    quote.respondsLate(QuoteQuery.of(response), response, delay);
   }
 
   public void stubError(QuoteQuery query, int status, ApiError error) {

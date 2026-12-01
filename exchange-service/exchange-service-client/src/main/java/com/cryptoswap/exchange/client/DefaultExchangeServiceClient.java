@@ -14,6 +14,7 @@ import feign.Retryer;
 import feign.codec.DecodeException;
 import feign.codec.Decoder;
 import feign.http2client.Http2Client;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import java.net.http.HttpClient;
@@ -27,6 +28,7 @@ import org.springframework.cloud.openfeign.support.SpringMvcContract;
 // Translates every failure of the Feign client into an ExchangeServiceException, except the
 // Venue-unavailable 503, which is a VenueUnavailableException the caller may retry. Nothing is
 // retried here: the caller decides.
+@Slf4j
 class DefaultExchangeServiceClient implements ExchangeServiceClient {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -107,6 +109,7 @@ class DefaultExchangeServiceClient implements ExchangeServiceClient {
     try {
       return JSON.readValue(body, ApiError.class);
     } catch (JacksonException e) {
+      log.warn("exchange-service answered status={} with a body that is not an ApiError", exception.status(), e);
       return null;
     }
   }

@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.domain.estimate;
 
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_LIMITS;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_TERMS;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
@@ -10,7 +11,6 @@ import static org.mockito.BDDMockito.given;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.EnteredAmount;
-import com.cryptoswap.exchange.domain.estimate.model.core.Estimate;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,13 +47,11 @@ class EstimatorTest {
   void shouldEstimateFromTheVenuesTerms() {
     // given
     given(venue.terms(BTC_ETH)).willReturn(BTC_ETH_TERMS);
-    var expected = new Estimate(BTC_ETH, Side.SEND, cryptoAmount("0.5", Asset.BTC), cryptoAmount("9.93905", Asset.ETH),
-      BTC_ETH_LIMITS);
 
     // when
     var actual = estimator.estimate(BTC_ETH, new EnteredAmount(Side.SEND, cryptoAmount("0.5", Asset.BTC)));
 
     // then
-    assertThat(actual).isEqualTo(expected);
+    assertThat(actual).isEqualTo(BTC_ETH_SEND_ESTIMATE);
   }
 }

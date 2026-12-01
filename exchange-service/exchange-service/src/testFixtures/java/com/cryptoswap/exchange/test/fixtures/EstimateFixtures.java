@@ -4,9 +4,11 @@ import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Estimate;
 import com.cryptoswap.exchange.domain.estimate.model.core.Limits;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.estimate.model.core.VenueTerms;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
@@ -49,6 +51,14 @@ public final class EstimateFixtures {
     new CryptoAmountResponse("0.002", com.cryptoswap.venue.api.model.Asset.ETH),
     new CryptoAmountResponse("900", com.cryptoswap.venue.api.model.Asset.ETH), "0.001",
     new CryptoAmountResponse("1.5", com.cryptoswap.venue.api.model.Asset.USDT));
+
+  // 0.5 BTC sent on BTC_ETH_TERMS with SOME_MARGIN: 0.5 x 19.8801 - 0.001 ETH.
+  public static final Estimate BTC_ETH_SEND_ESTIMATE = new Estimate(BTC_ETH, Side.SEND,
+    cryptoAmount("0.5", Asset.BTC), cryptoAmount("9.93905", Asset.ETH), BTC_ETH_LIMITS);
+
+  // 10 ETH to receive on BTC_ETH_TERMS with SOME_MARGIN: (10 + 0.001) / 19.8801 BTC, rounded up.
+  public static final Estimate BTC_ETH_RECEIVE_ESTIMATE = new Estimate(BTC_ETH, Side.RECEIVE,
+    cryptoAmount("0.50306588", Asset.BTC), cryptoAmount("10", Asset.ETH), BTC_ETH_LIMITS);
 
   // BTC_ETH_TERMS, field by field: venueTermsBuilder().networkFee(...).build().
   @Builder(builderMethodName = "venueTermsBuilder", builderClassName = "VenueTermsBuilder")

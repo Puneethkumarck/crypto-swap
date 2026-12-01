@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Estimate;
 import com.cryptoswap.exchange.domain.estimate.model.core.Limits;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
+import java.math.BigDecimal;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -42,12 +43,16 @@ public interface GuestMapper {
   @Mapping(target = "maximum", source = "limits.maximum")
   EstimateResponse toResponse(Estimate estimate);
 
-  default AssetResponse toAssetResponse(Asset asset) {
-    return new AssetResponse(toResponse(asset), toResponse(asset.network()), asset.decimals());
-  }
+  // An Asset's network and decimals are read through its own accessors, which are not bean getters.
+  @Mapping(target = "asset", source = "asset")
+  @Mapping(target = "network", expression = "java(toResponse(asset.network()))")
+  @Mapping(target = "decimals", expression = "java(asset.decimals())")
+  AssetResponse toAssetResponse(Asset asset);
+
+  CryptoAmountResponse toResponse(CryptoAmount amount);
 
   // MapStruct's own conversion uses toString(), which writes 6000 without trailing zeros as 6E+3.
-  default CryptoAmountResponse toResponse(CryptoAmount amount) {
-    return new CryptoAmountResponse(amount.toPlainString(), toResponse(amount.asset()));
+  default String toDecimalString(BigDecimal value) {
+    return value.toPlainString();
   }
 }

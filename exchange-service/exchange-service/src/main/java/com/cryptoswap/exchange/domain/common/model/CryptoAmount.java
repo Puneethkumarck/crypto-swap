@@ -35,8 +35,10 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return compareTo(other) > 0;
   }
 
-  public CryptoAmount max(CryptoAmount other) {
-    return isLessThan(other) ? other : this;
+  // The larger of two amounts of one Asset. Static, so that MapStruct does not take it for a fluent
+  // setter of a property named max.
+  public static CryptoAmount larger(CryptoAmount first, CryptoAmount second) {
+    return first.isLessThan(second) ? second : first;
   }
 
   // The value as a decimal string with no exponent, such as 0.00010061.

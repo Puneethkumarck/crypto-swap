@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import org.jspecify.annotations.Nullable;
 
 // The error body of every exchange-service route: `code` is a CSW-EXC-NNNN error code, `status` the
-// HTTP status name, and `details` is null when absent.
+// HTTP reason phrase, and `details` is null when absent.
 @Builder
 @Jacksonized
 public record ApiError(@NotNull String code, @NotNull String status, @NotNull String message,
