@@ -27,11 +27,11 @@ import org.jspecify.annotations.Nullable;
 public class DepositWatchEntity {
 
   @Id
-  @JdbcTypeCode(SqlTypes.CHAR)
+  @JdbcTypeCode(SqlTypes.VARCHAR)
   @Column(name = "id", nullable = false, length = 36)
   private @Nullable UUID id;
 
-  @JdbcTypeCode(SqlTypes.CHAR)
+  @JdbcTypeCode(SqlTypes.VARCHAR)
   @Column(name = "exchange_id", nullable = false, length = 36)
   private @Nullable UUID exchangeId;
 

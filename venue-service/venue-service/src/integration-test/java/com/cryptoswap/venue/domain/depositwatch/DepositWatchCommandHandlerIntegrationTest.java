@@ -3,10 +3,11 @@ package com.cryptoswap.venue.domain.depositwatch;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.aWatchDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.willThrow;
 
+import com.cryptoswap.venue.api.model.DepositCreditedEvent;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchStatus;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
 import io.namastack.outbox.Outbox;
@@ -61,7 +62,8 @@ class DepositWatchCommandHandlerIntegrationTest extends FullContextIntegrationTe
       .build();
     handler.handle(request);
     var watch = repository.findByReference(request.idempotencyReference()).orElseThrow();
-    doThrow(new IllegalStateException("outbox down")).when(outbox).schedule(any(), anyString());
+    willThrow(new IllegalStateException("outbox down")).given(outbox)
+      .schedule(argThat(payload -> payload instanceof DepositCreditedEvent), eq(request.exchangeId().toString()));
 
     // when / then
     assertThatThrownBy(() -> handler.credit(watch.id(), new BigDecimal("12.5")))

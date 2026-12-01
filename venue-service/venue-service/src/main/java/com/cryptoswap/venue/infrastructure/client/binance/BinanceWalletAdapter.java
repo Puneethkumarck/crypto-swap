@@ -35,9 +35,10 @@ class BinanceWalletAdapter implements FundingAddressProvider, VenueDeposits {
   // Binance's deposit statuses that mean the deposit is on our account: 1 success, 6 credited but
   // not yet withdrawable.
   private static final Set<Integer> CREDITED = Set.of(1, 6);
-  // The history is asked from a day before the watch was requested, for less than the 90 days
-  // Binance allows in one request.
-  private static final Duration BEFORE_REQUEST = Duration.ofDays(1);
+  // The history is asked from a week before the watch was requested, so a request consumed late
+  // still finds a deposit the Venue recorded before it, for less than the 90 days Binance allows in
+  // one request.
+  private static final Duration BEFORE_REQUEST = Duration.ofDays(7);
   private static final Duration MAX_WINDOW = Duration.ofDays(89);
 
   private final BinanceClient binance;

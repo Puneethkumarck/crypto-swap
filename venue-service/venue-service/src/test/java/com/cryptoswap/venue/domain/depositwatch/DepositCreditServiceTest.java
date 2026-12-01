@@ -4,12 +4,11 @@ import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.REQUESTED_
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.TRANSACTION_HASH;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.openWatch;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
-import com.cryptoswap.venue.domain.common.model.CryptoAmount;
+import com.cryptoswap.venue.domain.depositwatch.DepositCreditService.CheckOutcome;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchLimits;
 import com.cryptoswap.venue.domain.depositwatch.model.core.VenueDeposit;
 import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
@@ -41,20 +40,24 @@ class DepositCreditServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new DepositCreditService(repository, venue, commandHandler, new DepositWatchLimits(5, 7));
+    service = new DepositCreditService(repository, venue, commandHandler, new DepositWatchLimits(5, 2));
   }
 
+  // Watches that never credit cannot hold the head of the list: each poll takes the next page.
   @Test
-  void shouldListTheOpenWatchesOfOnePoll() {
+  void shouldPageThroughTheOpenWatchesPollByPoll() {
     // given
-    var ids = List.of(UUID.randomUUID(), UUID.randomUUID());
-    given(repository.findWatching(7)).willReturn(ids);
+    var first = UUID.randomUUID();
+    var second = UUID.randomUUID();
+    var third = UUID.randomUUID();
+    given(repository.findWatchingAfter(null, 2)).willReturn(List.of(first, second));
+    given(repository.findWatchingAfter(second, 2)).willReturn(List.of(third));
 
     // when
-    var actual = service.openWatches();
+    var pages = List.of(service.openWatches(), service.openWatches(), service.openWatches());
 
     // then
-    assertThat(actual).isEqualTo(ids);
+    assertThat(pages).containsExactly(List.of(first, second), List.of(third), List.of(first, second));
   }
 
   @Test
@@ -66,9 +69,10 @@ class DepositCreditServiceTest {
       .willReturn(new VenueDeposit.Credited(new BigDecimal("99.5")));
 
     // when
-    service.check(watch.id());
+    var outcome = service.check(watch.id());
 
     // then
+    assertThat(outcome).isEqualTo(CheckOutcome.CHECKED);
     then(commandHandler).should().credit(watch.id(), new BigDecimal("99.5"));
   }
 
@@ -80,51 +84,56 @@ class DepositCreditServiceTest {
     given(venue.deposit(Asset.USDT, TRANSACTION_HASH, REQUESTED_AT)).willReturn(new VenueDeposit.Pending());
 
     // when
-    service.check(watch.id());
+    var outcome = service.check(watch.id());
 
     // then
+    assertThat(outcome).isEqualTo(CheckOutcome.CHECKED);
     then(commandHandler).shouldHaveNoInteractions();
   }
 
   @Test
-  void shouldCountNothingAgainstTheWatchWhenTheVenueIsUnavailable() {
+  void shouldReportAnUnavailableVenueAndCountNothingAgainstTheWatch() {
     // given
     var watch = openWatch();
     given(repository.findById(watch.id())).willReturn(Optional.of(watch));
-    given(venue.deposit(any(), any(), any())).willThrow(VenueUnavailableException.unexpectedAnswer("down"));
+    given(venue.deposit(Asset.USDT, TRANSACTION_HASH, REQUESTED_AT))
+      .willThrow(VenueUnavailableException.unexpectedAnswer("down"));
 
     // when
-    service.check(watch.id());
+    var outcome = service.check(watch.id());
 
     // then
+    assertThat(outcome).isEqualTo(CheckOutcome.VENUE_DOWN);
     then(commandHandler).shouldHaveNoInteractions();
   }
 
   @Test
-  void shouldCountNothingAgainstTheWatchWhenTheVenueRefusesUs() {
+  void shouldReportAVenueThatRefusesUsAndCountNothingAgainstTheWatch() {
     // given
     var watch = openWatch();
     given(repository.findById(watch.id())).willReturn(Optional.of(watch));
-    given(venue.deposit(any(), any(), any()))
+    given(venue.deposit(Asset.USDT, TRANSACTION_HASH, REQUESTED_AT))
       .willThrow(VenueRefusedException.refused("Binance", 401, new IllegalStateException()));
 
     // when
-    service.check(watch.id());
+    var outcome = service.check(watch.id());
 
     // then
+    assertThat(outcome).isEqualTo(CheckOutcome.VENUE_DOWN);
     then(commandHandler).shouldHaveNoInteractions();
   }
 
   @Test
   void shouldNotAskTheVenueAboutAClosedWatch() {
     // given
-    var credited = openWatch().credit(new CryptoAmount(BigDecimal.ONE, Asset.USDT), Clock.systemUTC());
+    var credited = openWatch().credit(BigDecimal.ONE, Clock.systemUTC());
     given(repository.findById(credited.id())).willReturn(Optional.of(credited));
 
     // when
-    service.check(credited.id());
+    var outcome = service.check(credited.id());
 
     // then
+    assertThat(outcome).isEqualTo(CheckOutcome.CHECKED);
     then(venue).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
   }

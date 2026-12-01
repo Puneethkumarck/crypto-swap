@@ -7,8 +7,10 @@ import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.depositwatch.model.events.WatchDeposit;
 import com.cryptoswap.venue.domain.exceptions.DepositWatchTransitionException;
+import com.cryptoswap.venue.domain.exceptions.UnusableCreditException;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -36,25 +38,26 @@ public record DepositWatch(
       request.asset(), request.transactionHash(), DepositWatchStatus.WATCHING, clock.instant(), null, null, 0, null);
   }
 
-  // Whether the request asks about the same deposit for the same Exchange.
+  // Whether the request asks about the same deposit for the same Exchange. Transaction hashes are
+  // hexadecimal, so letter case does not tell two apart.
   public boolean watches(WatchDeposit request) {
     return exchangeId.equals(request.exchangeId()) && asset == request.asset()
-      && transactionHash.equals(request.transactionHash());
+      && transactionHash.equalsIgnoreCase(request.transactionHash());
   }
 
   public boolean isWatching() {
     return status == DepositWatchStatus.WATCHING;
   }
 
-  public DepositWatch credit(CryptoAmount amount, Clock clock) {
+  // Closes the watch with the amount the Venue reports, which must be a positive amount of the
+  // watch's Asset; any other figure throws UnusableCreditException.
+  public DepositWatch credit(BigDecimal reported, Clock clock) {
     refuseUnlessWatching();
-    if (amount.asset() != asset) {
-      throw new IllegalArgumentException("Watch %s is for %s, credited %s".formatted(id, asset, amount.asset()));
+    if (reported.signum() <= 0 || reported.stripTrailingZeros().scale() > asset.decimals()) {
+      throw UnusableCreditException.of(id, reported, asset);
     }
-    if (!amount.isPositive()) {
-      throw new IllegalArgumentException("Watch %s credited %s, not a positive amount".formatted(id, amount));
-    }
-    return toBuilder().status(DepositWatchStatus.CREDITED).creditedAmount(amount).creditedAt(clock.instant()).build();
+    return toBuilder().status(DepositWatchStatus.CREDITED).creditedAmount(new CryptoAmount(reported, asset))
+      .creditedAt(clock.instant()).build();
   }
 
   // Counts a failure specific to this watch; the watch fails at the limit.

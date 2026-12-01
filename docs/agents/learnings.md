@@ -67,3 +67,12 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### MapStruct takes a one-argument method that returns the record for a fluent setter
 
 #23, 2026-12-01. A domain record with a transition such as `DepositWatch recordFailedCheck(int)` makes the entity mapper fail with `Unmapped target property: "recordFailedCheck"`, although the builder is disabled. Add `@Mapping(target = "...", ignore = true)` on the `toDomain` method, or give the transition a second parameter.
+
+### A record that publishes an event is a standard aggregate from its first change
+
+#23, 2026-12-01. ADR-0020 exempts only custody-service's pool slot from the Architecture standard's aggregate (public ID, `ChangeResult`, static `StateMachine` table with its exception, `statusHistory`, status map) and says "Nowhere else". A new record whose change publishes an event, such as venue-service's deposit watch, needs all of it in the proposal; a code reviewer flags a hand-rolled record with guarded methods. Plan it in `design.md` and `tasks.md` before applying.
+
+### The standard's scheduled-job attempt rule needs an ADR before a job may depart from it
+
+#23, 2026-12-01. Architecture › Scheduled jobs counts attempts per item and fails the item at `max-attempts`. A job that polls a vendor until something happens (a credit, a confirmation) cannot count every poll, and ADR-0010 requires an ADR for any departure, which is the user's to accept. Raise it at the proposal step, not after review.
+

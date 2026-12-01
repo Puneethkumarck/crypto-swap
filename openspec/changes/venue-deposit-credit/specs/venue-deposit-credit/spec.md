@@ -40,11 +40,15 @@ venue-service SHALL ask the Venue's deposit history about every open watch at a 
 
 #### Scenario: Asked within the Venue's history window
 - **WHEN** venue-service asks the Venue's deposit history about a watch
-- **THEN** the signed request names the transaction hash and the coin, and a time window that starts a day before the watch was requested and spans less than 90 days
+- **THEN** the signed request names the transaction hash and the coin, and a time window that starts a week before the watch was requested and spans less than 90 days
 
 #### Scenario: Venue unavailable during a poll
 - **WHEN** the Venue is unavailable, rate-limits us or refuses our credentials while a watch is open
-- **THEN** the watch stays open with no failure counted against it, and it is asked about again on the next poll
+- **THEN** the watch stays open with no failure counted against it, the poll asks about no further watch, and the watches are asked about again on the next poll
+
+#### Scenario: Watches that never credit do not starve the others
+- **WHEN** more watches are open than one poll asks about, and the oldest never credit
+- **THEN** each poll takes the next page of open watches after the last one asked about, so every open watch is asked about in turn
 
 #### Scenario: A credit that cannot be an amount of the Asset
 - **WHEN** the Venue reports a credited amount for the watch that is not positive or has more decimal places than the Asset allows
@@ -69,7 +73,7 @@ The consumer SHALL try a record at most three times in all when processing fails
 - **THEN** no watch is recorded and the record is on the dead-letter topic after a single attempt
 
 #### Scenario: Transient failure
-- **WHEN** recording the watch fails with a transient fault on every attempt
+- **WHEN** recording the watch fails with a transient fault (a lost race on the reference, a database that cannot be reached, a lock timeout) on every attempt
 - **THEN** the consumer tries it three times in all and then moves it to the dead-letter topic
 
 #### Scenario: Dead letters on the gauge

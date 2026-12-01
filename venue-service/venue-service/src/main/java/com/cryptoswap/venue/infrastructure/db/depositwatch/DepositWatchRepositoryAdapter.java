@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
@@ -35,8 +36,10 @@ public class DepositWatchRepositoryAdapter implements DepositWatchRepository {
   }
 
   @Override
-  public List<UUID> findWatching(int limit) {
-    return watches.findIdsByStatus(DepositWatchStatus.WATCHING, Limit.of(limit));
+  public List<UUID> findWatchingAfter(@Nullable UUID after, int limit) {
+    return after == null
+      ? watches.findIdsByStatus(DepositWatchStatus.WATCHING, Limit.of(limit))
+      : watches.findIdsByStatusAfter(DepositWatchStatus.WATCHING, after, Limit.of(limit));
   }
 
   // Only the reference's constraint is translated: a second delivery of the same request recorded

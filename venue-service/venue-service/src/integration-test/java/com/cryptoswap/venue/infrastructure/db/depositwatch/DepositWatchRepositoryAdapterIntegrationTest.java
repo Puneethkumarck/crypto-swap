@@ -14,9 +14,6 @@ import com.cryptoswap.venue.domain.exceptions.DepositWatchRaceException;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,7 +56,7 @@ class DepositWatchRepositoryAdapterIntegrationTest extends FullContextIntegratio
   void shouldKeepTheCreditedAmountInTheWatchsAsset() {
     // given
     var saved = repository.save(openWatch(aWatchDeposit().asset(Asset.ETH).build()));
-    var credited = saved.credit(new CryptoAmount(new BigDecimal("0.123456789012345678"), Asset.ETH), REQUEST_CLOCK);
+    var credited = saved.credit(new BigDecimal("0.123456789012345678"), REQUEST_CLOCK);
 
     // when
     var actual = repository.save(credited);
@@ -81,20 +78,20 @@ class DepositWatchRepositoryAdapterIntegrationTest extends FullContextIntegratio
   }
 
   @Test
-  void shouldListOpenWatchesOldestFirstUpToTheLimit() {
+  void shouldPageThroughOpenWatchesInTheOrderTheyWereOpened() {
     // given
-    var oldest = repository.save(DepositWatch.open(aWatchDeposit().idempotencyReference("a").build(),
-      Clock.fixed(REQUEST_CLOCK.instant().minus(Duration.ofHours(2)), ZoneOffset.UTC)));
-    var middle = repository.save(DepositWatch.open(aWatchDeposit().idempotencyReference("b").build(),
-      Clock.fixed(REQUEST_CLOCK.instant().minus(Duration.ofHours(1)), ZoneOffset.UTC)));
-    repository.save(DepositWatch.open(aWatchDeposit().idempotencyReference("c").build(), REQUEST_CLOCK));
-    var credited = repository.save(openWatch(aWatchDeposit().idempotencyReference("d").build()));
-    repository.save(credited.credit(new CryptoAmount(BigDecimal.ONE, Asset.USDT), REQUEST_CLOCK));
+    var first = repository.save(openWatch(aWatchDeposit().idempotencyReference("a").build()));
+    var credited = repository.save(openWatch(aWatchDeposit().idempotencyReference("b").build()));
+    repository.save(credited.credit(BigDecimal.ONE, REQUEST_CLOCK));
+    var second = repository.save(openWatch(aWatchDeposit().idempotencyReference("c").build()));
+    var third = repository.save(openWatch(aWatchDeposit().idempotencyReference("d").build()));
 
     // when
-    var actual = repository.findWatching(2);
+    var firstPage = repository.findWatchingAfter(null, 2);
+    var secondPage = repository.findWatchingAfter(firstPage.getLast(), 2);
 
     // then
-    assertThat(actual).containsExactly(oldest.id(), middle.id());
+    assertThat(firstPage).containsExactly(first.id(), second.id());
+    assertThat(secondPage).containsExactly(third.id());
   }
 }

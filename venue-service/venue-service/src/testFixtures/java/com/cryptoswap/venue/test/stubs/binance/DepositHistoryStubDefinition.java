@@ -32,6 +32,8 @@ public class DepositHistoryStubDefinition extends StubDefinition<DepositHistoryR
     }
   }
 
+  private static final int OTHER_TRANSACTIONS_PRIORITY = 10;
+
   public DepositHistoryStubDefinition(ObjectMapper objectMapper, WireMockServer server) {
     super(objectMapper, server);
   }
@@ -48,6 +50,13 @@ public class DepositHistoryStubDefinition extends StubDefinition<DepositHistoryR
       .withQueryParam("txId", equalTo(request.txId()))
       .withQueryParam("startTime", matching("[0-9]{13}"))
       .withQueryParam("endTime", matching("[0-9]{13}")));
+  }
+
+  // Below the request stubs: a transaction no stub names is not in the history, as Binance answers
+  // for a deposit it has not seen, rather than WireMock's 404, which would read as a refusal.
+  public void listsNothingForOtherTransactions() {
+    server
+      .stubFor(signed(get(urlPathEqualTo(path()))).atPriority(OTHER_TRANSACTIONS_PRIORITY).willReturn(okJson("[]")));
   }
 
   public void plays(DepositHistoryRequest request, List<Step> script) {

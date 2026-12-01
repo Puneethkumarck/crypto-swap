@@ -10,6 +10,8 @@ import jakarta.validation.Validation;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 class PayloadValidatingConsumerTest {
 
@@ -73,6 +75,26 @@ class PayloadValidatingConsumerTest {
   void shouldRethrowALostOptimisticLock() {
     // given
     var failure = new OptimisticLockingFailureException("changed meanwhile");
+    var consumer = new RecordingConsumer(failure);
+
+    // when / then
+    assertThatThrownBy(() -> consumer.accept(new Payload("watch"))).isSameAs(failure);
+  }
+
+  @Test
+  void shouldRethrowADatabaseThatCannotBeReached() {
+    // given
+    var failure = new CannotCreateTransactionException("no connection");
+    var consumer = new RecordingConsumer(failure);
+
+    // when / then
+    assertThatThrownBy(() -> consumer.accept(new Payload("watch"))).isSameAs(failure);
+  }
+
+  @Test
+  void shouldRethrowATransientDatabaseFault() {
+    // given
+    var failure = new QueryTimeoutException("lock wait timeout");
     var consumer = new RecordingConsumer(failure);
 
     // when / then

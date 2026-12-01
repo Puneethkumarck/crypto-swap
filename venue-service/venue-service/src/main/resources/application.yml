@@ -32,7 +32,7 @@ spring:
         # A record is tried three times in all; one that can never succeed is dead-lettered at once (ADR-0014).
         watchDeposit-in-0:
           destination: ${application.resource-name-prefix}venue-watch-deposit-commands
-          group: venue-service
+          group: ${application.resource-name-prefix}venue-service
           consumer:
             max-attempts: 3
             back-off-initial-interval: 1000
@@ -42,6 +42,11 @@ spring:
               # A body that is not JSON, or not the contract's JSON.
               tools.jackson.core.JacksonException: false
       kafka:
+        # A send returns only once the broker has the record, so the outbox handler sees a failure
+        # and Namastack tries the record again instead of marking it sent.
+        default:
+          producer:
+            sync: true
         bindings:
           watchDeposit-in-0:
             consumer:

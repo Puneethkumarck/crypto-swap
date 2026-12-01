@@ -180,6 +180,18 @@ class BinanceWalletAdapterIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Test
+  void shouldIgnoreEntriesForAnotherCoin() {
+    // given
+    stubs.stubDepositHistory("USDC", HASH, List.of(deposit("USDT", "ETH", HASH, SUCCESS, "10")));
+
+    // when
+    var actual = deposits.deposit(Asset.USDC, HASH, REQUESTED_AT);
+
+    // then
+    assertThat(actual).isEqualTo(new VenueDeposit.Pending());
+  }
+
+  @Test
   void shouldMatchTheHashIgnoringCase() {
     // given
     var sameHashInCapitals = "0x5C504ED432CB51138BCF09AA5E8A410DD4A1E204EF84BFED1BE16DFBA1B22060";
@@ -221,7 +233,7 @@ class BinanceWalletAdapterIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Test
-  void shouldAskWithinAWindowFromADayBeforeTheRequest() {
+  void shouldAskWithinAWindowFromAWeekBeforeTheRequest() {
     // given
     stubs.stubDepositHistory("ETH", HASH, List.of());
 
@@ -232,7 +244,7 @@ class BinanceWalletAdapterIntegrationTest extends FullContextIntegrationTest {
     var request = WireMockHolder.server().findAll(getRequestedFor(urlPathEqualTo(HISTORY_PATH))).getFirst();
     var start = Long.parseLong(request.queryParameter("startTime").firstValue());
     var end = Long.parseLong(request.queryParameter("endTime").firstValue());
-    assertThat(start).isEqualTo(REQUESTED_AT.minus(Duration.ofDays(1)).toEpochMilli());
+    assertThat(start).isEqualTo(REQUESTED_AT.minus(Duration.ofDays(7)).toEpochMilli());
     assertThat(end - start).isPositive().isLessThan(Duration.ofDays(90).toMillis());
   }
 

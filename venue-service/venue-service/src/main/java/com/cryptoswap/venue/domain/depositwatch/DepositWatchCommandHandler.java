@@ -2,12 +2,12 @@ package com.cryptoswap.venue.domain.depositwatch;
 
 import com.cryptoswap.venue.domain.EventHandler;
 import com.cryptoswap.venue.domain.EventPublisher;
-import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchLimits;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.depositwatch.model.events.WatchDeposit;
 import com.cryptoswap.venue.domain.exceptions.IdempotencyException;
+import com.cryptoswap.venue.domain.exceptions.UnusableCreditException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.math.BigDecimal;
@@ -59,8 +59,8 @@ public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
     var watch = found.get();
     DepositWatch credited;
     try {
-      credited = watch.credit(new CryptoAmount(creditedAmount, watch.asset()), clock);
-    } catch (IllegalArgumentException e) {
+      credited = watch.credit(creditedAmount, clock);
+    } catch (UnusableCreditException e) {
       recordFailedCheck(watch, String.valueOf(e.getMessage()));
       return;
     }

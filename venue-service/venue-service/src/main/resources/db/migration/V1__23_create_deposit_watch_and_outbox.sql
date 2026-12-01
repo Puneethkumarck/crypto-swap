@@ -16,7 +16,7 @@ CREATE TABLE deposit_watch (
   version               BIGINT          NOT NULL,
   PRIMARY KEY (id),
   CONSTRAINT uq_deposit_watch_reference UNIQUE (idempotency_reference),
-  INDEX ix_deposit_watch_status_requested (status, requested_at)
+  INDEX ix_deposit_watch_status_id (status, id)
 );
 
 -- Namastack Outbox 2.0.0's MySQL tables (schema/mysql/outbox-tables.sql in namastack-outbox-jdbc),

@@ -8,6 +8,7 @@ import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.deposit;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.venue.api.model.Asset;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalManagementPort;
@@ -62,6 +64,12 @@ class DepositCreditBusinessTest extends BusinessTest {
       objectMapper);
     this.jdbcTemplate = jdbcTemplate;
     this.managementPort = managementPort;
+  }
+
+  // Watches left open by other tests are polled too; their transactions are simply not credited.
+  @BeforeEach
+  void listNothingForOtherTransactions() {
+    binance.depositHistory().listsNothingForOtherTransactions();
   }
 
   @Test
@@ -141,7 +149,7 @@ class DepositCreditBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldDeadLetterAReferenceReusedForAnotherDeposit() throws Exception {
+  void shouldDeadLetterAReferenceReusedForAnotherDeposit() {
     // given
     var command = command(Asset.ETH);
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
@@ -222,23 +230,17 @@ class DepositCreditBusinessTest extends BusinessTest {
   }
 
   // The gauge is refreshed every second in the test profile.
-  private double dlqGauge() throws Exception {
+  private double dlqGauge() {
     var line = "messaging_dlq_messages{queue=\"" + DEAD_LETTERS + "\"}";
-    var deadline = System.nanoTime() + WAIT.toNanos();
-    var value = 0.0;
     try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
-      while (value <= 0 && System.nanoTime() < deadline) {
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + "/actuator/prometheus"))
-          .GET().build();
-        value = http.send(request, BodyHandlers.ofString()).body().lines()
+      var request = HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + "/actuator/prometheus"))
+        .GET().build();
+      return await().atMost(WAIT).pollInterval(Duration.ofMillis(500)).until(
+        () -> http.send(request, BodyHandlers.ofString()).body().lines()
           .filter(candidate -> candidate.startsWith(line))
           .map(candidate -> Double.parseDouble(candidate.substring(candidate.lastIndexOf(' ') + 1)))
-          .findFirst().orElse(0.0);
-        if (value <= 0) {
-          Thread.sleep(500);
-        }
-      }
+          .findFirst().orElse(0.0),
+        value -> value > 0);
     }
-    return value;
   }
 }
