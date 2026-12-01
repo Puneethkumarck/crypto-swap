@@ -144,7 +144,7 @@ The build files come from the Project Structure standard. They differ in these w
 | State machine transitions | Where a lifecycle uses a state machine, only listed transitions are allowed (ADR-0011) | `fast` |
 | Injected `Clock` | No system clock in domain or jobs, so time-dependent code is testable (ADR-0011) | `fast`, ArchUnit, `platform/architecture-rules` |
 | Amount placement | A class never uses `CryptoAmount` or `Asset` beside `Money` or `CurrencyCode`; no `double` or `float` in domain, contracts or persistence models (ADR-0013). That every coin amount is a `CryptoAmount` stays a review matter | `fast`, ArchUnit, `platform/architecture-rules` |
-| Public routes | Only `/v1/guest/**` and `/webhooks/{vendor}/**` are public (ADR-0012). exchange-service pins the routes its controllers map and refuses every other path with 401 | `check`, `RouteAdmissionIntegrationTest` in each service |
+| Public routes | Only `/v1/guest/**` and `/webhooks/{vendor}/**` are public (ADR-0012). exchange-service pins the routes its controllers map and refuses every other path with 401 | `check`, `RouteAdmissionIntegrationTest` (venue-service: `InternalRoutesIntegrationTest`) |
 | OpenAPI drift | The committed `exchange-service/openapi/guest-api.json` is what the guest routes generate. On a change, the test fails and names the generated file in `exchange-service/exchange-service/build/openapi/` to copy over it. springdoc is on the integration-test classpath only, so production serves no docs route | `check`, `OpenApiDriftIntegrationTest` |
 | Guest creation | A replay never returns a secret; non-UUID keys refused; same key with a different payload refused (ADR-0012) | `check` |
 | Exchange ID | Public ID is random, never time-based (ADR-0012) | `fast` |

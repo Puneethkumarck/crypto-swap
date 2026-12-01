@@ -23,8 +23,8 @@ class VenueServiceTermsAdapter implements VenueTermsProvider {
   @Override
   public VenueTerms terms(Pair pair) {
     try {
-      var quote = venueServiceClient.quote(mapper.toContract(pair.send()), mapper.toContract(pair.receive()));
-      return mapper.toTerms(pair, quote);
+      var quote = venueServiceClient.quote(mapper.toRequest(pair.send()), mapper.toRequest(pair.receive()));
+      return mapper.toDomain(pair, quote);
     } catch (com.cryptoswap.venue.client.VenueUnavailableException e) {
       throw VenueUnavailableException.reported(e);
     } catch (VenueServiceException | IllegalArgumentException e) {

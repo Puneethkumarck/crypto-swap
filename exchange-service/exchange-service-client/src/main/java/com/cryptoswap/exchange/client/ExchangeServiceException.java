@@ -5,7 +5,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 // exchange-service refused the call, failed, gave an answer that cannot be read, or could not be
-// reached. A 503 with CSW-EXC-0012 means the Venue is unavailable and the call may be retried later.
+// reached. An unavailable Venue is not this exception but VenueUnavailableException.
 public class ExchangeServiceException extends RuntimeException {
 
   private static final long serialVersionUID = 1L;

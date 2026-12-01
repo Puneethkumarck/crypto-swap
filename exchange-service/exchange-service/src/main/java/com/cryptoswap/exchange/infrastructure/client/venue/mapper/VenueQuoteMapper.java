@@ -15,11 +15,11 @@ import org.mapstruct.Mapper;
 @Mapper
 public interface VenueQuoteMapper {
 
-  com.cryptoswap.venue.api.model.Asset toContract(Asset asset);
+  com.cryptoswap.venue.api.model.Asset toRequest(Asset asset);
 
   Asset toDomain(com.cryptoswap.venue.api.model.Asset asset);
 
-  default VenueTerms toTerms(Pair pair, VenueQuoteResponse quote) {
+  default VenueTerms toDomain(Pair pair, VenueQuoteResponse quote) {
     if (toDomain(quote.send()) != pair.send() || toDomain(quote.receive()) != pair.receive()) {
       throw new IllegalArgumentException("venue-service quoted %s to %s for %s".formatted(quote.send(),
         quote.receive(), pair));

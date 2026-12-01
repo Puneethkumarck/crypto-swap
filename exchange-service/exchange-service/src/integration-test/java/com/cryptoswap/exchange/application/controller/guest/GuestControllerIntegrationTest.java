@@ -1,5 +1,10 @@
 package com.cryptoswap.exchange.application.controller.guest;
 
+import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_RECEIVE_ESTIMATE_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_SEND_ESTIMATE_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.amount;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE_WITH_HIGH_VENUE_MINIMUM;
 import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.VENUE_UNAVAILABLE_ERROR;
@@ -8,14 +13,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.api.model.AssetResponse;
-import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EstimateResponse;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
-import com.cryptoswap.exchange.api.model.Network;
 import com.cryptoswap.exchange.api.model.PairResponse;
-import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
+import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -24,15 +27,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 // The guest-estimate spec's worked example: BTC to ETH at 20, a Venue fee rate of 0.001, a network
 // fee of 0.001 ETH, Venue limits 0.0001 to 100 BTC and the test profile's Margin of 0.005.
 class GuestControllerIntegrationTest extends RestControllerAbstractTest {
-
-  private static final LimitsResponse BTC_ETH_LIMITS = new LimitsResponse(Asset.BTC, Asset.ETH,
-    btc("0.00010061"), btc("100"));
 
   @Autowired
   GuestControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc) {
@@ -42,9 +43,7 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
   @Test
   void shouldListTheAssetsWithTheirNetworkWithoutAskingTheVenue() throws Exception {
     // given
-    var expected = List.of(new AssetResponse(Asset.BTC, Network.BITCOIN, 8),
-      new AssetResponse(Asset.ETH, Network.ETHEREUM, 18), new AssetResponse(Asset.USDT, Network.ETHEREUM, 6),
-      new AssetResponse(Asset.USDC, Network.ETHEREUM, 6));
+    var expected = ASSETS_RESPONSE;
 
     // when
     var result = mockMvc.perform(get("/v1/guest/assets")).andReturn();
@@ -79,7 +78,7 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
 
     // then
     assertThat(result.getResponse().getStatus()).isEqualTo(200);
-    assertThat(responseReader.read(result, LimitsResponse.class)).isEqualTo(BTC_ETH_LIMITS);
+    assertThat(responseReader.read(result, LimitsResponse.class)).isEqualTo(BTC_ETH_LIMITS_RESPONSE);
   }
 
   @Test
@@ -92,15 +91,14 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
 
     // then
     assertThat(responseReader.read(result, LimitsResponse.class))
-      .isEqualTo(new LimitsResponse(Asset.BTC, Asset.ETH, btc("0.01"), btc("100")));
+      .isEqualTo(new LimitsResponse(Asset.BTC, Asset.ETH, amount("0.01", Asset.BTC), amount("100", Asset.BTC)));
   }
 
   @Test
   void shouldEstimateAnAmountSent() throws Exception {
     // given
     venueService.stubQuote(BTC_ETH_QUOTE);
-    var expected = new EstimateResponse(Asset.BTC, Asset.ETH, Side.SEND, btc("0.5"), eth("9.93905"),
-      btc("0.00010061"), btc("100"));
+    var expected = BTC_ETH_SEND_ESTIMATE_RESPONSE;
 
     // when
     var result = estimate("BTC", "ETH", "SEND", "0.5");
@@ -108,15 +106,14 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     // then
     assertThat(result.getResponse().getStatus()).isEqualTo(200);
     assertThat(responseReader.read(result, EstimateResponse.class)).isEqualTo(expected);
-    assertThat(venueService.quoteQueries("BTC", "ETH")).isEqualTo(1);
+    assertThat(venueService.quoteQueries(QuoteQuery.BTC_ETH)).isEqualTo(1);
   }
 
   @Test
   void shouldAnswerTheSendAmountForAnAmountToReceive() throws Exception {
     // given
     venueService.stubQuote(BTC_ETH_QUOTE);
-    var expected = new EstimateResponse(Asset.BTC, Asset.ETH, Side.RECEIVE, btc("0.50306588"), eth("10"),
-      btc("0.00010061"), btc("100"));
+    var expected = BTC_ETH_RECEIVE_ESTIMATE_RESPONSE;
 
     // when
     var result = estimate("BTC", "ETH", "RECEIVE", "10");
@@ -205,7 +202,7 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     var result = estimate("BTC", "ETH", "SEND", "0.5000000000");
 
     // then
-    assertThat(responseReader.read(result, EstimateResponse.class).sendAmount()).isEqualTo(btc("0.5"));
+    assertThat(responseReader.read(result, EstimateResponse.class).sendAmount()).isEqualTo(amount("0.5", Asset.BTC));
   }
 
   @ParameterizedTest
@@ -257,7 +254,7 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
   }
 
   @Test
-  void shouldRefuseAMissingParameter() throws Exception {
+  void shouldRefuseAMissingAmount() throws Exception {
     // when
     var result = mockMvc.perform(get("/v1/guest/estimates").param("send", "BTC").param("receive", "ETH")
       .param("side", "SEND")).andReturn();
@@ -268,9 +265,45 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
   }
 
   @Test
+  void shouldRefuseAMissingSide() throws Exception {
+    // when
+    var result = mockMvc.perform(get("/v1/guest/estimates").param("send", "BTC").param("receive", "ETH")
+      .param("amount", "0.5")).andReturn();
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+      "Required parameter 'side' is not present.");
+    assertThat(venueService.quoteQueries()).isZero();
+  }
+
+  @Test
+  void shouldRefuseAnUnknownAssetForTheLimits() throws Exception {
+    // when
+    var result = mockMvc.perform(get("/v1/guest/limits").param("send", "XRP").param("receive", "ETH")).andReturn();
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.UNKNOWN_ASSET,
+      "Unknown Asset XRP; the Assets are BTC, ETH, USDT and USDC");
+    assertThat(venueService.quoteQueries()).isZero();
+  }
+
+  // An error is written as JSON whatever the caller accepts; were it not, the container would send
+  // it to the /error page, which the security chain refuses with 401.
+  @Test
+  void shouldAnswerJsonToACallerThatAcceptsNoJson() throws Exception {
+    // when
+    var result = mockMvc.perform(get("/v1/guest/assets").accept(MediaType.TEXT_PLAIN)).andReturn();
+
+    // then
+    assertApiError(result, HttpStatus.NOT_ACCEPTABLE, ErrorCodes.NOT_ACCEPTABLE,
+      "Acceptable representations: [application/json].");
+    assertThat(result.getResponse().getContentType()).isEqualTo(MediaType.APPLICATION_JSON_VALUE);
+  }
+
+  @Test
   void shouldReportAnUnavailableVenueWithNoAmount() throws Exception {
     // given
-    venueService.stubError(503, VENUE_UNAVAILABLE_ERROR);
+    venueService.stubError(QuoteQuery.BTC_ETH, 503, VENUE_UNAVAILABLE_ERROR);
 
     // when
     var estimate = estimate("BTC", "ETH", "SEND", "0.5");
@@ -300,7 +333,7 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
   @Test
   void shouldAnswerASanitisedErrorWhenVenueServiceFails() throws Exception {
     // given
-    venueService.stubBody(500, "{\"code\":\"CSW-VEN-0500\",\"message\":\"Binance said no\"}");
+    venueService.stubBody(QuoteQuery.BTC_ETH, 500, "{\"code\":\"CSW-VEN-0500\",\"message\":\"Binance said no\"}");
 
     // when
     var result = estimate("BTC", "ETH", "SEND", "0.5");
@@ -312,7 +345,7 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
   @Test
   void shouldAnswerASanitisedErrorWhenVenueServiceAnswersSomethingThatIsNotAQuote() throws Exception {
     // given
-    venueService.stubBody(200, "{}");
+    venueService.stubBody(QuoteQuery.BTC_ETH, 200, "{}");
 
     // when
     var result = estimate("BTC", "ETH", "SEND", "0.5");
@@ -326,11 +359,4 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
       .param("side", side).param("amount", amount)).andReturn();
   }
 
-  private static CryptoAmountResponse btc(String value) {
-    return new CryptoAmountResponse(value, Asset.BTC);
-  }
-
-  private static CryptoAmountResponse eth(String value) {
-    return new CryptoAmountResponse(value, Asset.ETH);
-  }
 }

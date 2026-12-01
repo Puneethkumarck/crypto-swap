@@ -1,30 +1,30 @@
 package com.cryptoswap.exchange;
 
+import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_RECEIVE_ESTIMATE_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_SEND_ESTIMATE_RESPONSE;
+import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.VENUE_UNAVAILABLE_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
-import com.cryptoswap.exchange.api.model.AssetResponse;
-import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
-import com.cryptoswap.exchange.api.model.EstimateResponse;
-import com.cryptoswap.exchange.api.model.LimitsResponse;
-import com.cryptoswap.exchange.api.model.Network;
 import com.cryptoswap.exchange.api.model.Side;
+import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
+import com.cryptoswap.exchange.client.VenueUnavailableException;
+import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import tools.jackson.databind.ObjectMapper;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatus;
 
 // A Guest's view before creating an Exchange, through exchange-service-client, with venue-service
 // a stub quoting the guest-estimate spec's worked example and the test profile's Margin of 0.005.
 class GuestEstimateBusinessTest extends BusinessTest {
-
-  private static final String ERROR_DOCS_URL = "https://errors.test/exchange";
 
   @Autowired
   GuestEstimateBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper) {
@@ -38,9 +38,7 @@ class GuestEstimateBusinessTest extends BusinessTest {
     var pairs = exchangeServiceClient.pairs();
 
     // then
-    assertThat(assets).containsExactly(new AssetResponse(Asset.BTC, Network.BITCOIN, 8),
-      new AssetResponse(Asset.ETH, Network.ETHEREUM, 18), new AssetResponse(Asset.USDT, Network.ETHEREUM, 6),
-      new AssetResponse(Asset.USDC, Network.ETHEREUM, 6));
+    assertThat(assets).isEqualTo(ASSETS_RESPONSE);
     assertThat(pairs).hasSize(12).allSatisfy(pair -> assertThat(pair.send()).isNotEqualTo(pair.receive()));
   }
 
@@ -53,7 +51,7 @@ class GuestEstimateBusinessTest extends BusinessTest {
     var actual = exchangeServiceClient.limits(Asset.BTC, Asset.ETH);
 
     // then
-    assertThat(actual).isEqualTo(new LimitsResponse(Asset.BTC, Asset.ETH, btc("0.00010061"), btc("100")));
+    assertThat(actual).isEqualTo(BTC_ETH_LIMITS_RESPONSE);
   }
 
   @Test
@@ -66,11 +64,9 @@ class GuestEstimateBusinessTest extends BusinessTest {
     var received = exchangeServiceClient.estimate(Asset.BTC, Asset.ETH, Side.RECEIVE, "10");
 
     // then
-    assertThat(sent).isEqualTo(new EstimateResponse(Asset.BTC, Asset.ETH, Side.SEND, btc("0.5"),
-      new CryptoAmountResponse("9.93905", Asset.ETH), btc("0.00010061"), btc("100")));
-    assertThat(received).isEqualTo(new EstimateResponse(Asset.BTC, Asset.ETH, Side.RECEIVE, btc("0.50306588"),
-      new CryptoAmountResponse("10", Asset.ETH), btc("0.00010061"), btc("100")));
-    assertThat(venueService.quoteQueries("BTC", "ETH")).isEqualTo(2);
+    assertThat(sent).isEqualTo(BTC_ETH_SEND_ESTIMATE_RESPONSE);
+    assertThat(received).isEqualTo(BTC_ETH_RECEIVE_ESTIMATE_RESPONSE);
+    assertThat(venueService.quoteQueries(QuoteQuery.BTC_ETH)).isEqualTo(2);
   }
 
   @Test
@@ -84,7 +80,7 @@ class GuestEstimateBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual.httpStatus()).isEqualTo(400);
-    assertThat(actual.error()).contains(error("CSW-EXC-0010", "BAD_REQUEST",
+    assertThat(actual.error()).contains(apiError(HttpStatus.BAD_REQUEST, ErrorCodes.BELOW_MINIMUM,
       "The amount to send is below the minimum of 0.00010061 BTC"));
   }
 
@@ -96,29 +92,24 @@ class GuestEstimateBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual.httpStatus()).isEqualTo(400);
-    assertThat(actual.error()).contains(error("CSW-EXC-0009", "BAD_REQUEST", "BTC allows at most 8 decimal places"));
+    assertThat(actual.error()).contains(apiError(HttpStatus.BAD_REQUEST, ErrorCodes.TOO_MANY_DECIMALS,
+      "BTC allows at most 8 decimal places"));
     assertThat(venueService.quoteQueries()).isZero();
   }
 
+  // The client's own Venue-unavailable code and the service's agree (ADR-0019).
   @Test
   void shouldReportAnUnavailableVenueTheGuestMayRetry() {
     // given
-    venueService.stubError(503, VENUE_UNAVAILABLE_ERROR);
+    venueService.stubError(QuoteQuery.BTC_ETH, 503, VENUE_UNAVAILABLE_ERROR);
 
     // when
-    var actual = catchThrowableOfType(ExchangeServiceException.class,
+    var actual = catchThrowableOfType(VenueUnavailableException.class,
       () -> exchangeServiceClient.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
 
     // then
-    assertThat(actual.httpStatus()).isEqualTo(503);
-    assertThat(actual.error()).contains(error("CSW-EXC-0012", "SERVICE_UNAVAILABLE", "Service Unavailable"));
-  }
-
-  private static ApiError error(String code, String status, String message) {
-    return new ApiError(code, status, message, new ApiError.Detail(ERROR_DOCS_URL + "/" + code, Map.of()));
-  }
-
-  private static CryptoAmountResponse btc(String value) {
-    return new CryptoAmountResponse(value, Asset.BTC);
+    assertThat(VenueUnavailableException.CODE).isEqualTo(ErrorCodes.VENUE_UNAVAILABLE);
+    assertThat(actual.error()).isEqualTo(apiError(HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE,
+      "Service Unavailable"));
   }
 }

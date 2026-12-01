@@ -107,7 +107,7 @@ The amount SHALL be a positive plain decimal: digits with at most one decimal po
 - **THEN** the query answers 400 with the invalid-amount code and venue-service is not called
 
 ### Requirement: Pair and side are checked
-A pair with the same Asset on both sides, an Asset outside the four, a side other than send or receive, or a missing parameter SHALL be refused with 400 and its own `CSW-EXC-NNNN` code, with no venue-service call.
+A pair with the same Asset on both sides and an Asset outside the four SHALL each be refused with 400 and its own `CSW-EXC-NNNN` code; a side other than send or receive and a missing parameter SHALL be refused with 400 and the invalid-request code. None SHALL call venue-service.
 
 #### Scenario: Same Asset on both sides
 - **WHEN** a Guest asks for the limits or an Estimate of ETH to ETH
@@ -119,6 +119,10 @@ A pair with the same Asset on both sides, an Asset outside the four, a side othe
 
 #### Scenario: Missing parameter
 - **WHEN** a Guest asks for an Estimate without the amount or the side
+- **THEN** the query answers 400 with the invalid-request code
+
+#### Scenario: Unknown side
+- **WHEN** a Guest asks for an Estimate with a side other than SEND or RECEIVE
 - **THEN** the query answers 400 with the invalid-request code
 
 ### Requirement: An unavailable Venue is reported as such
@@ -177,6 +181,14 @@ exchange-service SHALL have a business-test suite that starts it on a random por
 - **WHEN** a business test asks through the client for an amount the service refuses
 - **THEN** the client raises an exception carrying the HTTP status and the service's `CSW-EXC-NNNN` error
 
+#### Scenario: Unavailable Venue through the client
+- **WHEN** a caller asks through the client while exchange-service answers 503 with its Venue-unavailable code
+- **THEN** the client raises its own Venue-unavailable exception, which the caller may retry and which is not the exception for other failures, and keeps the code as its own constant (ADR-0019)
+
+#### Scenario: Error for a caller that accepts no JSON
+- **WHEN** a caller calls a guest route accepting only a type other than JSON
+- **THEN** the call answers 406 with a `CSW-EXC-NNNN` error written as JSON, not the not-admitted 401
+
 #### Scenario: Client outlasts venue-service's client
 - **WHEN** a consuming service sets no timeout for `exchange-service-client`
-- **THEN** the client reads for longer than `venue-service-client`'s 13 s, so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
+- **THEN** the client reads for longer than `venue-service-client`'s 13 s (it reads an answer that takes 14 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout

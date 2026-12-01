@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceFailureException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
+import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import tools.jackson.databind.ObjectMapper;
@@ -42,13 +43,13 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
 
     // then
     assertThat(actual).isEqualTo(BTC_ETH_TERMS);
-    assertThat(venueService.quoteQueries("BTC", "ETH")).isEqualTo(1);
+    assertThat(venueService.quoteQueries(QuoteQuery.BTC_ETH)).isEqualTo(1);
   }
 
   @Test
   void shouldReportAnUnavailableVenue() {
     // given
-    venueService.stubError(503, VENUE_UNAVAILABLE_ERROR);
+    venueService.stubError(QuoteQuery.BTC_ETH, 503, VENUE_UNAVAILABLE_ERROR);
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH))
@@ -59,7 +60,7 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
   @Test
   void shouldTreatAnyOtherErrorAnswerAsAFailure() {
     // given
-    venueService.stubError(400, UNSUPPORTED_PAIR_ERROR);
+    venueService.stubError(QuoteQuery.BTC_ETH, 400, UNSUPPORTED_PAIR_ERROR);
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH))
@@ -70,7 +71,7 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
   @Test
   void shouldTreatAServerErrorAsAFailure() {
     // given
-    venueService.stubBody(500, "{}");
+    venueService.stubBody(QuoteQuery.BTC_ETH, 500, "{}");
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH)).isInstanceOf(VenueServiceFailureException.class);
@@ -79,7 +80,7 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
   @Test
   void shouldTreatNoAnswerAsAFailure() {
     // given
-    venueService.stubConnectionReset();
+    venueService.stubConnectionReset(QuoteQuery.BTC_ETH);
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH)).isInstanceOf(VenueServiceFailureException.class);
@@ -106,7 +107,7 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
   @MethodSource("unusableQuotes")
   void shouldTreatAnUnusableQuoteAsAFailure(VenueQuoteResponse quote) {
     // given
-    venueService.stubBody(200, objectMapper.writeValueAsString(quote));
+    venueService.stubBody(QuoteQuery.BTC_ETH, 200, objectMapper.writeValueAsString(quote));
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH)).isInstanceOf(VenueServiceFailureException.class);

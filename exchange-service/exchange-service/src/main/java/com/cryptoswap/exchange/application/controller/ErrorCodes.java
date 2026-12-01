@@ -36,6 +36,8 @@ public final class ErrorCodes {
   public static final String ABOVE_MAXIMUM = code(11);
   // The Venue gave no usable terms now; the caller may retry later (ADR-0019).
   public static final String VENUE_UNAVAILABLE = code(12);
+  // The caller accepts no representation the route can write; the error itself is still JSON.
+  public static final String NOT_ACCEPTABLE = code(13);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

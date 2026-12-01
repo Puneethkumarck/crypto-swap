@@ -24,11 +24,13 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.cloud.openfeign.support.SpringMvcContract;
 
-// Translates every failure of the Feign client into an ExchangeServiceException. Nothing is retried
-// here: the caller decides.
+// Translates every failure of the Feign client into an ExchangeServiceException, except the
+// Venue-unavailable 503, which is a VenueUnavailableException the caller may retry. Nothing is
+// retried here: the caller decides.
 class DefaultExchangeServiceClient implements ExchangeServiceClient {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final int SERVICE_UNAVAILABLE = 503;
 
   private final ExchangeServiceFeignClient feignClient;
 
@@ -85,7 +87,11 @@ class DefaultExchangeServiceClient implements ExchangeServiceClient {
       if (e.status() <= 0) {
         throw ExchangeServiceException.unreachable(e);
       }
-      throw ExchangeServiceException.refused(e.status(), errorOf(e), e);
+      var error = errorOf(e);
+      if (e.status() == SERVICE_UNAVAILABLE && error != null && VenueUnavailableException.CODE.equals(error.code())) {
+        throw new VenueUnavailableException(error, e);
+      }
+      throw ExchangeServiceException.refused(e.status(), error, e);
     }
   }
 

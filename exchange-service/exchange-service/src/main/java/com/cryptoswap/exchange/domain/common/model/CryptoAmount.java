@@ -39,10 +39,6 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return isLessThan(other) ? other : this;
   }
 
-  public boolean isPositive() {
-    return value.signum() > 0;
-  }
-
   // The value as a decimal string with no exponent, such as 0.00010061.
   public String toPlainString() {
     return value.toPlainString();

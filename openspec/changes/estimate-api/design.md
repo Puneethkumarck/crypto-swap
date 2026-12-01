@@ -54,7 +54,10 @@ Business rules and bad input answer 400, as the Architecture standard's table sa
 | 0010 | 400 | Below minimum |
 | 0011 | 400 | Above maximum |
 | 0012 | 503 | Venue unavailable |
+| 0013 | 406 | Not acceptable (the error itself is JSON) |
 | 0500 | 500 | Internal error |
+
+Every error body is written with an explicit JSON content type, so a caller that accepts no JSON still gets the `ApiError` (406) instead of a dispatch to `/error`, which the security chain would refuse with 401.
 
 ADR-0019 reading: exchange-service sits in front of venue-service, which sits in front of the Venue. When venue-service reports the Venue unavailable, the Guest's situation is ADR-0019's "unavailable vendor": worth retrying, not a bug. So exchange-service answers 503 with its own code, not the table's sanitised 500, and its exception for it is not an `InternalException`. venue-service failing in any other way (500, unreachable, not a quote, our request refused) is a downstream failure: sanitised 500.
 
@@ -70,7 +73,7 @@ Considered: the springdoc Gradle plugin, which starts the whole application with
 
 ### Client and timeouts
 
-`exchange-service-client` follows `compliance-service-client`: `ExchangeServiceClient` (assets, pairs, limits, estimate), a Feign interface on `GuestRoutes` constants built with `Feign.builder()` on the JDK HTTP client (`feign-java11`, which keeps the body of every error answer), an auto-configuration reading `application.clients.exchange-service.url`, and `ExchangeServiceClients.create(baseUrl)` for the business tests' random port (ADR-0016). Every error answer raises `ExchangeServiceException` with the status and the `ApiError`; no answer raises it with status 0. Timeouts: 2 s connect, 15 s read. One guest query makes at most one venue-service call, which `venue-service-client` bounds at 13 s, so a slow venue-service gives the caller a 500 (or venue-service's 503 at 11 s gives a 503) before 15 s.
+`exchange-service-client` follows `compliance-service-client`: `ExchangeServiceClient` (assets, pairs, limits, estimate), a Feign interface on `GuestRoutes` constants built with `Feign.builder()` on the JDK HTTP client (`feign-java11`, which keeps the body of every error answer), an auto-configuration reading `application.clients.exchange-service.url`, and `ExchangeServiceClients.create(baseUrl)` for the business tests' random port (ADR-0016). The Venue-unavailable 503 raises the client's own `VenueUnavailableException` (code kept as `CODE`, ADR-0019), which is not an `ExchangeServiceException`; every other error answer raises `ExchangeServiceException` with the status and the `ApiError`, and no answer raises it with status 0. Timeouts: 2 s connect, 15 s read. One guest query makes at most one venue-service call, which `venue-service-client` bounds at 13 s, so a slow venue-service gives the caller a 500 (or venue-service's 503 at 11 s gives a 503) before 15 s.
 
 exchange-service depends on `com.cryptoswap.venue:venue-service-client` with no version; the root composite build substitutes the included build, as it does `com.cryptoswap.platform:architecture-rules`. The business tests stub `/internal/v1/quotes` on one WireMock server per JVM (ADR-0016) and use venue-service-api's test fixtures for the stub bodies.
 

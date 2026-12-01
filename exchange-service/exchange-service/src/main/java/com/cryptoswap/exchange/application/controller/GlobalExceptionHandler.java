@@ -12,8 +12,10 @@ import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -82,7 +84,7 @@ class GlobalExceptionHandler {
   @ExceptionHandler(VenueUnavailableException.class)
   @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
   ResponseEntity<ApiError> handleVenueUnavailable(VenueUnavailableException exception) {
-    log.warn("No Estimate, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
+    log.error("No Estimate, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
     var status = HttpStatus.SERVICE_UNAVAILABLE;
     return answer(status, ErrorCodes.VENUE_UNAVAILABLE, status.getReasonPhrase());
   }
@@ -123,11 +125,16 @@ class GlobalExceptionHandler {
     return switch (exception) {
       case NoResourceFoundException _ -> ErrorCodes.ROUTE_NOT_FOUND;
       case HttpRequestMethodNotSupportedException _ -> ErrorCodes.METHOD_NOT_ALLOWED;
+      case HttpMediaTypeNotAcceptableException _ -> ErrorCodes.NOT_ACCEPTABLE;
       default -> status == HttpStatus.BAD_REQUEST ? ErrorCodes.INVALID_REQUEST : ErrorCodes.REQUEST_NOT_SERVED;
     };
   }
 
   private ResponseEntity<ApiError> answer(HttpStatus status, String code, String message) {
-    return ResponseEntity.status(status).body(apiErrors.of(code, status, message));
+    // The content type is set here, so that the body is written as JSON whatever the request's Accept
+    // header: an error that cannot be written would go to the container's /error page, which the
+    // security chain refuses.
+    return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+      .body(apiErrors.of(code, status, message));
   }
 }

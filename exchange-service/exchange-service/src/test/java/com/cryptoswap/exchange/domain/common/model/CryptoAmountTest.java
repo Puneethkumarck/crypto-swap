@@ -81,14 +81,6 @@ class CryptoAmountTest {
   }
 
   @Test
-  void shouldTellAPositiveAmount() {
-    // then
-    assertThat(new CryptoAmount(new BigDecimal("0.00000001"), Asset.BTC).isPositive()).isTrue();
-    assertThat(new CryptoAmount(BigDecimal.ZERO, Asset.BTC).isPositive()).isFalse();
-    assertThat(new CryptoAmount(new BigDecimal("-1"), Asset.BTC).isPositive()).isFalse();
-  }
-
-  @Test
   void shouldWriteItsValueWithoutAnExponent() {
     // when
     var actual = new CryptoAmount(new BigDecimal("6000.00"), Asset.USDT);

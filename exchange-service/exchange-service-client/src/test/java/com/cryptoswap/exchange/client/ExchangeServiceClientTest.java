@@ -1,5 +1,8 @@
 package com.cryptoswap.exchange.client;
 
+import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
+import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_SEND_ESTIMATE_RESPONSE;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -14,11 +17,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
-import com.cryptoswap.exchange.api.model.AssetResponse;
-import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EstimateResponse;
-import com.cryptoswap.exchange.api.model.LimitsResponse;
-import com.cryptoswap.exchange.api.model.Network;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.api.model.Side;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -39,13 +38,14 @@ class ExchangeServiceClientTest {
 
   private static final String BASE_PATH = "/exchange";
   private static final JsonMapper JSON = JsonMapper.builder().build();
-  private static final CryptoAmountResponse HALF_BTC = new CryptoAmountResponse("0.5", Asset.BTC);
-  private static final EstimateResponse ESTIMATE = new EstimateResponse(Asset.BTC, Asset.ETH, Side.SEND, HALF_BTC,
-    new CryptoAmountResponse("9.93905", Asset.ETH), new CryptoAmountResponse("0.00010061", Asset.BTC),
-    new CryptoAmountResponse("100", Asset.BTC));
+  private static final EstimateResponse ESTIMATE = BTC_ETH_SEND_ESTIMATE_RESPONSE;
   private static final ApiError BELOW_MINIMUM = new ApiError("CSW-EXC-0010", "BAD_REQUEST",
     "The amount to send is below the minimum of 0.00010061 BTC",
     new ApiError.Detail("https://errors.test/exchange/CSW-EXC-0010", Map.of()));
+
+  private static final ApiError VENUE_UNAVAILABLE = new ApiError(VenueUnavailableException.CODE,
+    "SERVICE_UNAVAILABLE", "Service Unavailable",
+    new ApiError.Detail("https://errors.test/exchange/" + VenueUnavailableException.CODE, Map.of()));
 
   private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
 
@@ -70,7 +70,7 @@ class ExchangeServiceClientTest {
   @Test
   void shouldListTheAssetsAndPairs() {
     // given
-    var assets = List.of(new AssetResponse(Asset.BTC, Network.BITCOIN, 8));
+    var assets = ASSETS_RESPONSE;
     var pairs = List.of(new PairResponse(Asset.BTC, Asset.ETH));
     SERVER
       .stubFor(get(urlPathEqualTo(BASE_PATH + "/v1/guest/assets")).willReturn(okJson(JSON.writeValueAsString(assets))));
@@ -85,8 +85,7 @@ class ExchangeServiceClientTest {
   @Test
   void shouldAskForThePairsLimits() {
     // given
-    var limits = new LimitsResponse(Asset.BTC, Asset.ETH, new CryptoAmountResponse("0.00010061", Asset.BTC),
-      new CryptoAmountResponse("100", Asset.BTC));
+    var limits = BTC_ETH_LIMITS_RESPONSE;
     SERVER.stubFor(get(urlPathEqualTo(BASE_PATH + "/v1/guest/limits"))
       .withQueryParam("send", equalTo("BTC")).withQueryParam("receive", equalTo("ETH"))
       .willReturn(okJson(JSON.writeValueAsString(limits))));
@@ -192,13 +191,52 @@ class ExchangeServiceClientTest {
     assertThat(actual).hasMessage("exchange-service could not be reached");
   }
 
-  // A guest query asks venue-service once, and venue-service-client reads for 13 s; the 503 or 500 a
-  // slow venue-service causes must reach the caller before its own read timeout.
   @Test
-  void shouldReadForLongerThanVenueServiceClient() {
+  void shouldRaiseTheVenueUnavailableAnswerAsItsOwnException() {
+    // given
+    SERVER.stubFor(get(urlPathEqualTo(BASE_PATH + "/v1/guest/estimates"))
+      .willReturn(jsonResponse(JSON.writeValueAsString(VENUE_UNAVAILABLE), 503)));
+
+    // when
+    var actual = catchThrowableOfType(VenueUnavailableException.class,
+      () -> client.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
+
     // then
+    assertThat(actual).isNotInstanceOf(ExchangeServiceException.class);
+    assertThat(actual.error()).isEqualTo(VENUE_UNAVAILABLE);
+  }
+
+  // A 503 without the Venue-unavailable code, such as a proxy's, is not one the client knows to retry.
+  @Test
+  void shouldRaiseAnotherServiceUnavailableAnswerAsARefusal() {
+    // given
+    SERVER.stubFor(get(urlPathEqualTo(BASE_PATH + "/v1/guest/estimates"))
+      .willReturn(aResponse().withStatus(503).withBody("Service Unavailable")));
+
+    // when
+    var actual = catchThrowableOfType(ExchangeServiceException.class,
+      () -> client.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
+
+    // then
+    assertThat(actual.httpStatus()).isEqualTo(503);
+    assertThat(actual.error()).isEmpty();
+  }
+
+  // A guest query asks venue-service once, and venue-service-client reads for 13 s; the 503 or 500 a
+  // slow venue-service causes reaches the caller before the client's own read timeout. An answer
+  // that takes 14 s is read.
+  @Test
+  void shouldWaitLongerThanVenueServiceClientReads() {
+    // given
+    SERVER.stubFor(get(urlPathEqualTo(BASE_PATH + "/v1/guest/estimates"))
+      .willReturn(okJson(JSON.writeValueAsString(ESTIMATE)).withFixedDelay(14_000)));
+
+    // when
+    var actual = client.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5");
+
+    // then
+    assertThat(actual).isEqualTo(ESTIMATE);
     assertThat(ExchangeServiceClients.CONNECT_TIMEOUT).isEqualTo(Duration.ofSeconds(2));
-    assertThat(ExchangeServiceClients.READ_TIMEOUT).isEqualTo(Duration.ofSeconds(15))
-      .isGreaterThan(Duration.ofSeconds(13));
+    assertThat(ExchangeServiceClients.READ_TIMEOUT).isEqualTo(Duration.ofSeconds(15));
   }
 }

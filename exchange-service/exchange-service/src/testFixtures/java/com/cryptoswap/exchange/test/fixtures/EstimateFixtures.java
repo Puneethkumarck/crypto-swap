@@ -4,13 +4,16 @@ import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Limits;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.VenueTerms;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
+import lombok.Builder;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
+import org.jspecify.annotations.Nullable;
 
 // The worked example of the guest-estimate spec: BTC to ETH at 20 ETH per BTC, a Venue fee rate of
 // 0.001, a network fee of 0.001 ETH, Venue limits of 0.0001 to 100 BTC, and a Margin of 0.005 (the
@@ -21,9 +24,11 @@ public final class EstimateFixtures {
   public static final Pair BTC_ETH = new Pair(Asset.BTC, Asset.ETH);
   public static final Margin SOME_MARGIN = new Margin(new BigDecimal("0.005"));
 
-  public static final VenueTerms BTC_ETH_TERMS = new VenueTerms(BTC_ETH, new BigDecimal("20"),
-    cryptoAmount("0.0001", Asset.BTC), cryptoAmount("100", Asset.BTC), new BigDecimal("0.001"),
-    cryptoAmount("0.001", Asset.ETH));
+  public static final VenueTerms BTC_ETH_TERMS = venueTermsBuilder().build();
+
+  // The limits of BTC_ETH_TERMS with SOME_MARGIN: the network fee raises the Venue's minimum.
+  public static final Limits BTC_ETH_LIMITS = new Limits(cryptoAmount("0.00010061", Asset.BTC),
+    cryptoAmount("100", Asset.BTC));
 
   public static final VenueQuoteResponse BTC_ETH_QUOTE = new VenueQuoteResponse(
     com.cryptoswap.venue.api.model.Asset.BTC, com.cryptoswap.venue.api.model.Asset.ETH, "20",
@@ -44,6 +49,18 @@ public final class EstimateFixtures {
     new CryptoAmountResponse("0.002", com.cryptoswap.venue.api.model.Asset.ETH),
     new CryptoAmountResponse("900", com.cryptoswap.venue.api.model.Asset.ETH), "0.001",
     new CryptoAmountResponse("1.5", com.cryptoswap.venue.api.model.Asset.USDT));
+
+  // BTC_ETH_TERMS, field by field: venueTermsBuilder().networkFee(...).build().
+  @Builder(builderMethodName = "venueTermsBuilder", builderClassName = "VenueTermsBuilder")
+  private static VenueTerms venueTerms(@Nullable Pair pair, @Nullable BigDecimal price,
+    @Nullable CryptoAmount venueMinimum, @Nullable CryptoAmount venueMaximum, @Nullable BigDecimal venueFeeRate,
+    @Nullable CryptoAmount networkFee) {
+    return new VenueTerms(pair == null ? BTC_ETH : pair, price == null ? new BigDecimal("20") : price,
+      venueMinimum == null ? cryptoAmount("0.0001", Asset.BTC) : venueMinimum,
+      venueMaximum == null ? cryptoAmount("100", Asset.BTC) : venueMaximum,
+      venueFeeRate == null ? new BigDecimal("0.001") : venueFeeRate,
+      networkFee == null ? cryptoAmount("0.001", Asset.ETH) : networkFee);
+  }
 
   public static CryptoAmount cryptoAmount(String value, Asset asset) {
     return new CryptoAmount(new BigDecimal(value), asset);

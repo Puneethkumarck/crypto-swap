@@ -8,8 +8,10 @@ import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.api.model.Side;
 import java.util.List;
 
-// exchange-service's guest routes (ADR-0012), which take no credential. Every call throws
-// ExchangeServiceException when exchange-service refuses it, fails, or cannot be reached.
+// exchange-service's guest routes (ADR-0012), which take no credential. A call that needs the Venue
+// throws VenueUnavailableException when the Venue gives no current answer, which the caller may retry
+// later (ADR-0019); every call throws ExchangeServiceException when exchange-service refuses it,
+// fails, or cannot be reached.
 public interface ExchangeServiceClient {
 
   List<AssetResponse> assets();
