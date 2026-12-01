@@ -41,7 +41,7 @@ Every amount in a quote SHALL be a crypto amount tied to its Asset (ADR-0013): t
 - **THEN** they are equal
 
 ### Requirement: An unavailable Venue is reported as such
-When venue-service cannot get a complete, current quote from the Venue, it SHALL answer with a `CSW-VEN-NNNN` error that says the Venue is unavailable, never with a price, a default or a stale value.
+When venue-service cannot get a complete, current quote from the Venue, it SHALL answer 503 with a `CSW-VEN-NNNN` error that says the Venue is unavailable (ADR-0019), never with a price, a default or a stale value, and the body SHALL name no vendor and carry no vendor text. When the Venue refuses a request built from venue-service's own configuration, venue-service SHALL answer a sanitised 500, never a 400 and never a price.
 
 #### Scenario: Venue returns a server error
 - **WHEN** the Venue answers a price, limits or fee request with a 5xx status
@@ -55,8 +55,12 @@ When venue-service cannot get a complete, current quote from the Venue, it SHALL
 - **WHEN** the Venue reports the pair's market as not trading
 - **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
 
+#### Scenario: Venue refuses our request
+- **WHEN** the Venue answers a price, limits or fee request with a 4xx status other than 429 or 418, such as 401 for a key it does not accept
+- **THEN** venue-service does not try the request again, logs the Venue's answer at ERROR, and the quote query answers 500 with the unexpected-error code, the reason phrase as its message and no price
+
 ### Requirement: The query is an internal route
-The quote query SHALL be served under `/internal/v1/**` and admitted with no credential (ADR-0017). venue-service SHALL serve no public route, SHALL map under `/internal/v1/**` only its pinned internal list, and SHALL refuse every path outside `/internal/v1/**`, the actuator included.
+The quote query SHALL be served under `/internal/v1/**` and admitted with no credential (ADR-0017). venue-service SHALL serve no public route, SHALL map under `/internal/v1/**` only its pinned internal list, and SHALL refuse on its application port every path outside `/internal/v1/**`, the actuator included. The actuator SHALL answer only on the management port (ADR-0018).
 
 #### Scenario: Query without a credential
 - **WHEN** a caller asks for a quote on `/internal/v1/quotes` with no `Authorization` header while the Venue is available
@@ -74,8 +78,20 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 - **WHEN** a caller calls a path under `/internal/v1/` that is not in the pinned internal list
 - **THEN** the call answers 404 with a `CSW-VEN-NNNN` error code and no Venue call is made
 
+#### Scenario: Probes and scrape on the management port
+- **WHEN** a probe or the metrics scraper calls `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` or `/actuator/prometheus` on the management port
+- **THEN** it is answered with 200
+
+#### Scenario: Actuator on the application port
+- **WHEN** a caller calls `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` or `/actuator/prometheus` on the application port
+- **THEN** the call is refused with 403
+
+#### Scenario: Internal route on the management port
+- **WHEN** a caller calls `/internal/v1/quotes` on the management port
+- **THEN** no quote is returned and no Venue call is made
+
 ### Requirement: exchange-service queries through the client module
-`venue-service-client` SHALL let a caller ask for a quote by pair and get back either the quote or a distinct Venue-unavailable outcome. The client SHALL send no `Authorization` header, SHALL read only its base URL from configuration, and SHALL never turn an unavailable Venue into a price.
+`venue-service-client` SHALL let a caller ask for a quote by pair and get back the quote, or raise a distinct `VenueUnavailableException` that the caller may retry when venue-service reports the Venue unavailable (ADR-0019). The client SHALL keep the Venue-unavailable code as its own constant. The client SHALL send no `Authorization` header, SHALL read only its base URL from configuration, and SHALL never turn an unavailable Venue into a price.
 
 #### Scenario: Quote through the client
 - **WHEN** a caller uses the client to ask for a quote while the Venue is available
@@ -87,10 +103,10 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 
 #### Scenario: Unavailable Venue through the client
 - **WHEN** a caller uses the client to ask for a quote while the Venue is unavailable
-- **THEN** it receives the Venue-unavailable outcome and no quote
+- **THEN** the client raises `VenueUnavailableException`, which is not a `VenueServiceException`, and returns no quote
 
 #### Scenario: An answer that is not a quote
-- **WHEN** venue-service, or anything in front of it, answers the client with an error, with a 200 whose body is not a complete quote, or not at all
+- **WHEN** venue-service, or anything in front of it, answers the client with an error other than the Venue-unavailable 503, with a 200 whose body is not a complete quote, or not at all
 - **THEN** the client raises a `VenueServiceException` and returns no quote
 
 #### Scenario: Base URL with a path
