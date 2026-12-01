@@ -34,6 +34,16 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Only the wrapper reaches the generated client, so every call sees its narrowed answers.
+    ignores: ["src/api/guest-api.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ group: ["**/generated", "**/generated/**"], message: THROUGH_THE_CLIENT }] },
+      ],
+    },
+  },
   globalIgnores([
     ".next/**",
     "node_modules/**",

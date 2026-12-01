@@ -10,6 +10,12 @@ describe("assetLabel", () => {
     expect(assetLabel(asset)).toBe(label);
   });
 
+  it("names a network the website does not know by exchange-service's name for it", () => {
+    const asset = { code: "USDT", network: "TRON", decimals: 6 } as unknown as Parameters<typeof assetLabel>[0];
+
+    expect(assetLabel(asset)).toBe("USDT on TRON");
+  });
+
   it("names the network of a token on a network with no token standard", () => {
     expect(assetLabel({ code: "USDT", network: "BITCOIN", decimals: 6 })).toBe("USDT on Bitcoin");
   });

@@ -11,7 +11,12 @@ const NETWORKS: Record<Network, NetworkNames> = {
 };
 
 export function assetLabel(asset: Asset): string {
-  const network = NETWORKS[asset.network];
+  // The answer is not checked against the document's enum, so a network added to exchange-service first
+  // is shown by its own name rather than breaking the form.
+  const network = NETWORKS[asset.network] as NetworkNames | undefined;
+  if (!network) {
+    return `${asset.code} on ${asset.network}`;
+  }
   const where = asset.code === network.nativeCoin ? network.name : (network.tokenStandard ?? network.name);
   return `${asset.code} on ${where}`;
 }

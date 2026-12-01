@@ -26,6 +26,19 @@ describe("the website's lint", () => {
     expect(await ruleIdsFor(code)).toContain(ruleId);
   });
 
+  it.each([`import { estimate } from "@/api/generated";`, `import { client } from "../api/generated/client.gen";`])(
+    "refuses an import of the generated client outside the wrapper: %s",
+    async (code) => {
+      expect(await ruleIdsFor(code)).toContain("no-restricted-imports");
+    },
+  );
+
+  it("lets the wrapper import the generated client", async () => {
+    const code = `import { estimate } from "./generated";\nexport const call = estimate;`;
+
+    expect(await ruleIdsFor(code, "src/api/guest-api.ts")).not.toContain("no-restricted-imports");
+  });
+
   it("leaves the generated client alone", async () => {
     const code = `export const send = () => globalThis.fetch("/v1/guest/assets");\nconst actionSecret = "x";`;
 

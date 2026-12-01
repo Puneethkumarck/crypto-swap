@@ -34,7 +34,8 @@ type Answer = { data?: unknown; error?: unknown; response?: Response };
 const SERVICE_UNAVAILABLE = 503;
 const FAILED: Result<never> = { ok: false, failure: { kind: "failed" } };
 
-// Empty means the page's own origin, where the ingress forwards /v1/guest/** to exchange-service (ADR-0017).
+// Empty means the page's own origin. That assumes the deployment serves the website and exchange-service's
+// /v1/guest/** under one host; ADR-0017 has the ingress forward those routes but does not decide the host.
 function baseUrl(): string {
   return (process.env.NEXT_PUBLIC_EXCHANGE_API_URL || window.location.origin).replace(/\/+$/, "");
 }
