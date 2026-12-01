@@ -1,10 +1,10 @@
-# Spec Delta
+# deposit-screening Specification
 
 ## Purpose
 
 compliance-service screens each deposit an Exchange receives when exchange-service asks for it on Kafka, and answers with one decision on a result topic, once per request, through its outbox.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A deposit screening request is answered with one decision
 compliance-service SHALL consume deposit screening requests from its request topic, each carrying an Exchange ID, an idempotent reference, an Asset, the Deposit Address, the transaction hash and the amount received. It SHALL screen the deposit transaction, decide proceed, hold or refuse under the Compliance policy's deposit rules, and publish on its result topic the Exchange ID, the reference and the decision, with no vendor result, score or name.
