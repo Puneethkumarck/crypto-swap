@@ -26,6 +26,15 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return new CryptoAmount(value.setScale(asset.decimals(), RoundingMode.DOWN), asset);
   }
 
+  // minuend less subtrahend, both of one Asset. Static, so that MapStruct never takes it for a setter.
+  public static CryptoAmount difference(CryptoAmount minuend, CryptoAmount subtrahend) {
+    if (minuend.asset != subtrahend.asset) {
+      throw new IllegalArgumentException(
+        "Cannot subtract %s from %s".formatted(subtrahend.asset, minuend.asset));
+    }
+    return new CryptoAmount(minuend.value.subtract(subtrahend.value), minuend.asset);
+  }
+
   public boolean isLessThan(CryptoAmount other) {
     if (other.asset != asset) {
       throw new IllegalArgumentException("Cannot compare %s with %s".formatted(other.asset, asset));

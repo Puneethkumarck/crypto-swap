@@ -3,6 +3,13 @@
 # shared WireMock server's, set at run time (ADR-0016).
 spring:
   cloud:
+    stream:
+      bindings:
+        placeVenueOrder-in-0:
+          consumer:
+            back-off-initial-interval: 200
+            back-off-multiplier: 3.0
+            back-off-max-interval: 6000
     openfeign:
       client:
         config:
@@ -17,6 +24,10 @@ spring:
 
 application:
   resource-name-prefix: test-
+  # The production shape scaled down: a 3 s claim, and the placeVenueOrder binding's waits of 0.2,
+  # 0.6, 1.8 and 5.4 s outlast it.
+  venue-order:
+    claim: 3s
   funding-address:
     timeout: 2s
   # The poll would call the Binance stub that the tests assert on; tests that need it call the

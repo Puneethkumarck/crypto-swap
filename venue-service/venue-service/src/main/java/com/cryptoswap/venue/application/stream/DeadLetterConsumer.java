@@ -9,13 +9,12 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
-import org.springframework.stereotype.Component;
 
-// The watchDepositDeadLetters binding: reads the watch commands' dead-letter topic on its own consumer group, so each
-// record that lands there is logged at ERROR and counted on messaging.dlq.messages, the metric the alert watches. It
-// leaves the record on the topic for an operator to inspect or replay.
+// A dead-letter binding: reads one consumed topic's dead-letter topic on its own consumer group, so each record that
+// lands there is logged at ERROR and counted on messaging.dlq.messages, the metric the alert watches (ADR-0014). It
+// leaves the record on the topic for an operator to inspect or replay. Each consumed topic has its own component
+// extending it, named after its dead-letter binding.
 @Slf4j
-@Component("watchDepositDeadLetters")
 public class DeadLetterConsumer implements Consumer<Message<byte[]>> {
 
   public static final String METRIC = "messaging.dlq.messages";

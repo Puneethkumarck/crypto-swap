@@ -1,6 +1,7 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.call;
+import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.marketOf;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.networkOf;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.present;
 
@@ -16,7 +17,6 @@ import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.Symbo
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.TradeFee;
 import com.cryptoswap.venue.infrastructure.client.binance.mapper.BinanceMarketMapper;
 import lombok.RequiredArgsConstructor;
-import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
@@ -28,24 +28,16 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class BinanceVenueAdapter implements VenueTermsProvider {
 
-  // The six Binance markets that cover the 12 pairs, base Asset first.
-  private static final List<List<Asset>> MARKETS = List.of(
-    List.of(Asset.BTC, Asset.USDT), List.of(Asset.ETH, Asset.USDT), List.of(Asset.ETH, Asset.BTC),
-    List.of(Asset.BTC, Asset.USDC), List.of(Asset.ETH, Asset.USDC), List.of(Asset.USDC, Asset.USDT));
-
   private final BinanceClient binance;
   private final BinanceMarketMapper mapper;
 
   @Override
   @Retryable(includes = VenueServerException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
   public VenueMarket market(Pair pair) {
-    var assets = MARKETS.stream()
-      .filter(market -> market.contains(pair.send()) && market.contains(pair.receive()))
-      .findFirst()
-      .orElseThrow(() -> new IllegalArgumentException("No Binance market for " + pair));
-    var base = assets.getFirst();
-    var quote = assets.getLast();
-    var symbol = base.name() + quote.name();
+    var market = marketOf(pair);
+    var base = market.base();
+    var quote = market.quote();
+    var symbol = market.symbol();
 
     var ticker = call(() -> binance.tickerPrice(symbol));
     if (ticker == null || ticker.price() == null) {

@@ -123,4 +123,26 @@ class CryptoAmountTest {
     // then
     assertThat(positive).isEqualTo(expected);
   }
+
+  @Test
+  void shouldSubtractAnAmountOfTheSameAsset() {
+    // when
+    var difference = CryptoAmount.difference(new CryptoAmount(new BigDecimal("2"), Asset.ETH),
+      new CryptoAmount(new BigDecimal("1.2"), Asset.ETH));
+
+    // then
+    assertThat(difference).isEqualTo(new CryptoAmount(new BigDecimal("0.8"), Asset.ETH));
+  }
+
+  @Test
+  void shouldRefuseToSubtractAnotherAsset() {
+    // given
+    var eth = new CryptoAmount(BigDecimal.ONE, Asset.ETH);
+    var btc = new CryptoAmount(BigDecimal.ONE, Asset.BTC);
+
+    // when / then
+    assertThatThrownBy(() -> CryptoAmount.difference(eth, btc))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Cannot subtract BTC from ETH");
+  }
 }

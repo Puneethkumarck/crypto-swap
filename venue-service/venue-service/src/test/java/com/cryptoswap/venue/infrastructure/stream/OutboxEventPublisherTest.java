@@ -7,9 +7,14 @@ import static org.mockito.BDDMockito.then;
 import com.cryptoswap.venue.api.model.Asset;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.DepositCreditedEvent;
+import com.cryptoswap.venue.api.model.VenueOrderOutcome;
+import com.cryptoswap.venue.api.model.VenueOrderSettledEvent;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.venue.domain.venueorder.model.events.VenueOrderSettled;
 import com.cryptoswap.venue.infrastructure.stream.mapper.DepositEventMapperImpl;
+import com.cryptoswap.venue.infrastructure.stream.mapper.VenueOrderEventMapperImpl;
+import com.cryptoswap.venue.test.fixtures.VenueOrderFixtures;
 import io.namastack.outbox.Outbox;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -34,7 +39,7 @@ class OutboxEventPublisherTest {
 
   @BeforeEach
   void setUp() {
-    publisher = new OutboxEventPublisher(outbox, new DepositEventMapperImpl());
+    publisher = new OutboxEventPublisher(outbox, new DepositEventMapperImpl(), new VenueOrderEventMapperImpl());
   }
 
   @Test
@@ -51,6 +56,25 @@ class OutboxEventPublisherTest {
       watch.idempotencyReference(), Asset.USDT, watch.transactionHash(),
       new CryptoAmountResponse("2.5", Asset.USDT), SEEN_AT),
       watch.exchangeId().toString());
+  }
+
+  @Test
+  void shouldScheduleTheVenueOrderResultKeyedByTheExchangeId() {
+    // given
+    var order = VenueOrderFixtures.newOrder();
+    var event = (VenueOrderSettled) order.complete(VenueOrderFixtures.SOME_FILL, VenueOrderFixtures.SETTLE_CLOCK)
+      .event();
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(new VenueOrderSettledEvent(order.publicId(), order.exchangeId(),
+      order.idempotencyReference(), Asset.ETH, Asset.USDT, new CryptoAmountResponse("0.5", Asset.ETH),
+      VenueOrderOutcome.COMPLETED, VenueOrderFixtures.VENUE_ORDER_REFERENCE,
+      new CryptoAmountResponse("0.5", Asset.ETH), new CryptoAmountResponse("0", Asset.ETH),
+      new CryptoAmountResponse("1500.25", Asset.USDT), new CryptoAmountResponse("1.500125", Asset.USDT), "3000.5",
+      null, VenueOrderFixtures.SETTLED_AT), order.exchangeId().toString());
   }
 
   @Test

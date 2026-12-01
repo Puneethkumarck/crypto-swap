@@ -10,6 +10,11 @@ public class IdempotencyException extends RuntimeException {
     super(message);
   }
 
+  public static IdempotencyException referenceUsedForAnotherOrder(String idempotencyReference) {
+    return new IdempotencyException(
+      "Reference %s already names another Venue Order".formatted(idempotencyReference));
+  }
+
   public static IdempotencyException referenceUsedForAnotherDeposit(WatchDeposit request) {
     return new IdempotencyException(
       "Reference %s already watches another deposit; asked for exchangeId=%s asset=%s transactionHash=%s".formatted(

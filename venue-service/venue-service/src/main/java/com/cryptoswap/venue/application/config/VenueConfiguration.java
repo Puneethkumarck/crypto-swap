@@ -1,5 +1,6 @@
 package com.cryptoswap.venue.application.config;
 
+import com.cryptoswap.venue.domain.venueorder.model.core.VenueOrderClaim;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,5 +14,10 @@ public class VenueConfiguration {
   @Bean
   Clock clock() {
     return Clock.systemUTC();
+  }
+
+  @Bean
+  VenueOrderClaim venueOrderClaim(VenueOrderProperties properties) {
+    return new VenueOrderClaim(properties.claim());
   }
 }
