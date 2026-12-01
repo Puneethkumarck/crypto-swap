@@ -1,6 +1,8 @@
 package com.cryptoswap.custody.application.config;
 
+import com.cryptoswap.custody.domain.depositaddress.Pause;
 import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
+import com.cryptoswap.custody.domain.depositaddress.model.core.ReservationTimings;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,5 +19,22 @@ public class DomainConfiguration {
   @Bean
   PoolCapacities poolCapacities(DepositAddressPoolProperties properties) {
     return new PoolCapacities(properties.capacity());
+  }
+
+  @Bean
+  ReservationTimings reservationTimings(DepositAddressPoolProperties properties) {
+    return new ReservationTimings(properties.claim(), properties.pollInterval());
+  }
+
+  @Bean
+  Pause pause() {
+    return duration -> {
+      try {
+        Thread.sleep(duration);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("Interrupted while waiting for a concurrent assignment", e);
+      }
+    };
   }
 }

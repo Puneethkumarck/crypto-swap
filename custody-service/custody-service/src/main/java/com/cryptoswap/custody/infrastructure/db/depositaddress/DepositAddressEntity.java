@@ -33,14 +33,17 @@ public class DepositAddressEntity {
   @Column(name = "asset", nullable = false)
   private @Nullable Asset asset;
 
-  @Column(name = "address", nullable = false)
+  @Column(name = "address")
   private @Nullable String address;
 
   @JdbcTypeCode(SqlTypes.VARCHAR)
   @Column(name = "exchange_id", length = 36)
   private @Nullable UUID exchangeId;
 
-  @Column(name = "issued_at", nullable = false)
+  @Column(name = "claimed_until")
+  private @Nullable Instant claimedUntil;
+
+  @Column(name = "issued_at")
   private @Nullable Instant issuedAt;
 
   @Column(name = "assigned_at")

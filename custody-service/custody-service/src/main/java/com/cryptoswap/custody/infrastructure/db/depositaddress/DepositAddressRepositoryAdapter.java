@@ -6,6 +6,7 @@ import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
 import com.cryptoswap.custody.domain.exceptions.ExchangeHoldsDepositAddressException;
 import com.cryptoswap.custody.infrastructure.db.depositaddress.mapper.DepositAddressEntityMapper;
 import lombok.RequiredArgsConstructor;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +25,11 @@ public class DepositAddressRepositoryAdapter implements DepositAddressRepository
   private final DepositAddressEntityMapper mapper;
 
   @Override
+  public Optional<DepositAddress> findById(UUID id) {
+    return addresses.findById(id).map(mapper::toDomain);
+  }
+
+  @Override
   public Optional<DepositAddress> findByExchangeId(UUID exchangeId) {
     return addresses.findByExchangeId(exchangeId).map(mapper::toDomain);
   }
@@ -37,11 +43,18 @@ public class DepositAddressRepositoryAdapter implements DepositAddressRepository
 
   @Override
   public Optional<DepositAddress> findFree(Asset asset) {
-    return addresses.findFirstByAssetAndExchangeIdIsNullOrderByIssuedAtAsc(asset).map(mapper::toDomain);
+    return addresses.findFirstByAssetAndExchangeIdIsNullAndAddressIsNotNullOrderByIssuedAtAsc(asset)
+      .map(mapper::toDomain);
   }
 
   @Override
-  public long countIssued(Asset asset) {
+  public Optional<DepositAddress> findAbandoned(Asset asset, Instant now) {
+    return addresses.findFirstByAssetAndAddressIsNullAndClaimedUntilLessThanEqualOrderByClaimedUntilAsc(asset, now)
+      .map(mapper::toDomain);
+  }
+
+  @Override
+  public long countSlots(Asset asset) {
     return addresses.countByAsset(asset);
   }
 
@@ -62,6 +75,12 @@ public class DepositAddressRepositoryAdapter implements DepositAddressRepository
       }
       throw e;
     }
+  }
+
+  @Override
+  public void delete(DepositAddress depositAddress) {
+    addresses.deleteById(depositAddress.id());
+    addresses.flush();
   }
 
   private static boolean violates(DataIntegrityViolationException e, String constraint) {

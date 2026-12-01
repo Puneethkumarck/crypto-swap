@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 
-// How many Deposit Addresses each Asset's pool may hold, issued and free together.
+// How many slots each Asset's pool may hold, reserved, free and held together (ADR-0004).
 public record PoolCapacities(Map<Asset, Integer> capacities) {
 
   public PoolCapacities {

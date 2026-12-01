@@ -11,6 +11,7 @@ import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoVerifyAddressResp
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -53,6 +54,30 @@ public class BitGoStubs {
         .willSetStateTo("issued " + (i + 1))
         .willReturn(okJson(objectMapper.writeValueAsString(new BitGoAddressResponse(addresses.get(i))))));
     }
+  }
+
+  // A slow BitGo, so that concurrent requests overlap while it answers.
+  public void stubCreateAddressAfter(CreateAddressCall call, String address, Duration delay) {
+    server.stubFor(createAddress.requestMatcher(call)
+      .willReturn(okJson(objectMapper.writeValueAsString(new BitGoAddressResponse(address)))
+        .withFixedDelay((int) delay.toMillis())));
+  }
+
+  // BitGo fails the first calls with the status, then issues the address.
+  public void stubCreateAddressFailingThen(CreateAddressCall call, int failures, HttpStatus status, String address) {
+    var scenario = "failing " + call;
+    for (int i = 0; i < failures; i++) {
+      var state = i == 0 ? STARTED : "failed " + i;
+      server.stubFor(createAddress.requestMatcher(call)
+        .inScenario(scenario)
+        .whenScenarioStateIs(state)
+        .willSetStateTo("failed " + (i + 1))
+        .willReturn(aResponse().withStatus(status.value())));
+    }
+    server.stubFor(createAddress.requestMatcher(call)
+      .inScenario(scenario)
+      .whenScenarioStateIs(failures == 0 ? STARTED : "failed " + failures)
+      .willReturn(okJson(objectMapper.writeValueAsString(new BitGoAddressResponse(address)))));
   }
 
   public void stubCreateAddress(CreateAddressCall call, HttpStatus status) {

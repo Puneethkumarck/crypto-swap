@@ -3,10 +3,15 @@ package com.cryptoswap.custody.infrastructure.db.depositaddress;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.OTHER_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_LEGACY_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.ASSIGNED_AT;
+import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.CLAIM;
+import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.ISSUED_AT;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.abandonedSlot;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.freeAddress;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.heldAddress;
+import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.reservedSlot;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,6 +20,7 @@ import com.cryptoswap.custody.domain.depositaddress.DepositAddressRepository;
 import com.cryptoswap.custody.domain.exceptions.ExchangeHoldsDepositAddressException;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,7 +60,9 @@ class DepositAddressRepositoryAdapterIntegrationTest extends FullContextIntegrat
 
     // then
     assertThat(free).get().usingRecursiveComparison().ignoringFields("issuedAt").isEqualTo(saved);
-    assertThat(repository.countIssued(Asset.BTC)).isEqualTo(1);
+    assertThat(repository.findById(saved.id())).get().usingRecursiveComparison().ignoringFields("issuedAt")
+      .isEqualTo(saved);
+    assertThat(repository.countSlots(Asset.BTC)).isEqualTo(1);
     assertThat(repository.countHeld(Asset.BTC)).isZero();
   }
 
@@ -73,9 +81,55 @@ class DepositAddressRepositoryAdapterIntegrationTest extends FullContextIntegrat
   }
 
   @Test
-  void shouldReportASecondAddressForOneExchangeAsHeldMeanwhile() {
+  void shouldCountAReservationAsASlotHeldWithoutOfferingItAsFree() {
     // given
-    repository.save(heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID));
+    var saved = repository.save(reservedSlot(Asset.ETH, SOME_EXCHANGE_ID));
+
+    // when
+    var reserved = repository.findByExchangeId(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(reserved).get().usingRecursiveComparison().isEqualTo(saved);
+    assertThat(saved.claimedUntil()).isEqualTo(ASSIGNED_AT.plus(CLAIM));
+    assertThat(repository.findFree(Asset.ETH)).isEmpty();
+    assertThat(repository.countSlots(Asset.ETH)).isEqualTo(1);
+    assertThat(repository.countHeld(Asset.ETH)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldFindAReservationWhoseClaimHasEnded() {
+    // given
+    var abandoned = repository.save(abandonedSlot(Asset.ETH, SOME_EXCHANGE_ID));
+    repository.save(reservedSlot(Asset.ETH, OTHER_EXCHANGE_ID));
+    repository.save(abandonedSlot(Asset.BTC, UUID.randomUUID()));
+    var claimEnd = ISSUED_AT.plus(CLAIM);
+
+    // when
+    var beforeTheEnd = repository.findAbandoned(Asset.ETH, claimEnd.minusMillis(1));
+    var atTheEnd = repository.findAbandoned(Asset.ETH, claimEnd);
+
+    // then
+    assertThat(beforeTheEnd).isEmpty();
+    assertThat(atTheEnd).get().usingRecursiveComparison().isEqualTo(abandoned);
+  }
+
+  @Test
+  void shouldDeleteAReleasedReservation() {
+    // given
+    var reserved = repository.save(reservedSlot(Asset.ETH, SOME_EXCHANGE_ID));
+
+    // when
+    repository.delete(reserved);
+
+    // then
+    assertThat(repository.findById(reserved.id())).isEmpty();
+    assertThat(repository.countSlots(Asset.ETH)).isZero();
+  }
+
+  @Test
+  void shouldReportASecondSlotForOneExchangeAsHeldMeanwhile() {
+    // given
+    repository.save(reservedSlot(Asset.ETH, SOME_EXCHANGE_ID));
 
     // when / then
     assertThatThrownBy(() -> repository.save(heldAddress(Asset.BTC, SOME_BTC_LEGACY_ADDRESS, SOME_EXCHANGE_ID)))
