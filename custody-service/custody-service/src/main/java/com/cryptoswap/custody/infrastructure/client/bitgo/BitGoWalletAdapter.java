@@ -15,7 +15,7 @@ import feign.FeignException;
 import feign.RetryableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -171,24 +171,21 @@ public class BitGoWalletAdapter implements Wallet {
         throw broken(notice, "an entry without an address");
       }
       if (value.signum() > 0) {
-        credits.add(new Credit(address, new CryptoAmount(value.movePointLeft(asset.decimals()), asset)));
+        credits.add(new Credit(address, CryptoAmount.ofBaseUnits(value, asset)));
       }
     }
     return credits;
   }
 
-  private BigDecimal baseUnits(TransferNotice notice, @Nullable String valueString) {
+  // A whole number of the Asset's smallest unit, as BitGo's valueString always is.
+  private BigInteger baseUnits(TransferNotice notice, @Nullable String valueString) {
     if (valueString == null) {
       throw broken(notice, "an entry without a value");
     }
     try {
-      var value = new BigDecimal(valueString);
-      if (value.scale() > 0 && value.stripTrailingZeros().scale() > 0) {
-        throw broken(notice, "an entry whose value is not in base units");
-      }
-      return value;
+      return new BigInteger(valueString);
     } catch (NumberFormatException e) {
-      throw broken(notice, "an entry whose value is not a number");
+      throw broken(notice, "an entry whose value is not a whole number of base units");
     }
   }
 

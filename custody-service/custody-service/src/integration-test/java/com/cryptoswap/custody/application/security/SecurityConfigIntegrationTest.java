@@ -27,7 +27,7 @@ class SecurityConfigIntegrationTest extends RestControllerAbstractTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"/actuator/health", "/actuator/prometheus", "/v1/guest/anything", "/internal/v2/anything",
-    "/internal/anything", "/webhooks/bitgo/anything", "/"})
+    "/internal/anything", "/webhooks/other/transfers", "/webhooks", "/"})
   void shouldRefuseEveryPathOutsideBothListsWithoutCallingAHandler(String path) throws Exception {
     // when
     var read = mockMvc.perform(get(path)).andReturn();
@@ -52,6 +52,20 @@ class SecurityConfigIntegrationTest extends RestControllerAbstractTest {
 
     // then
     assertApiError(result, 400, expected);
+  }
+
+  @Test
+  void shouldAdmitTheVendorsWebhookWithoutACredentialAndLeaveTheSignatureToTheRoute() throws Exception {
+    // given
+    var expected = new ApiError("CSW-CUS-0007", "Unauthorized", "The webhook's signature is missing or not valid",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0007", Map.of()));
+
+    // when
+    var result = mockMvc.perform(post("/webhooks/bitgo/transfers").contentType(MediaType.APPLICATION_JSON)
+      .content("{}")).andReturn();
+
+    // then
+    assertApiError(result, 401, expected);
   }
 
   @Test

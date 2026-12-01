@@ -37,6 +37,8 @@ spring:
     stream:
       kafka:
         binder:
+          # The binder reads its own setting, not the Kafka connection Spring Boot configures.
+          brokers: ${spring.kafka.bootstrap-servers}
           # The outbox handler sets the record key (the Exchange ID or the Deposit Address) as a String.
           producer-properties:
             key.serializer: org.apache.kafka.common.serialization.StringSerializer
