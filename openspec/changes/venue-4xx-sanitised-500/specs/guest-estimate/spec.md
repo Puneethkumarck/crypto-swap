@@ -1,0 +1,63 @@
+## MODIFIED Requirements
+
+### Requirement: An unavailable Venue is reported as such
+When venue-service reports the Venue unavailable, the limits and Estimate queries SHALL answer 503 with a `CSW-EXC-NNNN` code the Guest may retry later, with no amount (ADR-0019). When venue-service cannot be reached, answers 5xx or answers something that is not a quote, they SHALL answer a sanitised 500. A 4xx from venue-service SHALL answer a sanitised 500, logged at ERROR, never a 400 (ADR-0019). No body SHALL name the Venue or venue-service, or carry its text.
+
+#### Scenario: Venue unavailable
+- **WHEN** a Guest asks for an Estimate while venue-service answers 503 with its Venue-unavailable code
+- **THEN** the query answers 503 with the exchange-service Venue-unavailable code and no amount
+
+#### Scenario: Venue unavailable for the limits
+- **WHEN** a Guest asks for a pair's limits while venue-service answers 503 with its Venue-unavailable code
+- **THEN** the query answers 503 with the exchange-service Venue-unavailable code and no amount
+
+#### Scenario: venue-service fails
+- **WHEN** a Guest asks for an Estimate while venue-service answers 500, or an answer that is not a quote
+- **THEN** the query answers 500 with the internal-error code and the reason phrase as its message
+
+#### Scenario: venue-service refuses the query
+- **WHEN** a Guest asks for an Estimate while venue-service answers the quote query with a 400 or a 422 carrying its own error code and message
+- **THEN** the query answers 500 with the internal-error code and the reason phrase as its message, and the body names no service and carries none of venue-service's code or message
+
+#### Scenario: venue-service refuses the limits query
+- **WHEN** a Guest asks for a pair's limits while venue-service answers the quote query with a 400 or a 422
+- **THEN** the query answers 500 with the internal-error code and the reason phrase as its message
+
+#### Scenario: A refusal is logged at ERROR
+- **WHEN** venue-service refuses the quote query with a 4xx carrying its own error code and message
+- **THEN** exchange-service logs at ERROR a line with venue-service's status, error code and message
+
+#### Scenario: The quote-refused code is retired
+- **WHEN** any guest route answers an error
+- **THEN** its code is never `CSW-EXC-0014`, and the committed OpenAPI document lists 400 on a guest route only for the Guest's own mistakes, with venue-service's failures under 500 and 503
+
+### Requirement: Business tests drive the public API through the client
+exchange-service SHALL have a business-test suite that starts it on a random port and drives the guest routes through `exchange-service-client`, with venue-service played by a WireMock stub, so it runs with Docker and no other service.
+
+#### Scenario: Estimate through the client
+- **WHEN** a business test asks for an Estimate through `exchange-service-client` while the venue-service stub answers a quote
+- **THEN** it receives the Estimate, and the stub saw one quote query for the pair
+
+#### Scenario: Refusal through the client
+- **WHEN** a business test asks through the client for an amount the service refuses
+- **THEN** the client raises an exception carrying the HTTP status and the service's `CSW-EXC-NNNN` error
+
+#### Scenario: Unavailable Venue through the client
+- **WHEN** a caller asks through the client while exchange-service answers 503 with its Venue-unavailable code
+- **THEN** the client raises its own Venue-unavailable exception, which the caller may retry and which is not the exception for other failures, and keeps the code as its own constant (ADR-0019)
+
+#### Scenario: venue-service refusal through the client
+- **WHEN** a business test asks through the client for the limits or an Estimate while the venue-service stub answers the quote query with a 400 or a 422
+- **THEN** the client raises the exception for other failures with status 500 and the internal-error code, not the Venue-unavailable exception
+
+#### Scenario: Error for a caller that accepts no JSON
+- **WHEN** a caller calls a guest route accepting only a type other than JSON
+- **THEN** the call answers 406 with a `CSW-EXC-NNNN` error written as JSON, not the not-admitted 401
+
+#### Scenario: Client outlasts venue-service's client
+- **WHEN** a consuming service sets no timeout for `exchange-service-client`
+- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes just over 15 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
+
+#### Scenario: Slow venue-service through the client
+- **WHEN** a business test asks for an Estimate while the venue-service stub answers after 14 s, with neither client's timeout shortened
+- **THEN** the client receives exchange-service's sanitised 500, not its own timeout
