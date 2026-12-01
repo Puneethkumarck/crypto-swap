@@ -155,3 +155,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `withSystemProperties("X=")` removes X rather than setting it empty
 
 #77, 2026-12-01. Spring Boot's `TestPropertyValues` (behind `ApplicationContextRunner.withSystemProperties` and `withPropertyValues`) treats an empty value as "clear the property", so a test of an empty environment variable runs with `application.yml`'s default instead. Add a `SystemEnvironmentPropertySource` with the empty value through `withInitializer` instead, as `custody-service/.../application/config/DepositConfirmationsPropertiesTest` does.
+
+### Feign's default client sends a POST twice when the connection ends without an answer
+
+#25, 2026-12-01. With `spring-cloud-starter-openfeign` and no `feign.Client` bean, Feign runs on `HttpURLConnection`, which resends a POST once by itself when the server closes the connection before answering (`sun.net.http.retryPost`, default true), so `Retryer.NEVER_RETRY` does not make a vendor write happen once. A WireMock stub with `aResponse().withFault(Fault.EMPTY_RESPONSE)` shows it: two POSTs for one call. venue-service gives the Binance client a JDK `Http2Client` bean pinned to HTTP/1.1 (`BinanceFeignConfiguration`), which retries only a connection it could not make, and pins it with `BinanceOrderAdapterIntegrationTest.shouldSendAPlacementOnceWhenTheConnectionClosesWithoutAnAnswer`. custody-service's BitGo client (`sendcoins`) still runs on the default client; do the same for any vendor write.
+
+### A fee summed from a vendor's trade list must check the list is complete
+
+#25, 2026-12-01. A trade list can lag the order or end at one page, and summing its commissions then understates the fee for good. Use the list only when its quantities add up to the order's executed quantity, and treat any other answer as unusable (`BinanceOrderAdapter.tradesOf`). Write every final status of a vendor order into the spec from the vendor's documentation (Binance also has `EXPIRED_IN_MATCH`): a reviewer checks the code's list against the spec's.
