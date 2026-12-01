@@ -48,12 +48,15 @@ export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?:
       if (controller.signal.aborted) {
         return;
       }
-      if (!assets.ok || !pairs.ok || pairs.value.length === 0) {
+      // A pair naming an Asset the form cannot label or check amounts for is not offered.
+      const known = new Set(assets.ok ? assets.value.map((asset) => asset.code) : []);
+      const usable = pairs.ok ? pairs.value.filter((listed) => known.has(listed.send) && known.has(listed.receive)) : [];
+      if (!assets.ok || usable.length === 0) {
         setCatalog({ state: "unavailable" });
         return;
       }
-      setCatalog({ state: "ready", assets: assets.value, pairs: pairs.value });
-      setPair(chosenPair(requested, pairs.value));
+      setCatalog({ state: "ready", assets: assets.value, pairs: usable });
+      setPair(chosenPair(requested, usable));
     });
     return () => controller.abort();
     // The link is read once, when the form opens.

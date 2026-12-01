@@ -60,6 +60,21 @@ describe("ExchangeForm", () => {
       expect(optionLabels(receiveCoin())).toEqual(["ETH on Ethereum", "USDC on ERC-20"]);
     });
 
+    it("offers no pair naming an Asset exchange-service did not list", async () => {
+      service.on("/v1/guest/assets", () => ({
+        status: 200,
+        body: [
+          { asset: "BTC", network: "BITCOIN", decimals: 8 },
+          { asset: "ETH", network: "ETHEREUM", decimals: 18 },
+        ],
+      }));
+
+      await openForm();
+
+      expect(optionLabels(sendCoin())).toEqual(["BTC on Bitcoin", "ETH on Ethereum"]);
+      expect(optionLabels(receiveCoin())).toEqual(["ETH on Ethereum"]);
+    });
+
     it("swaps the pair when the Guest picks the receive Asset to send", async () => {
       await openForm();
 
