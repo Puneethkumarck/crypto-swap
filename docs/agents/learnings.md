@@ -119,3 +119,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### The standard's scheduled-job attempt rule needs an ADR before a job may depart from it
 
 #23, 2026-12-01. Architecture › Scheduled jobs counts attempts per item and fails the item at `max-attempts`. A job that polls a vendor until something happens (a credit, a confirmation) cannot count every poll, and ADR-0010 requires an ADR for any departure, which is the user's to accept. Raise it at the proposal step, not after review. A poll that stops at the first vendor-wide failure stalls for good on any per-item fault classed as vendor-wide (a field missing from one answer, a 4xx one item's parameters cause): return those as a result about the item, validate item parameters at the consumer, and move the poll's cursor only past items the vendor answered about (`DepositCreditService`).
+
+### A send to a custody vendor is ambiguous unless the vendor refused a first attempt
+
+#22, 2026-12-01. A timeout, a 5xx, an answer without a hash, a send waiting for approval, a transfer BitGo reports `replaced`, and even a 4xx on a retried send (the sequenceId of an unconfirmed first attempt refuses a second) can all mean coins left custody. custody-service records the transfer before the call, gives BitGo its public ID as `sequenceId`, looks it up (`/transfer/sequenceId/{id}`) before any resend, and fails a transfer only on a refusal of its first attempt; everything else stays in flight and is dead-lettered for an operator (`TransferService`). Do the same for any payout or refund path.
+
+### An `@AssertTrue` method on a contract record becomes a JSON property
+
+#22, 2026-12-01. Jackson serialises an `isX()` method of a record as property `x`, so a cross-field check written as `@AssertTrue` in an `-api` contract leaks into the wire format unless the module carries Jackson's annotations, which `-api` modules do not. Check cross-field rules (which fields a purpose needs) in the domain request built from the contract, whose constructor throws a non-retryable exception that `PayloadValidatingConsumer` dead-letters, as custody-service's `RequestTransfer` does.

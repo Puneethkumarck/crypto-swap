@@ -61,6 +61,10 @@ custody-service SHALL publish exactly one result, completed or failed, for each 
 - **WHEN** the vendor refuses the send with a 4xx other than 429 or 418 (for example insufficient funds)
 - **THEN** a failed result is published with the reason and the request is not sent again
 
+#### Scenario: Vendor refuses a send an earlier attempt may have made
+- **WHEN** the vendor refuses the send of a request whose earlier attempt went unconfirmed, and has no transfer under its dedupe key
+- **THEN** no failed result is published: the request stays in flight, is tried again within the bounded attempts and is then dead-lettered for an operator
+
 #### Scenario: Destination address is not valid
 - **WHEN** a request's destination is not a valid address for its Asset's network
 - **THEN** a failed result is published and the vendor is not asked to send

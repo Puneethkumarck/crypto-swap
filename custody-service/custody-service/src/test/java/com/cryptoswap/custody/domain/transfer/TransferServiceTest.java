@@ -194,6 +194,23 @@ class TransferServiceTest {
     }
 
     @Test
+    void shouldLeaveItInFlightWhenTheVendorRefusesTheSendAgain() {
+      // given
+      var transfer = recordedResumed(newTransfer(SWEEP_REQUEST));
+      given(wallet.findSent(transfer.order())).willReturn(Optional.empty());
+      givenValid(transfer);
+      given(wallet.send(transfer.order())).willReturn(new VendorSend.Refused(SOME_REFUSAL));
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: the vendor refused a send an earlier "
+          .formatted(transfer.publicId()) + "attempt may have made: " + SOME_REFUSAL);
+      then(commandHandler).should().unclaim(transfer.publicId());
+      then(commandHandler).should(never()).fail(transfer.publicId(), SOME_REFUSAL);
+    }
+
+    @Test
     void shouldSendItOnceWhenTheVendorHasNoSendUnderItsKey() {
       // given
       var transfer = recordedResumed(newTransfer(SWEEP_REQUEST));
