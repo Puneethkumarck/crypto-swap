@@ -5,6 +5,7 @@ import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtu
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
@@ -12,13 +13,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.api.model.Asset;
+import com.cryptoswap.compliance.api.model.ComplianceRecordResponse;
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
+import com.cryptoswap.compliance.api.model.ScreeningResult;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterAll;
@@ -81,6 +89,48 @@ class ComplianceServiceClientTest {
     // then
     assertThat(actual).usingRecursiveComparison()
       .isEqualTo(new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.REFUSE));
+  }
+
+  @Test
+  void shouldReturnTheComplianceRecordWithoutSendingACredential() {
+    // given
+    SERVER.stubFor(get(urlEqualTo("/internal/v1/compliance-records/" + SOME_EXCHANGE_ID))
+      .withHeader("Authorization", absent())
+      .willReturn(okJson("""
+        {"exchangeId": "%1$s",
+         "recipientAddressScreenings": [{"asset": "USDT", "address": "0xabc", "result": "CLEAR",
+           "decision": "PROCEED", "screenedAt": "2026-11-30T10:15:30.123456Z"}],
+         "depositScreenings": [{"reference": "%1$s:DEPOSIT", "asset": "USDT", "depositAddress": "0xdef",
+           "transactionHash": "0x123", "amount": 250.125, "result": "FLAGGED", "decision": "HOLD",
+           "screenedAt": "2026-11-30T11:15:30Z"}]}
+        """.formatted(SOME_EXCHANGE_ID))));
+    var expected = new ComplianceRecordResponse(SOME_EXCHANGE_ID,
+      List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.USDT, "0xabc", ScreeningResult.CLEAR,
+        Decision.PROCEED, Instant.parse("2026-11-30T10:15:30.123456Z"))),
+      List.of(new ComplianceRecordResponse.DepositScreening(SOME_EXCHANGE_ID + ":DEPOSIT", Asset.USDT, "0xdef",
+        "0x123", new BigDecimal("250.125"), ScreeningResult.FLAGGED, Decision.HOLD,
+        Instant.parse("2026-11-30T11:15:30Z"))));
+
+    // when
+    var actual = withClient(contextRunner, SERVER.baseUrl(), client -> client.getComplianceRecord(SOME_EXCHANGE_ID));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldThrowTheApiErrorOfARefusedRecordRead() {
+    // given
+    SERVER.stubFor(get(urlEqualTo("/internal/v1/compliance-records/" + SOME_EXCHANGE_ID))
+      .willReturn(aResponse().withStatus(503).withBody("unavailable")));
+
+    // when
+    var actual = withClient(contextRunner, SERVER.baseUrl(), client -> Failure.of(catchThrowableOfType(
+      ComplianceServiceException.class, () -> client.getComplianceRecord(SOME_EXCHANGE_ID))));
+
+    // then
+    assertThat(actual).usingRecursiveComparison()
+      .isEqualTo(new Failure(503, Optional.empty(), "compliance-service answered 503"));
   }
 
   @Test
@@ -186,7 +236,18 @@ class ComplianceServiceClientTest {
   @Test
   void shouldNotReplaceAClientTheServiceDefinesItself() {
     // given
-    ComplianceServiceClient own = request -> new ScreeningDecisionResponse(request.exchangeId(), Decision.HOLD);
+    var own = new ComplianceServiceClient() {
+
+      @Override
+      public ScreeningDecisionResponse screenRecipientAddress(RecipientAddressScreeningRequest request) {
+        return new ScreeningDecisionResponse(request.exchangeId(), Decision.HOLD);
+      }
+
+      @Override
+      public ComplianceRecordResponse getComplianceRecord(UUID exchangeId) {
+        return new ComplianceRecordResponse(exchangeId, List.of(), List.of());
+      }
+    };
 
     // when
     var actual = withClient(contextRunner.withBean(ComplianceServiceClient.class, () -> own),

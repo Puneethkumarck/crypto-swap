@@ -12,4 +12,7 @@ interface DiditFeignClient {
 
   @PostMapping(value = "/v3/wallet-screening/", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   DiditWalletScreeningResponse screenWallet(@RequestBody DiditWalletScreeningRequest request);
+
+  @PostMapping(value = "/v3/transactions/", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  DiditTransactionResponse createTransaction(@RequestBody DiditTransactionRequest request);
 }
