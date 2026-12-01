@@ -8,9 +8,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddWebhookRequest;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddressResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoVerifyAddressResponse;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoWebhooksResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
@@ -36,12 +38,17 @@ public class BitGoStubs {
   public static final String SEND = "send";
   public static final String UNCONFIRMED = "unconfirmed";
   public static final String CONFIRMED = "confirmed";
+  public static final String OUR_WEBHOOK_URL = "https://custody.crypto-swap.invalid/webhooks/bitgo/transfers";
+  public static final WebhooksCall BTC_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_WALLET_ID);
+  public static final WebhooksCall ETH_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_WALLET_ID);
 
   private final ObjectMapper objectMapper;
   private final WireMockServer server;
   private final CreateAddressStubDefinition createAddress;
   private final VerifyAddressStubDefinition verifyAddress;
   private final GetTransferStubDefinition getTransfer;
+  private final ListWebhooksStubDefinition listWebhooks;
+  private final AddWebhookStubDefinition addWebhook;
 
   public BitGoStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.objectMapper = objectMapper;
@@ -49,6 +56,113 @@ public class BitGoStubs {
     this.createAddress = new CreateAddressStubDefinition(objectMapper, server);
     this.verifyAddress = new VerifyAddressStubDefinition(objectMapper, server);
     this.getTransfer = new GetTransferStubDefinition(objectMapper, server);
+    this.listWebhooks = new ListWebhooksStubDefinition(objectMapper, server);
+    this.addWebhook = new AddWebhookStubDefinition(objectMapper, server);
+  }
+
+  // A webhook as BitGo's wallet webhook listing reports it.
+  public static BitGoWebhooksResponse.Webhook webhook(String type, String url, @Nullable Integer numConfirmations,
+    boolean allToken, String state) {
+    return new BitGoWebhooksResponse.Webhook("a1b2c3d4e5f60718293a4b5c6d7e8f90", type, url, numConfirmations, allToken,
+      state);
+  }
+
+  // An active transfer webhook calling custody-service's route.
+  public static BitGoWebhooksResponse.Webhook ourWebhook(int numConfirmations, boolean allToken) {
+    return webhook("transfer", OUR_WEBHOOK_URL, numConfirmations, allToken, "active");
+  }
+
+  // The webhooks each wallet needs with the test profile's counts: BTC 2; ETH, USDT and USDC 12.
+  public static List<BitGoWebhooksResponse.Webhook> btcWebhooksNeeded() {
+    return List.of(ourWebhook(0, false), ourWebhook(2, false));
+  }
+
+  public static List<BitGoWebhooksResponse.Webhook> ethWebhooksNeeded() {
+    return List.of(ourWebhook(0, true), ourWebhook(12, true));
+  }
+
+  public void stubListWebhooks(WebhooksCall call, List<BitGoWebhooksResponse.Webhook> webhooks) {
+    listWebhooks.respondsWith(call, new BitGoWebhooksResponse(webhooks));
+  }
+
+  // Each call lists the next answer, as BitGo's does once webhooks are added.
+  public void stubListWebhooksReports(WebhooksCall call, List<List<BitGoWebhooksResponse.Webhook>> reports) {
+    var scenario = "webhooks of " + call;
+    for (int i = 0; i < reports.size(); i++) {
+      var state = i == 0 ? STARTED : "listed " + i;
+      var mapping = listWebhooks.requestMatcher(call)
+        .inScenario(scenario)
+        .whenScenarioStateIs(state)
+        .willReturn(okJson(objectMapper.writeValueAsString(new BitGoWebhooksResponse(reports.get(i)))));
+      server.stubFor(i == reports.size() - 1 ? mapping : mapping.willSetStateTo("listed " + (i + 1)));
+    }
+  }
+
+  // BitGo fails the first listings with the status, then lists the webhooks.
+  public void stubListWebhooksFailingThen(WebhooksCall call, int failures, HttpStatus status,
+    List<BitGoWebhooksResponse.Webhook> webhooks) {
+    var scenario = "failing listing of " + call;
+    for (int i = 0; i < failures; i++) {
+      var state = i == 0 ? STARTED : "failed " + i;
+      server.stubFor(listWebhooks.requestMatcher(call)
+        .inScenario(scenario)
+        .whenScenarioStateIs(state)
+        .willSetStateTo("failed " + (i + 1))
+        .willReturn(aResponse().withStatus(status.value())));
+    }
+    server.stubFor(listWebhooks.requestMatcher(call)
+      .inScenario(scenario)
+      .whenScenarioStateIs(failures == 0 ? STARTED : "failed " + failures)
+      .willReturn(okJson(objectMapper.writeValueAsString(new BitGoWebhooksResponse(webhooks)))));
+  }
+
+  public void stubListWebhooks(WebhooksCall call, HttpStatus status) {
+    listWebhooks.respondsWith(call, status, Map.of("error", "upstream failure", "name", "Error"));
+  }
+
+  public void stubListWebhooksAnswering(WebhooksCall call, HttpStatus status, String body) {
+    server.stubFor(listWebhooks.requestMatcher(call)
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  public void stubListWebhooksConnectionReset(WebhooksCall call) {
+    server.stubFor(listWebhooks.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+  }
+
+  public void stubAddWebhook(AddWebhookCall call) {
+    addWebhook.respondsWith(call, ourWebhook(call.numConfirmations(), call.allToken()));
+  }
+
+  public void stubAddWebhook(AddWebhookCall call, HttpStatus status) {
+    addWebhook.respondsWith(call, status, Map.of("error", "invalid webhook", "name", "Invalid"));
+  }
+
+  public void stubAddWebhookAnswering(AddWebhookCall call, HttpStatus status, String body) {
+    server.stubFor(addWebhook.requestMatcher(call)
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  // Every webhook the wallet needs can be added, each matched by its body.
+  public void stubAddingTheNeededWebhooks() {
+    stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 0, false));
+    stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false));
+    stubAddWebhook(new AddWebhookCall(ETH_WEBHOOKS, 0, true));
+    stubAddWebhook(new AddWebhookCall(ETH_WEBHOOKS, 12, true));
+  }
+
+  // The webhooks added to the wallet, in order. Only a body naming our route, the transfer type and
+  // our label matches a stub from stubAddWebhook, so those are not repeated here.
+  public List<AddWebhookCall> addedWebhooks(WebhooksCall call) {
+    return server.findAll(postRequestedFor(urlEqualTo(ListWebhooksStubDefinition.path(call)))).stream()
+      .map(request -> objectMapper.readValue(request.getBodyAsString(), BitGoAddWebhookRequest.class))
+      .map(request -> new AddWebhookCall(call, request.numConfirmations(), request.allToken()))
+      .toList();
+  }
+
+  public int listWebhooksRequests(WebhooksCall call) {
+    return server.findAll(getRequestedFor(urlEqualTo(ListWebhooksStubDefinition.path(call)))).size();
   }
 
   // A transfer as BitGo's get-transfer route reports it; each entry is (address, wallet, value

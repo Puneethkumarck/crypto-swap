@@ -2,10 +2,20 @@ package com.cryptoswap.custody.infrastructure.client.bitgo;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH32_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.BTC_ACCOUNT;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_ACCOUNT;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.unusableWebhook;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.usableWebhook;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_ADDRESS_CALL;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WALLET_ID;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_ADDRESS_CALL;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WEBHOOKS;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.OUR_WEBHOOK_URL;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ourWebhook;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.webhook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -13,11 +23,14 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
+import com.cryptoswap.custody.domain.wallet.WalletAccount;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.WireMockHolder;
+import com.cryptoswap.custody.test.stubs.bitgo.AddWebhookCall;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -221,6 +234,171 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThatThrownBy(() -> adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS))
       .isInstanceOf(WalletResponseException.class)
       .hasMessage("The custody vendor sent an unexpected response: no isValid for BTC");
+  }
+
+  @ParameterizedTest
+  @MethodSource("walletsOfAssets")
+  void shouldNameTheWalletThatHoldsAnAsset(Asset asset, WalletAccount expected) {
+    // when
+    var account = adapter.accountOf(asset);
+
+    // then
+    assertThat(account).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldListOnlyTheTransferWebhooksThatCallOurRoute() {
+    // given
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, List.of(
+      ourWebhook(0, false),
+      webhook("transfer", OUR_WEBHOOK_URL, null, false, "active"),
+      ourWebhook(6, false),
+      webhook("transfer", "https://elsewhere.invalid/hook", 2, false, "active"),
+      webhook("pendingapproval", OUR_WEBHOOK_URL, 2, false, "active"),
+      webhook("transfer", OUR_WEBHOOK_URL, 2, false, "suspended")));
+
+    // when
+    var webhooks = adapter.transferWebhooks(BTC_ACCOUNT);
+
+    // then
+    assertThat(webhooks).containsExactly(usableWebhook(0), usableWebhook(0), usableWebhook(6), unusableWebhook(2));
+  }
+
+  @Test
+  void shouldCountAWebhookThatMissesTheTokensOfATokenWalletAsUnusable() {
+    // given
+    bitGo.stubListWebhooks(ETH_WEBHOOKS, List.of(ourWebhook(0, true), ourWebhook(12, false)));
+
+    // when
+    var webhooks = adapter.transferWebhooks(ETH_ACCOUNT);
+
+    // then
+    assertThat(webhooks).containsExactly(usableWebhook(0), unusableWebhook(12));
+  }
+
+  @ParameterizedTest
+  @MethodSource("addedWebhooks")
+  void shouldAddATransferWebhookCallingOurRoute(WalletAccount account, AddWebhookCall call) {
+    // given
+    bitGo.stubAddWebhook(call);
+
+    // when
+    adapter.addTransferWebhook(account, call.numConfirmations());
+
+    // then
+    assertThat(bitGo.addedWebhooks(call.wallet())).containsExactly(call);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"SERVICE_UNAVAILABLE", "TOO_MANY_REQUESTS"})
+  void shouldReportAFailedListingAsAServerFailure(HttpStatus status) {
+    // given
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, status);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.transferWebhooks(BTC_ACCOUNT))
+      .isInstanceOf(WalletServerException.class)
+      .hasMessage("The custody vendor could not list the webhooks of wallet " + BTC_WALLET_ID);
+  }
+
+  @Test
+  void shouldReportABrokenConnectionWhileListingAsAServerFailure() {
+    // given
+    bitGo.stubListWebhooksConnectionReset(BTC_WEBHOOKS);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.transferWebhooks(BTC_ACCOUNT)).isInstanceOf(WalletServerException.class);
+  }
+
+  @Test
+  void shouldReportARefusedListingAsAClientFailure() {
+    // given
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, HttpStatus.UNAUTHORIZED);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.transferWebhooks(BTC_ACCOUNT))
+      .isInstanceOf(WalletClientException.class)
+      .hasMessage("The custody vendor refused to list the webhooks of wallet " + BTC_WALLET_ID);
+  }
+
+  @ParameterizedTest
+  @MethodSource("brokenAnswers")
+  void shouldReportAnUnreadableListingAsUnexpected(HttpStatus status, String body) {
+    // given
+    bitGo.stubListWebhooksAnswering(BTC_WEBHOOKS, status, body);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.transferWebhooks(BTC_ACCOUNT))
+      .isInstanceOf(WalletResponseException.class)
+      .hasMessage("The custody vendor sent an unexpected response: an unreadable answer to a webhook listing of "
+        + "wallet " + BTC_WALLET_ID);
+  }
+
+  @Test
+  void shouldReportAListingWithoutWebhooksAsUnexpected() {
+    // given
+    bitGo.stubListWebhooksAnswering(BTC_WEBHOOKS, HttpStatus.OK, "{}");
+
+    // when / then
+    assertThatThrownBy(() -> adapter.transferWebhooks(BTC_ACCOUNT))
+      .isInstanceOf(WalletResponseException.class)
+      .hasMessage("The custody vendor sent an unexpected response: no webhooks for wallet " + BTC_WALLET_ID);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"BAD_GATEWAY", "I_AM_A_TEAPOT"})
+  void shouldReportAFailedAddAsAServerFailure(HttpStatus status) {
+    // given
+    bitGo.stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false), status);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.addTransferWebhook(BTC_ACCOUNT, 2))
+      .isInstanceOf(WalletServerException.class)
+      .hasMessage("The custody vendor could not add a webhook to wallet " + BTC_WALLET_ID);
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldReportARefusedAddAsAClientFailureWithBitGosAnswer(CapturedOutput output) {
+    // given
+    bitGo.stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false), HttpStatus.BAD_REQUEST);
+
+    // when
+    assertThatThrownBy(() -> adapter.addTransferWebhook(BTC_ACCOUNT, 2))
+      .isInstanceOf(WalletClientException.class)
+      .hasMessage("The custody vendor refused to add a webhook to wallet " + BTC_WALLET_ID);
+
+    // then
+    assertThat(output.getAll())
+      .containsPattern("ERROR .*BitGo refused to add a webhook coin=btc walletId=" + BTC_WALLET_ID
+        + " confirmations=2 status=400 answer=.*invalid webhook")
+      .doesNotContain(BitGoStubs.ACCESS_TOKEN);
+  }
+
+  @Test
+  void shouldReportAnUnreadableAddAnswerAsUnexpected() {
+    // given
+    bitGo.stubAddWebhookAnswering(new AddWebhookCall(BTC_WEBHOOKS, 2, false), HttpStatus.NOT_MODIFIED, "");
+
+    // when / then
+    assertThatThrownBy(() -> adapter.addTransferWebhook(BTC_ACCOUNT, 2))
+      .isInstanceOf(WalletResponseException.class)
+      .hasMessage("The custody vendor sent an unexpected response: an unreadable answer to a new webhook of wallet "
+        + BTC_WALLET_ID);
+  }
+
+  private static Stream<Arguments> walletsOfAssets() {
+    return Stream.of(
+      Arguments.of(Asset.BTC, BTC_ACCOUNT),
+      Arguments.of(Asset.ETH, ETH_ACCOUNT),
+      Arguments.of(Asset.USDT_ERC20, ETH_ACCOUNT),
+      Arguments.of(Asset.USDC_ERC20, ETH_ACCOUNT));
+  }
+
+  private static Stream<Arguments> addedWebhooks() {
+    return Stream.of(
+      Arguments.of(BTC_ACCOUNT, new AddWebhookCall(BTC_WEBHOOKS, 2, false)),
+      Arguments.of(ETH_ACCOUNT, new AddWebhookCall(ETH_WEBHOOKS, 0, true)));
   }
 
   private static Stream<Arguments> brokenAnswers() {
