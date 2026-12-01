@@ -1,10 +1,10 @@
-# Spec Delta
+# compliance-review Specification
 
 ## Purpose
 
 Keeps a compliance operator's review of an Exchange on record in compliance-service, apart from the Exchange record: the review decisions (release or refund) and the references to KYC documents received by email, each with the operator who made it and when.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A review decision is recorded on an internal route
 compliance-service SHALL answer `POST /internal/v1/compliance-records/{exchangeId}/review-decisions` (ADR-0017, ADR-0014) by recording, under that Exchange ID, the decision (release or refund), the operator's identity as the caller gives it, the idempotency key and the time from the service's clock, and SHALL answer 201 with the recorded decision.
