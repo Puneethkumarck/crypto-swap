@@ -18,3 +18,9 @@ management:
   endpoint:
     health:
       show-details: always
+
+# venue-service on its local port; the Margin still comes from ESTIMATE_MARGIN.
+application:
+  clients:
+    venue-service:
+      url: ${VENUE_SERVICE_URL:http://localhost:8071}

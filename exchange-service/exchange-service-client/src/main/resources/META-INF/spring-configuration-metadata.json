@@ -1,0 +1,9 @@
+{
+  "properties": [
+    {
+      "name": "application.clients.exchange-service.url",
+      "type": "java.lang.String",
+      "description": "Base URL of exchange-service, such as http://exchange-service:8080. A path on it is kept; the client calls the guest routes under it with no credential (ADR-0012)."
+    }
+  ]
+}
