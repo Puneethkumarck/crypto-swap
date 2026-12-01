@@ -1,0 +1,231 @@
+package com.cryptoswap.compliance.client;
+
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+// The client a service gets from the auto-configuration, against compliance-service on WireMock.
+class ComplianceServiceClientTest {
+
+  private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
+  private static final String PATH = "/internal/v1/screenings/recipient-address";
+  private static final String REQUEST_BODY = """
+    {"exchangeId": "%s", "asset": "USDT", "address": "%s"}
+    """.formatted(SOME_EXCHANGE_ID, SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST.address());
+  private static final String DECISION_BODY = """
+    {"exchangeId": "%s", "decision": "REFUSE"}
+    """.formatted(SOME_EXCHANGE_ID);
+
+  private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+    .withConfiguration(AutoConfigurations.of(ComplianceServiceClientAutoConfiguration.class));
+
+  private record Failure(int httpStatus, Optional<ApiError> error, String message) {
+
+    static Failure of(ComplianceServiceException exception) {
+      return new Failure(exception.httpStatus(), exception.error(), String.valueOf(exception.getMessage()));
+    }
+  }
+
+  @BeforeAll
+  static void startServer() {
+    SERVER.start();
+  }
+
+  @AfterAll
+  static void stopServer() {
+    SERVER.stop();
+  }
+
+  @BeforeEach
+  void resetServer() {
+    SERVER.resetAll();
+  }
+
+  @Test
+  void shouldReturnTheDecisionWithoutSendingACredential() {
+    // given
+    SERVER.stubFor(post(urlEqualTo(PATH))
+      .withHeader("Authorization", absent())
+      .withRequestBody(equalToJson(REQUEST_BODY))
+      .willReturn(okJson(DECISION_BODY)));
+
+    // when
+    var actual = screenWith(SERVER.baseUrl());
+
+    // then
+    assertThat(actual).usingRecursiveComparison()
+      .isEqualTo(new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.REFUSE));
+  }
+
+  @Test
+  void shouldKeepThePathPrefixOfTheBaseUrl() {
+    // given
+    SERVER.stubFor(post(urlEqualTo("/compliance" + PATH)).willReturn(okJson(DECISION_BODY)));
+
+    // when
+    var actual = screenWith(SERVER.baseUrl() + "/compliance/");
+
+    // then
+    assertThat(actual).usingRecursiveComparison()
+      .isEqualTo(new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.REFUSE));
+  }
+
+  @Test
+  void shouldThrowTheApiErrorOfARefusedCall() {
+    // given
+    SERVER.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(401)
+      .withHeader("Content-Type", "application/json")
+      .withBody("""
+        {"code": "CSW-CMP-0002", "status": "UNAUTHORIZED", "message": "The caller is not admitted",
+         "details": {"documentLink": "https://errors.test/CSW-CMP-0002", "errors": {}}}
+        """)));
+    var expected = new Failure(401, Optional.of(new ApiError("CSW-CMP-0002", "UNAUTHORIZED",
+      "The caller is not admitted", new ApiError.Detail("https://errors.test/CSW-CMP-0002",
+        Map.<String, List<String>>of()))),
+      "compliance-service answered 401 CSW-CMP-0002");
+
+    // when
+    var actual = failureWith(SERVER.baseUrl());
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  // ADR-0019: the service answers a sanitised 500 when the screening vendor refuses a request built from its
+  // configuration; a caller must not retry it.
+  @Test
+  void shouldThrowTheApiErrorOfAServerError() {
+    // given
+    SERVER.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(500)
+      .withHeader("Content-Type", "application/json")
+      .withBody("""
+        {"code": "CSW-CMP-0007", "status": "INTERNAL_SERVER_ERROR", "message": "Internal Server Error",
+         "details": {"documentLink": "https://errors.test/CSW-CMP-0007", "errors": {}}}
+        """)));
+    var expected = new Failure(500, Optional.of(new ApiError("CSW-CMP-0007", "INTERNAL_SERVER_ERROR",
+      "Internal Server Error", new ApiError.Detail("https://errors.test/CSW-CMP-0007",
+        Map.<String, List<String>>of()))),
+      "compliance-service answered 500 CSW-CMP-0007");
+
+    // when
+    var actual = failureWith(SERVER.baseUrl());
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldThrowWithoutAnApiErrorWhenTheBodyIsNotOne() {
+    // given
+    SERVER.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(502).withBody("Bad gateway")));
+
+    // when
+    var actual = failureWith(SERVER.baseUrl());
+
+    // then
+    assertThat(actual).usingRecursiveComparison()
+      .isEqualTo(new Failure(502, Optional.empty(), "compliance-service answered 502"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"<html>Proxy</html>", "{\"exchangeId\": \"%s\", \"decision\": \"MAYBE\"}"})
+  void shouldThrowWhenASuccessfulAnswerCannotBeRead(String body) {
+    // given
+    SERVER.stubFor(post(urlEqualTo(PATH)).willReturn(okJson(body.formatted(SOME_EXCHANGE_ID))));
+
+    // when
+    var actual = failureWith(SERVER.baseUrl());
+
+    // then
+    assertThat(actual).usingRecursiveComparison()
+      .isEqualTo(new Failure(200, Optional.empty(), "compliance-service answered 200 with a body that cannot be read"));
+  }
+
+  @Test
+  void shouldThrowWhenTheServiceCannotBeReached() {
+    // given
+    var stopped = new WireMockServer(wireMockConfig().dynamicPort());
+    stopped.start();
+    var unreachableUrl = stopped.baseUrl();
+    stopped.stop();
+
+    // when
+    var actual = failureWith(unreachableUrl);
+
+    // then
+    assertThat(actual).usingRecursiveComparison()
+      .isEqualTo(new Failure(0, Optional.empty(), "compliance-service could not be reached"));
+  }
+
+  @Test
+  void shouldNotReplaceAClientTheServiceDefinesItself() {
+    // given
+    ComplianceServiceClient own = request -> new ScreeningDecisionResponse(request.exchangeId(), Decision.HOLD);
+
+    // when
+    var actual = withClient(contextRunner.withBean(ComplianceServiceClient.class, () -> own),
+      SERVER.baseUrl(), client -> client);
+
+    // then
+    assertThat(actual).isSameAs(own);
+  }
+
+  @Test
+  void shouldGiveNoClientWithoutABaseUrl() {
+    // when
+    var actual = new AtomicReference<Map<String, ComplianceServiceClient>>();
+    contextRunner.run(context -> actual.set(context.getBeansOfType(ComplianceServiceClient.class)));
+
+    // then
+    assertThat(actual.get()).isEmpty();
+  }
+
+  private ScreeningDecisionResponse screenWith(String baseUrl) {
+    return withClient(contextRunner, baseUrl,
+      client -> client.screenRecipientAddress(SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST));
+  }
+
+  private Failure failureWith(String baseUrl) {
+    return withClient(contextRunner, baseUrl, client -> Failure.of(catchThrowableOfType(
+      ComplianceServiceException.class,
+      () -> client.screenRecipientAddress(SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST))));
+  }
+
+  private static <T> T withClient(ApplicationContextRunner runner, String baseUrl,
+    Function<ComplianceServiceClient, T> call) {
+    var result = new AtomicReference<T>();
+    runner.withPropertyValues("application.clients.compliance.url=" + baseUrl)
+      .run(context -> result.set(call.apply(context.getBean(ComplianceServiceClient.class))));
+    return result.get();
+  }
+
+  private static ResponseDefinitionBuilder okJson(String body) {
+    return aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(body);
+  }
+}

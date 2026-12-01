@@ -39,3 +39,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A route that retries vendor calls needs a budget below its client's read timeout
 
 #7, 2026-12-01. Several vendor reads of 5 s each, tried three times by `@Retryable`, can hold a request for close to a minute, so the caller's client times out and never sees the retryable 503 of ADR-0019. `@Retryable(timeout = ...)` only stops new attempts; it does not cut a call in flight. venue-service bounds the whole quote with a `WebAsyncTask` timeout (`application.quote.timeout`, 10 s) and its `-client` ships a 13 s read timeout; do the same for any service whose route chains vendor calls. Tomcat checks async timeouts only once a second (`AbstractProtocol.startAsyncTimeout`), so leave the client more than a second past the budget.
+
+### A vendor's timeouts must add up to less than the caller's client read timeout
+
+#11, 2026-12-01. A service whose contract answers "unavailable" for a slow vendor (ADR-0019) only gets that answer to its caller when the vendor's connect plus read timeout ends before the caller's `-client` read timeout (5 s by the standard); with the standard's 2 s + 5 s on the vendor, the caller times out first and the decision is lost. The test profiles shortened the vendor's `read-timeout`, which hid this for a review round: leave the base timeouts in the business-test profile and pin the budget with a business test whose stub is slower than the client's `READ_TIMEOUT`.
+
+### An aggregate's package-private builder needs a fixture builder over `createNew`
+
+#11, 2026-12-01. `@Builder(toBuilder = true, access = PACKAGE)` hides the builder from `test.fixtures`, which every other test package uses. Put a Lombok `@Builder(builderMethodName = ..., builderClassName = "{Aggregate}Builder")` on a private static fixture method that calls `{Aggregate}.createNew(...)`, so call sites keep `fixtureBuilder().field(x).build()`; only tests in the aggregate's own package use its real builder, for the null-field cases (`compliance-service/.../test/fixtures/AddressScreeningFixtures.java`).

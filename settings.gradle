@@ -4,6 +4,7 @@ rootProject.name = 'crypto-swap'
 includeBuild 'platform/architecture-rules'
 includeBuild 'exchange-service'
 includeBuild 'venue-service'
+includeBuild 'compliance-service'
 
 // The Guest website (Next.js), checked by the same root tasks.
 includeBuild 'website'
