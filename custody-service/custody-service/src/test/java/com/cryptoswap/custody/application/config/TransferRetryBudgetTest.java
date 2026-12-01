@@ -4,9 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Objects;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
@@ -23,14 +24,13 @@ class TransferRetryBudgetTest {
   private static final Duration MAX_POLL_INTERVAL = Duration.ofMinutes(5);
   private static final String CONSUMER = "spring.cloud.stream.bindings.requestTransfer-in-0.consumer.";
 
-  private static Binder binder;
+  private static StandardEnvironment environment;
 
   @BeforeAll
   static void loadTheProductionConfiguration() throws IOException {
-    var environment = new StandardEnvironment();
+    environment = new StandardEnvironment();
     new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"))
       .forEach(source -> environment.getPropertySources().addLast(source));
-    binder = Binder.get(environment);
   }
 
   @Test
@@ -60,10 +60,10 @@ class TransferRetryBudgetTest {
     // given
     var oneCall = millis("spring.cloud.openfeign.client.config.bitgo.connect-timeout")
       .plus(millis("spring.cloud.openfeign.client.config.bitgo.read-timeout"));
-    var attempts = binder.bind(CONSUMER + "max-attempts", Integer.class).get();
-    var recordsPerPoll = binder.bind(
+    var attempts = value(CONSUMER + "max-attempts", Integer.class);
+    var recordsPerPoll = value(
       "spring.cloud.stream.kafka.bindings.requestTransfer-in-0.consumer.configuration.max.poll.records",
-      Integer.class).get();
+      Integer.class);
 
     // when
     var worstPoll = oneCall.multipliedBy((long) BITGO_CALLS_PER_DELIVERY * attempts).plus(waitsBetweenAttempts())
@@ -74,15 +74,15 @@ class TransferRetryBudgetTest {
   }
 
   private static Duration claim() {
-    return binder.bind("application.transfer.claim", Duration.class).get();
+    return DurationStyle.detectAndParse(value("application.transfer.claim", String.class));
   }
 
   // The binder's back-off: initial, times the multiplier after each attempt, capped at the maximum.
   private static Duration waitsBetweenAttempts() {
-    var attempts = binder.bind(CONSUMER + "max-attempts", Integer.class).get();
-    var wait = (double) binder.bind(CONSUMER + "back-off-initial-interval", Long.class).get();
-    var multiplier = binder.bind(CONSUMER + "back-off-multiplier", Double.class).get();
-    var max = binder.bind(CONSUMER + "back-off-max-interval", Long.class).get();
+    var attempts = value(CONSUMER + "max-attempts", Integer.class);
+    var wait = (double) value(CONSUMER + "back-off-initial-interval", Long.class);
+    var multiplier = value(CONSUMER + "back-off-multiplier", Double.class);
+    var max = value(CONSUMER + "back-off-max-interval", Long.class);
     var total = 0L;
     for (int attempt = 1; attempt < attempts; attempt++) {
       total += (long) Math.min(wait, max);
@@ -91,7 +91,12 @@ class TransferRetryBudgetTest {
     return Duration.ofMillis(total);
   }
 
+  // The value, with each environment variable at its default.
+  private static <T> T value(String name, Class<T> type) {
+    return Objects.requireNonNull(environment.getProperty(name, type), name);
+  }
+
   private static Duration millis(String name) {
-    return Duration.ofMillis(binder.bind(name, Long.class).get());
+    return Duration.ofMillis(value(name, Long.class));
   }
 }
