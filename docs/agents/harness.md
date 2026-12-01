@@ -122,7 +122,7 @@ The first ticket that adds domain code confirms in its own `make check` that the
 The build files come from the Project Structure standard. They differ in these ways:
 
 - **Removed for v1** (ADR-0014, ADR-0015): the Spring Cloud AWS BOM and its SQS, SNS and Secrets Manager starters, `spring-cloud-aws-testcontainers`, LocalStack and `localstackImage`, the OAuth2 resource-server and client starters, `spring-boot-starter-security-test`, and their configuration keys.
-- **Deferred until a ticket uses them**: the Spring Cloud BOM, Spring Cloud Stream and its test binder, Namastack outbox, OpenFeign, ShedLock, Sentry, `nv-i18n`, `uuid-creator`, the called-service lines, PDF and CSV. Add each back from the standard, with its version in `gradle.properties`.
+- **Deferred until a ticket uses them**: the Spring Cloud BOM, Spring Cloud Stream and its test binder, Namastack outbox, OpenFeign, ShedLock, Sentry, `nv-i18n`, `uuid-creator`, the called-service lines, PDF and CSV. Add each back from the standard, with its version in `gradle.properties`. venue-service has the Spring Cloud BOM (`springCloudVersion`) and OpenFeign, for Binance and its own `-client` (#7).
 - **Added**: Spring Boot's Kafka starter, JSpecify, Spotless, Error Prone with NullAway, Checkstyle, PIT, japicmp, the `architecture-rules` fixture, the `architectureTest` task, and the foojay toolchain resolver.
 - **Changed, because the standard's line does not work here**:
   - The MapStruct compiler options go only to source sets that run the MapStruct processor. javac warns about options no processor reads, and warnings are errors.

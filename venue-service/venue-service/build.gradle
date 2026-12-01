@@ -1,0 +1,172 @@
+plugins {
+  id 'org.springframework.boot'
+  id 'info.solidsoft.pitest'
+}
+
+springBoot {
+  buildInfo {
+    // The build time would change the jar on every build and rerun every test task.
+    excludes = ['time']
+    properties {
+      version = rootProject.version
+      artifact = rootProject.name
+    }
+  }
+}
+
+testing {
+  suites {
+    integrationTest(JvmTestSuite) {
+      sources {
+        java { srcDirs = ['src/integration-test/java'] }
+        resources { srcDirs = ['src/integration-test/resources'] }
+      }
+      dependencies {
+        implementation project()
+        implementation testFixtures(project())
+      }
+    }
+    businessTest(JvmTestSuite) {
+      sources {
+        java { srcDirs = ['src/business-test/java'] }
+        resources { srcDirs = ['src/business-test/resources'] }
+      }
+      dependencies {
+        implementation project()
+        implementation testFixtures(project())
+      }
+    }
+  }
+}
+
+configurations {
+  integrationTestImplementation.extendsFrom testImplementation
+  integrationTestCompileOnly.extendsFrom testCompileOnly
+  integrationTestAnnotationProcessor.extendsFrom testAnnotationProcessor
+  businessTestImplementation.extendsFrom testImplementation
+  businessTestCompileOnly.extendsFrom testCompileOnly
+  businessTestAnnotationProcessor.extendsFrom testAnnotationProcessor
+}
+
+dependencies {
+  implementation project(":venue-service-api")
+
+  // Web
+  implementation "org.springframework.boot:spring-boot-starter-webmvc"
+  implementation "org.springframework.boot:spring-boot-starter-validation"
+  implementation "org.springframework.boot:spring-boot-starter-actuator"
+  // Internal routes only, admitted without a credential (ADR-0017)
+  implementation "org.springframework.boot:spring-boot-starter-security"
+  runtimeOnly "io.micrometer:micrometer-registry-prometheus"
+
+  // Outbound HTTP: the Venue's API
+  implementation "org.springframework.cloud:spring-cloud-starter-openfeign"
+
+  // Persistence: MySQL, JPA, Flyway
+  implementation "org.springframework.boot:spring-boot-starter-data-jpa"
+  implementation "org.springframework.boot:spring-boot-starter-flyway"
+  implementation "org.flywaydb:flyway-mysql"
+  runtimeOnly "com.mysql:mysql-connector-j"
+
+  // Test fixtures: own api, Testcontainers, WireMock
+  testFixturesApi testFixtures(project(":venue-service-api"))
+  testFixturesApi "org.springframework.boot:spring-boot-starter-test"
+  testFixturesApi "org.springframework.boot:spring-boot-starter-webmvc-test"
+  testFixturesApi "org.springframework.boot:spring-boot-starter-data-jpa-test"
+  testFixturesApi "org.springframework.boot:spring-boot-testcontainers"
+  testFixturesApi "org.testcontainers:testcontainers-junit-jupiter"
+  testFixturesApi "org.testcontainers:testcontainers-mysql"
+  testFixturesApi "org.wiremock:wiremock-standalone:$wiremockVersion"
+  testFixturesApi "org.awaitility:awaitility"
+
+  integrationTestImplementation "com.tngtech.archunit:archunit-junit5:$archunitVersion"
+  // The crypto-swap rules; the root composite build supplies them from platform/architecture-rules.
+  integrationTestImplementation "com.cryptoswap.platform:architecture-rules"
+
+  businessTestImplementation project(":venue-service-client")
+
+  developmentOnly "org.springframework.boot:spring-boot-devtools"
+}
+
+// Two gates need domain code to check. While the domain holds no class they pass, and
+// they apply by themselves from the first class on, with nothing here to edit.
+// A value source is asked again on every build, and the configuration cache is discarded
+// only when its answer changes. Reading the directory directly would make every domain
+// file an input of the configuration cache, discarding it on each edit.
+abstract class DomainHasCode implements ValueSource<Boolean, Parameters> {
+  interface Parameters extends ValueSourceParameters {
+    DirectoryProperty getDomain()
+  }
+
+  @Override
+  Boolean obtain() {
+    def domain = parameters.domain.get().asFile.toPath()
+    if (!java.nio.file.Files.isDirectory(domain)) {
+      return false
+    }
+    try (def paths = java.nio.file.Files.walk(domain)) {
+      return paths.anyMatch { it.fileName.toString().endsWith('.java') && it.fileName.toString() != 'package-info.java' }
+    }
+  }
+}
+
+def basePackagePath = group.toString().replace('.', '/')
+def domainHasCode = providers.of(DomainHasCode) {
+  parameters.domain = layout.projectDirectory.dir("src/main/java/${basePackagePath}/domain")
+}.get()
+
+// The architecture tests start neither Spring nor a container, so they run in `fast`.
+tasks.register('architectureTest', Test) {
+  group = 'verification'
+  description = 'Runs the ArchUnit tests of the integration-test source set.'
+  testClassesDirs = sourceSets.integrationTest.output.classesDirs
+  classpath = sourceSets.integrationTest.runtimeClasspath
+  filter {
+    includeTestsMatching '*ArchitectureTest'
+  }
+  if (!domainHasCode) {
+    // The standard's two domain rules fail when they select no class.
+    systemProperty 'archunit.archRule.failOnEmptyShould', 'false'
+  }
+  shouldRunAfter 'test'
+}
+
+tasks.named('integrationTest') {
+  filter {
+    excludeTestsMatching '*ArchitectureTest'
+  }
+}
+
+tasks.named('fast') {
+  dependsOn 'architectureTest'
+}
+
+tasks.named('jacocoTestCoverageVerification') {
+  dependsOn tasks.withType(Test)
+  executionData.from fileTree(layout.buildDirectory.dir('jacoco')).include('*.exec')
+  classDirectories.setFrom(sourceSets.main.output.classesDirs.collect {
+    fileTree(it) { exclude '**/*MapperImpl.class' }
+  })
+  violationRules {
+    rule {
+      limit { counter = 'LINE'; minimum = 0.80 }
+      limit { counter = 'BRANCH'; minimum = 0.70 }
+    }
+  }
+}
+
+// Mutation testing of the domain by its unit tests.
+pitest {
+  pitestVersion = project.property('pitestVersion')
+  junit5PluginVersion = project.property('pitestJunit5PluginVersion')
+  targetClasses = ["${project.group}.domain.*".toString()]
+  targetTests = ["${project.group}.domain.*".toString()]
+  mutationThreshold = 70
+  failWhenNoMutations = domainHasCode
+  timestampedReports = false
+  outputFormats = ['HTML', 'XML']
+}
+
+tasks.named('check') {
+  dependsOn testing.suites.integrationTest, testing.suites.businessTest, 'jacocoTestCoverageVerification', 'pitest'
+}
