@@ -10,12 +10,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.wallet.Wallet;
-import com.cryptoswap.custody.domain.wallet.WalletAccount;
 import com.cryptoswap.custody.domain.webhook.model.core.ConfirmationThresholds;
 import java.io.IOException;
 import java.util.List;
@@ -79,7 +79,7 @@ class TransferWebhookServiceTest {
     // then
     then(wallet).should(times(1)).addTransferWebhook(ETH_ACCOUNT, 0);
     then(wallet).should(times(1)).addTransferWebhook(ETH_ACCOUNT, 12);
-    then(wallet).should(times(0)).addTransferWebhook(BTC_ACCOUNT, 0);
+    then(wallet).should(never()).addTransferWebhook(BTC_ACCOUNT, 0);
   }
 
   @Test
@@ -98,9 +98,9 @@ class TransferWebhookServiceTest {
     // then
     then(wallet).should().addTransferWebhook(ETH_ACCOUNT, 12);
     then(wallet).should().addTransferWebhook(ETH_ACCOUNT, 20);
-    then(wallet).should(times(0)).addTransferWebhook(ETH_ACCOUNT, 0);
-    then(wallet).should(times(0)).addTransferWebhook(BTC_ACCOUNT, 0);
-    then(wallet).should(times(0)).addTransferWebhook(BTC_ACCOUNT, 1);
+    then(wallet).should(never()).addTransferWebhook(ETH_ACCOUNT, 0);
+    then(wallet).should(never()).addTransferWebhook(BTC_ACCOUNT, 0);
+    then(wallet).should(never()).addTransferWebhook(BTC_ACCOUNT, 1);
   }
 
   @Test
@@ -132,7 +132,7 @@ class TransferWebhookServiceTest {
 
     // then
     then(wallet).should().addTransferWebhook(BTC_ACCOUNT, 2);
-    then(wallet).should(times(0)).addTransferWebhook(BTC_ACCOUNT, 0);
+    then(wallet).should(never()).addTransferWebhook(BTC_ACCOUNT, 0);
     assertThat(output.getOut()).contains("WARN").contains(
       "A transfer webhook calls us at confirmations no Asset of the wallet needs; it is left in place "
         + "coin=btc walletId=0123456789abcdef0123456789abcdef confirmations=6");
@@ -150,7 +150,7 @@ class TransferWebhookServiceTest {
 
     // then
     then(wallet).should().addTransferWebhook(ETH_ACCOUNT, 12);
-    then(wallet).should(times(0)).addTransferWebhook(ETH_ACCOUNT, 0);
+    then(wallet).should(never()).addTransferWebhook(ETH_ACCOUNT, 0);
     assertThat(output.getOut()).contains("WARN").contains(
       "A transfer webhook calls us but cannot deliver every transfer (suspended, or missing the wallet's token "
         + "transfers); another is added coin=eth walletId=fedcba9876543210fedcba9876543210 confirmations=12");
@@ -188,6 +188,6 @@ class TransferWebhookServiceTest {
 
     // when / then
     assertThatThrownBy(() -> service.reconcile()).isSameAs(failure);
-    then(wallet).should(times(0)).transferWebhooks(new WalletAccount("eth", ETH_ACCOUNT.walletId()));
+    then(wallet).should(never()).transferWebhooks(ETH_ACCOUNT);
   }
 }

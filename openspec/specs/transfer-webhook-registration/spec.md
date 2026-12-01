@@ -1,10 +1,10 @@
-# Spec Delta
+# transfer-webhook-registration Specification
 
 ## Purpose
 
 custody-service makes sure the custody vendor holds one transfer webhook per confirmation threshold on each wallet, pointing at our webhook route, so every deposit is reported when first seen and again when it reaches its Asset's required confirmations.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Each wallet has a transfer webhook per confirmation threshold
 After start-up custody-service SHALL ensure that each custody vendor wallet it is configured with has a transfer webhook calling `POST /webhooks/bitgo/transfers` at our configured public base URL for each threshold the wallet needs: 0 and the required confirmation count of every Asset the wallet holds, each threshold once.

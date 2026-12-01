@@ -131,3 +131,12 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### The OpenAPI document lists an error status per route, not per cause
 
 #75, 2026-12-01. springdoc adds one response for each `@ResponseStatus` on a `@RestControllerAdvice` handler to every route, with only the reason phrase as its description, so `exchange-service/openapi/guest-api.json` never says which failure a 400 or 500 stands for. Moving one cause from 400 to 500 leaves the document unchanged while another handler still answers 400; run `OpenApiDriftIntegrationTest` to prove it rather than editing the file. Prove which cause gets which status with controller and business tests instead.
+
+### Work that starts with the application runs before a test's stubs, so switch it off in the shared test profiles
+
+#77, 2026-12-01. A task started on `ApplicationReadyEvent` runs while the test instance is built, before `BusinessTest.resetStubs()` and before the test body stubs WireMock, and a cached integration context keeps running it against the WireMock server every test class in the JVM shares. custody-service's transfer webhook registration is off in both `application-test.yml` files; its own business tests switch it on with `@TestPropertySource`, stub BitGo in a static `@BeforeAll` (which runs before the context starts), and give it enough attempts to outlast the base class's reset.
+
+### A 1 s test read timeout fails under load from parallel checks
+
+#77, 2026-12-01. With several worktrees running `make check` at once, a WireMock answer in custody-service's integration tests took over the test profile's 1 s BitGo read timeout, so a 401 stub came back as a 503 ("Read timed out" in the test's XML report under `build/test-results/`). Read the report before debugging; rerun the task once when the cause is a timeout.
+
