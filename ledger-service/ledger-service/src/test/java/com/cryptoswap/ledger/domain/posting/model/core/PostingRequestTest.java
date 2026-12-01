@@ -64,6 +64,22 @@ class PostingRequestTest {
   }
 
   @Test
+  void shouldNotLetADescriptionPassForAnEntry() {
+    // given
+    var entry = debit(Account.CUSTODY, Asset.BTC, "1");
+    var rest = List.of(debit(Account.VENUE, Asset.BTC, "0.5"), credit(Account.OWED_TO_GUESTS, Asset.BTC, "1.5"));
+    var withLongDescription = postingRequestBuilder().description("d\nCUSTODY DEBIT BTC 1").entries(rest).build();
+    var withEntry = postingRequestBuilder().description("d").entries(List.of(entry, rest.get(0), rest.get(1)))
+      .build();
+
+    // when
+    var actual = withLongDescription.fingerprint();
+
+    // then
+    assertThat(actual).isNotEqualTo(withEntry.fingerprint());
+  }
+
+  @Test
   void shouldLeaveTheReferenceOutOfTheFingerprint() {
     // given
     var first = postingRequestBuilder().reference("a").build();

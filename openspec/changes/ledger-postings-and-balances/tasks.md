@@ -16,7 +16,7 @@
 ## 3. Domain
 
 - [x] 3.1 `Asset` and `CryptoAmount` (add, subtract, negate, scale to the Asset), test-first
-- [x] 3.2 `Account` with normal side, `Side`, `Entry`, `PostingRequest` with its fingerprint, `RefusalReason`, `PostingRefusedException`
+- [x] 3.2 `Account` with normal side, `Side`, `Entry`, `PostingRequest` with its fingerprint, `RefusalReason`
 - [x] 3.3 `Posting.createNew`: balance per Asset and decimal places, test-first
 - [x] 3.4 jqwik properties: accepted exactly when balanced per Asset; totals per Asset stay zero over accepted Postings
 - [x] 3.5 `PostingCommandHandler`: duplicate (same fingerprint) changes nothing, reused reference throws `ReferenceReusedException`, refusal recorded, result published in the same transaction

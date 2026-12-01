@@ -14,10 +14,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 
 class PayloadValidatingConsumerTest {
 
@@ -102,7 +104,8 @@ class PayloadValidatingConsumerTest {
 
   static Stream<RuntimeException> transientDatabaseFaults() {
     return Stream.of(new CannotAcquireLockException("deadlock"), new QueryTimeoutException("timeout"),
-      new RecoverableDataAccessException("connection lost"), new CannotCreateTransactionException("pool empty"));
+      new RecoverableDataAccessException("connection lost"), new CannotCreateTransactionException("pool empty"),
+      new DataAccessResourceFailureException("connection dropped"), new TransactionSystemException("commit failed"));
   }
 
   @ParameterizedTest

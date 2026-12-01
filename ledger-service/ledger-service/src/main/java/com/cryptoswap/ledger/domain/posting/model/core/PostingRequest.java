@@ -21,15 +21,22 @@ public record PostingRequest(UUID exchangeId, String reference, String descripti
   // A digest of everything the request asks for, so that a redelivery can be told from a different request that
   // reuses the reference. Amounts count by value: 1.50 and 1.5 are the same amount.
   public String fingerprint() {
-    var canonical = new StringBuilder()
-      .append(exchangeId).append('\n')
-      .append(description).append('\n');
-    entries.forEach(entry -> canonical
-      .append(entry.account()).append(' ')
-      .append(entry.side()).append(' ')
-      .append(entry.asset()).append(' ')
-      .append(entry.amount().stripTrailingZeros().toPlainString()).append('\n'));
+    var canonical = new StringBuilder();
+    field(canonical, exchangeId.toString());
+    field(canonical, description);
+    field(canonical, String.valueOf(entries.size()));
+    entries.forEach(entry -> {
+      field(canonical, entry.account().name());
+      field(canonical, entry.side().name());
+      field(canonical, entry.asset().name());
+      field(canonical, entry.amount().stripTrailingZeros().toPlainString());
+    });
     return HexFormat.of().formatHex(sha256().digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+  }
+
+  // Each field is written with its length first, so no text inside one field can pass for another field.
+  private static void field(StringBuilder canonical, String value) {
+    canonical.append(value.length()).append(':').append(value);
   }
 
   private static MessageDigest sha256() {

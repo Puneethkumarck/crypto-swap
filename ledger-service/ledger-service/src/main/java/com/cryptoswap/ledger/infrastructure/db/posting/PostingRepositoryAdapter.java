@@ -25,9 +25,11 @@ class PostingRepositoryAdapter implements PostingRepository {
   private final PostingJpaRepository repository;
   private final AccountBalanceViewJpaRepository balanceView;
   private final PostingEntityMapper mapper;
+  private final PostingReferences references;
 
   @Override
   public Posting save(Posting posting) {
+    references.claim(posting.reference(), posting.postedAt());
     try {
       return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(posting)));
     } catch (DataIntegrityViolationException e) {

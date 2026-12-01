@@ -137,6 +137,19 @@ class PostingRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
   }
 
   @Test
+  void shouldRefuseToRecordAReferenceAsBothPostedAndRefused() {
+    // given
+    var request = requestFor(UUID.randomUUID(), "both").build();
+    inTransaction(() -> postings.save(Posting.createNew(request, POSTED_AT)));
+    var refusal = PostingRefusal.createNew(request, RefusalReason.UNBALANCED, POSTED_AT);
+
+    // when / then
+    assertThatThrownBy(() -> inTransaction(() -> refusals.save(refusal)))
+      .isInstanceOf(DuplicateReferenceException.class);
+    assertThat(inTransaction(() -> refusals.findByReference(request.reference()))).isEmpty();
+  }
+
+  @Test
   void shouldFindNoPostingOrRefusalForAnUnknownReference() {
     // when
     var actual = List.of(inTransaction(() -> postings.findByReference("unknown")).isPresent(),

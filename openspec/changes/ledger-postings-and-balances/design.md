@@ -35,7 +35,7 @@ The Testing standard sends messages through Spring Cloud Stream's test binder. T
 - `PostingRequest` (the domain command) carries the raw `BigDecimal` amounts. Decimal places are checked by the Posting rule and refused with a reason, not dead-lettered, because the requester has to learn of it.
 - Contract limits match the columns: a reference of at most 128 characters, a description of at most 255, 2 to 100 entries, and amounts of at most 20 integer digits and 18 decimal places (`DECIMAL(38,18)`). A request outside them breaks the contract and is dead-lettered.
 - `PostingRefusal` record: `reference`, `exchangeId`, `fingerprint`, `reason`, `refusedAt`.
-- `PostingRequest.fingerprint()` is the SHA-256 of a canonical form: Exchange ID, description, and each entry's account, side, Asset and amount with trailing zeros stripped, in order. Duplicates are matched on reference and fingerprint:
+- `PostingRequest.fingerprint()` is the SHA-256 of a canonical form: Exchange ID, description, the number of entries, and each entry's account, side, Asset and amount with trailing zeros stripped, in order, each field prefixed with its length so no field can pass for another. Duplicates are matched on reference and fingerprint:
   - Same reference, same fingerprint: a redelivery. Change nothing, publish nothing.
   - Same reference, different fingerprint: throw `ReferenceReusedException`, which is not retryable, so the request is dead-lettered.
   - Otherwise: post or refuse, and publish the result.
@@ -47,6 +47,7 @@ The Testing standard sends messages through Spring Cloud Stream's test binder. T
 - `posting`: id, public_id, reference (unique), exchange_id (indexed with posted_at), description, fingerprint, posted_at.
 - `posting_entry`: posting_id, line, account, side, asset and amount `DECIMAL(38,18)`. 18 places hold ETH exactly, and 20 integer digits are far above any balance.
 - `posting_refusal`: reference (unique), exchange_id, fingerprint, reason, refused_at.
+- `posting_reference`: every handled reference, posted or refused, as its primary key. Both save paths claim it first, so one reference can never be both posted and refused, even when two requests with it race on different partitions.
 - `account_balance_view`: `SUM(debit) - SUM(credit)` per account and Asset over `posting_entry`, mapped to the read-only `AccountBalanceViewEntity` (Architecture standard: lists come from a view). The query handler fills in zero for every account and Asset pair the view has no row for. It flips the sign for credit-normal accounts and scales each value to the Asset's decimals.
 - Outbox: `ledger_service_outbox_record`, `_instance` and `_partition`, copied from `schema/mysql/outbox-tables.sql` in the Namastack JDBC jar with the `ledger_service_` prefix, in a Flyway migration. Schema initialisation is off.
 - Migrations: `V1__19_create_ledger.sql` and `V2__19_create_outbox_tables.sql`.

@@ -6,14 +6,16 @@ import java.util.stream.Collectors;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 
 // Base of every Kafka listener. An invalid payload is not retried. A fault that can succeed when tried again is
 // rethrown for the binder to retry: a RetryableException, an optimistic-lock conflict, or a transient database fault
-// (a lost connection, a deadlock, a lock or connection timeout). Every other failure is wrapped as not retryable.
+// (a connection lost or not obtained, a deadlock, a lock timeout, a failed commit). Every other failure is wrapped as not retryable.
 public abstract class PayloadValidatingConsumer<T> implements Consumer<T> {
 
   private final Validator validator;
@@ -48,7 +50,9 @@ public abstract class PayloadValidatingConsumer<T> implements Consumer<T> {
       || e instanceof OptimisticLockingFailureException
       || e instanceof TransientDataAccessException
       || e instanceof RecoverableDataAccessException
-      || e instanceof CannotCreateTransactionException;
+      || e instanceof DataAccessResourceFailureException
+      || e instanceof CannotCreateTransactionException
+      || e instanceof TransactionSystemException;
   }
 
   private static <T> String describe(java.util.Set<ConstraintViolation<T>> violations) {

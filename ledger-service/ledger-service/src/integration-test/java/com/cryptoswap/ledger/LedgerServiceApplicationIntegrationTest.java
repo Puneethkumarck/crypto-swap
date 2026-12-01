@@ -64,4 +64,19 @@ class LedgerServiceApplicationIntegrationTest extends FullContextIntegrationTest
     assertThat(historyTables).isEqualTo(1);
     assertThat(flyway.info().pending()).isEmpty();
   }
+
+  @Test
+  void shouldHaveCreatedTheLedgerAndOutboxTables() {
+    // when
+    var tables = jdbcTemplate.queryForList(
+      """
+        SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'
+        """,
+      String.class);
+
+    // then
+    assertThat(tables).containsExactlyInAnyOrder("posting", "posting_entry", "posting_refusal", "posting_reference",
+      "account_balance_view", "ledger_service_outbox_record", "ledger_service_outbox_instance",
+      "ledger_service_outbox_partition");
+  }
 }

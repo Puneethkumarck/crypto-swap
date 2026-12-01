@@ -44,7 +44,7 @@ public class PostingCommandHandler implements EventHandler<PostingRequest> {
     var refusal = Posting.refusalReasonOf(request);
     if (refusal.isPresent()) {
       var refused = refusalRepository.save(PostingRefusal.createNew(request, refusal.get(), now));
-      log.info("Posting request refused reference={} exchangeId={} reason={}", request.reference(),
+      log.warn("Posting request refused reference={} exchangeId={} reason={}", request.reference(),
         request.exchangeId(),
         refused.reason());
       return PostingResult.refused(refused);

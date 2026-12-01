@@ -16,9 +16,11 @@ class PostingRefusalRepositoryAdapter implements PostingRefusalRepository {
 
   private final PostingRefusalJpaRepository repository;
   private final PostingRefusalEntityMapper mapper;
+  private final PostingReferences references;
 
   @Override
   public PostingRefusal save(PostingRefusal refusal) {
+    references.claim(refusal.reference(), refusal.refusedAt());
     try {
       return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(refusal)));
     } catch (DataIntegrityViolationException e) {

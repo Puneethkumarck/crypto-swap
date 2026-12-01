@@ -43,6 +43,14 @@ CREATE TABLE posting_refusal (
   INDEX idx_posting_refusal_exchange (exchange_id, refused_at)
 );
 
+-- Every reference the Ledger has handled, posted or refused. Its primary key makes a reference unique across both,
+-- so two requests with one reference cannot be posted and refused at the same time.
+CREATE TABLE posting_reference (
+  reference  VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
+  handled_at DATETIME(6)  NOT NULL,
+  PRIMARY KEY (reference)
+);
+
 -- Debits minus credits of each account in each Asset that has an entry.
 CREATE VIEW account_balance_view AS
 SELECT account,
