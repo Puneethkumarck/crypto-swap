@@ -10,25 +10,26 @@ import io.namastack.outbox.handler.OutboxRecordMetadata;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.json.JsonMapper;
-import java.time.Duration;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import org.springframework.kafka.core.KafkaTemplate;
+import java.nio.charset.StandardCharsets;
+import org.springframework.cloud.stream.function.StreamBridge;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
+import org.springframework.util.MimeTypeUtils;
 
-// The one sender of the outbox's records: each goes, as JSON, to the topic EventRouting names for its contract,
-// with the record's key. A send that fails or is not acknowledged in time throws, so Namastack retries it; when its
-// retries run out the fallback logs and counts the record, and it stays FAILED for an operator.
+// The one sender of the outbox's records: each goes through the Kafka binder, as the service's own JSON, to the
+// topic EventRouting names for its contract, with the record's key. Producer sends are synchronous, so a send that
+// fails or is not acknowledged throws and Namastack retries it; when its retries run out the fallback logs and
+// counts the record, and it stays FAILED for an operator.
 @Slf4j
 @Component
 @RequiredArgsConstructor
 class ComplianceOutboxHandler {
 
   static final String FAILED_METRIC = "outbox.records.failed";
-  static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
 
-  private final KafkaTemplate<String, String> kafkaTemplate;
+  private final StreamBridge streamBridge;
   private final EventRouting routing;
   private final JsonMapper jsonMapper;
   private final MeterRegistry meterRegistry;
@@ -36,14 +37,19 @@ class ComplianceOutboxHandler {
   @OutboxHandler
   public void handle(Object payload, OutboxRecordMetadata metadata) {
     var route = routing.outputFor(payload.getClass());
+    var message = MessageBuilder.withPayload(jsonMapper.writeValueAsBytes(payload))
+      // The binder writes keys as bytes, as it does when it dead-letters a record: the key's text in UTF-8.
+      .setHeader(KafkaHeaders.KEY, metadata.getKey().getBytes(StandardCharsets.UTF_8))
+      .setHeader(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON_VALUE)
+      .build();
+    boolean sent;
     try {
-      kafkaTemplate.send(route.destination(), metadata.getKey(), jsonMapper.writeValueAsString(payload))
-        .get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted sending to " + route.destination(), e);
-    } catch (ExecutionException | TimeoutException e) {
+      sent = streamBridge.send(route.destination(), message);
+    } catch (RuntimeException e) {
       throw new IllegalStateException("Send failed to " + route.destination(), e);
+    }
+    if (!sent) {
+      throw new IllegalStateException("Send failed to " + route.destination());
     }
   }
 

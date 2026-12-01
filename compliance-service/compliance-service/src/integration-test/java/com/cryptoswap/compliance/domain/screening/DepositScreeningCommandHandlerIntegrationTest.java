@@ -11,28 +11,30 @@ import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningRequestedEvent;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
 import com.cryptoswap.compliance.test.KafkaTestTopic;
+import com.cryptoswap.compliance.test.TestcontainersConfiguration;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.Objects;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.core.env.Environment;
 
 // The record and its result commit together: the outbox row of a write that fails is rolled back with it, so
 // nothing is published for it.
 class DepositScreeningCommandHandlerIntegrationTest extends FullContextIntegrationTest {
 
   private final DepositScreeningCommandHandler commandHandler;
-  private final KafkaAdmin kafkaAdmin;
+  private final String kafkaBrokers;
   private final EventRouting routing;
 
   @Autowired
   DepositScreeningCommandHandlerIntegrationTest(ObjectMapper objectMapper,
-    DepositScreeningCommandHandler commandHandler, KafkaAdmin kafkaAdmin, EventRouting routing) {
+    DepositScreeningCommandHandler commandHandler, Environment environment, EventRouting routing) {
     super(objectMapper);
     this.commandHandler = commandHandler;
-    this.kafkaAdmin = kafkaAdmin;
+    this.kafkaBrokers = Objects.requireNonNull(environment.getProperty(TestcontainersConfiguration.KAFKA_BROKERS));
     this.routing = routing;
   }
 
@@ -44,7 +46,7 @@ class DepositScreeningCommandHandlerIntegrationTest extends FullContextIntegrati
       SOME_DEPOSIT_TRANSACTION);
     commandHandler.record(request, ScreeningResult.CLEAR);
 
-    try (var results = new KafkaTestTopic(kafkaAdmin.getConfigurationProperties(),
+    try (var results = new KafkaTestTopic(kafkaBrokers,
       routing.outputFor(DepositScreeningDecision.class).destination())) {
 
       // when

@@ -23,23 +23,58 @@ spring:
   jackson:
     generator:
       write-bigdecimal-as-plain: true
+  # Spring Cloud Stream's Kafka binder reads the consumer and producer settings below as well as its own.
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
-    # Keys and values travel as strings: the Exchange ID and the contract's JSON.
     consumer:
-      group-id: ${spring.application.name}
-      auto-offset-reset: earliest
-      # A record can hold the listener for the vendor's connect and read timeouts (4 s); ten of them stay well
-      # inside max.poll.interval.ms (5 min), so a slow vendor never gets the consumer evicted mid-batch.
+      # A record can hold the consumer for three attempts of the vendor's connect and read timeouts (4 s), a second
+      # apart; ten of them stay inside max.poll.interval.ms (5 min), so a slow vendor never gets it evicted.
       max-poll-records: 10
     producer:
       acks: all
-      # The outbox handler waits 10 s for an acknowledgement and lets the outbox retry after that; the producer
-      # gives up before then, so a late acknowledgement never lands beside the retry's.
+      # A synchronous send waits delivery.timeout.ms plus 5 s for the acknowledgement; the producer gives up
+      # first, so a send that fails is reported as failed and the outbox retries it.
       properties:
         request.timeout.ms: 4000
         delivery.timeout.ms: 8000
   cloud:
+    # Every message consumer bean, ;-separated.
+    function:
+      definition: depositScreeningRequest;depositScreeningRequestDeadLetters
+    stream:
+      default-binder: kafka
+      kafka:
+        binder:
+          brokers: ${spring.kafka.bootstrap-servers}
+        # A send returns only once the broker has the record, so the outbox handler sees a failure and the outbox
+        # tries the record again instead of marking it sent.
+        default:
+          producer:
+            sync: true
+        bindings:
+          depositScreeningRequest-in-0:
+            consumer:
+              enable-dlq: true
+              # A consumed topic's dead-letter topic is its name with -dlt (ADR-0014).
+              dlq-name: ${application.event-routing.inbound.deposit-screening-request}-dlt
+      bindings:
+        # Three attempts in all, a second apart; a record no redelivery can fix is dead-lettered at once.
+        depositScreeningRequest-in-0:
+          destination: ${application.event-routing.inbound.deposit-screening-request}
+          group: ${spring.application.name}
+          consumer:
+            max-attempts: 3
+            back-off-initial-interval: 1000
+            back-off-multiplier: 1.0
+            retryable-exceptions:
+              com.cryptoswap.compliance.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              # A body that is not JSON, or not the contract's JSON.
+              tools.jackson.core.JacksonException: false
+        # Logs and counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014).
+        depositScreeningRequestDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.deposit-screening-request}-dlt
+          group: ${spring.application.name}-dead-letters
     openfeign:
       client:
         config:
@@ -63,7 +98,7 @@ application:
       on-clear: ${COMPLIANCE_POLICY_DEPOSIT_ON_CLEAR:PROCEED}
       on-flagged: ${COMPLIANCE_POLICY_DEPOSIT_ON_FLAGGED:HOLD}
       on-unavailable: ${COMPLIANCE_POLICY_DEPOSIT_ON_UNAVAILABLE:HOLD}
-  # The topics compliance-service consumes (inbound, by listener) and publishes to (outbound, by contract class).
+  # The topics compliance-service consumes (inbound, by consumer) and publishes to (outbound, by contract class).
   # A consumed topic's dead-letter topic is its name with -dlt (ADR-0014).
   event-routing:
     inbound:

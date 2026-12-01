@@ -20,6 +20,11 @@ def sources = fileTree(projectDir) {
 def ignoreFiles = files('.gitignore', '.prettierignore')
 def noTelemetry = ['NEXT_TELEMETRY_DISABLED': '1']
 def nodeVersion = providers.gradleProperty('nodeVersion')
+// exchange-service's committed OpenAPI document, outside this directory: the generated client and its drift
+// test (src/api/generated-client-drift.test.ts) are made from it.
+def openApiDocument = file('../exchange-service/openapi/guest-api.json')
+// The address the browser calls exchange-service on, inlined by next build; empty means the page's own origin.
+def exchangeApiUrl = providers.environmentVariable('NEXT_PUBLIC_EXCHANGE_API_URL').orElse('')
 
 // Runs an npm script whose only output is that it passed: a stamp file records the success.
 def npmCheck = { String name, String script, String what ->
@@ -31,6 +36,7 @@ def npmCheck = { String name, String script, String what ->
     environment = noTelemetry
     inputs.files(sources).withPropertyName('sources').withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(ignoreFiles).withPropertyName('ignoreFiles').withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(openApiDocument).withPropertyName('openApiDocument').withPathSensitivity(PathSensitivity.NONE)
     inputs.property('nodeVersion', nodeVersion)
     def stamp = layout.buildDirectory.file("stamps/${name}")
     outputs.file(stamp).withPropertyName('stamp')
@@ -54,7 +60,9 @@ tasks.register('nextBuild', com.github.gradle.node.npm.task.NpmTask) {
   npmCommand = ['run', 'build']
   environment = noTelemetry
   inputs.files(sources).withPropertyName('sources').withPathSensitivity(PathSensitivity.RELATIVE)
+  inputs.file(openApiDocument).withPropertyName('openApiDocument').withPathSensitivity(PathSensitivity.NONE)
   inputs.property('nodeVersion', nodeVersion)
+  inputs.property('exchangeApiUrl', exchangeApiUrl)
   outputs.dir(layout.projectDirectory.dir('.next')).withPropertyName('nextOutput')
 }
 
