@@ -86,10 +86,12 @@ class DepositCreditBusinessTest extends BusinessTest {
     var results = resultsFor(command, 1);
     assertThat(results).hasSize(1);
     assertThat(results.getFirst().key()).isEqualTo(command.exchangeId().toString());
-    assertThat(kafka.read(results.getFirst(), DepositCreditedEvent.class))
+    var event = kafka.read(results.getFirst(), DepositCreditedEvent.class);
+    assertThat(event)
       .usingRecursiveComparison().ignoringFields("creditedAt")
-      .isEqualTo(new DepositCreditedEvent(command.exchangeId(), command.idempotencyReference(), Asset.USDT,
-        command.transactionHash(), new CryptoAmountResponse("1250.5", Asset.USDT), null));
+      .isEqualTo(new DepositCreditedEvent(publicIdOf(command), command.exchangeId(),
+        command.idempotencyReference(), Asset.USDT, command.transactionHash(),
+        new CryptoAmountResponse("1250.5", Asset.USDT), null));
   }
 
   @Test
@@ -162,7 +164,7 @@ class DepositCreditBusinessTest extends BusinessTest {
     // then
     assertThat(deadLettersFor(reused.exchangeId())).hasSize(1);
     assertThat(watchesWithReference(command.idempotencyReference())).isEqualTo(1);
-    assertThat(dlqGauge()).isPositive();
+    assertThat(deadLettersCounted()).isPositive();
   }
 
   @Test
@@ -224,14 +226,20 @@ class DepositCreditBusinessTest extends BusinessTest {
       .toList().size();
   }
 
+  private UUID publicIdOf(WatchDepositCommand command) {
+    return UUID.fromString(Objects.requireNonNull(jdbcTemplate.queryForObject(
+      "select public_id from deposit_watch where idempotency_reference = ?", String.class,
+      command.idempotencyReference())));
+  }
+
   private int watchesWithReference(String reference) {
     return Objects.requireNonNull(jdbcTemplate.queryForObject(
       "select count(*) from deposit_watch where idempotency_reference = ?", Integer.class, reference));
   }
 
-  // The gauge is refreshed every second in the test profile.
-  private double dlqGauge() {
-    var line = "messaging_dlq_messages{queue=\"" + DEAD_LETTERS + "\"}";
+  // messaging.dlq.messages for the commands topic, from the Prometheus scrape, once it counts one.
+  private double deadLettersCounted() {
+    var line = "messaging_dlq_messages_total{queue=\"" + COMMANDS + "\"}";
     try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
       var request = HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + "/actuator/prometheus"))
         .GET().build();

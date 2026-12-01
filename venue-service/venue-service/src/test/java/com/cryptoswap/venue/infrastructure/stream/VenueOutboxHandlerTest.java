@@ -35,7 +35,8 @@ class VenueOutboxHandlerTest {
 
   private static final String DESTINATION = "test-venue-deposit-watch-status-notifications";
   private static final String KEY = "0b8d3f0e-6a3c-4c41-9d2f-7c1d2a5e9f10";
-  private static final DepositCreditedEvent EVENT = new DepositCreditedEvent(UUID.fromString(KEY), "sweep-1",
+  private static final DepositCreditedEvent EVENT = new DepositCreditedEvent(
+    UUID.fromString("7f6e2c1a-4b3d-4e5f-8a9b-0c1d2e3f4a5b"), UUID.fromString(KEY), "sweep-1",
     Asset.ETH, "0xabc", new CryptoAmountResponse("1.5", Asset.ETH), Instant.parse("2026-12-01T08:00:00Z"));
   private static final OutboxRecordMetadata METADATA = new OutboxRecordMetadata(KEY, "handler",
     Instant.parse("2026-12-01T08:00:00Z"), Map.of(), 0, "record-1", "default");

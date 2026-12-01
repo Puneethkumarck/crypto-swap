@@ -20,7 +20,7 @@ venue-service SHALL consume `WatchDepositCommand` from the topic `${prefix}venue
 - **THEN** nothing changes and the record goes to the dead-letter topic without retries
 
 ### Requirement: A credited deposit is reported when it happens
-venue-service SHALL ask the Venue's deposit history about every open watch at a fixed delay (30 s by default), one replica at a time. A watch SHALL close as credited when the Venue lists the watch's transaction for the watch's coin and network and every such entry is credited (Binance status 1, success, or 6, credited but cannot withdraw). It SHALL then publish `DepositCreditedEvent` with the Exchange ID, the reference, the Asset, the transaction hash, the credited amount in the Asset (the sum of those entries) and the time venue-service saw the credit. A watch SHALL have no deadline: a deposit the Venue credits hours or days after the request SHALL be reported when it is credited. The Binance status codes and network names are unverified until the vendor sandbox check (#47).
+venue-service SHALL ask the Venue's deposit history about every open watch at a fixed delay (30 s by default), one replica at a time. A watch SHALL close as credited when the Venue lists the watch's transaction for the watch's coin and network and every such entry is credited (Binance status 1, success, or 6, credited but cannot withdraw). It SHALL then publish `DepositCreditedEvent` with the watch's public ID, the Exchange ID, the reference, the Asset, the transaction hash, the credited amount in the Asset (the sum of those entries) and the time venue-service saw the credit. A watch SHALL have no deadline: a deposit the Venue credits hours or days after the request SHALL be reported when it is credited. The Binance status codes and network names are unverified until the vendor sandbox check (#47).
 
 #### Scenario: Credit on the first poll
 - **WHEN** a watch is open and the Venue already lists its transaction as credited
@@ -52,7 +52,26 @@ venue-service SHALL ask the Venue's deposit history about every open watch at a 
 
 #### Scenario: A credit that cannot be an amount of the Asset
 - **WHEN** the Venue reports a credited amount for the watch that is not positive or has more decimal places than the Asset allows
-- **THEN** no event is published and the failure is counted against the watch; after the configured number of such failures (5 by default) the watch is marked failed, logged at ERROR, and no longer polled
+- **THEN** no event is published and the failure is counted against the watch; after the configured number of such failures (5 by default) the watch is marked failed, logged at ERROR, and no longer polled, and marking it failed publishes nothing (ADR-0021)
+
+### Requirement: The deposit watch is the standard aggregate
+A deposit watch SHALL be the Architecture standard's aggregate (ADR-0020): an internal ID and a public ID, both made in the domain; changes only through named transitions that return the changed watch with the event to publish, if any; a static state machine that allows exactly WATCHING to CREDITED and WATCHING to FAILED and throws its own exception for any other; an append-only status history with the time, actor and reason of each change; and a map from each internal status to exactly one external status (ADR-0011).
+
+#### Scenario: Allowed transitions
+- **WHEN** the watch's state machine is asked for its transitions
+- **THEN** it allows exactly WATCHING to CREDITED and WATCHING to FAILED
+
+#### Scenario: Undeclared transition
+- **WHEN** a credited or failed watch is credited again or counted as failed again
+- **THEN** `DepositWatchStateMachineException` is thrown and nothing changes
+
+#### Scenario: History kept
+- **WHEN** a watch is opened and later closed
+- **THEN** its stored status history holds WATCHING then the closing status, each with its time and the system as actor, and a failure counted below the limit adds no entry
+
+#### Scenario: External status
+- **WHEN** a watch's status is shown outside venue-service
+- **THEN** WATCHING shows as PROCESSING, CREDITED as COMPLETED and FAILED as FAILED
 
 ### Requirement: Results leave through the outbox, keyed by the Exchange ID
 venue-service SHALL write `DepositCreditedEvent` to its outbox in the same transaction that closes the watch, and send it to the topic `${prefix}venue-deposit-watch-status-notifications` only after that transaction commits, with the Exchange ID as the Kafka record key. Business code SHALL never send to the broker itself. A send that keeps failing SHALL be retried with backoff and then counted and logged at ERROR (Architecture standard, ADR-0014).
@@ -66,7 +85,7 @@ venue-service SHALL write `DepositCreditedEvent` to its outbox in the same trans
 - **THEN** the watch stays open and no outbox record for it remains
 
 ### Requirement: Bounded retries and a dead-letter topic that raises an alert
-The consumer SHALL try a record at most three times in all when processing fails with a transient fault, then move it to `${prefix}venue-watch-deposit-commands-dlq`. A record that can never succeed (an unreadable body, a missing or invalid field, a reference reused for another deposit) SHALL go to the dead-letter topic at once and be logged at ERROR. venue-service SHALL publish the number of records in each dead-letter topic as the gauge `messaging.dlq.messages`, tagged with the topic's name, refreshed every minute, so the alert on a non-empty dead-letter topic can fire.
+The consumer SHALL try a record at most three times in all when processing fails with a transient fault, then move it to `${prefix}venue-watch-deposit-commands-dlq`. A record that can never succeed (an unreadable body, a missing or invalid field, a reference reused for another deposit) SHALL go to the dead-letter topic at once and be logged at ERROR. venue-service SHALL count every record that reaches the dead-letter topic on the counter `messaging.dlq.messages`, tagged `queue` with the topic it came from, so the alert on dead letters can fire.
 
 #### Scenario: Invalid command
 - **WHEN** a `WatchDepositCommand` arrives without a transaction hash, or with a body that is not JSON
@@ -76,9 +95,9 @@ The consumer SHALL try a record at most three times in all when processing fails
 - **WHEN** recording the watch fails with a transient fault (a lost race on the reference, a database that cannot be reached, a lock timeout) on every attempt
 - **THEN** the consumer tries it three times in all and then moves it to the dead-letter topic
 
-#### Scenario: Dead letters on the gauge
+#### Scenario: Dead letters on the counter
 - **WHEN** a record has been moved to the dead-letter topic
-- **THEN** `messaging.dlq.messages` for that topic reports at least one message on the management port's `/actuator/prometheus`
+- **THEN** `messaging.dlq.messages` for the commands topic counts at least one on the management port's `/actuator/prometheus`
 
 ### Requirement: Contracts are versioned in the -api module
 `WatchDepositCommand`, `DepositCreditedEvent` and the topic names SHALL live in `venue-service-api`, so exchange-service publishes the command and reads the event with the same types venue-service uses. They SHALL change only by adding optional fields, with a new type for a breaking change, and japicmp SHALL check them against the published baseline (ADR-0014).

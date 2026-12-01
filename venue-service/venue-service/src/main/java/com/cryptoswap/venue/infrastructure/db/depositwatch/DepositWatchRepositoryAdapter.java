@@ -2,7 +2,6 @@ package com.cryptoswap.venue.infrastructure.db.depositwatch;
 
 import com.cryptoswap.venue.domain.depositwatch.DepositWatchRepository;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch;
-import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchStatus;
 import com.cryptoswap.venue.domain.exceptions.DepositWatchRaceException;
 import com.cryptoswap.venue.infrastructure.db.depositwatch.mapper.DepositWatchEntityMapper;
 import lombok.RequiredArgsConstructor;
@@ -38,8 +37,8 @@ public class DepositWatchRepositoryAdapter implements DepositWatchRepository {
   @Override
   public List<UUID> findWatchingAfter(@Nullable UUID after, int limit) {
     return after == null
-      ? watches.findIdsByStatus(DepositWatchStatus.WATCHING, Limit.of(limit))
-      : watches.findIdsByStatusAfter(DepositWatchStatus.WATCHING, after, Limit.of(limit));
+      ? watches.findIdsByStatus(DepositWatch.Status.WATCHING, Limit.of(limit))
+      : watches.findIdsByStatusAfter(DepositWatch.Status.WATCHING, after, Limit.of(limit));
   }
 
   // Only the reference's constraint is translated: a second delivery of the same request recorded

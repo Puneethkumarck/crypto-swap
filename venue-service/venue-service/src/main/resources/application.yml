@@ -25,7 +25,7 @@ spring:
   cloud:
     # Every message listener bean, ;-separated.
     function:
-      definition: watchDeposit
+      definition: watchDeposit;watchDepositDeadLetters
     stream:
       default-binder: kafka
       bindings:
@@ -41,6 +41,10 @@ spring:
               org.springframework.messaging.converter.MessageConversionException: false
               # A body that is not JSON, or not the contract's JSON.
               tools.jackson.core.JacksonException: false
+        # Counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014).
+        watchDepositDeadLetters-in-0:
+          destination: ${application.resource-name-prefix}venue-watch-deposit-commands-dlq
+          group: ${application.resource-name-prefix}venue-service-dead-letters
       kafka:
         # A send returns only once the broker has the record, so the outbox handler sees a failure
         # and Namastack tries the record again instead of marking it sent.
@@ -92,8 +96,8 @@ application:
       DepositCreditedEvent:
         channel: KAFKA
         destination: ${application.resource-name-prefix}venue-deposit-watch-status-notifications
-  # How often messaging.dlq.messages is read from the broker.
-  dlq-metrics:
+  # How often the outbox.records gauge is read from the database.
+  outbox-metrics:
     refresh: PT1M
   schedule:
     # Asks the Venue about every open deposit watch; a watch has no deadline.

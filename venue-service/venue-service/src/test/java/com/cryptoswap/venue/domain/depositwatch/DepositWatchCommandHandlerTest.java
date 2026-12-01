@@ -11,10 +11,11 @@ import com.cryptoswap.venue.domain.EventPublisher;
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch;
+import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch.Status;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchLimits;
-import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchStatus;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.exceptions.IdempotencyException;
+import com.cryptoswap.venue.domain.statemachine.StateChangedEvent;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -38,7 +39,7 @@ class DepositWatchCommandHandlerTest {
   private DepositWatchRepository repository;
 
   @Mock
-  private EventPublisher<DepositCredited> publisher;
+  private EventPublisher<StateChangedEvent> publisher;
 
   private DepositWatchCommandHandler handler;
 
@@ -59,8 +60,8 @@ class DepositWatchCommandHandlerTest {
     handler.handle(request);
 
     // then
-    assertThat(saved.getValue()).usingRecursiveComparison().ignoringFields("id")
-      .isEqualTo(DepositWatch.open(request, CLOCK));
+    assertThat(saved.getValue()).usingRecursiveComparison().ignoringFields("id", "publicId")
+      .isEqualTo(DepositWatch.createNew(request, CLOCK));
     then(publisher).shouldHaveNoInteractions();
   }
 
@@ -82,7 +83,7 @@ class DepositWatchCommandHandlerTest {
   void shouldChangeNothingForARequestRedeliveredAfterTheCredit() {
     // given
     var request = aWatchDeposit().build();
-    var credited = openWatch(request).credit(BigDecimal.TEN, CLOCK);
+    var credited = openWatch(request).credit(BigDecimal.TEN, CLOCK).depositWatch();
     given(repository.findByReference(request.idempotencyReference())).willReturn(Optional.of(credited));
 
     // when
@@ -121,15 +122,16 @@ class DepositWatchCommandHandlerTest {
     handler.credit(watch.id(), new BigDecimal("1250.50"));
 
     // then
-    assertThat(saved.getValue().status()).isEqualTo(DepositWatchStatus.CREDITED);
-    then(publisher).should().publish(new DepositCredited(watch.exchangeId(), watch.idempotencyReference(),
-      Asset.USDT, watch.transactionHash(), new CryptoAmount(new BigDecimal("1250.5"), Asset.USDT), NOW));
+    assertThat(saved.getValue().getCurrentState()).isEqualTo(Status.CREDITED);
+    then(publisher).should()
+      .publish(new DepositCredited(watch.publicId(), watch.exchangeId(), watch.idempotencyReference(),
+        Asset.USDT, watch.transactionHash(), new CryptoAmount(new BigDecimal("1250.5"), Asset.USDT), NOW));
   }
 
   @Test
   void shouldDoNothingForAWatchNoLongerOpen() {
     // given
-    var credited = openWatch().credit(BigDecimal.ONE, CLOCK);
+    var credited = openWatch().credit(BigDecimal.ONE, CLOCK).depositWatch();
     given(repository.findById(credited.id())).willReturn(Optional.of(credited));
 
     // when
@@ -167,15 +169,16 @@ class DepositWatchCommandHandlerTest {
     handler.credit(watch.id(), new BigDecimal("1.0000001"));
 
     // then
-    assertThat(saved.getValue().failedChecks()).isEqualTo(1);
-    assertThat(saved.getValue().status()).isEqualTo(DepositWatchStatus.WATCHING);
-    then(publisher).shouldHaveNoInteractions();
+    assertThat(saved.getValue()).isEqualTo(watch.recordFailedCheck(2, DepositWatchCommandHandler.UNUSABLE_CREDIT, CLOCK)
+      .depositWatch());
+    assertThat(saved.getValue().getCurrentState()).isEqualTo(Status.WATCHING);
+    then(publisher).should().publish(null);
   }
 
   @Test
   void shouldFailTheWatchAtTheLimitOfFailedChecks() {
     // given
-    var watch = openWatch().recordFailedCheck(2);
+    var watch = openWatch().recordFailedCheck(2, DepositWatchCommandHandler.UNUSABLE_CREDIT, CLOCK).depositWatch();
     var saved = ArgumentCaptor.forClass(DepositWatch.class);
     given(repository.findById(watch.id())).willReturn(Optional.of(watch));
     given(repository.save(saved.capture())).willAnswer(invocation -> invocation.getArgument(0));
@@ -184,7 +187,9 @@ class DepositWatchCommandHandlerTest {
     handler.credit(watch.id(), BigDecimal.ZERO);
 
     // then
-    assertThat(saved.getValue().status()).isEqualTo(DepositWatchStatus.FAILED);
-    then(publisher).shouldHaveNoInteractions();
+    assertThat(saved.getValue()).isEqualTo(watch.recordFailedCheck(2, DepositWatchCommandHandler.UNUSABLE_CREDIT, CLOCK)
+      .depositWatch());
+    assertThat(saved.getValue().getCurrentState()).isEqualTo(Status.FAILED);
+    then(publisher).should().publish(null);
   }
 }

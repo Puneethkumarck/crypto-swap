@@ -34,7 +34,7 @@ public final class DepositWatchFixtures {
 
   // A watch opened for the request at REQUESTED_AT.
   public static DepositWatch openWatch(WatchDeposit request) {
-    return DepositWatch.open(request, REQUEST_CLOCK);
+    return DepositWatch.createNew(request, REQUEST_CLOCK);
   }
 
   public static DepositWatch openWatch() {

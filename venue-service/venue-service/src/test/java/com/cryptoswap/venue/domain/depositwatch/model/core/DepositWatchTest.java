@@ -12,15 +12,25 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.common.model.CryptoAmount;
+import com.cryptoswap.venue.domain.common.model.UserDetails;
+import com.cryptoswap.venue.domain.depositwatch.model.DepositWatchChangeResult;
+import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch.ExternalStatus;
+import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch.Status;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
-import com.cryptoswap.venue.domain.exceptions.DepositWatchTransitionException;
+import com.cryptoswap.venue.domain.exceptions.DepositWatchStateMachineException;
 import com.cryptoswap.venue.domain.exceptions.UnusableCreditException;
+import com.cryptoswap.venue.domain.statemachine.StateMachine.Transition;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -31,19 +41,47 @@ class DepositWatchTest {
   private static final Clock SEEN_CLOCK = Clock.fixed(SEEN_AT, ZoneOffset.UTC);
   private static final BigDecimal REPORTED = new BigDecimal("1250.50");
   private static final CryptoAmount AMOUNT = new CryptoAmount(new BigDecimal("1250.5"), Asset.USDT);
+  private static final String REASON = "unusable credit";
+
+  private static StatusHistory watching() {
+    return new StatusHistory(Status.WATCHING, REQUESTED_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, null);
+  }
 
   @Test
-  void shouldOpenAWatchForTheRequest() {
+  void shouldCreateAWatchingWatchForTheRequest() {
     // when
     var watch = openWatch();
 
     // then
-    assertThat(watch).usingRecursiveComparison().ignoringFields("id")
-      .isEqualTo(DepositWatch.builder().exchangeId(EXCHANGE_ID).idempotencyReference(REFERENCE).asset(Asset.USDT)
-        .transactionHash(TRANSACTION_HASH).status(DepositWatchStatus.WATCHING).requestedAt(REQUESTED_AT)
-        .failedChecks(0).build());
-    assertThat(watch.id()).isNotNull();
+    assertThat(watch)
+      .isEqualTo(DepositWatch.builder().id(watch.id()).publicId(watch.publicId()).exchangeId(EXCHANGE_ID)
+        .idempotencyReference(REFERENCE).asset(Asset.USDT)
+        .transactionHash(TRANSACTION_HASH).requestedAt(REQUESTED_AT).failedChecks(0)
+        .statusHistory(List.of(watching())).build());
+    assertThat(watch.getCurrentState()).isEqualTo(Status.WATCHING);
     assertThat(watch.isWatching()).isTrue();
+    assertThat(watch.getIdentifier()).isEqualTo(watch.publicId());
+  }
+
+  @Test
+  void shouldCreateEachWatchWithIdsOfItsOwn() {
+    // when
+    var first = DepositWatch.createNew(aWatchDeposit().build(), REQUEST_CLOCK);
+    var second = DepositWatch.createNew(aWatchDeposit().build(), REQUEST_CLOCK);
+
+    // then
+    assertThat(List.of(first.id(), first.publicId(), second.id(), second.publicId())).doesNotHaveDuplicates();
+  }
+
+  @Test
+  void shouldRefuseAWatchWithNoStatusHistory() {
+    // given
+    var builder = openWatch().toBuilder().statusHistory(List.of());
+
+    // when / then
+    assertThatThrownBy(builder::build)
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A deposit watch has at least one status");
   }
 
   @Test
@@ -61,15 +99,20 @@ class DepositWatchTest {
   }
 
   @Test
-  void shouldCloseAsCreditedWithTheAmountAndTheTimeSeen() {
+  void shouldCloseAsCreditedAndPublishTheCredit() {
+    // given
+    var watch = openWatch();
+
     // when
-    var credited = openWatch().credit(REPORTED, SEEN_CLOCK);
+    var result = watch.credit(REPORTED, SEEN_CLOCK);
 
     // then
-    assertThat(credited.status()).isEqualTo(DepositWatchStatus.CREDITED);
-    assertThat(credited.isWatching()).isFalse();
-    assertThat(credited.credited()).isEqualTo(
-      new DepositCredited(EXCHANGE_ID, REFERENCE, Asset.USDT, TRANSACTION_HASH, AMOUNT, SEEN_AT));
+    assertThat(result).isEqualTo(new DepositWatchChangeResult(watch.toBuilder().creditedAmount(AMOUNT)
+      .creditedAt(SEEN_AT).statusHistory(List.of(watching(),
+        new StatusHistory(Status.CREDITED, SEEN_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, null)))
+      .build(),
+      new DepositCredited(watch.publicId(), EXCHANGE_ID, REFERENCE, Asset.USDT, TRANSACTION_HASH, AMOUNT, SEEN_AT)));
+    assertThat(result.depositWatch().isWatching()).isFalse();
   }
 
   @ParameterizedTest
@@ -81,62 +124,88 @@ class DepositWatchTest {
     // when / then
     assertThatThrownBy(() -> watch.credit(new BigDecimal(reported), SEEN_CLOCK))
       .isInstanceOf(UnusableCreditException.class)
-      .hasMessage("Watch %s credited %s, not a positive amount of USDT with at most 6 decimals", watch.id(),
+      .hasMessage("Watch %s credited %s, not a positive amount of USDT with at most 6 decimals", watch.publicId(),
         reported);
   }
 
   @Test
   void shouldAcceptACreditWithTrailingZerosBeyondTheAssetsDecimals() {
     // when
-    var credited = openWatch().credit(new BigDecimal("2.500000000"), SEEN_CLOCK);
+    var result = openWatch().credit(new BigDecimal("2.500000000"), SEEN_CLOCK);
 
     // then
-    assertThat(credited.creditedAmount()).isEqualTo(new CryptoAmount(new BigDecimal("2.5"), Asset.USDT));
+    assertThat(result.depositWatch().creditedAmount()).isEqualTo(new CryptoAmount(new BigDecimal("2.5"), Asset.USDT));
   }
 
   @Test
   void shouldRefuseToCreditAClosedWatch() {
     // given
-    var credited = openWatch().credit(REPORTED, SEEN_CLOCK);
+    var credited = openWatch().credit(REPORTED, SEEN_CLOCK).depositWatch();
 
     // when / then
     assertThatThrownBy(() -> credited.credit(REPORTED, SEEN_CLOCK))
-      .isInstanceOf(DepositWatchTransitionException.class)
-      .hasMessageEndingWith("is CREDITED, not WATCHING");
+      .isInstanceOf(DepositWatchStateMachineException.class)
+      .hasMessage("Deposit watch %s cannot move from CREDITED to CREDITED", credited.publicId());
   }
 
   @Test
-  void shouldCountFailedChecksAndFailAtTheLimit() {
+  void shouldCountAFailedCheckBelowTheLimitWithoutChangingStatus() {
     // given
     var watch = openWatch();
 
     // when
-    var once = watch.recordFailedCheck(2);
-    var twice = once.recordFailedCheck(2);
+    var result = watch.recordFailedCheck(2, REASON, SEEN_CLOCK);
 
     // then
-    assertThat(once.failedChecks()).isEqualTo(1);
-    assertThat(once.status()).isEqualTo(DepositWatchStatus.WATCHING);
-    assertThat(twice.failedChecks()).isEqualTo(2);
-    assertThat(twice.status()).isEqualTo(DepositWatchStatus.FAILED);
-    assertThatThrownBy(() -> twice.recordFailedCheck(2)).isInstanceOf(DepositWatchTransitionException.class);
+    assertThat(result).isEqualTo(new DepositWatchChangeResult(watch.toBuilder().failedChecks(1).build(), null));
   }
 
   @Test
-  void shouldHaveNoCreditWhileWatching() {
-    // when / then
-    assertThatThrownBy(() -> openWatch().credited())
-      .isInstanceOf(IllegalStateException.class)
-      .hasMessageEndingWith("is WATCHING, not CREDITED");
-  }
+  void shouldFailTheWatchAtTheLimitAndPublishNothing() {
+    // given
+    var watch = openWatch().recordFailedCheck(2, REASON, SEEN_CLOCK).depositWatch();
 
-  @Test
-  void shouldOpenEachWatchWithItsOwnId() {
     // when
-    var first = DepositWatch.open(aWatchDeposit().build(), REQUEST_CLOCK);
-    var second = DepositWatch.open(aWatchDeposit().build(), REQUEST_CLOCK);
+    var result = watch.recordFailedCheck(2, REASON, SEEN_CLOCK);
 
     // then
-    assertThat(first.id()).isNotEqualTo(second.id());
+    assertThat(result).isEqualTo(new DepositWatchChangeResult(watch.toBuilder().failedChecks(2)
+      .statusHistory(List.of(watching(),
+        new StatusHistory(Status.FAILED, SEEN_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, REASON)))
+      .build(), null));
+    assertThat(result.depositWatch().getCurrentState()).isEqualTo(Status.FAILED);
+  }
+
+  @Test
+  void shouldRefuseToCountAFailedCheckOfAClosedWatch() {
+    // given
+    var failed = openWatch().recordFailedCheck(1, REASON, SEEN_CLOCK).depositWatch();
+
+    // when / then
+    assertThatThrownBy(() -> failed.recordFailedCheck(1, REASON, SEEN_CLOCK))
+      .isInstanceOf(DepositWatchStateMachineException.class)
+      .hasMessage("Deposit watch %s cannot move from FAILED to FAILED", failed.publicId());
+  }
+
+  // ADR-0011: the state machine allows exactly its listed transitions.
+  @Test
+  void shouldAllowExactlyTheListedTransitions() {
+    // when
+    var transitions = DepositWatch.STATE_MACHINE.transitions();
+
+    // then
+    assertThat(transitions).containsExactlyInAnyOrder(new Transition<>(Status.WATCHING, Status.CREDITED),
+      new Transition<>(Status.WATCHING, Status.FAILED));
+  }
+
+  // ADR-0011: every internal status maps to exactly one external status.
+  @Test
+  void shouldMapEachStatusToOneExternalStatus() {
+    // when
+    var external = Arrays.stream(Status.values()).collect(Collectors.toMap(Function.identity(), Status::external));
+
+    // then
+    assertThat(external).isEqualTo(Map.of(Status.WATCHING, ExternalStatus.PROCESSING, Status.CREDITED,
+      ExternalStatus.COMPLETED, Status.FAILED, ExternalStatus.FAILED));
   }
 }

@@ -4,7 +4,7 @@
 - [x] 1.2 Add the Kafka container to `TestcontainersConfiguration`, and `spring.kafka`, `spring.cloud.stream`, `namastack.outbox` and `application.resource-name-prefix` settings to `application.yml` and the test profiles
 - [x] 1.3 Write Flyway migration `V1__23_create_deposit_watch_and_outbox.sql`: `deposit_watch` with its unique reference, the three `venue_outbox_*` tables from Namastack's MySQL DDL, and `shedlock`
 - [x] 1.4 Add the shared building blocks: `EventRouting` (application.config), `EventPublisher<T>`, `EventHandler<T>`, `RetryableException`, `IdempotencyException` (domain), `PayloadValidatingConsumer<T>` and `NonRetryableMessageException` (application.stream), `SchedulingConfig` with `@EnableScheduling` and `@EnableSchedulerLock`, a `Clock` bean; unit tests for `PayloadValidatingConsumer` and `EventRouting`
-- [x] 1.5 Add `OutboxEventPublisher` and `VenueOutboxHandler` (with its fallback handler and `outbox.records.failed` counter) in `infrastructure.stream`, and `DlqMetrics` with the `messaging.dlq.messages` gauge; integration test that the context starts against MySQL and Kafka and the migration ran
+- [x] 1.5 Add `OutboxEventPublisher` and `VenueOutboxHandler` (with its fallback handler and `outbox.records.failed` counter) in `infrastructure.stream`, and the dead-letter metric `messaging.dlq.messages` (a gauge here, a counter since 4.9); integration test that the context starts against MySQL and Kafka and the migration ran
 
 ## 2. Contracts
 
@@ -25,7 +25,9 @@
 - [x] 4.4 Persistence: `DepositWatchEntity`, JPA repository, adapter translating the reference constraint into a retryable exception, entity mapper; integration test
 - [x] 4.5 Binance adapter: deposit-history call with the window and the matching rule (case-insensitive hash, coin, network, statuses 1 and 6, summed amount); scriptable deposit-history stub definition (WireMock scenario); adapter integration tests
 - [x] 4.6 `WatchDepositConsumer` (`watchDeposit` bean) extending `PayloadValidatingConsumer`, binding with 3 attempts and the dead-letter topic; `DepositCreditPollJob` with ShedLock
-- [x] 4.7 Business tests through Kafka: new request then credit with the record keyed by the Exchange ID; late credit scripted over several polls; redelivery while watching and after the credit; reference reused for another deposit and an invalid command on the dead-letter topic with the gauge reporting it; outbox rollback leaves the watch open
+- [x] 4.7 Business tests through Kafka: new request then credit with the record keyed by the Exchange ID; late credit scripted over several polls; redelivery while watching and after the credit; reference reused for another deposit and an invalid command on the dead-letter topic with `messaging.dlq.messages` reporting it; outbox rollback leaves the watch open
+- [x] 4.8 Make `DepositWatch` the standard aggregate (ADR-0020, ADR-0021): `domain.statemachine` (`StateMachine`, `StateProvider`, `StateChangedEvent`) with unit tests; public ID, `DepositWatchChangeResult`, `DepositWatchStateMachineException`, `StatusHistory` with `UserDetails.SYSTEM_USER`, `Status.external()`; the ADR-0011 test of the transitions and the status map; `deposit_watch_status_history` and `public_id` in V1; `EventPublisher<StateChangedEvent>`; `depositWatchId` in `DepositCreditedEvent`
+- [x] 4.9 Count dead letters with a `DeadLetterConsumer` on `messaging.dlq.messages` as ledger-service does (`harness.md`), replacing the `DlqMetrics` gauge; unit test and the business test's scrape
 
 ## 5. Docs and gates
 

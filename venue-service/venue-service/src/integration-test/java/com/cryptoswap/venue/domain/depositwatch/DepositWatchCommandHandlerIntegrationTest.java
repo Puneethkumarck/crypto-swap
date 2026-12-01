@@ -8,7 +8,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.willThrow;
 
 import com.cryptoswap.venue.api.model.DepositCreditedEvent;
-import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchStatus;
+import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch;
+import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch.Status;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
 import io.namastack.outbox.Outbox;
 import tools.jackson.databind.ObjectMapper;
@@ -51,7 +52,7 @@ class DepositWatchCommandHandlerIntegrationTest extends FullContextIntegrationTe
     handler.credit(watch.id(), new BigDecimal("12.5"));
 
     // then
-    assertThat(repository.findById(watch.id()).map(found -> found.status())).contains(DepositWatchStatus.CREDITED);
+    assertThat(repository.findById(watch.id()).map(DepositWatch::getCurrentState)).contains(Status.CREDITED);
     assertThat(outboxRecordsKeyed(request.exchangeId().toString())).isEqualTo(1);
   }
 
@@ -68,7 +69,7 @@ class DepositWatchCommandHandlerIntegrationTest extends FullContextIntegrationTe
     // when / then
     assertThatThrownBy(() -> handler.credit(watch.id(), new BigDecimal("12.5")))
       .isInstanceOf(IllegalStateException.class);
-    assertThat(repository.findById(watch.id()).map(found -> found.status())).contains(DepositWatchStatus.WATCHING);
+    assertThat(repository.findById(watch.id()).map(DepositWatch::getCurrentState)).contains(Status.WATCHING);
     assertThat(outboxRecordsKeyed(request.exchangeId().toString())).isZero();
   }
 

@@ -6,9 +6,10 @@ Each Exchange's deposit is swept to our Binance account before it is traded (ADR
 
 - A query on a new internal route, `GET /internal/v1/funding-addresses?asset=...` (ADR-0017), returns the Venue's deposit address for an Asset on its network, read from Binance's signed deposit-address endpoint. `venue-service-client` gets a matching `fundingAddress(Asset)` method.
 - venue-service consumes a Kafka command, `WatchDepositCommand`, carrying the Exchange ID, an idempotent reference, the Asset and the swept transaction's hash, and records a deposit watch. A redelivered command finds the watch it started and starts no second one; the same reference with a different deposit is dead-lettered.
+- The deposit watch is the Architecture standard's aggregate (ADR-0020): public ID, `ChangeResult`, a `StateMachine` table, `statusHistory` and a status map. It counts only failures of its own and has no deadline (ADR-0021).
 - A ShedLock job asks Binance's deposit history for each open watch's transaction. When Binance reports the deposit credited, the watch closes and venue-service publishes `DepositCreditedEvent` with the credited amount. A watch never expires, so a late credit is reported when it happens.
 - venue-service's first outbox: events are written through Namastack Outbox in the watch's transaction, keyed by the Exchange ID, and sent by one outbox handler through Spring Cloud Stream (ADR-0014, Architecture standard).
-- The consumer has bounded retries (3 attempts) and a dead-letter topic; a non-empty dead-letter topic shows on the `messaging.dlq.messages` gauge, which the alert reads, and every dead-lettered record is logged at ERROR.
+- The consumer has bounded retries (3 attempts) and a dead-letter topic; every dead-lettered record is counted on `messaging.dlq.messages`, which the alert reads, and logged at ERROR.
 - The command, the event and the topic names are versioned contracts in `venue-service-api`, checked by japicmp.
 - The Binance stub in venue-service's test fixtures answers the deposit-address and deposit-history endpoints, and can be scripted to credit a deposit only after a number of polls (a late credit).
 - venue-service gains Spring Cloud Stream with its Kafka binder, Namastack Outbox, ShedLock, a Kafka test container and its first Flyway migration.

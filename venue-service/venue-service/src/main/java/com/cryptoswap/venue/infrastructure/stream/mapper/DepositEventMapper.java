@@ -6,10 +6,12 @@ import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import java.math.BigDecimal;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 
 @Mapper
 public interface DepositEventMapper {
 
+  @Mapping(target = "depositWatchId", source = "publicId")
   DepositCreditedEvent toEvent(DepositCredited event);
 
   CryptoAmountResponse toResponse(CryptoAmount amount);

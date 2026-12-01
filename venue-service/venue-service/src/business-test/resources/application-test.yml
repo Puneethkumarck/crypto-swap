@@ -30,8 +30,6 @@ application:
     timeout: 2s
   funding-address:
     timeout: 2s
-  dlq-metrics:
-    refresh: PT1S
   # Polls often, so a credit a few polls late arrives within a test.
   schedule:
     deposit-credit-poll:

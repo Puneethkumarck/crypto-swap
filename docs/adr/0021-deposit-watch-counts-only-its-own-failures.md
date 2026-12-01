@@ -1,7 +1,5 @@
 # A deposit watch counts only its own failures and has no deadline
 
-**Status: proposed (#23), for the user to accept or change.**
-
 The Architecture standard's scheduled-jobs rule says a job counts attempts on each item and moves the item to a failed state at `application.schedule.{job}.max-attempts` (default 5), so a poison item cannot loop for ever. venue-service's deposit-credit poll (#23) asks Binance's deposit history, every 30 s, about each swept deposit exchange-service asked it to watch, and reports the credit when it comes. Issue #23 requires that "a late credit is reported when it happens". A Binance credit can take hours, and Binance can be unavailable or rate-limit us for longer than five polls. If a poll that finds the deposit not yet credited, or finds Binance down, counted as an attempt, a slow or briefly unreachable Venue would fail watches whose credit then arrives unreported.
 
 ## What this means
@@ -21,4 +19,4 @@ The Architecture standard's scheduled-jobs rule says a job counts attempts on ea
 
 - This departs from the Architecture standard's scheduled-jobs rule under ADR-0010, for the deposit-credit poll only.
 - A deposit the Venue rejects keeps its watch open, and exchange-service learns nothing until an operator acts (#35). Whether a rejected deposit or a FAILED watch should publish an event of its own is left to the ticket that consumes the result.
-- The watch's lifecycle is WATCHING to CREDITED or FAILED. ADR-0020 requires the standard aggregate (public ID, `ChangeResult`, `StateMachine` table, `statusHistory`, status map) for it, since it publishes an event; that work follows once this decision fixes the states.
+- The watch's lifecycle is WATCHING to CREDITED or FAILED. It is the standard aggregate (public ID, `ChangeResult`, `StateMachine` table, `statusHistory`, status map), as ADR-0020 requires of anything that publishes an event. WATCHING to CREDITED publishes the credit; WATCHING to FAILED publishes nothing. A failure counted below `max-attempts` changes the watch's count, not its status.

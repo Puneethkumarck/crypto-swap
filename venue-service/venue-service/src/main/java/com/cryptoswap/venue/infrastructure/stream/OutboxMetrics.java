@@ -11,7 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 // outbox.records, tagged status=NEW or FAILED: the outbox records waiting to be sent and those whose
-// retries are spent, refreshed with the dead-letter gauge. The alerts on a FAILED record and on NEW
+// retries are spent, refreshed every application.outbox-metrics.refresh (a minute). The alerts on a FAILED record and on NEW
 // records left unsent read it. A read that fails keeps the last values.
 @Slf4j
 @Component
@@ -29,7 +29,7 @@ class OutboxMetrics {
       .register(meterRegistry));
   }
 
-  @Scheduled(fixedDelayString = "${application.dlq-metrics.refresh}")
+  @Scheduled(fixedDelayString = "${application.outbox-metrics.refresh}")
   void refresh() {
     try {
       counts.forEach((status, count) -> {

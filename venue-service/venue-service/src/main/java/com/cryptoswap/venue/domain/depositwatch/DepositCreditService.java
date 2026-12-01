@@ -51,15 +51,15 @@ public class DepositCreditService {
     try {
       deposit = venue.deposit(watch.asset(), watch.transactionHash(), watch.requestedAt());
     } catch (VenueUnavailableException e) {
-      log.warn("Deposit watches not checked, the Venue is unavailable watchId={} reason={}", watch.id(),
+      log.warn("Deposit watches not checked, the Venue is unavailable watchId={} reason={}", watch.publicId(),
         e.getMessage());
       return CheckOutcome.VENUE_DOWN;
     } catch (VenueRefusedException e) {
-      log.error("Deposit watches not checked, the Venue refused our request watchId={}", watch.id(), e);
+      log.error("Deposit watches not checked, the Venue refused our request watchId={}", watch.publicId(), e);
       return CheckOutcome.VENUE_DOWN;
     }
     switch (deposit) {
-      case VenueDeposit.Pending() -> log.debug("Deposit not yet credited watchId={} exchangeId={}", watch.id(),
+      case VenueDeposit.Pending() -> log.debug("Deposit not yet credited watchId={} exchangeId={}", watch.publicId(),
         watch.exchangeId());
       case VenueDeposit.Credited(var amount) -> commandHandler.credit(watch.id(), amount);
     }

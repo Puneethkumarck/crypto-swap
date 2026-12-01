@@ -98,7 +98,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### A record that publishes an event is a standard aggregate from its first change
 
-#23, 2026-12-01. ADR-0020 exempts only custody-service's pool slot from the Architecture standard's aggregate (public ID, `ChangeResult`, static `StateMachine` table with its exception, `statusHistory`, status map) and says "Nowhere else". A new record whose change publishes an event, such as venue-service's deposit watch, needs all of it in the proposal; a code reviewer flags a hand-rolled record with guarded methods. Plan it in `design.md` and `tasks.md` before applying.
+#23, 2026-12-01. ADR-0020 exempts only custody-service's pool slot from the Architecture standard's aggregate (public ID, `ChangeResult`, static `StateMachine` table with its exception, `statusHistory`, status map) and says "Nowhere else". A new record whose change publishes an event, such as venue-service's deposit watch, needs all of it in the proposal; a code reviewer flags a hand-rolled record with guarded methods. Plan it in `design.md` and `tasks.md` before applying. venue-service's `domain.statemachine` and `DepositWatch` are the first full one to copy. Where the standard's sample does not fit here: `StatusHistory.newStatus` takes the `Clock` (ADR-0011), the outbox key stays the Exchange ID (ADR-0014), an internal id a job pages by stays `getTimeOrderedEpoch`, and a query by status needs the current status copied to a column beside the history table.
 
 ### The standard's scheduled-job attempt rule needs an ADR before a job may depart from it
 

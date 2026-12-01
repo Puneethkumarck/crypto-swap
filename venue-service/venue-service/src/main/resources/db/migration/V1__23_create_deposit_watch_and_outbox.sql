@@ -1,9 +1,11 @@
 -- One watch per swept deposit that exchange-service asked about (#23). WATCHING until the Venue
 -- credits the transaction, then CREDITED; FAILED only after repeated failures specific to the
--- watch. A watch has no deadline. The idempotent reference is unique: a redelivered request finds
--- its watch instead of starting a second one.
+-- watch (ADR-0021). A watch has no deadline. The idempotent reference is unique: a redelivered
+-- request finds its watch instead of starting a second one. status is the last entry of the watch's
+-- status history, kept here so the poll can find open watches.
 CREATE TABLE deposit_watch (
   id                    CHAR(36)        NOT NULL,
+  public_id             CHAR(36)        NOT NULL,
   exchange_id           CHAR(36)        NOT NULL,
   idempotency_reference VARCHAR(64)     NOT NULL,
   asset                 VARCHAR(16)     NOT NULL,
@@ -16,7 +18,21 @@ CREATE TABLE deposit_watch (
   version               BIGINT          NOT NULL,
   PRIMARY KEY (id),
   CONSTRAINT uq_deposit_watch_reference UNIQUE (idempotency_reference),
+  CONSTRAINT uq_deposit_watch_public_id UNIQUE (public_id),
   INDEX ix_deposit_watch_status_id (status, id)
+);
+
+-- Every status a watch has had, in order; written only through the watch's repository.
+CREATE TABLE deposit_watch_status_history (
+  deposit_watch_id CHAR(36)     NOT NULL,
+  position         INT          NOT NULL,
+  status           VARCHAR(16)  NOT NULL,
+  changed_at       TIMESTAMP(6) NOT NULL,
+  changed_by       VARCHAR(64)  NOT NULL,
+  reason           VARCHAR(255) NULL,
+  PRIMARY KEY (deposit_watch_id, position),
+  CONSTRAINT fk_deposit_watch_status_history_watch FOREIGN KEY (deposit_watch_id)
+    REFERENCES deposit_watch (id) ON DELETE CASCADE
 );
 
 -- Namastack Outbox 2.0.0's MySQL tables (schema/mysql/outbox-tables.sql in namastack-outbox-jdbc),

@@ -126,7 +126,7 @@ class DepositCreditServiceTest {
   @Test
   void shouldNotAskTheVenueAboutAClosedWatch() {
     // given
-    var credited = openWatch().credit(BigDecimal.ONE, Clock.systemUTC());
+    var credited = openWatch().credit(BigDecimal.ONE, Clock.systemUTC()).depositWatch();
     given(repository.findById(credited.id())).willReturn(Optional.of(credited));
 
     // when

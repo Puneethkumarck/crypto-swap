@@ -2,12 +2,13 @@ package com.cryptoswap.venue.domain.depositwatch;
 
 import com.cryptoswap.venue.domain.EventHandler;
 import com.cryptoswap.venue.domain.EventPublisher;
+import com.cryptoswap.venue.domain.depositwatch.model.DepositWatchChangeResult;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatch;
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchLimits;
-import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.depositwatch.model.events.WatchDeposit;
 import com.cryptoswap.venue.domain.exceptions.IdempotencyException;
 import com.cryptoswap.venue.domain.exceptions.UnusableCreditException;
+import com.cryptoswap.venue.domain.statemachine.StateChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.math.BigDecimal;
@@ -23,8 +24,11 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
 
+  // The reason a watch records when the Venue's credits for it stay unusable.
+  static final String UNUSABLE_CREDIT = "The Venue credited an amount that is not a positive amount of the Asset";
+
   private final DepositWatchRepository repository;
-  private final EventPublisher<DepositCredited> publisher;
+  private final EventPublisher<StateChangedEvent> publisher;
   private final DepositWatchLimits limits;
   private final Clock clock;
 
@@ -39,12 +43,12 @@ public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
       if (!watch.watches(request)) {
         throw IdempotencyException.referenceUsedForAnotherDeposit(request);
       }
-      log.info("Deposit watch already recorded watchId={} exchangeId={} reference={} status={}", watch.id(),
-        watch.exchangeId(), watch.idempotencyReference(), watch.status());
+      log.info("Deposit watch already recorded watchId={} exchangeId={} reference={} status={}", watch.publicId(),
+        watch.exchangeId(), watch.idempotencyReference(), watch.getCurrentState());
       return;
     }
-    var watch = repository.save(DepositWatch.open(request, clock));
-    log.info("Deposit watch opened watchId={} exchangeId={} reference={} asset={} transactionHash={}", watch.id(),
+    var watch = repository.save(DepositWatch.createNew(request, clock));
+    log.info("Deposit watch opened watchId={} exchangeId={} reference={} asset={} transactionHash={}", watch.publicId(),
       watch.exchangeId(), watch.idempotencyReference(), watch.asset(), watch.transactionHash());
   }
 
@@ -57,27 +61,30 @@ public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
       return;
     }
     var watch = found.get();
-    DepositWatch credited;
+    DepositWatchChangeResult result;
     try {
-      credited = watch.credit(creditedAmount, clock);
+      result = watch.credit(creditedAmount, clock);
     } catch (UnusableCreditException e) {
       recordFailedCheck(watch, String.valueOf(e.getMessage()));
       return;
     }
-    var saved = repository.save(credited);
-    publisher.publish(saved.credited());
-    log.info("Deposit credited on the Venue watchId={} exchangeId={} reference={} amount={} asset={}", saved.id(),
+    var saved = repository.save(result.depositWatch());
+    publisher.publish(result.event());
+    log.info("Deposit credited on the Venue watchId={} exchangeId={} reference={} amount={} asset={}", saved.publicId(),
       saved.exchangeId(), saved.idempotencyReference(), creditedAmount.toPlainString(), saved.asset());
   }
 
-  private void recordFailedCheck(DepositWatch watch, String reason) {
-    var checked = repository.save(watch.recordFailedCheck(limits.maxFailedChecks()));
+  // Counts the failure against the watch; the detail goes to the log, the history keeps the reason.
+  private void recordFailedCheck(DepositWatch watch, String detail) {
+    var result = watch.recordFailedCheck(limits.maxFailedChecks(), UNUSABLE_CREDIT, clock);
+    var checked = repository.save(result.depositWatch());
+    publisher.publish(result.event());
     if (checked.isWatching()) {
-      log.warn("Deposit watch check failed watchId={} exchangeId={} failedChecks={} reason={}", checked.id(),
-        checked.exchangeId(), checked.failedChecks(), reason);
+      log.warn("Deposit watch check failed watchId={} exchangeId={} failedChecks={} reason={}", checked.publicId(),
+        checked.exchangeId(), checked.failedChecks(), detail);
     } else {
       log.error("Deposit watch failed and is no longer polled watchId={} exchangeId={} failedChecks={} reason={}",
-        checked.id(), checked.exchangeId(), checked.failedChecks(), reason);
+        checked.publicId(), checked.exchangeId(), checked.failedChecks(), detail);
     }
   }
 }
