@@ -69,11 +69,11 @@ CI runs only on pushes to `main`, so no check is reported on the pull request. T
 1. **The gate**: `make check` exited 0 on the pull request's head commit, with nothing uncommitted. When a commit was added since the last run, run it again.
 2. On a conflict with `main`, merge `origin/main` into the branch, run `make check`, and push.
 3. A pull request stays open for a human when `git diff --name-only origin/main...HEAD` lists a path under `ledger-service/` or `custody-service/`, or when the change sends funds out (a payout, refund, sweep or withdrawal; judge this from the change's specs). Comment that `make check` passes locally, and **hand off** without merging.
-4. Otherwise `gh pr merge <pr> --merge --match-head-commit <sha> --delete-branch`.
-5. `git switch main`, `git pull --ff-only`, and wait for the `check` run of the merge commit with `gh run watch <run-id> --exit-status` as a background command (`gh run list --branch main --workflow check --limit 1` gives the id).
+4. Otherwise `gh pr merge <pr> --squash --match-head-commit <sha> --delete-branch`, so the issue lands on `main` as one commit.
+5. `git switch main`, `git pull --ff-only`, and wait for the `check` run of the squash commit with `gh run watch <run-id> --exit-status` as a background command (`gh run list --branch main --workflow check --limit 1` gives the id).
 6. On a failed run, `main` is broken: read `gh run view <run-id> --log-failed`, reopen the issue, and fix it on a new `fix/<n>-<what>` branch through steps 3, 4, 5, 7 and 8. Two failed runs on `main` at most, then **hand off**, saying in the comment that `main` is red.
 
-Done when the pull request is merged, the `check` run of its merge commit on `main` passed, the issue is closed, and `main` is checked out and up to date with `origin/main`.
+Done when the pull request is merged, the `check` run of its squash commit on `main` passed, the issue is closed, and `main` is checked out and up to date with `origin/main`.
 
 ## Hand off
 
