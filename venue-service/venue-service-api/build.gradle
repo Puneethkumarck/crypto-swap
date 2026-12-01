@@ -10,6 +10,9 @@ dependencies {
   // @Jacksonized names Jackson's builder annotations; a consumer that reads JSON has Jackson already.
   compileOnly "tools.jackson.core:jackson-databind"
 
+  // Invalid-request providers, shared by the validation tests here and the consumer tests.
+  testFixturesApi "org.junit.jupiter:junit-jupiter-params"
+
   testImplementation "org.springframework.boot:spring-boot-starter-test"
   // Gradle runs JUnit through the platform launcher; only the Spring Boot plugin adds it by itself.
   testRuntimeOnly "org.junit.platform:junit-platform-launcher"

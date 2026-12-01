@@ -25,7 +25,7 @@ spring:
   cloud:
     # Every message listener bean, ;-separated.
     function:
-      definition: watchDeposit;watchDepositDeadLetters
+      definition: watchDeposit;watchDepositDeadLetters;placeVenueOrder;placeVenueOrderDeadLetters
     stream:
       default-binder: kafka
       bindings:
@@ -45,6 +45,25 @@ spring:
         watchDepositDeadLetters-in-0:
           destination: ${application.event-routing.inbound.WatchDepositCommand}-dlq
           group: ${application.resource-name-prefix}venue-service-dead-letters
+        # A record is tried five times in all, with waits of 1, 3, 9 and 27 s: 40 s, longer than
+        # application.venue-order.claim, so a redelivery after a delivery died holding the claim reaches
+        # the look-up instead of the dead-letter topic (ADR-0022). One that can never succeed is
+        # dead-lettered at once.
+        placeVenueOrder-in-0:
+          destination: ${application.event-routing.inbound.PlaceVenueOrderCommand}
+          group: ${application.resource-name-prefix}venue-service
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 1000
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions:
+              com.cryptoswap.venue.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              tools.jackson.core.JacksonException: false
+        placeVenueOrderDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.PlaceVenueOrderCommand}-dlq
+          group: ${application.resource-name-prefix}venue-service-dead-letters
       kafka:
         # A send returns only once the broker has the record, so the outbox handler sees a failure
         # and Namastack tries the record again instead of marking it sent.
@@ -56,6 +75,14 @@ spring:
             consumer:
               enable-dlq: true
               dlq-name: ${application.event-routing.inbound.WatchDepositCommand}-dlq
+          placeVenueOrder-in-0:
+            consumer:
+              # One record per poll: the retries of one record may take over a minute, so the
+              # 5 min max.poll.interval.ms bounds one record, not a batch of them.
+              configuration:
+                max.poll.records: 1
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.PlaceVenueOrderCommand}-dlq
     openfeign:
       client:
         config:
@@ -94,10 +121,21 @@ application:
   event-routing:
     inbound:
       WatchDepositCommand: ${application.resource-name-prefix}venue-watch-deposit-commands
+      PlaceVenueOrderCommand: ${application.resource-name-prefix}venue-place-order-commands
     outbound:
       DepositCreditedEvent:
         channel: KAFKA
         destination: ${application.resource-name-prefix}venue-deposit-watch-status-notifications
+      VenueOrderSettledEvent:
+        channel: KAFKA
+        destination: ${application.resource-name-prefix}venue-venue-order-status-notifications
+  # How long a delivery holds a Venue Order while it asks Binance about it (ADR-0022). It outlasts
+  # the Binance calls one delivery makes between two claims (query order, trades, or exchange
+  # information and the placement: two calls of 2 s connect and 5 s read), so it ends only when its
+  # delivery died. The placeVenueOrder binding's retries must span longer than it (above).
+  # VenueOrderRetryBudgetTest pins both limits.
+  venue-order:
+    claim: ${VENUE_ORDER_CLAIM:30s}
   # How often the outbox.records gauge is read from the database.
   outbox-metrics:
     refresh: PT1M

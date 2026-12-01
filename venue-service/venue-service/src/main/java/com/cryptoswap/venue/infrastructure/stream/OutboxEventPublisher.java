@@ -3,7 +3,9 @@ package com.cryptoswap.venue.infrastructure.stream;
 import com.cryptoswap.venue.domain.EventPublisher;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.venue.domain.venueorder.model.events.VenueOrderSettled;
 import com.cryptoswap.venue.infrastructure.stream.mapper.DepositEventMapper;
+import com.cryptoswap.venue.infrastructure.stream.mapper.VenueOrderEventMapper;
 import io.namastack.outbox.Outbox;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +22,7 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
 
   private final Outbox outbox;
   private final DepositEventMapper mapper;
+  private final VenueOrderEventMapper venueOrderMapper;
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
@@ -29,6 +32,8 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
         // a transition declared with noAction()
       }
       case DepositCredited credited -> outbox.schedule(mapper.toEvent(credited), credited.exchangeId().toString());
+      case VenueOrderSettled settled ->
+        outbox.schedule(venueOrderMapper.toEvent(settled), settled.exchangeId().toString());
       default -> throw new IllegalArgumentException("No contract for " + event.getClass().getSimpleName());
     }
   }

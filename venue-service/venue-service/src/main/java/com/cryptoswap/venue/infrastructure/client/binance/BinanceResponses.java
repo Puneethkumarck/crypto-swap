@@ -34,6 +34,7 @@ public final class BinanceResponses {
     @Nullable String filterType,
     @Nullable BigDecimal minQty,
     @Nullable BigDecimal maxQty,
+    @Nullable BigDecimal stepSize,
     @Nullable BigDecimal minNotional,
     @Nullable BigDecimal maxNotional) {
   }
@@ -64,5 +65,39 @@ public final class BinanceResponses {
     @Nullable String txId,
     @Nullable Integer status,
     @Nullable BigDecimal amount) {
+  }
+
+  // An order as Binance answers a placement (newOrderRespType FULL, with its fills) or a query (no
+  // fills). Status FILLED, EXPIRED, EXPIRED_IN_MATCH and CANCELED are final, REJECTED placed nothing,
+  // NEW, PENDING_NEW and PARTIALLY_FILLED may still fill. executedQty is in the market's base Asset,
+  // cummulativeQuoteQty in its quote Asset.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record Order(
+    @Nullable String symbol,
+    @Nullable Long orderId,
+    @Nullable String clientOrderId,
+    @Nullable String status,
+    @Nullable BigDecimal executedQty,
+    @Nullable BigDecimal cummulativeQuoteQty,
+    @Nullable List<@Nullable Fill> fills) {
+  }
+
+  // One trade of an order in a placement's answer; the commission is in commissionAsset.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record Fill(@Nullable BigDecimal qty, @Nullable BigDecimal commission, @Nullable String commissionAsset) {
+  }
+
+  // One trade of our account, from the trade list.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record AccountTrade(
+    @Nullable Long orderId,
+    @Nullable BigDecimal qty,
+    @Nullable BigDecimal commission,
+    @Nullable String commissionAsset) {
+  }
+
+  // The body of a Binance error answer: a negative code and a text, which is never passed on.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record ErrorAnswer(@Nullable Integer code, @Nullable String msg) {
   }
 }
