@@ -26,8 +26,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-// ADR-0017: the internal route answers with no credential, and a path outside the admitted lists
-// is refused before it reaches a controller.
+// ADR-0017: the internal route answers with no credential, and a path outside the admitted lists,
+// the actuator among them (ADR-0018), is refused before it reaches a controller.
 class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
   private static final String INTERNAL_PATH = "/internal/v1/screenings/recipient-address";
@@ -96,25 +96,17 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     assertThat(complianceRecord.findByExchangeId(exchangeId)).isEmpty();
   }
 
+  // The actuator answers only on the management port (ADR-0018), so on the application port it is
+  // refused like any other unlisted path.
   @ParameterizedTest
-  @ValueSource(strings = {"/", "/error", "/actuator", "/actuator/env", "/actuator/prometheus",
-    "/actuator/health/liveness"})
+  @ValueSource(strings = {"/", "/error", "/actuator", "/actuator/health", "/actuator/health/liveness",
+    "/actuator/health/readiness", "/actuator/info", "/actuator/env", "/actuator/prometheus"})
   void shouldRefuseAReadOutsideTheAdmittedLists(String path) throws Exception {
     // when
     var result = mockMvc.perform(get(path)).andReturn();
 
     // then
     assertNotAdmitted(result);
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"/actuator/health", "/actuator/info"})
-  void shouldReportHealthWithoutACredential(String path) throws Exception {
-    // when
-    var result = mockMvc.perform(get(path)).andReturn();
-
-    // then
-    assertThat(result.getResponse().getStatus()).isEqualTo(200);
   }
 
   private String body(UUID exchangeId) {

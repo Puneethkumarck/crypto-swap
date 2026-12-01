@@ -20,6 +20,11 @@ spring:
             default-request-headers:
               x-api-key: test-api-key
 
+# A port chosen at start-up, read with @LocalManagementPort (ADR-0016, ADR-0018).
+management:
+  server:
+    port: 0
+
 application:
   api:
     error-docs-url: https://errors.test/compliance
