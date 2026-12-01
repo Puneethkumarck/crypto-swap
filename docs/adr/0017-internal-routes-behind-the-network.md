@@ -22,4 +22,5 @@ ADR-0015 left open what admits one service to another's internal API, to be deci
 - This refines ADR-0012 (a second, internal, set of admitted routes) and ADR-0015 (it makes the service-to-service half of its access decision). Operator access is still open.
 - Open issues whose acceptance criteria say "token-protected" for a service-to-service call mean a route under `/internal/v1/**`.
 - If a service is ever exposed to a network shared with other parties, this decision is revisited before that happens; a token can then be added in front of `/internal/**` without moving a route.
-- The Architecture standard's crypto-swap departures section, which says the access decision comes with the first such route, is to be edited to point here.
+- The Architecture standard's crypto-swap departures section points here for service-to-service access.
+- ADR-0018 moves the actuator to its own port, so "nothing else" holds on the application port.
