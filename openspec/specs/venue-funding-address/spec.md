@@ -1,4 +1,10 @@
-## ADDED Requirements
+# venue-funding-address Specification
+
+## Purpose
+
+TBD - created by archiving change venue-deposit-credit. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: Funding address for every supported Asset
 venue-service SHALL answer, on `GET /internal/v1/funding-addresses?asset={asset}`, the Venue's deposit address for any of BTC, ETH, USDT (ERC-20) and USDC (ERC-20), on the Asset's own network, so exchange-service knows where on the Venue to sweep that Asset (ADR-0002). The answer SHALL carry the Asset and the address, and SHALL come from the Venue at the time of the query, never from a default.

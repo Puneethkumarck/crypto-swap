@@ -1,4 +1,10 @@
-## ADDED Requirements
+# venue-deposit-credit Specification
+
+## Purpose
+
+TBD - created by archiving change venue-deposit-credit. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: A watch request starts one watch
 venue-service SHALL consume `WatchDepositCommand` from the topic `${prefix}venue-watch-deposit-commands`, each carrying the Exchange ID, an idempotent reference, the Asset and the hash of the transaction that swept the deposit to the Venue. For a reference it has not seen, venue-service SHALL record an open watch for that transaction and Asset, owned by that Exchange, and acknowledge the record only after the watch is committed. A reference it has seen with the same Exchange ID, Asset and transaction hash SHALL change nothing and start no second watch, whether the first watch is still open or already credited (ADR-0011, ADR-0014).
