@@ -25,6 +25,13 @@ management:
   server:
     port: 0
 
+# The outbox is polled often, so a result reaches its topic within a test's patience.
+namastack:
+  outbox:
+    polling:
+      fixed:
+        interval: 100ms
+
 application:
   api:
     error-docs-url: https://errors.test/compliance

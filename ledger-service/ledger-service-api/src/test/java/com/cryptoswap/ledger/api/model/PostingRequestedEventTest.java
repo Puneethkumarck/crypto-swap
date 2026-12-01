@@ -73,7 +73,9 @@ class PostingRequestedEventTest {
       Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
         entry.toBuilder().amount(new BigDecimal("0.0000000000000000001")).build())).build(), "entries[1].amount"),
       Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
-        entry.toBuilder().amount(new BigDecimal("1E+999999999")).build())).build(), "entries[1].amount"));
+        entry.toBuilder().amount(new BigDecimal("1E+999999999")).build())).build(), "entries[1].amount"),
+      Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
+        entry.toBuilder().amount(new BigDecimal("1E+2147483647")).build())).build(), "entries[1].amount"));
   }
 
   @ParameterizedTest
@@ -81,6 +83,7 @@ class PostingRequestedEventTest {
   void shouldRefuseARequestThatBreaksTheContract(PostingRequestedEvent request, String path) {
     // when
     var actual = VALIDATOR.validate(request).stream().map(ConstraintViolation::getPropertyPath).map(Object::toString)
+      .distinct()
       .toList();
 
     // then

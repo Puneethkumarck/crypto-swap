@@ -268,12 +268,12 @@ class PostingRequestBusinessTest extends BusinessTest {
     });
   }
 
-  // ledger_dead_letters_total for the requests topic, from the Prometheus scrape; zero before the first.
+  // messaging_dlq_messages_total for the requests topic, from the Prometheus scrape; zero before the first.
   private double deadLetters() throws Exception {
     try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
       var body = http.send(HttpRequest.newBuilder(URI.create(managementUrl + "/actuator/prometheus")).build(),
         BodyHandlers.ofString()).body();
-      var matcher = Pattern.compile("(?m)^ledger_dead_letters_total\\{[^}]*topic=\"" + POSTING_REQUESTS
+      var matcher = Pattern.compile("(?m)^messaging_dlq_messages_total\\{[^}]*queue=\"" + POSTING_REQUESTS
         + "\"[^}]*} ([0-9.E+-]+)$").matcher(body);
       return matcher.find() ? Double.parseDouble(matcher.group(1)) : 0;
     }

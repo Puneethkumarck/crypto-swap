@@ -25,6 +25,20 @@ spring:
       write-bigdecimal-as-plain: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    # Keys and values travel as strings: the Exchange ID and the contract's JSON.
+    consumer:
+      group-id: ${spring.application.name}
+      auto-offset-reset: earliest
+      # A record can hold the listener for the vendor's connect and read timeouts (4 s); ten of them stay well
+      # inside max.poll.interval.ms (5 min), so a slow vendor never gets the consumer evicted mid-batch.
+      max-poll-records: 10
+    producer:
+      acks: all
+      # The outbox handler waits 10 s for an acknowledgement and lets the outbox retry after that; the producer
+      # gives up before then, so a late acknowledgement never lands beside the retry's.
+      properties:
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
   cloud:
     openfeign:
       client:
@@ -38,11 +52,26 @@ spring:
               x-api-key: ${DIDIT_API_KEY}
 
 application:
-  # What each screening result means for an Exchange; unavailable fails closed.
+  # What each screening result means for an Exchange; unavailable never proceeds by default. A Recipient Address
+  # is screened before any coin is ours, so it is refused; a deposit is already ours, so it is held for an operator.
   compliance-policy:
-    on-clear: ${COMPLIANCE_POLICY_ON_CLEAR:PROCEED}
-    on-flagged: ${COMPLIANCE_POLICY_ON_FLAGGED:REFUSE}
-    on-unavailable: ${COMPLIANCE_POLICY_ON_UNAVAILABLE:REFUSE}
+    recipient-address:
+      on-clear: ${COMPLIANCE_POLICY_RECIPIENT_ADDRESS_ON_CLEAR:PROCEED}
+      on-flagged: ${COMPLIANCE_POLICY_RECIPIENT_ADDRESS_ON_FLAGGED:REFUSE}
+      on-unavailable: ${COMPLIANCE_POLICY_RECIPIENT_ADDRESS_ON_UNAVAILABLE:REFUSE}
+    deposit:
+      on-clear: ${COMPLIANCE_POLICY_DEPOSIT_ON_CLEAR:PROCEED}
+      on-flagged: ${COMPLIANCE_POLICY_DEPOSIT_ON_FLAGGED:HOLD}
+      on-unavailable: ${COMPLIANCE_POLICY_DEPOSIT_ON_UNAVAILABLE:HOLD}
+  # The topics compliance-service consumes (inbound, by listener) and publishes to (outbound, by contract class).
+  # A consumed topic's dead-letter topic is its name with -dlt (ADR-0014).
+  event-routing:
+    inbound:
+      deposit-screening-request: ${KAFKA_TOPIC_DEPOSIT_SCREENING_REQUESTS:compliance-deposit-screening-requests}
+    outbound:
+      DepositScreeningDecision:
+        channel: KAFKA
+        destination: ${KAFKA_TOPIC_DEPOSIT_SCREENING_RESULTS:compliance-deposit-screening-results}
   api:
     error-docs-url: ${API_ERROR_DOCS_URL}
   clients:
@@ -51,6 +80,29 @@ application:
       # Didit severities that count as flagged, beside any sanctions hit; the service refuses to start on a
       # severity Didit does not list.
       flagged-severities: ${DIDIT_FLAGGED_SEVERITIES:HIGH,CRITICAL}
+
+# The transactional outbox (Architecture standard); Flyway creates its tables.
+namastack:
+  outbox:
+    polling:
+      trigger: fixed
+      batch-size: 20
+      fixed:
+        interval: 2s
+    retry:
+      policy: exponential
+      max-retries: 5
+      jitter: 200ms
+      exponential:
+        initial-delay: 1s
+        max-delay: 1m
+        multiplier: 2.0
+    processing:
+      stop-on-first-failure: true
+    jdbc:
+      table-prefix: "compliance_service_"
+      schema-initialization:
+        enabled: false
 
 logging:
   level:

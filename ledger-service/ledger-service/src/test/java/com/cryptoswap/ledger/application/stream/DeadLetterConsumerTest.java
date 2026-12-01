@@ -27,7 +27,7 @@ class DeadLetterConsumerTest {
     consumer.accept(message);
 
     // then
-    assertThat(registry.get(DeadLetterConsumer.METRIC).tag("topic", "requests").counter().count()).isEqualTo(2);
+    assertThat(registry.get(DeadLetterConsumer.METRIC).tag("queue", "requests").counter().count()).isEqualTo(2);
   }
 
   @Test
@@ -40,6 +40,6 @@ class DeadLetterConsumerTest {
     consumer.accept(MessageBuilder.withPayload(new byte[0]).build());
 
     // then
-    assertThat(registry.get(DeadLetterConsumer.METRIC).tag("topic", "unknown").counter().count()).isEqualTo(1);
+    assertThat(registry.get(DeadLetterConsumer.METRIC).tag("queue", "unknown").counter().count()).isEqualTo(1);
   }
 }

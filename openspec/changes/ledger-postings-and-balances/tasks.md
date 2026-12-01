@@ -10,7 +10,7 @@
 
 - [x] 2.1 Flyway migration of the Namastack outbox tables with the `ledger_service_` prefix, copied from the jar's MySQL DDL
 - [x] 2.2 `EventRouting`, `EventPublisher`, `OutboxEventPublisher`, `LedgerOutboxHandler` (with fallback handler and `outbox.records.failed` counter)
-- [x] 2.3 `PayloadValidatingConsumer`, `NonRetryableMessageException`, `RetryableException`, the `postingRequested` binding with `max-attempts: 3` and its dead-letter topic, and `DeadLetterConsumer` with the `ledger.dead.letters` counter
+- [x] 2.3 `PayloadValidatingConsumer`, `NonRetryableMessageException`, `RetryableException`, the `postingRequested` binding with `max-attempts: 3` and its dead-letter topic, and `DeadLetterConsumer` with the `messaging.dlq.messages` (tag `queue`, as compliance-service names it) counter
 - [x] 2.4 Integration test: a result scheduled in a transaction reaches the result topic keyed by the Exchange ID; nothing is published when the transaction rolls back
 
 ## 3. Domain
@@ -41,7 +41,7 @@
 - [x] 6.2 Balanced request posts and reports `POSTED`; balances read through the client compare with the expected values
 - [x] 6.3 Unbalanced request reports `REFUSED`, balances unchanged
 - [x] 6.4 Redelivered balanced and refused requests post and report once (idempotency)
-- [x] 6.5 Reused reference with different content, invalid payload and unreadable record reach the dead-letter topic and raise `ledger.dead.letters`
+- [x] 6.5 Reused reference with different content, invalid payload and unreadable record reach the dead-letter topic and raise `messaging.dlq.messages`
 - [x] 6.6 Postings of an Exchange through the client, paged
 
 ## 7. Harness and docs

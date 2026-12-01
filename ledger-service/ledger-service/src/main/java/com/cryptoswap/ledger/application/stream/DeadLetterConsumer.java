@@ -12,13 +12,13 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.stereotype.Component;
 
 // The postingRequestsDeadLetters binding: reads the requests' dead-letter topic on its own consumer group, so each
-// record that lands there is logged at ERROR and counted on ledger.dead.letters, the metric the alert watches. It
+// record that lands there is logged at ERROR and counted on messaging.dlq.messages, the metric the alert watches. It
 // leaves the record on the topic for an operator to inspect or replay.
 @Slf4j
 @Component("postingRequestsDeadLetters")
 public class DeadLetterConsumer implements Consumer<Message<byte[]>> {
 
-  public static final String METRIC = "ledger.dead.letters";
+  public static final String METRIC = "messaging.dlq.messages";
   // Headers the Kafka binder adds to a dead-lettered record.
   static final String ORIGINAL_TOPIC = "x-original-topic";
   static final String EXCEPTION_CLASS = "x-exception-fqcn";
@@ -39,7 +39,7 @@ public class DeadLetterConsumer implements Consumer<Message<byte[]>> {
       text(headers, EXCEPTION_CLASS), text(headers, EXCEPTION_MESSAGE));
     Counter.builder(METRIC)
       .description("Records that reached a dead-letter topic")
-      .tag("topic", originalTopic == null ? "unknown" : originalTopic)
+      .tag("queue", originalTopic == null ? "unknown" : originalTopic)
       .register(meterRegistry)
       .increment();
   }
