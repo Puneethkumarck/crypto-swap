@@ -99,7 +99,7 @@ class DepositScreeningTest {
   void shouldKeepAComplianceRecordFromChangingBehindItsBack() {
     // given
     var deposits = new ArrayList<>(List.of(SOME_DEPOSIT_SCREENING));
-    var record = new ComplianceRecord(UUID.randomUUID(), List.of(), deposits);
+    var record = new ComplianceRecord(UUID.randomUUID(), List.of(), deposits, List.of(), List.of());
 
     // when
     deposits.clear();

@@ -163,3 +163,19 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A fee summed from a vendor's trade list must check the list is complete
 
 #25, 2026-12-01. A trade list can lag the order or end at one page, and summing its commissions then understates the fee for good. Use the list only when its quantities add up to the order's executed quantity, and treat any other answer as unusable (`BinanceOrderAdapter.tradesOf`). Write every final status of a vendor order into the spec from the vendor's documentation (Binance also has `EXPIRED_IN_MATCH`): a reviewer checks the code's list against the spec's.
+
+### Free text compared on an idempotent retry must be well-formed Unicode
+
+#37, 2026-12-01. A lone UTF-16 surrogate (`"ops-\ud800"`, sent as the JSON escape) passes `@NotBlank`, `@Size` and `@Pattern`, but the JDBC driver writes it to MySQL as `?`, so an identical retry no longer equals the row and is refused. Add `@Pattern(regexp = "\\P{Cs}*")` to every text field a retry compares (`ReviewDecisionRequest.WELL_FORMED`). Test it through MockMvc with a raw JSON body holding the `\\ud800` escape, as `InternalComplianceRecordControllerIntegrationTest` does, rather than a serialized request whose surrogate must survive the String-to-bytes step intact.
+
+### An operator identity is personal data: log the Exchange ID and key, not who acted
+
+#37, 2026-12-01. Reviewers flagged `log.info("... by {}", operator)` under the Logging standard's "never personal data": the Ops Console sends a person's name or email. The compliance record keeps who acted; log lines carry only the Exchange ID, the idempotency key and the outcome.
+
+### `encodeURIComponent` throws on text a Guest typed or pasted
+
+#16, 2026-12-01. A lone UTF-16 surrogate (half an emoji from a cut paste) makes `encodeURIComponent` throw `URIError`, so a form that builds a link from free text silently does nothing. Replace lone surrogates with U+FFFD first, with the regex in `website/src/support/support-mailto.ts` (`String.prototype.toWellFormed` is missing from browsers Next.js still targets, such as Firefox before 119) and test it with `'\uD83D'`; a review round found it on #16.
+
+### Guest-facing copy must not state a figure that is configuration
+
+#16, 2026-12-01. The Exchange expiry and the Estimate drift threshold are configuration (#3, story 77), even where an ADR gives an example value, so copy that says "24 hours" or "2%" goes stale when an operator changes them and costs a review round. Describe the behaviour and point to what the Exchange's own pages show, or read the figure from the same configuration the service uses.

@@ -24,6 +24,22 @@ public final class TestUtils {
     return argThat(it -> isEqualIgnoringTimestampsAnd(it, expected, fieldsToIgnore));
   }
 
+  // For a handler that stamps the time itself from an injected Clock: the time is compared too, and only the given
+  // fields, such as generated ids, are left out.
+  public static <T> T argThatIsEqualIgnoring(T expected, String... fieldsToIgnore) {
+    return argThat(it -> isEqualIgnoring(it, expected, fieldsToIgnore));
+  }
+
+  public static <T> boolean isEqualIgnoring(T original, T expected, String... fieldsToIgnore) {
+    try {
+      assertThat(original).usingRecursiveComparison().ignoringFields(fieldsToIgnore).isEqualTo(expected);
+      return true;
+    } catch (Throwable t) { // assertion failures extend Error
+      log.error("Comparison failed %s".formatted(t.toString()));
+      return false;
+    }
+  }
+
   public static <T> boolean isEqualIgnoringTimestamps(T original, T expected) {
     return isEqualIgnoringTimestampsAnd(original, expected);
   }
