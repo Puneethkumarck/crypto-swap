@@ -39,7 +39,7 @@ class VenueOrderServiceTest {
   private VenueOrderCommandHandler commandHandler;
 
   @Mock
-  private VenueOrders venue;
+  private VenueOrderGateway venue;
 
   @InjectMocks
   private VenueOrderService service;

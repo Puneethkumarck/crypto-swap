@@ -26,7 +26,7 @@ import com.cryptoswap.venue.domain.exceptions.PlacementNotTakenException;
 import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueServerException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
-import com.cryptoswap.venue.domain.venueorder.VenueOrders;
+import com.cryptoswap.venue.domain.venueorder.VenueOrderGateway;
 import com.cryptoswap.venue.domain.venueorder.model.core.VenuePlacement;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
 import com.cryptoswap.venue.test.WireMockHolder;
@@ -45,12 +45,13 @@ import org.springframework.http.HttpStatus;
 class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String ORDER_PATH = "/api/v3/order";
+  private static final int RATE_LIMIT_BAN = 418;
 
   private final BinanceStubs stubs;
-  private final VenueOrders orders;
+  private final VenueOrderGateway orders;
 
   @Autowired
-  BinanceOrderAdapterIntegrationTest(ObjectMapper objectMapper, VenueOrders orders) {
+  BinanceOrderAdapterIntegrationTest(ObjectMapper objectMapper, VenueOrderGateway orders) {
     super(objectMapper);
     this.stubs = new BinanceStubs(objectMapper, WireMockHolder.server());
     this.orders = orders;
@@ -232,6 +233,83 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       assertThatThrownBy(() -> orders.place(order))
         .isExactlyInstanceOf(PlacementNotTakenException.class)
         .hasMessage("The Venue did not take order " + order.clientOrderId());
+    }
+
+    // Binance's TIMEOUT: the request reached it and whether the order executed is unknown, so the
+    // attempt is kept for a look-up.
+    @Test
+    void shouldReportABadRequestWithAnUnknownExecutionStatusAsNoDecision() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.newOrder().refuses(sell(ETH_USDT, "0.5"), -1007,
+        "Timeout waiting for response from backend server. Send status unknown; execution status unknown.");
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(VenueRefusedException.class)
+        .hasMessage("Binance refused a request built from our configuration with 400");
+    }
+
+    @Test
+    void shouldReportARequestTimeoutAsNoDecision() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.newOrder().answersEveryRequestWith(aResponse().withStatus(HttpStatus.REQUEST_TIMEOUT.value())
+        .withHeader("Content-Type", "application/json")
+        .withBody("{\"code\":-1007,\"msg\":\"Send status unknown; execution status unknown.\"}"));
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(VenueRefusedException.class)
+        .hasMessage("Binance refused a request built from our configuration with 408");
+    }
+
+    @Test
+    void shouldReportAnUnlistedClientErrorAsNoDecision() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.newOrder().answersEveryRequestWith(HttpStatus.CONFLICT);
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(VenueRefusedException.class)
+        .hasMessage("Binance refused a request built from our configuration with 409");
+    }
+
+    @Test
+    void shouldReportThatBinanceDidNotTakeAnOrderWhileItBansOurAddress() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.newOrder().answersEveryRequestWith(aResponse().withStatus(RATE_LIMIT_BAN));
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(PlacementNotTakenException.class)
+        .hasMessage("The Venue did not take order " + order.clientOrderId());
+    }
+
+    @Test
+    void shouldReportThatBinanceDidNotTakeAnOrderItForbade() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.newOrder().answersEveryRequestWith(HttpStatus.FORBIDDEN);
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(PlacementNotTakenException.class)
+        .hasMessage("The Venue did not take order " + order.clientOrderId());
+    }
+
+    @Test
+    void shouldRefuseAFilledPlacementThatListsNoFills() {
+      // given
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placed(ETH_USDT, "SELL", "FILLED", "0.50000000", "1500.25000000"));
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isExactlyInstanceOf(VenueUnavailableException.class)
+        .hasMessage("Binance lists no fills for filled order " + order.clientOrderId());
     }
 
     @Test

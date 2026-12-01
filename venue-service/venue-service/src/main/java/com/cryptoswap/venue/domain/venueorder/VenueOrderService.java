@@ -32,7 +32,7 @@ public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
   static final String NOT_FOUND_AFTER_AN_ATTEMPT = "an earlier attempt may have placed it, and the Venue shows no order under its client order ID";
 
   private final VenueOrderCommandHandler commandHandler;
-  private final VenueOrders venue;
+  private final VenueOrderGateway venue;
 
   @Override
   public void handle(PlaceVenueOrder request) {

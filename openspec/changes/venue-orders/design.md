@@ -63,9 +63,9 @@ Following learning #22, each answer the domain must tell apart has its own type.
 | --- | --- | --- |
 | Final status with its fill | `Placed(VenueFill)` | Completed |
 | 400 with -2010 (NEW_ORDER_REJECTED) or -1013 (filter failure), a REJECTED status, or a quantity below one step | `Rejected(reason)` | Failed |
-| Any other 4xx (429, 418, 401, 403, 400 with -1021 or no readable code), a refused connection or unknown host, a failure to read the step before the POST | `PlacementNotTakenException` | Attempt forgotten, retried |
-| 5xx, timeout, unreadable answer, not-final status, fee in another coin | `VenueUnavailableException` | In flight, never placed again |
-| A refused look-up (401, 403) | `VenueRefusedException` | In flight, never placed again |
+| 429, 418, 401, 403, or 400 with -1021 (INVALID_TIMESTAMP), a refused connection or unknown host, a failure to read the step before the POST | `PlacementNotTakenException` | Attempt forgotten, retried |
+| 5xx, timeout, unreadable answer, not-final status, fee in another coin, a filled answer without fills | `VenueUnavailableException` | In flight, never placed again |
+| Any other 4xx to the placement (such as 408 or 400 with -1007 TIMEOUT or -1006 UNEXPECTED_RESP, whose execution status is unknown, or no readable code), a refused look-up (401, 403) | `VenueRefusedException` | In flight, never placed again |
 
 The look-up returns `Optional<VenuePlacement>`:
 - An empty result comes from a 400 with -2013 (NO_SUCH_ORDER).

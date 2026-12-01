@@ -8,7 +8,7 @@ import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.exceptions.PlacementNotTakenException;
 import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
-import com.cryptoswap.venue.domain.venueorder.VenueOrders;
+import com.cryptoswap.venue.domain.venueorder.VenueOrderGateway;
 import com.cryptoswap.venue.domain.venueorder.model.core.MarketOrder;
 import com.cryptoswap.venue.domain.venueorder.model.core.VenueFill;
 import com.cryptoswap.venue.domain.venueorder.model.core.VenuePlacement;
@@ -31,19 +31,20 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Translates between the VenueOrders port and Binance's spot order API (ADR-0002, ADR-0022). An order
+// Translates between the VenueOrderGateway port and Binance's spot order API (ADR-0002, ADR-0022). An order
 // is a MARKET order: selling the market's base Asset sends quantity, rounded down to the market's
 // step size; selling its quote Asset sends quoteOrderQty, which Binance spends up to. The client
 // order ID is the one the domain gives. No call is retried here (Architecture standard, retries on
-// writes). Binance answers a 4xx before it executes anything and a 5xx or a timeout with the outcome
-// unknown, so a placement is: Rejected for the codes that refuse the order itself; not taken
-// (PlacementNotTakenException) for any other 4xx, a connection never made, or a failure before the
-// placement call; and otherwise unknown. The error codes and statuses are from Binance's
+// writes). A placement is: Rejected for the codes that refuse the order itself; not taken
+// (PlacementNotTakenException) for the listed refusals given before anything executes (429, 418,
+// 401, 403, and 400 with a stale timestamp), a connection never made, or a failure before the
+// placement call; and otherwise unknown, since some 4xx answers (-1006, -1007) and every 5xx or
+// timeout leave the execution status unknown. The error codes and statuses are from Binance's
 // documentation, unverified until the vendor sandbox check (#47).
 @Slf4j
 @Component
 @RequiredArgsConstructor
-class BinanceOrderAdapter implements VenueOrders {
+class BinanceOrderAdapter implements VenueOrderGateway {
 
   static final String MARKET = "MARKET";
   static final String FULL = "FULL";
@@ -57,6 +58,12 @@ class BinanceOrderAdapter implements VenueOrders {
   static final String REFUSED = "Binance refused the order with %d and code %s";
   static final String REPORTED_REJECTED = "Binance reported the order REJECTED";
   static final String BELOW_ONE_STEP = "The amount %s %s is below one step (%s) of the %s market";
+
+  // Binance's INVALID_TIMESTAMP: the request is outside its receive window and was not executed.
+  static final int INVALID_TIMESTAMP = -1021;
+  // A rate limit (429), a ban for exceeding one (418), and our credentials (401) or their
+  // permissions (403) refused: answers given before anything is executed.
+  private static final Set<Integer> NOT_TAKEN_STATUSES = Set.of(429, 418, 401, 403);
 
   private static final int BAD_REQUEST = 400;
   private static final String REJECTED = "REJECTED";
@@ -98,7 +105,7 @@ class BinanceOrderAdapter implements VenueOrders {
           order.clientOrderId(), symbol, side, status, code);
         return new VenuePlacement.Rejected(REFUSED.formatted(status, code));
       }
-      if (isNotTaken(e)) {
+      if (isNotTaken(e, code)) {
         log.warn("Binance did not take the order clientOrderId={} symbol={} side={} status={} code={}",
           order.clientOrderId(), symbol, side, status, code);
         throw PlacementNotTakenException.of(order.clientOrderId(), e);
@@ -106,7 +113,7 @@ class BinanceOrderAdapter implements VenueOrders {
       throw translate(e);
     }
     var placed = required(answer, order);
-    return placementOf(placed, market, order, () -> trades(placed.fills()));
+    return placementOf(placed, market, order, () -> trades(placed.fills(), order));
   }
 
   @Override
@@ -177,8 +184,14 @@ class BinanceOrderAdapter implements VenueOrders {
     return fee;
   }
 
-  private static List<Trade> trades(@Nullable List<BinanceResponses.@Nullable Fill> fills) {
-    return present(fills).map(fill -> new Trade(commissionOf(fill.commission()), fill.commissionAsset())).toList();
+  // A FULL answer carries the order's fills; an order that executed has at least one.
+  private static List<Trade> trades(@Nullable List<BinanceResponses.@Nullable Fill> fills, MarketOrder order) {
+    var trades = present(fills).map(fill -> new Trade(commissionOf(fill.commission()), fill.commissionAsset()))
+      .toList();
+    if (trades.isEmpty()) {
+      throw VenueUnavailableException.unexpectedAnswer("Binance lists no fills for filled order " + order.clientOrderId());
+    }
+    return trades;
   }
 
   // Binance keeps an order's commissions on its trades, not on the order.
@@ -216,12 +229,18 @@ class BinanceOrderAdapter implements VenueOrders {
     return answer;
   }
 
-  // Binance answers a 4xx before executing anything. With no status, the request was sent only when
-  // a connection was made: a refused connection or an unknown host sent nothing, a timeout may have.
-  static boolean isNotTaken(FeignException e) {
+  // Only the listed refusals provably executed nothing: a rate limit, our credentials or permissions
+  // refused, or a stale timestamp. Any other 4xx may carry an unknown execution status (Binance's
+  // TIMEOUT -1007 and UNEXPECTED_RESP -1006), so it is not one. With no status, the request was sent
+  // only when a connection was made: a refused connection or an unknown host sent nothing, a timeout
+  // may have.
+  private static boolean isNotTaken(FeignException e, @Nullable Integer code) {
     var status = e.status();
-    if (status >= 400 && status < 500) {
+    if (NOT_TAKEN_STATUSES.contains(status)) {
       return true;
+    }
+    if (status == BAD_REQUEST) {
+      return Objects.equals(code, INVALID_TIMESTAMP);
     }
     return status <= 0 && (e.getCause() instanceof ConnectException || e.getCause() instanceof UnknownHostException
       || e.getCause() instanceof NoRouteToHostException);

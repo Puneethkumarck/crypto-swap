@@ -1,5 +1,6 @@
 package com.cryptoswap.venue.domain.venueorder;
 
+import static com.cryptoswap.venue.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
 import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.CLAIM;
 import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.CLAIM_ENDED_CLOCK;
 import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.SELL_ETH_FOR_USDT;
@@ -29,7 +30,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -55,16 +55,15 @@ class VenueOrderCommandHandlerTest {
     @Test
     void shouldRecordAndClaimANewRequest() {
       // given
-      var saved = ArgumentCaptor.forClass(VenueOrder.class);
+      var expected = VenueOrder.createNew(SELL_ETH_FOR_USDT, CLAIM_ENDED_CLOCK, CLAIM);
       given(repository.findByReference(SELL_ETH_FOR_USDT.idempotencyReference())).willReturn(Optional.empty());
-      given(repository.save(saved.capture())).willAnswer(invocation -> invocation.getArgument(0));
+      given(repository.save(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId"))).willReturn(expected);
 
       // when
       handler.record(SELL_ETH_FOR_USDT);
 
       // then
-      assertThat(saved.getValue()).usingRecursiveComparison().ignoringFields("id", "publicId")
-        .isEqualTo(VenueOrder.createNew(SELL_ETH_FOR_USDT, CLAIM_ENDED_CLOCK, CLAIM));
+      then(repository).should().save(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId"));
     }
 
     @Test

@@ -14,7 +14,7 @@
   - the exceptions: state machine, race, not taken, idempotency.
 
   Verify with `VenueOrderTest` (transitions, rounding, remainder, price, reason cut, claim) and `StateMachineTest`-style transition tests.
-- [x] 2.2 Add the `VenueOrderRepository` port, the `VenueOrders` Venue port and `VenueOrderCommandHandler`: `record`, `recordPlacementAttempt`, `complete`, `fail` and `unclaim`. Verify with `VenueOrderCommandHandlerTest`, which checks saves and publishes with `argThatIsEqualIgnoringTimestamps`.
+- [x] 2.2 Add the `VenueOrderRepository` port, the `VenueOrderGateway` Venue port and `VenueOrderCommandHandler`: `record`, `recordPlacementAttempt`, `complete`, `fail` and `unclaim`. Verify with `VenueOrderCommandHandlerTest`, which checks saves and publishes with `argThatIsEqualIgnoringTimestamps`.
 - [x] 2.3 Add `VenueOrderService` (the ADR-0022 flow with `HeldClaim`). Verify with `VenueOrderServiceTest`, covering:
   - first placement;
   - settled already;
@@ -30,7 +30,7 @@
 ## 4. Binance adapter and stubs
 
 - [x] 4.1 Make the signing interceptor also sign `/api/v3/order` and `/api/v3/myTrades`. Verify with `BinanceSigningInterceptorTest`.
-- [x] 4.2 Add the order calls to `BinanceClient`, the response records, and `BinanceOrderAdapter implements VenueOrders`:
+- [x] 4.2 Add the order calls to `BinanceClient`, the response records, and `BinanceOrderAdapter implements VenueOrderGateway`:
   - market direction, step rounding and the request built;
   - translation of the FULL response, the query plus myTrades, and the error codes.
 
