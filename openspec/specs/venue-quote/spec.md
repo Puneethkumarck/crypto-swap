@@ -1,10 +1,9 @@
-# Spec Delta
+# venue-quote Specification
 
 ## Purpose
-
 Lets exchange-service learn from venue-service what an Estimate needs about a pair: the Venue's current price, its limits, its fees and current network fees, without ever reaching the Venue or its credentials itself.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Quote for every supported pair
 venue-service SHALL answer a quote for any ordered pair of two different Assets among BTC, ETH, USDT (ERC-20) and USDC (ERC-20), 12 pairs in all. A quote SHALL carry the Venue's current price of the pair, the Venue's minimum and maximum, the Venue's fee rate, and the current network fee of withdrawing the receive Asset.
