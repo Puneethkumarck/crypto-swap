@@ -1,0 +1,32 @@
+package com.cryptoswap.compliance.application.config;
+
+import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.cloud.stream.binder.kafka.utils.DlqPartitionFunction;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
+
+// Messaging goes through Spring Cloud Stream's Kafka binder (ADR-0014); the bindings are in application.yml.
+@Configuration(proxyBeanMethods = false)
+public class MessagingConfiguration {
+
+  // The binder writes a dead letter to the partition it was read from unless told otherwise. No partition lets the
+  // producer choose by the record's key, so each Exchange's dead letters stay in order and the dead-letter topic
+  // needs no particular partition count.
+  @Bean
+  DlqPartitionFunction deadLetterPartitionByKey() {
+    return (group, record, exception) -> null;
+  }
+
+  // The binder creates the request and dead-letter topics when it binds their consumers, but a result topic only on
+  // the first send. The result topics are created at start-up instead, so a consumer can subscribe before the first
+  // result. No partition count is declared: an existing topic is never grown, which would move keys between
+  // partitions and break each Exchange's order (ADR-0014).
+  @Bean
+  KafkaAdmin.NewTopics resultTopics(EventRouting routing) {
+    return new KafkaAdmin.NewTopics(routing.outbound().values().stream()
+      .map(route -> TopicBuilder.name(route.destination()).build())
+      .toArray(NewTopic[]::new));
+  }
+}

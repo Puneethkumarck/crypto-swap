@@ -15,7 +15,7 @@ import org.springframework.dao.TransientDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
 
-// The base of every Kafka listener (Architecture standard). An invalid payload, and any failure that another
+// The base of every Kafka consumer binding (Architecture standard). An invalid payload, and any failure that another
 // delivery cannot fix, becomes a NonRetryableMessageException, which goes to the dead-letter topic at once. A
 // RetryableException, an optimistic lock lost, or a database that cannot be reached for the moment (a transient or
 // recoverable failure, a lost connection, no connection to start a transaction with) is rethrown, so the message is

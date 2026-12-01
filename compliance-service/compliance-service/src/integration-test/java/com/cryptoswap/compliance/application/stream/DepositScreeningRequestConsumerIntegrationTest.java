@@ -19,26 +19,36 @@ import com.cryptoswap.compliance.domain.screening.ScreeningProvider;
 import com.cryptoswap.compliance.domain.screening.model.core.DepositTransaction;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
+import com.cryptoswap.compliance.test.KafkaTestProducer;
 import com.cryptoswap.compliance.test.KafkaTestTopic;
+import com.cryptoswap.compliance.test.TestcontainersConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.utils.Utils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.kafka.core.KafkaAdmin;
-import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.core.env.Environment;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-// Drives the listener, the outbox and the dead-letter topic through a real broker, with the vendor replaced by a
-// mock so that each failure can be chosen. Each test uses an Exchange and reference of its own.
-class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrationTest {
+// Drives the consumer binding, the outbox and the dead-letter topic through a real broker, with the vendor replaced
+// by a mock so that each failure can be chosen. Each test uses an Exchange and reference of its own. The request
+// topic, and so its dead-letter topic, have two partitions, so a dead letter's partition can be told from its key's.
+@TestPropertySource(properties = "spring.cloud.stream.kafka.binder.min-partition-count=" +
+  DepositScreeningRequestConsumerIntegrationTest.PARTITIONS)
+class DepositScreeningRequestConsumerIntegrationTest extends FullContextIntegrationTest {
+
+  static final int PARTITIONS = 2;
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
   // Longer than three attempts a second apart, so a request still being retried is not taken for one left alone.
@@ -52,22 +62,20 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   @MockitoBean
   private ScreeningProvider screeningProvider;
 
-  private final KafkaTemplate<String, String> kafkaTemplate;
-  private final KafkaAdmin kafkaAdmin;
+  private final String kafkaBrokers;
   private final EventRouting routing;
   private final ComplianceRecordRepository complianceRecordRepository;
   private final MeterRegistry meterRegistry;
 
+  private KafkaTestProducer producer;
   private KafkaTestTopic results;
   private KafkaTestTopic deadLetters;
 
   @Autowired
-  DepositScreeningRequestListenerIntegrationTest(ObjectMapper objectMapper, KafkaTemplate<String, String> kafkaTemplate,
-    KafkaAdmin kafkaAdmin, EventRouting routing, ComplianceRecordRepository complianceRecordRepository,
-    MeterRegistry meterRegistry) {
+  DepositScreeningRequestConsumerIntegrationTest(ObjectMapper objectMapper, Environment environment,
+    EventRouting routing, ComplianceRecordRepository complianceRecordRepository, MeterRegistry meterRegistry) {
     super(objectMapper);
-    this.kafkaTemplate = kafkaTemplate;
-    this.kafkaAdmin = kafkaAdmin;
+    this.kafkaBrokers = Objects.requireNonNull(environment.getProperty(TestcontainersConfiguration.KAFKA_BROKERS));
     this.routing = routing;
     this.complianceRecordRepository = complianceRecordRepository;
     this.meterRegistry = meterRegistry;
@@ -75,15 +83,16 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
 
   @BeforeEach
   void openTopics() {
-    results = new KafkaTestTopic(kafkaAdmin.getConfigurationProperties(),
-      routing.outputFor(DepositScreeningDecision.class).destination());
-    deadLetters = new KafkaTestTopic(kafkaAdmin.getConfigurationProperties(), deadLetterTopic());
+    producer = new KafkaTestProducer(kafkaBrokers);
+    results = new KafkaTestTopic(kafkaBrokers, routing.outputFor(DepositScreeningDecision.class).destination());
+    deadLetters = new KafkaTestTopic(kafkaBrokers, deadLetterTopic());
   }
 
   @AfterEach
   void closeTopics() {
     results.close();
     deadLetters.close();
+    producer.close();
   }
 
   @Test
@@ -173,7 +182,7 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
     var request = newRequest();
     given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
       .willThrow(new TransientVendorFailure());
-    var before = deadLettered();
+    var before = deadLetteredSoFar();
 
     // when
     send(request);
@@ -253,10 +262,10 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   void shouldDeadLetterAnUnreadableRecordUnchangedAndCountIt() {
     // given
     var key = UUID.randomUUID().toString();
-    var before = deadLettered();
+    var before = deadLetteredSoFar();
 
     // when
-    kafkaTemplate.send(requestTopic(), key, "not json").join();
+    producer.send(requestTopic(), key, "not json");
 
     // then
     var deadLettered = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
@@ -264,6 +273,23 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
     assertThat(deadLetters.readFor(record -> key.equals(record.key()), QUIET)).hasSize(1);
     await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> assertThat(deadLettered()).isEqualTo(before + 1));
     then(screeningProvider).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldDeadLetterToThePartitionOfTheKeyNotOfTheRequest() {
+    // given
+    var key = UUID.randomUUID().toString();
+    var keyPartition = partitionOf(key);
+    var otherPartition = (keyPartition + 1) % PARTITIONS;
+
+    // when
+    producer.send(requestTopic(), otherPartition, key, "not json");
+
+    // then
+    var deadLettered = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
+    assertThat(deadLettered).singleElement()
+      .extracting(ConsumerRecord::partition, ConsumerRecord::value)
+      .containsExactly(keyPartition, "not json");
   }
 
   private DepositScreeningRequest newRequest() {
@@ -280,8 +306,12 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   }
 
   private void send(DepositScreeningRequest request) {
-    kafkaTemplate.send(requestTopic(), request.exchangeId().toString(), objectMapper.writeValueAsString(request))
-      .join();
+    producer.send(requestTopic(), request.exchangeId().toString(), objectMapper.writeValueAsString(request));
+  }
+
+  // The partition Kafka's default partitioner gives the key.
+  private static int partitionOf(String key) {
+    return Utils.toPositive(Utils.murmur2(key.getBytes(StandardCharsets.UTF_8))) % PARTITIONS;
   }
 
   private String requestTopic() {
@@ -293,8 +323,16 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   }
 
   private double deadLettered() {
-    var counter = meterRegistry.find(DeadLetterAlertingRecoverer.METRIC).tag("queue", deadLetterTopic()).counter();
+    var counter = meterRegistry.find(DeadLetterConsumer.METRIC).tag("queue", deadLetterTopic()).counter();
     return counter == null ? 0 : counter.count();
+  }
+
+  // The count once it has caught up with every record already on the dead-letter topic: the dead-letter binding
+  // counts a record a moment after the binder writes it, so an earlier test's record may not be counted yet.
+  private double deadLetteredSoFar() {
+    var onTopic = deadLetters.readFor(record -> true, Duration.ofSeconds(1)).size();
+    await().atMost(5, TimeUnit.SECONDS).until(() -> deadLettered() >= onTopic);
+    return deadLettered();
   }
 
   private DepositScreeningDecision decisionOf(ConsumerRecord<String, String> record) {
