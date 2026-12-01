@@ -8,6 +8,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 
+import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
+import com.cryptoswap.custody.application.config.BitGoProperties.HoldingWallet;
+import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddressResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoVerifyAddressResponse;
@@ -36,6 +39,23 @@ public class BitGoStubs {
   public static final String SEND = "send";
   public static final String UNCONFIRMED = "unconfirmed";
   public static final String CONFIRMED = "confirmed";
+  public static final String BTC_PASSPHRASE = "test-btc-passphrase";
+  public static final String ETH_PASSPHRASE = "test-eth-passphrase";
+  public static final HoldingWallet BTC_HOLDING = new HoldingWallet("1111111111111111aaaaaaaaaaaaaaaa",
+    "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy", "test-btc-holding-passphrase");
+  public static final HoldingWallet ETH_HOLDING = new HoldingWallet("2222222222222222bbbbbbbbbbbbbbbb",
+    "0xFb6916095ca1df60bB79Ce92cE3Ea74c37c5d359", "test-eth-holding-passphrase");
+  public static final long BTC_FEE_ESTIMATE_BYTES = 250;
+  public static final long ETH_FEE_ESTIMATE_GAS = 100_000;
+  public static final long ERC20_FEE_ESTIMATE_GAS = 150_000;
+  // The wallets as application-test.yml configures them, over the base application.yml.
+  public static final Map<Asset, BitGoWallet> TEST_WALLETS = Map.of(
+    Asset.BTC, new BitGoWallet(BTC_COIN, null, BTC_WALLET_ID, BTC_PASSPHRASE, BTC_HOLDING, BTC_FEE_ESTIMATE_BYTES),
+    Asset.ETH, new BitGoWallet(ETH_COIN, null, ETH_WALLET_ID, ETH_PASSPHRASE, ETH_HOLDING, ETH_FEE_ESTIMATE_GAS),
+    Asset.USDT_ERC20, new BitGoWallet(ETH_COIN, USDT_COIN, ETH_WALLET_ID, ETH_PASSPHRASE, ETH_HOLDING,
+      ERC20_FEE_ESTIMATE_GAS),
+    Asset.USDC_ERC20, new BitGoWallet(ETH_COIN, USDC_COIN, ETH_WALLET_ID, ETH_PASSPHRASE, ETH_HOLDING,
+      ERC20_FEE_ESTIMATE_GAS));
 
   private final ObjectMapper objectMapper;
   private final WireMockServer server;
@@ -55,7 +75,7 @@ public class BitGoStubs {
   // in base units), and wallet is null for an address of a wallet that is not ours.
   public static BitGoTransferResponse transfer(String coin, String walletId, String transferId, String txid,
     int confirmations, String state, String type, List<BitGoTransferResponse.Entry> entries) {
-    return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, entries);
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, null, entries);
   }
 
   public static final String SENDER = "0x0000000000000000000000000000000000000001";

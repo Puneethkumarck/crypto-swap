@@ -5,6 +5,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
+import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import java.util.UUID;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -28,4 +29,7 @@ public interface CustodyServiceFeignClient {
 
   @PostMapping("/internal/v1/address-validations")
   AddressValidationResponse validateAddress(@RequestBody ValidateAddressRequest request);
+
+  @GetMapping("/internal/v1/network-fees/{asset}")
+  NetworkFeeResponse estimateNetworkFee(@PathVariable("asset") AssetCode asset);
 }

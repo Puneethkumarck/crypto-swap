@@ -14,4 +14,9 @@ public class IdempotencyException extends RuntimeException {
     return new IdempotencyException("Exchange %s already holds a Deposit Address for %s; it cannot be given one for %s"
       .formatted(exchangeId, held, requested));
   }
+
+  public static IdempotencyException referenceUsedForAnotherTransfer(String idempotencyReference) {
+    return new IdempotencyException(
+      "Transfer reference %s was already used for another transfer".formatted(idempotencyReference));
+  }
 }

@@ -5,6 +5,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
+import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import feign.FeignException;
 import java.util.UUID;
@@ -36,6 +37,11 @@ public class DefaultCustodyServiceClient implements CustodyServiceClient {
   @Override
   public AddressValidationResponse validateAddress(ValidateAddressRequest request) {
     return call(() -> feignClient.validateAddress(request));
+  }
+
+  @Override
+  public NetworkFeeResponse estimateNetworkFee(AssetCode asset) {
+    return call(() -> feignClient.estimateNetworkFee(asset));
   }
 
   // ADR-0019: a 503 with CSW-CUS-0006 becomes CustodyServiceUnavailableException; every other

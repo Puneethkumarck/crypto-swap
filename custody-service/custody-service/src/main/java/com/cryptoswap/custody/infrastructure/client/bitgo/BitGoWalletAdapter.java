@@ -8,9 +8,14 @@ import com.cryptoswap.custody.domain.common.model.Network;
 import com.cryptoswap.custody.domain.deposit.model.core.Credit;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
+import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
+import com.cryptoswap.custody.domain.transfer.model.core.SentTransfer;
+import com.cryptoswap.custody.domain.transfer.model.core.TransferOrder;
+import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
+import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +47,12 @@ public class BitGoWalletAdapter implements Wallet {
   static final String RECEIVE = "receive";
   // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
   static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
+  // A send in one of these states never went out, and BitGo will not take its sequenceId again.
+  static final Set<String> DEAD_STATES = Set.of("failed", "rejected", "removed", "replaced", "abandoned");
+  static final String REFUSED_SEND = "The custody vendor refused the send with status %d";
+  static final String DEAD_SEND = "The custody vendor reports the send as %s";
+  private static final int NOT_FOUND = 404;
+  private static final int BYTES_PER_KB = 1000;
 
   private final BitGoFeignClient client;
   private final BitGoProperties properties;
@@ -138,6 +149,185 @@ public class BitGoWalletAdapter implements Wallet {
       throw broken(notice, "no transfer");
     }
     return toIncomingTransfer(notice, wallet, response);
+  }
+
+  // A send from the order's wallet under its dedupe key, as BitGo's sequenceId. The Asset's
+  // transfer coin names it (usdt for USDT), and the amount travels in base units.
+  @Override
+  public VendorSend send(TransferOrder order) {
+    var asset = order.amount().asset();
+    var wallet = walletOf(asset);
+    var source = sourceOf(wallet, order.source());
+    var coin = wallet.transferCoinOrCoin();
+    var destination = order.destinationAddress() == null ? wallet.holding().address() : order.destinationAddress();
+    var request = new BitGoSendCoinsRequest(destination, baseUnitsOf(order.amount()).toString(),
+      source.walletPassphrase(), order.dedupeKey());
+    BitGoSendCoinsResponse response;
+    try {
+      response = client.sendCoins(coin, source.walletId(), request);
+    } catch (FeignException e) {
+      if (isUnavailable(e)) {
+        log.error("BitGo failed to send asset={} coin={} sequenceId={} status={}", asset, coin, order.dedupeKey(),
+          e.status());
+        throw WalletServerException.whileSending(asset, e);
+      }
+      if (isRefusal(e)) {
+        log.error("BitGo refused a send asset={} coin={} sequenceId={} status={} answer={}", asset, coin,
+          order.dedupeKey(), e.status(), e.contentUTF8());
+        return new VendorSend.Refused(REFUSED_SEND.formatted(e.status()));
+      }
+      // A send whose answer cannot be read may have gone out: it is unconfirmed, not failed.
+      log.error("BitGo sent an unreadable answer to a send asset={} coin={} sequenceId={} status={}", asset, coin,
+        order.dedupeKey(), e.status());
+      throw TransferUnconfirmedException.of(order.dedupeKey(), "an unreadable answer to the send");
+    }
+    if (response == null || response.transfer() == null) {
+      log.error("BitGo answered a send without its transfer asset={} coin={} sequenceId={} pendingApproval={}",
+        asset, coin, order.dedupeKey(), response != null && response.pendingApproval() != null);
+      throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the send");
+    }
+    var transfer = response.transfer();
+    return sentOf(order, asset, transfer, Objects.requireNonNullElse(transfer.txid(), response.txid()));
+  }
+
+  // The send BitGo holds under the order's dedupe key; empty when it has none (404).
+  @Override
+  public Optional<VendorSend> findSent(TransferOrder order) {
+    var asset = order.amount().asset();
+    var wallet = walletOf(asset);
+    var source = sourceOf(wallet, order.source());
+    var coin = wallet.transferCoinOrCoin();
+    BitGoTransferResponse transfer;
+    try {
+      transfer = client.getTransferBySequenceId(coin, source.walletId(), order.dedupeKey());
+    } catch (FeignException e) {
+      if (e.status() == NOT_FOUND) {
+        return Optional.empty();
+      }
+      if (isUnavailable(e)) {
+        log.error("BitGo failed to report a send asset={} coin={} sequenceId={} status={}", asset, coin,
+          order.dedupeKey(), e.status());
+        throw WalletServerException.whileFetchingTransfer(asset, e);
+      }
+      log.error("BitGo could not report a send asset={} coin={} sequenceId={} status={}", asset, coin,
+        order.dedupeKey(), e.status());
+      throw TransferUnconfirmedException.of(order.dedupeKey(), "the send could not be looked up");
+    }
+    if (transfer == null) {
+      throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the look-up");
+    }
+    if (transfer.state() != null && DEAD_STATES.contains(transfer.state())) {
+      log.error("BitGo reports a send that did not go out asset={} sequenceId={} state={}", asset,
+        order.dedupeKey(), transfer.state());
+      return Optional.of(new VendorSend.Refused(DEAD_SEND.formatted(transfer.state())));
+    }
+    return Optional.of(sentOf(order, asset, transfer, transfer.txid()));
+  }
+
+  // Bitcoin: the rate per kB for feeEstimateSize bytes, rounded up to a satoshi. Ethereum: the gas
+  // price (the fee for gasLimitEstimate gas, divided by it) for feeEstimateSize gas, in wei. Asked of
+  // the wallet's coin, whose fee an ERC-20 transfer pays too.
+  @Override
+  public CryptoAmount estimateNetworkFee(Asset asset) {
+    var wallet = walletOf(asset);
+    var coin = wallet.coin();
+    BitGoFeeEstimateResponse response;
+    try {
+      response = client.getFeeEstimate(coin);
+    } catch (FeignException e) {
+      if (isUnavailable(e)) {
+        log.error("BitGo failed to estimate a fee asset={} coin={} status={}", asset, coin, e.status());
+        throw WalletServerException.whileEstimatingFee(asset, e);
+      }
+      if (isRefusal(e)) {
+        log.error("BitGo refused to estimate a fee asset={} coin={} status={} answer={}", asset, coin, e.status(),
+          e.contentUTF8());
+        throw WalletClientException.whileEstimatingFee(asset, e);
+      }
+      log.error("BitGo sent an unreadable answer to a fee estimate asset={} coin={} status={}", asset, coin,
+        e.status());
+      throw WalletResponseException.unreadableAnswer("a fee estimate for " + asset, e);
+    }
+    var size = BigInteger.valueOf(wallet.feeEstimateSize());
+    var feeAsset = asset.feeAsset();
+    var fee = switch (asset.network()) {
+      case BITCOIN -> {
+        var perKb = response == null ? null : response.feePerKb();
+        if (perKb == null || perKb.signum() < 0) {
+          throw brokenEstimate(asset, "no feePerKb");
+        }
+        yield ceilDivide(perKb.multiply(size), BigInteger.valueOf(BYTES_PER_KB));
+      }
+      case ETHEREUM -> {
+        var total = response == null ? null : response.feeEstimate();
+        var gas = response == null ? null : response.gasLimitEstimate();
+        if (total == null || gas == null || total.signum() < 0 || gas.signum() <= 0) {
+          throw brokenEstimate(asset, "no feeEstimate and gasLimitEstimate");
+        }
+        yield ceilDivide(total, gas).multiply(size);
+      }
+    };
+    return CryptoAmount.ofBaseUnits(fee, feeAsset);
+  }
+
+  private VendorSend sentOf(TransferOrder order, Asset asset, BitGoTransferResponse transfer,
+    @Nullable String txid) {
+    var vendorTransferId = transfer.id();
+    if (vendorTransferId == null || vendorTransferId.isBlank() || txid == null || txid.isBlank()) {
+      log.error("BitGo has not confirmed a send with its transfer ID and hash asset={} sequenceId={} state={}",
+        asset, order.dedupeKey(), transfer.state());
+      throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer ID or transaction hash yet");
+    }
+    return new VendorSend.Sent(new SentTransfer(vendorTransferId, txid, feeOf(order, asset, transfer)));
+  }
+
+  // The fee BitGo reports, in base units of the Asset the fee is paid in; none when it reports
+  // none, since the coins have moved either way.
+  private static @Nullable CryptoAmount feeOf(TransferOrder order, Asset asset, BitGoTransferResponse transfer) {
+    var feeString = transfer.feeString();
+    try {
+      if (feeString != null) {
+        var fee = new BigInteger(feeString);
+        if (fee.signum() >= 0) {
+          return CryptoAmount.ofBaseUnits(fee, asset.feeAsset());
+        }
+      }
+    } catch (NumberFormatException e) {
+      log.debug("BitGo fee is not a whole number sequenceId={}", order.dedupeKey(), e);
+    }
+    log.warn("BitGo reported no usable fee for a send asset={} sequenceId={} feeString={}", asset,
+      order.dedupeKey(), feeString);
+    return null;
+  }
+
+  private static BigInteger baseUnitsOf(CryptoAmount amount) {
+    return amount.value().movePointRight(amount.asset().decimals()).toBigIntegerExact();
+  }
+
+  private static BigInteger ceilDivide(BigInteger dividend, BigInteger divisor) {
+    var quotient = dividend.divideAndRemainder(divisor);
+    return quotient[1].signum() == 0 ? quotient[0] : quotient[0].add(BigInteger.ONE);
+  }
+
+  private static WalletResponseException brokenEstimate(Asset asset, String reason) {
+    log.error("BitGo answered a fee estimate with {} asset={}", reason, asset);
+    return WalletResponseException.unexpectedResponse(reason + " in the fee estimate for " + asset);
+  }
+
+  private static SendingWallet sourceOf(BitGoWallet wallet, WalletSource source) {
+    return switch (source) {
+      case DEPOSITS -> new SendingWallet(wallet.walletId(), wallet.walletPassphrase());
+      case HOLDING -> new SendingWallet(wallet.holding().walletId(), wallet.holding().walletPassphrase());
+    };
+  }
+
+  // The wallet a send leaves from and the passphrase that unlocks it.
+  private record SendingWallet(String walletId, String walletPassphrase) {
+
+    @Override
+    public String toString() {
+      return "SendingWallet[walletId=%s]".formatted(walletId);
+    }
   }
 
   private IncomingTransfer toIncomingTransfer(TransferNotice notice, BitGoWallet wallet,

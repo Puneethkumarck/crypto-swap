@@ -2,8 +2,11 @@ package com.cryptoswap.custody.api.model;
 
 import static lombok.AccessLevel.PRIVATE;
 
+import lombok.Builder;
 import lombok.NoArgsConstructor;
+import java.math.BigDecimal;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 // Contract values shared by custody-service's tests and its consumers' tests.
 @NoArgsConstructor(access = PRIVATE)
@@ -18,4 +21,29 @@ public final class CustodyApiFixtures {
     AssetCode.ETH, SOME_ETH_ADDRESS);
   public static final ValidateAddressRequest VALIDATE_ETH_ADDRESS_FOR_BTC = new ValidateAddressRequest(AssetCode.BTC,
     SOME_ETH_ADDRESS);
+
+  public static final String SOME_TRANSFER_REFERENCE = "sweep-6f1c1b0e";
+  public static final String SOME_VENUE_ADDRESS = "0x8894E0a0c962CB723c1976a4421c95949bE2D4E3";
+
+  public static final RequestTransferCommand SWEEP_ETH_COMMAND = requestTransferCommandBuilder().build();
+  public static final ReleaseDepositAddressCommand RELEASE_COMMAND = new ReleaseDepositAddressCommand(SOME_EXCHANGE_ID);
+
+  @Builder(builderMethodName = "newRequestTransferCommand", builderClassName = "RequestTransferCommandBuilder")
+  private static RequestTransferCommand requestTransferCommand(String idempotencyReference, TransferPurpose purpose,
+    @Nullable UUID exchangeId, AssetCode asset, BigDecimal amount, @Nullable String destinationAddress,
+    @Nullable String depositTransferId, @Nullable String depositAddress) {
+    return new RequestTransferCommand(idempotencyReference, purpose, exchangeId, asset, amount, destinationAddress,
+      depositTransferId, depositAddress);
+  }
+
+  // A sweep of 0.5 ETH to the Venue; tests change what matters to them.
+  public static RequestTransferCommandBuilder requestTransferCommandBuilder() {
+    return newRequestTransferCommand()
+      .idempotencyReference(SOME_TRANSFER_REFERENCE)
+      .purpose(TransferPurpose.SWEEP_TO_VENUE)
+      .exchangeId(SOME_EXCHANGE_ID)
+      .asset(AssetCode.ETH)
+      .amount(new BigDecimal("0.5"))
+      .destinationAddress(SOME_VENUE_ADDRESS);
+  }
 }

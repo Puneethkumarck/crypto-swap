@@ -22,4 +22,9 @@ public class WalletClientException extends InternalException {
     return new WalletClientException("The custody vendor refused to verify an address for %s".formatted(asset),
       cause);
   }
+
+  public static WalletClientException whileEstimatingFee(Asset asset, Throwable cause) {
+    return new WalletClientException("The custody vendor refused to estimate the fee for %s".formatted(asset),
+      cause);
+  }
 }

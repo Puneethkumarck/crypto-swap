@@ -16,6 +16,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.namastack.outbox.handler.OutboxFailureContext;
 import io.namastack.outbox.handler.OutboxRecordMetadata;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,7 +46,7 @@ class CustodyOutboxHandlerTest {
 
   @BeforeEach
   void setUp() {
-    var routing = new EventRouting(Map.of("DepositNotification", new Route(Channel.KAFKA, TOPIC)));
+    var routing = new EventRouting(Map.of(), Map.of("DepositNotification", new Route(Channel.KAFKA, TOPIC)));
     handler = new CustodyOutboxHandler(streamBridge, routing, meterRegistry);
   }
 
@@ -98,10 +99,12 @@ class CustodyOutboxHandlerTest {
     return argThat(TOPIC::equals);
   }
 
-  // Matches the message the handler builds: the contract as payload and the outbox key as Kafka key.
+  // Matches the message the handler builds: the contract as payload and the outbox key, as UTF-8
+  // bytes, as Kafka key.
   private static Object keyedNotification() {
     return argThat((Object sent) -> sent instanceof Message<?> message
       && NOTIFICATION.equals(message.getPayload())
-      && SOME_EXCHANGE_ID.toString().equals(message.getHeaders().get(KafkaHeaders.KEY)));
+      && message.getHeaders().get(KafkaHeaders.KEY) instanceof byte[] key
+      && SOME_EXCHANGE_ID.toString().equals(new String(key, StandardCharsets.UTF_8)));
   }
 }

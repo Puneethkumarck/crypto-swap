@@ -25,4 +25,9 @@ public class DepositAddressTransitionException extends InternalException {
     return new DepositAddressTransitionException(
       "Deposit Address slot %s already has an address".formatted(depositAddressId));
   }
+
+  public static DepositAddressTransitionException notHeld(UUID depositAddressId) {
+    return new DepositAddressTransitionException(
+      "Deposit Address slot %s holds no address for an Exchange".formatted(depositAddressId));
+  }
 }

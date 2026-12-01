@@ -23,4 +23,17 @@ public interface BitGoFeignClient {
   @GetMapping("/api/v2/{coin}/wallet/{walletId}/transfer/{transferId}")
   BitGoTransferResponse getTransfer(@PathVariable("coin") String coin, @PathVariable("walletId") String walletId,
     @PathVariable("transferId") String transferId);
+
+  @PostMapping("/api/v2/{coin}/wallet/{walletId}/sendcoins")
+  BitGoSendCoinsResponse sendCoins(@PathVariable("coin") String coin, @PathVariable("walletId") String walletId,
+    @RequestBody BitGoSendCoinsRequest request);
+
+  // Express passes this route through to BitGo's API (BitGoJS wallet.transferBySequenceId).
+  @GetMapping("/api/v2/{coin}/wallet/{walletId}/transfer/sequenceId/{sequenceId}")
+  BitGoTransferResponse getTransferBySequenceId(@PathVariable("coin") String coin,
+    @PathVariable("walletId") String walletId, @PathVariable("sequenceId") String sequenceId);
+
+  // Express passes this route through to BitGo's API (BitGoJS baseCoin.feeEstimate).
+  @GetMapping("/api/v2/{coin}/tx/fee")
+  BitGoFeeEstimateResponse getFeeEstimate(@PathVariable("coin") String coin);
 }

@@ -1,8 +1,11 @@
 package com.cryptoswap.custody.domain.wallet;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
+import com.cryptoswap.custody.domain.transfer.model.core.TransferOrder;
+import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -24,4 +27,18 @@ public interface Wallet {
 
   // The transfer as the vendor's API reports it.
   IncomingTransfer fetchTransfer(TransferNotice notice);
+
+  // Asks the vendor to send the order under its dedupe key. Sent when it accepted the send with a
+  // transaction hash; Refused when it refused it for good (a 4xx other than a rate limit). Throws
+  // WalletServerException when it is unavailable and TransferUnconfirmedException when it took the
+  // send without a hash: in both the send may still happen.
+  VendorSend send(TransferOrder order);
+
+  // The vendor's send under the order's dedupe key: empty when it has none, Refused when it
+  // reports that send failed. Throws as send does.
+  Optional<VendorSend> findSent(TransferOrder order);
+
+  // The vendor's current network fee for one transfer of the Asset, in the Asset the fee is paid
+  // in (Asset.feeAsset).
+  CryptoAmount estimateNetworkFee(Asset asset);
 }

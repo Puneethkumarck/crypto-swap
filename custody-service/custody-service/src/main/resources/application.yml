@@ -28,6 +28,9 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
   cloud:
+    # Every message listener bean, ;-separated.
+    function:
+      definition: requestTransfer;requestTransferDeadLetters;releaseDepositAddress;releaseDepositAddressDeadLetters
     openfeign:
       client:
         config:
@@ -35,13 +38,45 @@ spring:
             connect-timeout: 2000
             read-timeout: 5000
     stream:
+      default-binder: kafka
+      bindings:
+        # A record is tried three times in all; one that can never succeed is dead-lettered at
+        # once (ADR-0014).
+        requestTransfer-in-0:
+          destination: ${application.event-routing.inbound.RequestTransferCommand}
+          group: custody-service
+          consumer: &retried-consumer
+            max-attempts: 3
+            back-off-initial-interval: 1000
+            retryable-exceptions:
+              com.cryptoswap.custody.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              # A body that is not JSON, or not the contract's JSON.
+              tools.jackson.core.JacksonException: false
+        releaseDepositAddress-in-0:
+          destination: ${application.event-routing.inbound.ReleaseDepositAddressCommand}
+          group: custody-service
+          consumer: *retried-consumer
+        # Each counts its dead letters on messaging.dlq.messages, which the alert watches.
+        requestTransferDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.RequestTransferCommand}-dlq
+          group: custody-service-dead-letters
+        releaseDepositAddressDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.ReleaseDepositAddressCommand}-dlq
+          group: custody-service-dead-letters
       kafka:
+        bindings:
+          requestTransfer-in-0:
+            consumer:
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.RequestTransferCommand}-dlq
+          releaseDepositAddress-in-0:
+            consumer:
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.ReleaseDepositAddressCommand}-dlq
         binder:
           # The binder reads its own setting, not the Kafka connection Spring Boot configures.
           brokers: ${spring.kafka.bootstrap-servers}
-          # The outbox handler sets the record key (the Exchange ID or the Deposit Address) as a String.
-          producer-properties:
-            key.serializer: org.apache.kafka.common.serialization.StringSerializer
         default:
           producer:
             # StreamBridge.send returns only once the broker has the record, so a failed send
@@ -74,9 +109,16 @@ namastack:
 application:
   api:
     error-docs-url: ${API_ERROR_DOCS_URL:https://docs.crypto-swap.invalid/errors}
-  # ADR-0015: the {env}-cswap- resource prefix names nothing in v1, so topics carry none.
+  # ADR-0015: the {env}-cswap- resource prefix names nothing in v1, so topics carry none. The
+  # topic names are CustodyTopics in custody-service-api.
   event-routing:
+    inbound:
+      RequestTransferCommand: custody.transfer-requests.v1
+      ReleaseDepositAddressCommand: custody.deposit-address-releases.v1
     outbound:
+      TransferSettledEvent:
+        channel: KAFKA
+        destination: custody.transfer-results.v1
       DepositNotification:
         channel: KAFKA
         destination: custody.deposit-notifications.v1
@@ -91,6 +133,10 @@ application:
     # client's 2 s connect and 5 s read timeouts, so it ends only when its request died.
     claim: ${DEPOSIT_ADDRESS_CLAIM:15s}
     poll-interval: ${DEPOSIT_ADDRESS_POLL_INTERVAL:100ms}
+  # A delivery asking BitGo about a transfer holds it this long; it outlasts the BitGo client's
+  # 2 s connect and 5 s read timeouts, so it ends only when its delivery died.
+  transfer:
+    claim: ${TRANSFER_CLAIM:15s}
   clients:
     # BitGo Express, BitGo's local proxy. The access token stays in custody-service (ADR-0004).
     bitgo:
@@ -98,23 +144,45 @@ application:
       access-token: ${BITGO_ACCESS_TOKEN}
       # The secret BitGo signs its webhooks with (X-Signature-SHA256, ADR-0012).
       webhook-secret: ${BITGO_WEBHOOK_SECRET}
+      # Each wallet's passphrase and its holding wallet come from the environment; the ERC-20
+      # Assets share the Ethereum wallets. fee-estimate-size: one transfer's size for the fee
+      # estimate, in bytes on Bitcoin and in gas on Ethereum (a BitGo multisig send costs more gas
+      # than a plain transfer).
       wallets:
         BTC:
           coin: ${BITGO_BTC_COIN:btc}
           wallet-id: ${BITGO_BTC_WALLET_ID}
+          wallet-passphrase: ${BITGO_BTC_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_BTC_FEE_ESTIMATE_BYTES:250}
+          holding:
+            wallet-id: ${BITGO_BTC_HOLDING_WALLET_ID}
+            address: ${BITGO_BTC_HOLDING_ADDRESS}
+            wallet-passphrase: ${BITGO_BTC_HOLDING_WALLET_PASSPHRASE}
         ETH:
           coin: ${BITGO_ETH_COIN:eth}
           wallet-id: ${BITGO_ETH_WALLET_ID}
+          wallet-passphrase: ${BITGO_ETH_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_ETH_FEE_ESTIMATE_GAS:100000}
+          holding: &eth-holding
+            wallet-id: ${BITGO_ETH_HOLDING_WALLET_ID}
+            address: ${BITGO_ETH_HOLDING_ADDRESS}
+            wallet-passphrase: ${BITGO_ETH_HOLDING_WALLET_PASSPHRASE}
         # ERC-20 tokens arrive at forwarder addresses of the Ethereum wallet, and BitGo names
         # their transfers by the token.
         USDT_ERC20:
           coin: ${BITGO_ETH_COIN:eth}
           transfer-coin: ${BITGO_USDT_ERC20_COIN:usdt}
           wallet-id: ${BITGO_ETH_WALLET_ID}
+          wallet-passphrase: ${BITGO_ETH_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_ERC20_FEE_ESTIMATE_GAS:150000}
+          holding: *eth-holding
         USDC_ERC20:
           coin: ${BITGO_ETH_COIN:eth}
           transfer-coin: ${BITGO_USDC_ERC20_COIN:usdc}
           wallet-id: ${BITGO_ETH_WALLET_ID}
+          wallet-passphrase: ${BITGO_ETH_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_ERC20_FEE_ESTIMATE_GAS:150000}
+          holding: *eth-holding
 
 logging:
   level:

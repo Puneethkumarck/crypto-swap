@@ -5,6 +5,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
+import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import java.util.UUID;
 
@@ -19,4 +20,8 @@ public interface CustodyServiceClient {
   DepositAddressPoolResponse depositAddressPool(AssetCode asset);
 
   AddressValidationResponse validateAddress(ValidateAddressRequest request);
+
+  // The custody vendor's current network fee for one transfer of the Asset, in the Asset the fee
+  // is paid in (ETH for the ERC-20 Assets).
+  NetworkFeeResponse estimateNetworkFee(AssetCode asset);
 }
