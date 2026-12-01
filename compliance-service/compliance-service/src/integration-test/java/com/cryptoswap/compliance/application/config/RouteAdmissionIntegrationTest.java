@@ -55,7 +55,8 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     });
 
     // then
-    assertThat(actual).containsExactly("[POST] " + INTERNAL_PATH);
+    assertThat(actual).containsExactlyInAnyOrder("[POST] " + INTERNAL_PATH,
+      "[GET] /internal/v1/compliance-records/{exchangeId}");
   }
 
   @Test
