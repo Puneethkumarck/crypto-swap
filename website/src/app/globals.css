@@ -107,3 +107,72 @@ h1 {
   font-size: 0.875rem;
   color: #4a4a4a;
 }
+
+.prose {
+  max-width: 44rem;
+  overflow-wrap: anywhere;
+}
+
+.legal-placeholder {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #b26a00;
+  background: #fff4e0;
+  font-weight: 600;
+}
+
+.support-form {
+  display: grid;
+  gap: 1rem;
+  max-width: 36rem;
+}
+
+.support-form__field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.support-form__label {
+  font-size: 0.875rem;
+  color: #4a4a4a;
+}
+
+.support-form input,
+.support-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem;
+  font: inherit;
+  border: 1px solid #8a8a8a;
+  border-radius: 0.25rem;
+}
+
+.support-form textarea[aria-invalid="true"] {
+  border-color: #b00020;
+}
+
+.support-form__message {
+  margin: 0;
+  color: #b00020;
+}
+
+.support-form button {
+  justify-self: start;
+  padding: 0.5rem 1rem;
+  font: inherit;
+}
+
+.site-footer {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 2rem;
+  border-top: 1px solid #d0d0d0;
+}
+
+.site-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

@@ -25,6 +25,8 @@ def nodeVersion = providers.gradleProperty('nodeVersion')
 def openApiDocument = file('../exchange-service/openapi/guest-api.json')
 // The address the browser calls exchange-service on, inlined by next build; empty means the page's own origin.
 def exchangeApiUrl = providers.environmentVariable('NEXT_PUBLIC_EXCHANGE_API_URL').orElse('')
+// The support email address, inlined by next build; empty means the reserved placeholder (src/support/support-email.ts).
+def supportEmail = providers.environmentVariable('NEXT_PUBLIC_SUPPORT_EMAIL').orElse('')
 
 // Runs an npm script whose only output is that it passed: a stamp file records the success.
 def npmCheck = { String name, String script, String what ->
@@ -63,6 +65,7 @@ tasks.register('nextBuild', com.github.gradle.node.npm.task.NpmTask) {
   inputs.file(openApiDocument).withPropertyName('openApiDocument').withPathSensitivity(PathSensitivity.NONE)
   inputs.property('nodeVersion', nodeVersion)
   inputs.property('exchangeApiUrl', exchangeApiUrl)
+  inputs.property('supportEmail', supportEmail)
   outputs.dir(layout.projectDirectory.dir('.next')).withPropertyName('nextOutput')
 }
 
