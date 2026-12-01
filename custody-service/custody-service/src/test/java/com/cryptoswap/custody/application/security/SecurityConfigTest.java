@@ -12,8 +12,8 @@ import org.springframework.mock.web.MockHttpServletRequest;
 // admitted by the port a request arrived on, not by its path (ADR-0018).
 class SecurityConfigTest {
 
-  private static final int MANAGEMENT_PORT = 18081;
-  private static final int APPLICATION_PORT = 18080;
+  private static final int LISTENING_FOR_MANAGEMENT = 18081;
+  private static final int LISTENING_FOR_THE_APPLICATION = 18080;
 
   @Test
   void shouldServeNoPublicRoute() {
@@ -38,12 +38,12 @@ class SecurityConfigTest {
   void shouldTellARequestOnTheManagementPortFromOneOnTheApplicationPort() {
     // given
     var environment = new MockEnvironment()
-      .withProperty(SecurityConfig.LOCAL_MANAGEMENT_PORT, String.valueOf(MANAGEMENT_PORT));
+      .withProperty(SecurityConfig.LOCAL_MANAGEMENT_PORT, String.valueOf(LISTENING_FOR_MANAGEMENT));
 
     // when
     var answers = List.of(
-      SecurityConfig.arrivedOnManagementPort(requestOn(MANAGEMENT_PORT), environment),
-      SecurityConfig.arrivedOnManagementPort(requestOn(APPLICATION_PORT), environment));
+      SecurityConfig.arrivedOnManagementPort(requestOn(LISTENING_FOR_MANAGEMENT), environment),
+      SecurityConfig.arrivedOnManagementPort(requestOn(LISTENING_FOR_THE_APPLICATION), environment));
 
     // then
     assertThat(answers).containsExactly(true, false);
@@ -52,7 +52,7 @@ class SecurityConfigTest {
   @Test
   void shouldAdmitNoRequestBeforeTheManagementPortIsKnown() {
     // when
-    var answer = SecurityConfig.arrivedOnManagementPort(requestOn(MANAGEMENT_PORT), new MockEnvironment());
+    var answer = SecurityConfig.arrivedOnManagementPort(requestOn(LISTENING_FOR_MANAGEMENT), new MockEnvironment());
 
     // then
     assertThat(answer).isFalse();
