@@ -7,7 +7,7 @@ custody-service makes sure the custody vendor holds one transfer webhook per con
 ## Requirements
 
 ### Requirement: Each wallet has a transfer webhook per confirmation threshold
-After start-up custody-service SHALL ensure that each custody vendor wallet it is configured with has a transfer webhook calling `POST /webhooks/bitgo/transfers` at our configured public base URL for each threshold the wallet needs: 0 and the required confirmation count of every Asset the wallet holds, each threshold once.
+Soon after start-up, and periodically after that, custody-service SHALL ensure that each custody vendor wallet it is configured with has a transfer webhook calling `POST /webhooks/bitgo/transfers` at our configured public base URL for each threshold the wallet needs: 0 and the required confirmation count of every Asset the wallet holds, each threshold once.
 
 #### Scenario: No webhooks registered yet
 - **WHEN** the vendor lists no webhooks on the Bitcoin wallet, Bitcoin requires 2 confirmations, and the service starts
@@ -63,24 +63,36 @@ custody-service SHALL report at WARN, with the wallet and threshold, a transfer 
 - **WHEN** the wallet's only webhook at a needed threshold calling our route is suspended
 - **THEN** it is logged at WARN and a new webhook at that threshold is added
 
-### Requirement: Start-up does not wait for the vendor
-custody-service SHALL start and serve requests whatever the vendor answers, run the reconciliation off the start-up path, and retry it with backoff up to a configured number of attempts, each attempt listing again before adding anything.
+#### Scenario: Suspended webhook beside a usable one
+- **WHEN** the wallet lists a suspended webhook calling our route at a needed threshold and an active one at the same threshold
+- **THEN** the suspended one is logged at WARN as having a usable webhook beside it, and no webhook is added
+
+### Requirement: Reconciliation runs as a scheduled job
+custody-service SHALL run the reconciliation as a scheduled job, off the start-up path, soon after start-up and then at a fixed delay (`application.schedule.transfer-webhook-reconciliation`), on one replica at a time (a ShedLock lock), so it starts and serves requests whatever the vendor answers. Each run SHALL list each wallet's webhooks again before adding anything. Each wallet SHALL be reconciled whatever happens to the others. Production always runs the job; only the test profiles and the local profile switch it off.
 
 #### Scenario: Vendor unavailable at start-up
-- **WHEN** the vendor answers 503 to the first webhook listing after start-up and later recovers
-- **THEN** the service has started, and a later attempt adds the missing webhooks
+- **WHEN** the vendor answers 503 to the webhook listings after start-up and later recovers
+- **THEN** the service has started and serves requests, and a later run adds the missing webhooks
 
 #### Scenario: A failed add is not repeated blindly
-- **WHEN** an attempt fails while adding a webhook
-- **THEN** the next attempt lists the wallet's webhooks again and adds only those still missing
+- **WHEN** a run fails while adding a webhook
+- **THEN** the next run lists the wallet's webhooks again and adds only those still missing
+
+#### Scenario: Wallets are independent
+- **WHEN** the vendor fails every call about the Bitcoin wallet in a run
+- **THEN** the Ethereum wallet's missing webhooks are still added in that run, and the run is reported failed
+
+#### Scenario: One replica at a time
+- **WHEN** several replicas of custody-service are running
+- **THEN** only the replica holding the job's lock reconciles at a time
 
 ### Requirement: A failed reconciliation raises an alert
-custody-service SHALL log each failed attempt at ERROR, and when every attempt has failed SHALL log that at ERROR and report it through the `transfer.webhooks.reconciliation.failed` gauge, which reads 1 from then until the service restarts and 0 otherwise.
+custody-service SHALL log at ERROR each wallet whose reconciliation failed and each run that failed on any wallet, and SHALL report the outcome of the last run through the `transfer.webhooks.reconciliation.failed` gauge: 1 from a run that failed until a run succeeds, 0 otherwise.
 
-#### Scenario: Every attempt fails
-- **WHEN** the vendor is unavailable for every attempt
-- **THEN** the attempts stop at the configured maximum, the failure is logged at ERROR and the gauge reads 1
+#### Scenario: A run fails
+- **WHEN** the vendor is unavailable during a run
+- **THEN** the failure is logged at ERROR and the gauge reads 1 at once
 
-#### Scenario: Reconciliation succeeds
-- **WHEN** an attempt reconciles every wallet
-- **THEN** no further attempt is made and the gauge reads 0
+#### Scenario: A later run succeeds
+- **WHEN** a run reconciles every wallet after a failed run
+- **THEN** the gauge reads 0

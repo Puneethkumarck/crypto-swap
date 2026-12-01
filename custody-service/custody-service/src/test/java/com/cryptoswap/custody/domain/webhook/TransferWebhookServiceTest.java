@@ -9,11 +9,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.exceptions.TransferWebhookReconciliationException;
+import com.cryptoswap.custody.domain.exceptions.WalletClientException;
+import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import com.cryptoswap.custody.domain.webhook.model.core.ConfirmationThresholds;
@@ -157,6 +161,26 @@ class TransferWebhookServiceTest {
   }
 
   @Test
+  void shouldReportAnUnusableWebhookBesideAUsableOneAndAddNothing(CapturedOutput output) {
+    // given
+    givenTheTestWallets();
+    given(wallet.transferWebhooks(BTC_ACCOUNT)).willReturn(List.of(usableWebhook(0), usableWebhook(2)));
+    given(wallet.transferWebhooks(ETH_ACCOUNT))
+      .willReturn(List.of(usableWebhook(0), unusableWebhook(12), usableWebhook(12)));
+
+    // when
+    service.reconcile();
+
+    // then
+    then(wallet).should(never()).addTransferWebhook(ETH_ACCOUNT, 12);
+    assertThat(output.getOut()).contains("WARN").contains(
+      "A transfer webhook calls us but cannot deliver every transfer (suspended, or missing the wallet's token "
+        + "transfers); a usable one at the same confirmations is in place, so none is added coin=eth "
+        + "walletId=fedcba9876543210fedcba9876543210 confirmations=12")
+      .doesNotContain("another is added");
+  }
+
+  @Test
   void shouldAddNothingOnASecondRunOnceTheWebhooksExist() {
     // given
     givenTheTestWallets();
@@ -179,15 +203,59 @@ class TransferWebhookServiceTest {
   }
 
   @Test
-  void shouldStopAtAVendorFailure() {
+  void shouldReconcileTheNextWalletWhenOneFailsAndReportTheRunFailed() {
     // given
     givenTheTestWallets();
     var failure = WalletServerException.whileAddingWebhook(BTC_ACCOUNT.walletId(), new IOException("reset"));
     given(wallet.transferWebhooks(BTC_ACCOUNT)).willReturn(List.of());
     willThrow(failure).given(wallet).addTransferWebhook(BTC_ACCOUNT, 0);
+    given(wallet.transferWebhooks(ETH_ACCOUNT)).willReturn(List.of());
 
     // when / then
-    assertThatThrownBy(() -> service.reconcile()).isSameAs(failure);
-    then(wallet).should(never()).transferWebhooks(ETH_ACCOUNT);
+    assertThatThrownBy(() -> service.reconcile())
+      .isInstanceOf(TransferWebhookReconciliationException.class)
+      .hasMessageContaining(BTC_ACCOUNT.walletId())
+      .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(failure));
+    then(wallet).should().addTransferWebhook(ETH_ACCOUNT, 0);
+    then(wallet).should().addTransferWebhook(ETH_ACCOUNT, 12);
+  }
+
+  @Test
+  void shouldRecordEveryWalletThatFails() {
+    // given
+    givenTheTestWallets();
+    var btcFailure = WalletClientException.whileListingWebhooks(BTC_ACCOUNT.walletId(), new IOException("401"));
+    var ethFailure = WalletResponseException.unexpectedResponse("no webhooks for wallet " + ETH_ACCOUNT.walletId());
+    given(wallet.transferWebhooks(BTC_ACCOUNT)).willThrow(btcFailure);
+    given(wallet.transferWebhooks(ETH_ACCOUNT)).willThrow(ethFailure);
+
+    // when / then
+    assertThatThrownBy(() -> service.reconcile())
+      .isInstanceOf(TransferWebhookReconciliationException.class)
+      .hasMessageContaining(BTC_ACCOUNT.walletId())
+      .hasMessageContaining(ETH_ACCOUNT.walletId())
+      .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(btcFailure, ethFailure));
+  }
+
+  @Test
+  void shouldListAgainAfterAFailedAddAndAddOnlyWhatIsStillMissing() {
+    // given
+    givenTheTestWallets();
+    var failure = WalletServerException.whileAddingWebhook(BTC_ACCOUNT.walletId(), new IOException("timeout"));
+    given(wallet.transferWebhooks(BTC_ACCOUNT))
+      .willReturn(List.of())
+      .willReturn(List.of(usableWebhook(0)));
+    given(wallet.transferWebhooks(ETH_ACCOUNT)).willReturn(List.of(usableWebhook(0), usableWebhook(12)));
+    willDoNothing().given(wallet).addTransferWebhook(BTC_ACCOUNT, 0);
+    willThrow(failure).willDoNothing().given(wallet).addTransferWebhook(BTC_ACCOUNT, 2);
+    assertThatThrownBy(() -> service.reconcile()).isInstanceOf(TransferWebhookReconciliationException.class);
+
+    // when
+    service.reconcile();
+
+    // then
+    then(wallet).should(times(2)).transferWebhooks(BTC_ACCOUNT);
+    then(wallet).should(times(1)).addTransferWebhook(BTC_ACCOUNT, 0);
+    then(wallet).should(times(2)).addTransferWebhook(BTC_ACCOUNT, 2);
   }
 }

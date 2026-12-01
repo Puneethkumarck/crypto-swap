@@ -2,6 +2,8 @@ package com.cryptoswap.custody.application.job;
 
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WEBHOOKS;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.btcWebhooksNeeded;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ethWebhooksNeeded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -22,20 +24,19 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
 
-// The registration runs once this test's context has started. BitGo is down then: the static
-// stub below is in place before the context, and an attempt after the base class resets WireMock
-// gets its 404, which fails it too. The test then lets BitGo recover.
+// The job runs soon after this test's context has started, and every 200 ms after. BitGo is down
+// then: the static stub below is in place before the context, and a run after the base class
+// resets WireMock gets its 404, which fails it too. The test then lets BitGo recover.
 @TestPropertySource(properties = {
-  "application.transfer-webhooks.registration.enabled=true",
-  "application.transfer-webhooks.registration.max-attempts=50",
-  "application.transfer-webhooks.registration.initial-backoff=200ms",
-  "application.transfer-webhooks.registration.max-backoff=200ms"})
-class TransferWebhookRegistrationBusinessTest extends BusinessTest {
+  "application.schedule.transfer-webhook-reconciliation.enabled=true",
+  "application.schedule.transfer-webhook-reconciliation.initial-delay=PT0.2S",
+  "application.schedule.transfer-webhook-reconciliation.fixed-delay=PT0.2S"})
+class TransferWebhookReconciliationJobBusinessTest extends BusinessTest {
 
   private final MeterRegistry meterRegistry;
 
   @Autowired
-  TransferWebhookRegistrationBusinessTest(@LocalServerPort int port, ApplicationContext context,
+  TransferWebhookReconciliationJobBusinessTest(@LocalServerPort int port, ApplicationContext context,
     ObjectMapper objectMapper, MeterRegistry meterRegistry) {
     super(port, context, objectMapper);
     this.meterRegistry = meterRegistry;
@@ -51,21 +52,23 @@ class TransferWebhookRegistrationBusinessTest extends BusinessTest {
 
   @Test
   void shouldRegisterEachWalletsTransferWebhooksOnceBitGoRecovers() {
-    // given (the Bitcoin wallet is listed first, so stubbing its listing last keeps an attempt from
-    // adding anything before every stub is in place)
+    // given (the adds are stubbed before any listing answers, and each wallet lists what was added
+    // once its first listing has answered, as BitGo does)
     bitGo.stubAddingTheNeededWebhooks();
-    bitGo.stubListWebhooks(ETH_WEBHOOKS, List.of());
-    bitGo.stubListWebhooks(BTC_WEBHOOKS, List.of());
+    bitGo.stubListWebhooksReports(ETH_WEBHOOKS, List.of(List.of(), ethWebhooksNeeded()));
+    bitGo.stubListWebhooksReports(BTC_WEBHOOKS, List.of(List.of(), btcWebhooksNeeded()));
 
     // when
-    await().atMost(Duration.ofSeconds(10))
-      .untilAsserted(() -> assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS)).hasSize(2));
+    await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+      assertThat(bitGo.listWebhooksRequests(BTC_WEBHOOKS)).isGreaterThanOrEqualTo(2);
+      assertThat(bitGo.listWebhooksRequests(ETH_WEBHOOKS)).isGreaterThanOrEqualTo(2);
+      assertThat(meterRegistry.get(TransferWebhookReconciliationJob.FAILED).gauge().value()).isZero();
+    });
 
     // then
     assertThat(bitGo.addedWebhooks(BTC_WEBHOOKS))
       .containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 0, false), new AddWebhookCall(BTC_WEBHOOKS, 2, false));
     assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS))
       .containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 0, true), new AddWebhookCall(ETH_WEBHOOKS, 12, true));
-    assertThat(meterRegistry.get(TransferWebhookRegistration.FAILED).gauge().value()).isZero();
   }
 }

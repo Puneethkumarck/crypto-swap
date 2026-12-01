@@ -12,6 +12,10 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
 application:
+  # A laptop run registers no webhooks at BitGo.
+  schedule:
+    transfer-webhook-reconciliation:
+      enabled: false
   clients:
     bitgo:
       url: ${BITGO_EXPRESS_URL:http://localhost:3080}

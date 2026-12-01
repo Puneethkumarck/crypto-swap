@@ -98,24 +98,6 @@ public class BitGoStubs {
     }
   }
 
-  // BitGo fails the first listings with the status, then lists the webhooks.
-  public void stubListWebhooksFailingThen(WebhooksCall call, int failures, HttpStatus status,
-    List<BitGoWebhooksResponse.Webhook> webhooks) {
-    var scenario = "failing listing of " + call;
-    for (int i = 0; i < failures; i++) {
-      var state = i == 0 ? STARTED : "failed " + i;
-      server.stubFor(listWebhooks.requestMatcher(call)
-        .inScenario(scenario)
-        .whenScenarioStateIs(state)
-        .willSetStateTo("failed " + (i + 1))
-        .willReturn(aResponse().withStatus(status.value())));
-    }
-    server.stubFor(listWebhooks.requestMatcher(call)
-      .inScenario(scenario)
-      .whenScenarioStateIs(failures == 0 ? STARTED : "failed " + failures)
-      .willReturn(okJson(objectMapper.writeValueAsString(new BitGoWebhooksResponse(webhooks)))));
-  }
-
   public void stubListWebhooks(WebhooksCall call, HttpStatus status) {
     listWebhooks.respondsWith(call, status, Map.of("error", "upstream failure", "name", "Error"));
   }

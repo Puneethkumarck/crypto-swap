@@ -28,16 +28,19 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
 
-// BitGo's webhook routes stay down for every attempt the test profile allows (3): the service
-// still starts and serves, and once the attempts are spent the alert gauge reads 1.
-@TestPropertySource(properties = "application.transfer-webhooks.registration.enabled=true")
+// BitGo's webhook routes stay down: the service still starts and serves, and the first run that
+// fails raises the alert gauge.
+@TestPropertySource(properties = {
+  "application.schedule.transfer-webhook-reconciliation.enabled=true",
+  "application.schedule.transfer-webhook-reconciliation.initial-delay=PT0.2S",
+  "application.schedule.transfer-webhook-reconciliation.fixed-delay=PT0.2S"})
 @ExtendWith(OutputCaptureExtension.class)
-class TransferWebhookRegistrationFailureBusinessTest extends BusinessTest {
+class TransferWebhookReconciliationJobFailureBusinessTest extends BusinessTest {
 
   private final MeterRegistry meterRegistry;
 
   @Autowired
-  TransferWebhookRegistrationFailureBusinessTest(@LocalServerPort int port, ApplicationContext context,
+  TransferWebhookReconciliationJobFailureBusinessTest(@LocalServerPort int port, ApplicationContext context,
     ObjectMapper objectMapper, MeterRegistry meterRegistry) {
     super(port, context, objectMapper);
     this.meterRegistry = meterRegistry;
@@ -64,8 +67,9 @@ class TransferWebhookRegistrationFailureBusinessTest extends BusinessTest {
     // then
     assertThat(validation).isEqualTo(new AddressValidationResponse(AssetCode.ETH, SOME_ETH_ADDRESS, true, null, null));
     await().atMost(Duration.ofSeconds(10)).untilAsserted(
-      () -> assertThat(meterRegistry.get(TransferWebhookRegistration.FAILED).gauge().value()).isEqualTo(1.0));
+      () -> assertThat(meterRegistry.get(TransferWebhookReconciliationJob.FAILED).gauge().value()).isEqualTo(1.0));
     assertThat(output.getAll())
-      .containsPattern("ERROR .*Gave up registering the transfer webhooks; deposits may go unreported attempts=3");
+      .containsPattern("ERROR .*Reconciling the transfer webhooks failed; deposits may go unreported until a run "
+        + "succeeds");
   }
 }

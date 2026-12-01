@@ -8,7 +8,9 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ethWebhooksNeed
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ourWebhook;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.webhook;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.cryptoswap.custody.domain.exceptions.TransferWebhookReconciliationException;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.AddWebhookCall;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.HttpStatus;
 
 // The reconciliation against BitGo's wallet webhook routes, with the test profile's counts:
 // BTC 2 on the Bitcoin wallet; ETH, USDT and USDC 12 on the Ethereum wallet.
@@ -52,6 +55,29 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
     assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS))
       .containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 0, true), new AddWebhookCall(ETH_WEBHOOKS, 12, true));
     assertThat(bitGo.listWebhooksRequests(BTC_WEBHOOKS)).isEqualTo(2);
+  }
+
+  @Test
+  void shouldReconcileTheOtherWalletAndListAgainAfterAFailedAdd() {
+    // given (BitGo times out adding the Bitcoin wallet's webhook at 2; a later run lists it without
+    // that webhook)
+    bitGo.stubListWebhooksReports(BTC_WEBHOOKS, List.of(List.of(), List.of(ourWebhook(0, false))));
+    bitGo.stubListWebhooksReports(ETH_WEBHOOKS, List.of(List.of(), ethWebhooksNeeded()));
+    bitGo.stubAddingTheNeededWebhooks();
+    bitGo.stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false), HttpStatus.SERVICE_UNAVAILABLE);
+    assertThatThrownBy(service::reconcile).isInstanceOf(TransferWebhookReconciliationException.class);
+    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS))
+      .containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 0, true), new AddWebhookCall(ETH_WEBHOOKS, 12, true));
+    bitGo.stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false));
+
+    // when
+    service.reconcile();
+
+    // then
+    assertThat(bitGo.listWebhooksRequests(BTC_WEBHOOKS)).isEqualTo(2);
+    assertThat(bitGo.addedWebhooks(BTC_WEBHOOKS)).containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 0, false),
+      new AddWebhookCall(BTC_WEBHOOKS, 2, false), new AddWebhookCall(BTC_WEBHOOKS, 2, false));
+    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS)).hasSize(2);
   }
 
   @Test

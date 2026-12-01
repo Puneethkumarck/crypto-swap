@@ -140,3 +140,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #77, 2026-12-01. With several worktrees running `make check` at once, a WireMock answer in custody-service's integration tests took over the test profile's 1 s BitGo read timeout, so a 401 stub came back as a 503 ("Read timed out" in the test's XML report under `build/test-results/`). Read the report before debugging; rerun the task once when the cause is a timeout.
 
+
+### `withSystemProperties("X=")` removes X rather than setting it empty
+
+#77, 2026-12-01. Spring Boot's `TestPropertyValues` (behind `ApplicationContextRunner.withSystemProperties` and `withPropertyValues`) treats an empty value as "clear the property", so a test of an empty environment variable runs with `application.yml`'s default instead. Add a `SystemEnvironmentPropertySource` with the empty value through `withInitializer` instead, as `custody-service/.../application/config/DepositConfirmationsPropertiesTest` does.

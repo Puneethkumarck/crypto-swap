@@ -5,8 +5,8 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 
-// The confirmations each Asset's deposit needs before the Exchange moves on, the same values
-// exchange-service waits for (#18). Every Asset has one; 0 means the first sight is enough.
+// The confirmations each Asset's deposit needs before the Exchange moves on; exchange-service is
+// to wait for the same values (#18). Every Asset has one; 0 means the first sight is enough.
 public record ConfirmationThresholds(Map<Asset, Integer> required) {
 
   public ConfirmationThresholds {

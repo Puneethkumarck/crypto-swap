@@ -42,13 +42,10 @@ application:
       USDT_ERC20: 3
       USDC_ERC20: 3
   # Off: a cached context would reconcile against the shared WireMock in the background. The
-  # tests of the start-up registration switch it on for their own context.
-  transfer-webhooks:
-    registration:
+  # tests of the reconciliation job switch it on for their own context.
+  schedule:
+    transfer-webhook-reconciliation:
       enabled: false
-      max-attempts: 3
-      initial-backoff: 100ms
-      max-backoff: 200ms
   clients:
     bitgo:
       url: http://supplied-by-wiremock
