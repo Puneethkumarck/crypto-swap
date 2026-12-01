@@ -29,6 +29,9 @@ spring:
     consumer:
       group-id: ${spring.application.name}
       auto-offset-reset: earliest
+      # A record can hold the listener for the vendor's connect and read timeouts (4 s); ten of them stay well
+      # inside max.poll.interval.ms (5 min), so a slow vendor never gets the consumer evicted mid-batch.
+      max-poll-records: 10
     producer:
       acks: all
   cloud:
@@ -58,7 +61,6 @@ application:
   # The topics compliance-service consumes (inbound, by listener) and publishes to (outbound, by contract class).
   # A consumed topic's dead-letter topic is its name with -dlt (ADR-0014).
   event-routing:
-    partitions: ${KAFKA_TOPIC_PARTITIONS:3}
     inbound:
       deposit-screening-request: ${KAFKA_TOPIC_DEPOSIT_SCREENING_REQUESTS:compliance-deposit-screening-requests}
     outbound:

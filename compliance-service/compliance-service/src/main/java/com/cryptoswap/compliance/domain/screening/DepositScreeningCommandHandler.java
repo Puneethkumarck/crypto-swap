@@ -4,8 +4,8 @@ import com.cryptoswap.compliance.domain.EventPublisher;
 import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.DepositScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
-import com.cryptoswap.compliance.domain.screening.model.events.DepositScreened;
-import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningRequested;
+import com.cryptoswap.compliance.domain.screening.model.events.DepositScreenedEvent;
+import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningRequestedEvent;
 import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import org.springframework.stereotype.Component;
@@ -19,15 +19,16 @@ public class DepositScreeningCommandHandler {
 
   private final ComplianceRecordRepository complianceRecordRepository;
   private final CompliancePolicy compliancePolicy;
-  private final EventPublisher<DepositScreened> eventPublisher;
+  private final EventPublisher<DepositScreenedEvent> eventPublisher;
   private final Clock clock;
 
   @Transactional
-  public DepositScreening record(DepositScreeningRequested request, ScreeningResult result) {
+  public DepositScreening record(DepositScreeningRequestedEvent request, ScreeningResult result) {
     var decision = compliancePolicy.deposit().decide(result);
     var screening = complianceRecordRepository.saveDeposit(DepositScreening.createNew(request.exchangeId(),
       request.reference(), request.transaction(), result, decision, clock.instant()));
-    eventPublisher.publish(new DepositScreened(screening.exchangeId(), screening.reference(), screening.decision()));
+    eventPublisher
+      .publish(new DepositScreenedEvent(screening.exchangeId(), screening.reference(), screening.decision()));
     return screening;
   }
 }

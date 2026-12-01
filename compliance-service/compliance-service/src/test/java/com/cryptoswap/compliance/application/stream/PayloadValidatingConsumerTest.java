@@ -18,8 +18,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 class PayloadValidatingConsumerTest {
 
@@ -83,7 +86,9 @@ class PayloadValidatingConsumerTest {
 
   static Stream<RuntimeException> retryableFailures() {
     return Stream.of(new RetryableFailure(), new OptimisticLockingFailureException("lost"),
-      new QueryTimeoutException("slow"));
+      new QueryTimeoutException("slow"), new RecoverableDataAccessException("reconnect"),
+      new DataAccessResourceFailureException("connection lost"),
+      new CannotCreateTransactionException("no connection"));
   }
 
   @ParameterizedTest
@@ -103,6 +108,7 @@ class PayloadValidatingConsumerTest {
 
   static Stream<RuntimeException> finalFailures() {
     return Stream.of(new IllegalArgumentException("USDT has 6 decimals"),
+      new org.springframework.dao.DataIntegrityViolationException("out of range"),
       ScreeningProviderClientException.refused(401, new IllegalStateException("401")));
   }
 

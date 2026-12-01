@@ -6,13 +6,17 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 // The base of every Kafka listener (Architecture standard). An invalid payload, and any failure that another
 // delivery cannot fix, becomes a NonRetryableMessageException, which goes to the dead-letter topic at once. A
-// RetryableException, an optimistic lock lost, or a transient database failure is rethrown, so the message is
-// delivered again a bounded number of times first.
+// RetryableException, an optimistic lock lost, or a database that cannot be reached for the moment (a transient or
+// recoverable failure, a lost connection, no connection to start a transaction with) is rethrown, so the message is
+// delivered again a bounded number of times first. The standard lists only the first two (docs/agents/harness.md).
 public abstract class PayloadValidatingConsumer<T> implements Consumer<T> {
 
   private final Validator validator;
@@ -47,7 +51,8 @@ public abstract class PayloadValidatingConsumer<T> implements Consumer<T> {
 
   private static boolean isRetryable(RuntimeException e) {
     return e instanceof RetryableException || e instanceof OptimisticLockingFailureException
-      || e instanceof TransientDataAccessException;
+      || e instanceof TransientDataAccessException || e instanceof RecoverableDataAccessException
+      || e instanceof DataAccessResourceFailureException || e instanceof CannotCreateTransactionException;
   }
 
   private static String describe(ConstraintViolation<?> violation) {

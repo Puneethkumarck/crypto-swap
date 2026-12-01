@@ -1,11 +1,11 @@
 package com.cryptoswap.compliance.domain.screening;
 
+import static com.cryptoswap.compliance.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
 import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.SOME_SCREENED_AT;
 import static com.cryptoswap.compliance.test.fixtures.DepositScreeningRecordFixtures.SOME_DEPOSIT_SCREENING_REQUESTED;
 import static com.cryptoswap.compliance.test.fixtures.DepositScreeningRecordFixtures.depositScreeningBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -15,10 +15,9 @@ import com.cryptoswap.compliance.domain.EventPublisher;
 import com.cryptoswap.compliance.domain.exceptions.DuplicateScreeningReferenceException;
 import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
-import com.cryptoswap.compliance.domain.screening.model.core.DepositScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningPolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
-import com.cryptoswap.compliance.domain.screening.model.events.DepositScreened;
+import com.cryptoswap.compliance.domain.screening.model.events.DepositScreenedEvent;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -39,7 +37,7 @@ class DepositScreeningCommandHandlerTest {
   private ComplianceRecordRepository complianceRecordRepository;
 
   @Mock
-  private EventPublisher<DepositScreened> eventPublisher;
+  private EventPublisher<DepositScreenedEvent> eventPublisher;
 
   private DepositScreeningCommandHandler handler;
 
@@ -53,29 +51,30 @@ class DepositScreeningCommandHandlerTest {
   @CsvSource({"CLEAR, PROCEED", "FLAGGED, HOLD", "UNAVAILABLE, HOLD"})
   void shouldRecordTheResultWithTheDepositDecisionAtTheTimeOfTheClock(ScreeningResult result, Decision decision) {
     // given
-    var saved = ArgumentCaptor.forClass(DepositScreening.class);
-    given(complianceRecordRepository.saveDeposit(any())).willAnswer(invocation -> invocation.getArgument(0));
     var expected = depositScreeningBuilder().result(result).decision(decision).screenedAt(SOME_SCREENED_AT).build();
+    given(complianceRecordRepository.saveDeposit(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId")))
+      .willAnswer(invocation -> invocation.getArgument(0));
 
     // when
-    handler.record(SOME_DEPOSIT_SCREENING_REQUESTED, result);
+    var actual = handler.record(SOME_DEPOSIT_SCREENING_REQUESTED, result);
 
     // then
-    then(complianceRecordRepository).should().saveDeposit(saved.capture());
-    assertThat(saved.getValue()).usingRecursiveComparison().ignoringFields("id", "publicId").isEqualTo(expected);
+    assertThat(actual).usingRecursiveComparison().ignoringFields("id", "publicId").isEqualTo(expected);
   }
 
   @ParameterizedTest
   @CsvSource({"CLEAR, PROCEED", "FLAGGED, HOLD", "UNAVAILABLE, HOLD"})
   void shouldPublishTheDecisionUnderTheExchangeAndReference(ScreeningResult result, Decision decision) {
     // given
-    given(complianceRecordRepository.saveDeposit(any())).willAnswer(invocation -> invocation.getArgument(0));
+    var expected = depositScreeningBuilder().result(result).decision(decision).build();
+    given(complianceRecordRepository.saveDeposit(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId")))
+      .willAnswer(invocation -> invocation.getArgument(0));
 
     // when
     handler.record(SOME_DEPOSIT_SCREENING_REQUESTED, result);
 
     // then
-    then(eventPublisher).should().publish(new DepositScreened(RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID,
+    then(eventPublisher).should().publish(new DepositScreenedEvent(RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID,
       DepositScreeningFixtures.SOME_REFERENCE, decision));
   }
 
@@ -86,7 +85,9 @@ class DepositScreeningCommandHandlerTest {
       new CompliancePolicy(new ScreeningPolicy(Decision.PROCEED, Decision.HOLD, Decision.HOLD),
         new ScreeningPolicy(Decision.PROCEED, Decision.REFUSE, Decision.HOLD)),
       eventPublisher, CLOCK);
-    given(complianceRecordRepository.saveDeposit(any())).willAnswer(invocation -> invocation.getArgument(0));
+    var expected = depositScreeningBuilder().result(ScreeningResult.FLAGGED).decision(Decision.REFUSE).build();
+    given(complianceRecordRepository.saveDeposit(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId")))
+      .willAnswer(invocation -> invocation.getArgument(0));
 
     // when
     var actual = refusing.record(SOME_DEPOSIT_SCREENING_REQUESTED, ScreeningResult.FLAGGED);
@@ -100,7 +101,9 @@ class DepositScreeningCommandHandlerTest {
     // given
     var duplicate = new DuplicateScreeningReferenceException(DepositScreeningFixtures.SOME_REFERENCE,
       new IllegalStateException("duplicate key"));
-    given(complianceRecordRepository.saveDeposit(any())).willThrow(duplicate);
+    var expected = depositScreeningBuilder().result(ScreeningResult.CLEAR).decision(Decision.PROCEED).build();
+    given(complianceRecordRepository.saveDeposit(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId")))
+      .willThrow(duplicate);
 
     // when
     var thrown = catchThrowable(() -> handler.record(SOME_DEPOSIT_SCREENING_REQUESTED, ScreeningResult.CLEAR));
@@ -114,7 +117,8 @@ class DepositScreeningCommandHandlerTest {
   void shouldReturnTheEntryAsSaved() {
     // given
     var stored = depositScreeningBuilder().build();
-    given(complianceRecordRepository.saveDeposit(any())).willReturn(stored);
+    given(complianceRecordRepository.saveDeposit(argThatIsEqualIgnoringTimestampsAnd(stored, "id", "publicId")))
+      .willReturn(stored);
 
     // when
     var actual = handler.record(SOME_DEPOSIT_SCREENING_REQUESTED, ScreeningResult.FLAGGED);

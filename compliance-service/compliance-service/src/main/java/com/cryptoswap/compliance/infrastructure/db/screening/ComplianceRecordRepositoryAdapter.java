@@ -23,6 +23,8 @@ import org.springframework.stereotype.Component;
 class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
 
   private static final Set<ScreeningResult> SETTLED = EnumSet.of(ScreeningResult.CLEAR, ScreeningResult.FLAGGED);
+  // The unique key on deposit_screening.reference (V2__20); MySQL names it in a duplicate-entry error.
+  static final String REFERENCE_KEY = "uk_deposit_screening_reference";
 
   private final AddressScreeningJpaRepository repository;
   private final AddressScreeningEntityMapper mapper;
@@ -48,13 +50,16 @@ class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
   }
 
   // Flushed at once, so a second delivery of the same reference fails here on the unique key, before its result
-  // reaches the outbox; the ids are new on every entry, so the reference is the only key it can break.
+  // reaches the outbox. Only a breach of that key is a duplicate; any other integrity failure is rethrown.
   @Override
   public DepositScreening saveDeposit(DepositScreening screening) {
     try {
       return depositMapper.toDomain(depositRepository.saveAndFlush(depositMapper.toEntity(screening)));
     } catch (DataIntegrityViolationException e) {
-      throw new DuplicateScreeningReferenceException(screening.reference(), e);
+      if (String.valueOf(e.getMostSpecificCause().getMessage()).contains(REFERENCE_KEY)) {
+        throw new DuplicateScreeningReferenceException(screening.reference(), e);
+      }
+      throw e;
     }
   }
 

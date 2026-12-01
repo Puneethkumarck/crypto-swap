@@ -7,8 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.common.model.CryptoAmount;
-import com.cryptoswap.compliance.domain.screening.model.events.DepositScreened;
-import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningRequested;
+import com.cryptoswap.compliance.domain.screening.model.events.DepositScreenedEvent;
+import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningRequestedEvent;
 import com.cryptoswap.compliance.domain.screening.model.query.ComplianceRecord;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -85,14 +85,14 @@ class DepositScreeningTest {
     var exchangeId = UUID.randomUUID();
 
     // when / then
-    assertThatThrownBy(() -> new DepositScreeningRequested(null, "ref", SOME_DEPOSIT_TRANSACTION))
+    assertThatThrownBy(() -> new DepositScreeningRequestedEvent(null, "ref", SOME_DEPOSIT_TRANSACTION))
       .hasMessage("exchangeId");
-    assertThatThrownBy(() -> new DepositScreeningRequested(exchangeId, null, SOME_DEPOSIT_TRANSACTION))
+    assertThatThrownBy(() -> new DepositScreeningRequestedEvent(exchangeId, null, SOME_DEPOSIT_TRANSACTION))
       .hasMessage("reference");
-    assertThatThrownBy(() -> new DepositScreeningRequested(exchangeId, "ref", null)).hasMessage("transaction");
-    assertThatThrownBy(() -> new DepositScreened(null, "ref", Decision.HOLD)).hasMessage("exchangeId");
-    assertThatThrownBy(() -> new DepositScreened(exchangeId, null, Decision.HOLD)).hasMessage("reference");
-    assertThatThrownBy(() -> new DepositScreened(exchangeId, "ref", null)).hasMessage("decision");
+    assertThatThrownBy(() -> new DepositScreeningRequestedEvent(exchangeId, "ref", null)).hasMessage("transaction");
+    assertThatThrownBy(() -> new DepositScreenedEvent(null, "ref", Decision.HOLD)).hasMessage("exchangeId");
+    assertThatThrownBy(() -> new DepositScreenedEvent(exchangeId, null, Decision.HOLD)).hasMessage("reference");
+    assertThatThrownBy(() -> new DepositScreenedEvent(exchangeId, "ref", null)).hasMessage("decision");
   }
 
   @Test

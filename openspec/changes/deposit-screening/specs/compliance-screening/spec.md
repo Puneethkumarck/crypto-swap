@@ -64,15 +64,19 @@ The Didit adapter SHALL submit a deposit to Didit's transaction API as an inboun
 - **THEN** the adapter returns flagged
 
 #### Scenario: Low severity transaction
-- **WHEN** Didit completes the transaction screening with severity UNKNOWN, LOW or MEDIUM and does not decline the transaction
+- **WHEN** Didit completes the transaction screening with severity UNKNOWN, LOW or MEDIUM and leaves the transaction APPROVED
 - **THEN** the adapter returns clear
 
-#### Scenario: Declined transaction
-- **WHEN** Didit completes the transaction screening and the transaction's status is DECLINED
+#### Scenario: Transaction not approved
+- **WHEN** Didit completes the transaction screening with a listed severity and the transaction's status is DECLINED, IN_REVIEW or AWAITING_USER
 - **THEN** the adapter returns flagged
 
+#### Scenario: Several transaction screenings
+- **WHEN** Didit answers with more than one transaction screening result
+- **THEN** every one of them must have completed with a listed severity, and the worst of them decides
+
 #### Scenario: Screening not finished
-- **WHEN** Didit answers with no transaction screening result, or one whose status is not COMPLETED (such as PENDING, ERROR or FAILED), or with a severity it does not list
+- **WHEN** Didit answers with no transaction status, no transaction screening result, or one whose status is not COMPLETED (such as PENDING, ERROR or FAILED), or with a severity it does not list
 - **THEN** the adapter returns unavailable
 
 #### Scenario: Didit unavailable for a deposit

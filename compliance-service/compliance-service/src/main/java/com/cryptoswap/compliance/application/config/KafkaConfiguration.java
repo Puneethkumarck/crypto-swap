@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.json.JsonMapper;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -33,27 +34,29 @@ public class KafkaConfiguration {
     return new StringJacksonJsonMessageConverter(jsonMapper);
   }
 
-  // A record that fails for good goes to <topic>-dlt on the same partition, with the failure in its headers. A
-  // NonRetryableMessageException, and a record that cannot be read, go there without a retry.
+  // A record that fails for good goes to <topic>-dlt with the failure in its headers, partitioned by its key, so
+  // the dead-letter topic needs no particular partition count. A NonRetryableMessageException, and a record that
+  // cannot be read, go there without a retry.
   @Bean
   CommonErrorHandler kafkaErrorHandler(KafkaOperations<?, ?> kafkaOperations, MeterRegistry meterRegistry) {
-    var recoverer = new DeadLetterAlertingRecoverer(new DeadLetterPublishingRecoverer(kafkaOperations),
+    var recoverer = new DeadLetterAlertingRecoverer(new DeadLetterPublishingRecoverer(kafkaOperations,
+      (record, exception) -> new TopicPartition(record.topic() + EventRouting.DEAD_LETTER_SUFFIX, -1)),
       meterRegistry);
     var handler = new DefaultErrorHandler(recoverer, new FixedBackOff(RETRY_INTERVAL_MILLIS, RETRIES));
     handler.addNotRetryableExceptions(NonRetryableMessageException.class);
     return handler;
   }
 
-  // The topics this service owns: its request topic and that topic's dead-letter topic (one partition each per
-  // request partition, as the recoverer keeps the partition), and its result topic. A deployment may create them
-  // beforehand; an existing topic is left as it is.
+  // The topics this service owns: its request topic, that topic's dead-letter topic, and its result topic. They are
+  // created with the broker's default partition count when missing; no partition count is declared, so an existing
+  // topic is never grown, which would move keys between partitions and break each Exchange's order (ADR-0014).
   @Bean
   KafkaAdmin.NewTopics complianceTopics(EventRouting routing) {
     var requests = routing.inbound().values().stream()
       .flatMap(topic -> Stream.of(topic, topic + EventRouting.DEAD_LETTER_SUFFIX));
     var results = routing.outbound().values().stream().map(EventRouting.Route::destination);
     return new KafkaAdmin.NewTopics(Stream.concat(requests, results)
-      .map(topic -> TopicBuilder.name(topic).partitions(routing.partitions()).build())
+      .map(topic -> TopicBuilder.name(topic).build())
       .toArray(NewTopic[]::new));
   }
 }

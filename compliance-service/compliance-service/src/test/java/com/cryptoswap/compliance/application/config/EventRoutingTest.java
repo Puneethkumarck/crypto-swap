@@ -51,13 +51,4 @@ class EventRoutingTest {
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("No inbound topic for listener unknown");
   }
-
-  @Test
-  void shouldDeclareThreePartitionsByDefault() {
-    // when
-    var actual = ROUTING.partitions();
-
-    // then
-    assertThat(actual).isEqualTo(3);
-  }
 }

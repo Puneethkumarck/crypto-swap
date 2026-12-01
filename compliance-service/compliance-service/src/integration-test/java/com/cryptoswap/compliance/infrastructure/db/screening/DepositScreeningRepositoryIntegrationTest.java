@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -75,6 +76,22 @@ class DepositScreeningRepositoryIntegrationTest extends FullContextIntegrationTe
     // then
     assertThat(thrown).isInstanceOf(DuplicateScreeningReferenceException.class)
       .hasMessage("A screening is already on record under reference " + reference);
+  }
+
+  // An amount the column cannot hold breaks no unique key: it is not taken for another delivery's record.
+  @Test
+  void shouldNotTakeAnotherIntegrityFailureForADuplicate() {
+    // given
+    var amount = new CryptoAmount(new BigDecimal("1e21"), Asset.ETH);
+    var screening = depositScreeningBuilder().exchangeId(UUID.randomUUID()).reference(newReference())
+      .transaction(new DepositTransaction("0x52908400098527886E0F7030069857D2E4169EE7", "0xabc", amount)).build();
+
+    // when
+    var thrown = catchThrowable(() -> repository.saveDeposit(screening));
+
+    // then
+    assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class)
+      .isNotInstanceOf(DuplicateScreeningReferenceException.class);
   }
 
   @Test

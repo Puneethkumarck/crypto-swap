@@ -51,8 +51,12 @@ A request that fails SHALL be sent to the request topic's dead-letter topic: at 
 - **THEN** it is sent to the dead-letter topic once, without retry, nothing is recorded or published, and the metric counts it
 
 #### Scenario: Invalid request
-- **WHEN** a request has no Exchange ID, no reference, a blank Deposit Address or transaction hash, an amount that is not positive, or more decimal places than its Asset has
+- **WHEN** a request has no Exchange ID, no reference, a blank Deposit Address or transaction hash, an amount that is not positive, more than 20 whole digits, or more decimal places than its Asset has
 - **THEN** it is sent to the dead-letter topic without retry, and the vendor is not called
+
+#### Scenario: Database unreachable
+- **WHEN** processing a request fails because the database cannot be reached or a connection is lost
+- **THEN** the failure is treated as retryable
 
 #### Scenario: Retryable failure that persists
 - **WHEN** processing a request fails with a retryable error on every attempt

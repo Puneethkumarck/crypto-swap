@@ -16,8 +16,8 @@
 
 ## 4. Domain
 
-- [x] 4.1 Add `DepositTransaction`, `DepositScreening`, the `DepositScreened` event, the `EventPublisher<T>` and `EventHandler<T>` ports, `RetryableException` and `DuplicateScreeningReferenceException`; verify with unit tests of the record's invariants
-- [x] 4.2 Add `screenDeposit` to `ScreeningProvider`, the deposit methods to `ComplianceRecordRepository`, `DepositScreeningCommandHandler` (record and publish in one transaction) and `DepositScreeningService` (skip a known reference, screen outside the transaction, drop a duplicate-key loser); verify with unit tests, including PIT on the domain
+- [x] 4.1 Add `DepositTransaction`, `DepositScreening`, the `DepositScreeningRequestedEvent` and `DepositScreenedEvent` events, the `EventPublisher<T>` and `EventHandler<T>` ports, `RetryableException` and `DuplicateScreeningReferenceException`; verify with unit tests of the record's invariants
+- [x] 4.2 Add `screenDeposit` to `ScreeningProvider`, the deposit methods to `ComplianceRecordRepository`, `DepositScreeningCommandHandler` (record and publish in one transaction) and `DepositScreeningRequestedEventHandler` (skip a known reference, screen outside the transaction, drop a duplicate-key loser); verify with unit tests, including PIT on the domain
 - [x] 4.3 Add `ComplianceRecordQueryHandler` returning both kinds of screening for an Exchange; verify with a unit test
 
 ## 5. Persistence

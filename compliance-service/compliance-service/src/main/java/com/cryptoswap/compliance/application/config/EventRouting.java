@@ -1,18 +1,19 @@
 package com.cryptoswap.compliance.application.config;
 
 import java.util.Map;
-import java.util.Objects;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.validation.annotation.Validated;
 
 // The topics the service consumes (inbound, by listener name) and publishes to (outbound, by the simple name of the
-// contract class). Every route is Kafka (ADR-0014). partitions is the partition count of the topics the service
-// declares; a consumed topic's dead-letter topic has as many.
+// contract class). Every route is Kafka (ADR-0014). A consumed topic's dead-letter topic is its name with -dlt.
+@Validated
 @ConfigurationProperties("application.event-routing")
 public record EventRouting(
-  @DefaultValue("3") int partitions,
-  Map<String, String> inbound,
-  Map<String, Route> outbound) {
+  Map<String, @NotBlank String> inbound,
+  Map<String, @Valid Route> outbound) {
 
   public static final String DEAD_LETTER_SUFFIX = "-dlt";
 
@@ -41,11 +42,6 @@ public record EventRouting(
     KAFKA
   }
 
-  public record Route(Channel channel, String destination) {
-
-    public Route {
-      Objects.requireNonNull(channel, "channel");
-      Objects.requireNonNull(destination, "destination");
-    }
+  public record Route(@NotNull Channel channel, @NotBlank String destination) {
   }
 }

@@ -3,8 +3,6 @@ package com.cryptoswap.compliance.application.stream;
 import static com.cryptoswap.compliance.api.model.DepositScreeningFixtures.depositScreeningRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.times;
@@ -13,10 +11,12 @@ import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.DepositScreeningDecision;
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.compliance.application.config.EventRouting;
+import com.cryptoswap.compliance.domain.common.model.CryptoAmount;
 import com.cryptoswap.compliance.domain.exceptions.RetryableException;
 import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
 import com.cryptoswap.compliance.domain.screening.ScreeningProvider;
+import com.cryptoswap.compliance.domain.screening.model.core.DepositTransaction;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
 import com.cryptoswap.compliance.test.KafkaTestTopic;
@@ -90,7 +90,8 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   void shouldPublishTheDecisionKeyedByTheExchangeId() {
     // given
     var request = newRequest();
-    given(screeningProvider.screenDeposit(eq(request.exchangeId()), any())).willReturn(ScreeningResult.FLAGGED);
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
+      .willReturn(ScreeningResult.FLAGGED);
 
     // when
     send(request);
@@ -109,7 +110,8 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
     // given
     var request = newRequest();
     var later = request.toBuilder().reference(request.reference() + ":later").build();
-    given(screeningProvider.screenDeposit(eq(request.exchangeId()), any())).willReturn(ScreeningResult.CLEAR);
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
+      .willReturn(ScreeningResult.CLEAR);
 
     // when
     send(request);
@@ -120,7 +122,7 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
     // then
     results.await(record -> decisionOf(record).reference().equals(later.reference()), 1, PATIENCE);
     assertThat(results.readFor(referenceOf(request), Duration.ofSeconds(1))).hasSize(1);
-    then(screeningProvider).should(times(2)).screenDeposit(eq(request.exchangeId()), any());
+    then(screeningProvider).should(times(2)).screenDeposit(request.exchangeId(), transactionOf(request));
     assertThat(complianceRecordRepository.findDepositsByExchangeId(request.exchangeId())).hasSize(2);
   }
 
@@ -128,10 +130,12 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   void shouldNotScreenAgainARequestAnsweredWhileTheVendorWasUnavailable() {
     // given
     var request = newRequest();
-    given(screeningProvider.screenDeposit(eq(request.exchangeId()), any())).willReturn(ScreeningResult.UNAVAILABLE);
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
+      .willReturn(ScreeningResult.UNAVAILABLE);
     send(request);
     results.await(referenceOf(request), 1, PATIENCE);
-    given(screeningProvider.screenDeposit(eq(request.exchangeId()), any())).willReturn(ScreeningResult.CLEAR);
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
+      .willReturn(ScreeningResult.CLEAR);
     var later = request.toBuilder().reference(request.reference() + ":later").build();
 
     // when
@@ -149,7 +153,7 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   void shouldRetryARetryableFailureAndPublishOnceItClears() {
     // given
     var request = newRequest();
-    given(screeningProvider.screenDeposit(eq(request.exchangeId()), any()))
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
       .willThrow(new TransientVendorFailure())
       .willReturn(ScreeningResult.CLEAR);
 
@@ -160,14 +164,15 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
     var published = results.await(keyOf(request), 1, PATIENCE);
     assertThat(published).extracting(record -> decisionOf(record).decision()).containsExactly(Decision.PROCEED);
     assertThat(deadLetters.readFor(keyOf(request), Duration.ofSeconds(1))).isEmpty();
-    then(screeningProvider).should(times(2)).screenDeposit(eq(request.exchangeId()), any());
+    then(screeningProvider).should(times(2)).screenDeposit(request.exchangeId(), transactionOf(request));
   }
 
   @Test
   void shouldDeadLetterARetryableFailureAfterThreeAttempts() {
     // given
     var request = newRequest();
-    given(screeningProvider.screenDeposit(eq(request.exchangeId()), any())).willThrow(new TransientVendorFailure());
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
+      .willThrow(new TransientVendorFailure());
     var before = deadLettered();
 
     // when
@@ -175,7 +180,7 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
 
     // then
     assertThat(deadLetters.await(keyOf(request), 1, PATIENCE)).hasSize(1);
-    then(screeningProvider).should(times(3)).screenDeposit(eq(request.exchangeId()), any());
+    then(screeningProvider).should(times(3)).screenDeposit(request.exchangeId(), transactionOf(request));
     assertThat(results.readFor(keyOf(request), Duration.ofSeconds(1))).isEmpty();
     await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> assertThat(deadLettered()).isEqualTo(before + 1));
   }
@@ -184,7 +189,7 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   void shouldDeadLetterAVendorRefusalAtOnceAndRecordNothing() {
     // given
     var request = newRequest();
-    given(screeningProvider.screenDeposit(eq(request.exchangeId()), any()))
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
       .willThrow(ScreeningProviderClientException.refused(401, new IllegalStateException("401 Unauthorized")));
 
     // when
@@ -193,7 +198,7 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
     // then
     assertThat(deadLetters.await(keyOf(request), 1, PATIENCE)).hasSize(1);
     assertThat(deadLetters.readFor(keyOf(request), QUIET)).hasSize(1);
-    then(screeningProvider).should(times(1)).screenDeposit(eq(request.exchangeId()), any());
+    then(screeningProvider).should(times(1)).screenDeposit(request.exchangeId(), transactionOf(request));
     assertThat(complianceRecordRepository.findDepositsByExchangeId(request.exchangeId())).isEmpty();
     assertThat(results.readFor(keyOf(request), Duration.ofSeconds(1))).isEmpty();
   }
@@ -246,6 +251,13 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
     var exchangeId = UUID.randomUUID();
     return depositScreeningRequestBuilder().exchangeId(exchangeId).reference(exchangeId + ":DEPOSIT_SCREENING")
       .build();
+  }
+
+  // The deposit the vendor is asked to screen for a request: the contract's Asset is the domain's of the same name.
+  private static DepositTransaction transactionOf(DepositScreeningRequest request) {
+    return new DepositTransaction(request.depositAddress(), request.transactionHash(),
+      new CryptoAmount(request.amount(),
+        com.cryptoswap.compliance.domain.common.model.Asset.valueOf(request.asset().name())));
   }
 
   private void send(DepositScreeningRequest request) {

@@ -83,7 +83,8 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     "APPROVED, UNKNOWN, CLEAR",
     "APPROVED, LOW, CLEAR",
     "APPROVED, MEDIUM, CLEAR",
-    "IN_REVIEW, MEDIUM, CLEAR"})
+    "IN_REVIEW, MEDIUM, FLAGGED",
+    "AWAITING_USER, LOW, FLAGGED"})
   void shouldMapACompletedTransactionScreening(String status, String severity, ScreeningResult expected) {
     // given
     diditStubs.stubTransactionScreening(USDT_REQUEST, TransactionScreeningAnswer.screened(status, severity));
@@ -119,7 +120,7 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // A pending screening leaves the transaction APPROVED or IN_REVIEW: neither is clear.
+  // No screening result at all, whatever the transaction's status: not a verdict.
   @ParameterizedTest
   @ValueSource(strings = {"APPROVED", "IN_REVIEW", "DECLINED"})
   void shouldBeUnavailableWhenDiditReturnsNoProviderResult(String status) {
@@ -131,6 +132,41 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
 
     // then
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
+  }
+
+  @Test
+  void shouldBeUnavailableWithoutATransactionStatus() {
+    // given
+    diditStubs.stubTransactionScreening(USDT_REQUEST, TransactionScreeningAnswer.answer(null,
+      List.of(ProviderResult.transactionScreening("COMPLETED", "LOW"))));
+
+    // when
+    var actual = adapter.screenDeposit(SOME_EXCHANGE_ID, USDT_DEPOSIT);
+
+    // then
+    assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
+  }
+
+  // Two transaction screenings: the worse counts, and both must have completed.
+  @ParameterizedTest
+  @CsvSource({
+    "COMPLETED, LOW, COMPLETED, CRITICAL, FLAGGED",
+    "COMPLETED, CRITICAL, COMPLETED, LOW, FLAGGED",
+    "COMPLETED, LOW, COMPLETED, MEDIUM, CLEAR",
+    "COMPLETED, LOW, PENDING, LOW, UNAVAILABLE",
+    "COMPLETED, LOW, COMPLETED, SEVERE, UNAVAILABLE"})
+  void shouldTakeTheWorstOfSeveralTransactionScreenings(String firstStatus, String firstSeverity,
+    String secondStatus, String secondSeverity, ScreeningResult expected) {
+    // given
+    diditStubs.stubTransactionScreening(USDT_REQUEST, TransactionScreeningAnswer.answer("APPROVED", List.of(
+      ProviderResult.transactionScreening(firstStatus, firstSeverity),
+      ProviderResult.transactionScreening(secondStatus, secondSeverity))));
+
+    // when
+    var actual = adapter.screenDeposit(SOME_EXCHANGE_ID, USDT_DEPOSIT);
+
+    // then
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test

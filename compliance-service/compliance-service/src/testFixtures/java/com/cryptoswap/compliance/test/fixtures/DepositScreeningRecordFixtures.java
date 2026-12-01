@@ -14,7 +14,7 @@ import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.DepositScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.DepositTransaction;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
-import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningRequested;
+import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningRequestedEvent;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
 import java.time.Instant;
@@ -27,7 +27,7 @@ public final class DepositScreeningRecordFixtures {
   public static final DepositTransaction SOME_DEPOSIT_TRANSACTION = new DepositTransaction(SOME_DEPOSIT_ADDRESS,
     SOME_TRANSACTION_HASH, new CryptoAmount(SOME_AMOUNT, Asset.USDT));
 
-  public static final DepositScreeningRequested SOME_DEPOSIT_SCREENING_REQUESTED = new DepositScreeningRequested(
+  public static final DepositScreeningRequestedEvent SOME_DEPOSIT_SCREENING_REQUESTED = new DepositScreeningRequestedEvent(
     SOME_EXCHANGE_ID, SOME_REFERENCE, SOME_DEPOSIT_TRANSACTION);
 
   public static final DepositScreening SOME_DEPOSIT_SCREENING = depositScreeningBuilder().build();

@@ -33,7 +33,7 @@ class ComplianceOutboxHandlerTest {
   private final KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final ComplianceOutboxHandler handler = new ComplianceOutboxHandler(kafkaTemplate,
-    new EventRouting(3, Map.of(), Map.of(DepositScreeningDecision.class.getSimpleName(),
+    new EventRouting(Map.of(), Map.of(DepositScreeningDecision.class.getSimpleName(),
       new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC))),
     JsonMapper.builder().build(), meterRegistry);
 
