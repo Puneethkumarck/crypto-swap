@@ -19,11 +19,14 @@ import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import tools.jackson.databind.ObjectMapper;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 
 class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
@@ -104,6 +107,23 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))
       .isInstanceOf(WalletResponseException.class)
       .hasMessage("The custody vendor sent an unexpected response: no address for BTC");
+  }
+
+  // ADR-0019: a 4xx refuses our own configuration, so BitGo's answer is logged at ERROR.
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldLogARefusalWithBitGosAnswerAtError(CapturedOutput output) {
+    // given
+    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, HttpStatus.NOT_FOUND);
+
+    // when
+    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC)).isInstanceOf(WalletClientException.class);
+
+    // then
+    assertThat(output.getAll())
+      .containsPattern(
+        "ERROR .*BitGo refused to issue an address asset=BTC coin=btc status=404 answer=.*wallet not found")
+      .doesNotContain(BitGoStubs.ACCESS_TOKEN);
   }
 
   @Test

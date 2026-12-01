@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.EntityManager;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -23,6 +24,7 @@ public class DepositAddressRepositoryAdapter implements DepositAddressRepository
   private final DepositAddressJpaRepository addresses;
   private final DepositAddressPoolJpaRepository pools;
   private final DepositAddressEntityMapper mapper;
+  private final EntityManager entityManager;
 
   @Override
   public Optional<DepositAddress> findById(UUID id) {
@@ -34,11 +36,15 @@ public class DepositAddressRepositoryAdapter implements DepositAddressRepository
     return addresses.findByExchangeId(exchangeId).map(mapper::toDomain);
   }
 
+  // Every write is flushed at once (save, delete), so clearing the persistence context loses
+  // nothing; it makes the reads that follow the lock load rows again instead of returning ones
+  // read before it, which a concurrent request may have changed while this one waited.
   @Override
   public void lockPool(Asset asset) {
     if (pools.lockByAsset(asset).isEmpty()) {
       throw new IllegalStateException("No Deposit Address pool row for " + asset);
     }
+    entityManager.clear();
   }
 
   @Override

@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.depositaddress.DepositAddressRepository;
+import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
 import com.cryptoswap.custody.domain.exceptions.ExchangeHoldsDepositAddressException;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
@@ -124,6 +125,24 @@ class DepositAddressRepositoryAdapterIntegrationTest extends FullContextIntegrat
     // then
     assertThat(repository.findById(reserved.id())).isEmpty();
     assertThat(repository.countSlots(Asset.ETH)).isZero();
+  }
+
+  // A row read before the lock must not be served again from the persistence context: the
+  // assignment's second lookup has to see what a concurrent request committed meanwhile.
+  @Test
+  void shouldReadRowsAgainOnceThePoolIsLocked() {
+    // given
+    var reserved = repository.save(reservedSlot(Asset.ETH, SOME_EXCHANGE_ID));
+    repository.findByExchangeId(SOME_EXCHANGE_ID);
+    jdbcTemplate.update("UPDATE deposit_address SET address = ?, claimed_until = NULL, version = version + 1 "
+      + "WHERE id = ?", SOME_ETH_ADDRESS, reserved.id().toString());
+
+    // when
+    repository.lockPool(Asset.ETH);
+    var afterTheLock = repository.findByExchangeId(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(afterTheLock).get().extracting(DepositAddress::address).isEqualTo(SOME_ETH_ADDRESS);
   }
 
   @Test

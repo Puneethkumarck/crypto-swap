@@ -14,6 +14,7 @@ public interface DepositAddressRepository {
   Optional<DepositAddress> findByExchangeId(UUID exchangeId);
 
   // Holds the Asset's pool until the transaction ends, so its assignments run one at a time.
+  // Reads after it see rows as committed when the lock was granted, not as read before it.
   void lockPool(Asset asset);
 
   // The longest-free address of the Asset that no Exchange holds.
