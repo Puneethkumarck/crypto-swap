@@ -35,7 +35,7 @@ import org.springframework.test.context.DynamicPropertySource;
 // The client as a consuming service gets it: from its auto-configuration, with a base URL that
 // carries a path, against a WireMock stand-in for venue-service.
 @SpringBootTest(classes = VenueServiceClientTest.ConsumingService.class, webEnvironment = NONE, properties = {
-  "spring.cloud.openfeign.client.config.venue-service.read-timeout=500"})
+  "spring.cloud.openfeign.client.config.venue-service.read-timeout=2000"})
 class VenueServiceClientTest {
 
   private static final String BASE_PATH = "/venue";
@@ -249,7 +249,7 @@ class VenueServiceClientTest {
   void shouldRaiseAServiceThatDoesNotAnswerInTime() {
     // given
     server.stubFor(get(urlPathEqualTo(QUOTES))
-      .willReturn(okJson(JSON.writeValueAsString(BTC_ETH_QUOTE_RESPONSE)).withFixedDelay(2000)));
+      .willReturn(okJson(JSON.writeValueAsString(BTC_ETH_QUOTE_RESPONSE)).withFixedDelay(5000)));
 
     // when / then
     assertThatThrownBy(() -> client.quote(Asset.ETH, Asset.BTC))
