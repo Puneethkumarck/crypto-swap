@@ -1,0 +1,25 @@
+package com.cryptoswap.compliance.api.model;
+
+import static lombok.AccessLevel.PRIVATE;
+
+import lombok.NoArgsConstructor;
+import java.util.UUID;
+
+@NoArgsConstructor(access = PRIVATE)
+public final class RecipientAddressScreeningFixtures {
+
+  public static final UUID SOME_EXCHANGE_ID = UUID.fromString("5b0c6a3e-8d0f-4f5e-9a51-2a8f6c3d7e10");
+  public static final String SOME_ETH_ADDRESS = "0x94f1b9b64e2932f6a2db338f616844400cd58e8a";
+  public static final String SOME_BTC_ADDRESS = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+
+  public static final RecipientAddressScreeningRequest SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST = recipientAddressScreeningRequestBuilder()
+    .build();
+
+  // A USDT payout to an Ethereum address; a test changes only what matters to it.
+  public static RecipientAddressScreeningRequest.RecipientAddressScreeningRequestBuilder recipientAddressScreeningRequestBuilder() {
+    return RecipientAddressScreeningRequest.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .asset(Asset.USDT)
+      .address(SOME_ETH_ADDRESS);
+  }
+}

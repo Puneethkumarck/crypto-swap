@@ -1,0 +1,187 @@
+# compliance-screening Specification
+
+## Purpose
+
+compliance-service screens the addresses an Exchange pays out to, turns each screening result into proceed, hold or refuse under a configurable Compliance policy, and keeps every result in its own compliance record, so exchange-service only ever sees a decision.
+
+## Requirements
+
+### Requirement: compliance-service is a service of the root build
+The root build SHALL include compliance-service as its own build, with an application module, an `-api` contracts module and a `-client` module under group `com.cryptoswap.compliance`. It SHALL own a MySQL database migrated by Flyway, and SHALL be checked by the standard's `ArchitectureTest` and the crypto-swap architecture rules.
+
+#### Scenario: Root check covers compliance-service
+- **WHEN** `make check` is run at the repository root
+- **THEN** compliance-service's three modules are compiled and their unit, architecture, integration and business tests run, and its coverage and mutation gates apply
+
+#### Scenario: Database is migrated at start-up
+- **WHEN** compliance-service starts against an empty MySQL database
+- **THEN** Flyway creates the compliance record and reports no pending migration
+
+#### Scenario: Shared rules applied
+- **WHEN** compliance-service has no `CryptoSwapArchitectureTest` at `com.cryptoswap.compliance`
+- **THEN** `make fast` fails
+
+### Requirement: compliance-service has its own amount types
+compliance-service SHALL define its own `Asset` and `CryptoAmount` (ADR-0013) and SHALL NOT use another service's domain code (ADR-0008). The supported Assets SHALL be BTC on Bitcoin (8 decimals), ETH on Ethereum (18), USDT on Ethereum (6) and USDC on Ethereum (6).
+
+#### Scenario: Too many decimal places
+- **WHEN** a `CryptoAmount` of 1.0000001 USDT is created
+- **THEN** it is refused, because USDT has 6 decimals
+
+#### Scenario: Arithmetic across Assets
+- **WHEN** a USDT amount is added to a USDC amount
+- **THEN** the addition is refused
+
+#### Scenario: Arithmetic within one Asset
+- **WHEN** 0.5 ETH is added to 0.25 ETH
+- **THEN** the result is 0.75 ETH
+
+### Requirement: The business tests run without the vendor
+compliance-service SHALL have business tests that start the service on a random port and call it through `compliance-service-client`, with Didit replaced by a WireMock stub on a dynamic port (ADR-0016), so that they run on a laptop with Docker and no vendor credentials.
+
+#### Scenario: Business tests on a laptop
+- **WHEN** `make check` runs on a machine with Docker and no Didit credentials
+- **THEN** compliance-service's business tests pass, and every call to Didit they cause is answered by the stub
+
+### Requirement: Screening a Recipient Address returns only a decision
+compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017), that takes an Exchange ID, an Asset and a Recipient Address, screens the address on that Asset's network, and answers with the Exchange ID and one decision: proceed, hold or refuse. The answer SHALL NOT carry the vendor's result, score or name.
+
+#### Scenario: Clear address
+- **WHEN** a caller screens a Recipient Address that the vendor reports clean
+- **THEN** the answer is 200 with the Exchange ID and the decision proceed
+
+#### Scenario: Flagged address
+- **WHEN** a caller screens a Recipient Address that the vendor flags
+- **THEN** the answer is 200 with the decision refuse, under the default Compliance policy
+
+#### Scenario: Vendor unavailable
+- **WHEN** a caller screens a Recipient Address and the vendor does not answer usably
+- **THEN** the answer is 200 with the decision refuse, under the default Compliance policy
+
+#### Scenario: Vendor too slow
+- **WHEN** a caller screens a Recipient Address through `compliance-service-client` and the vendor does not answer within its timeouts
+- **THEN** the caller gets 200 with the decision refuse before the client's own read timeout, under the default Compliance policy
+
+#### Scenario: Vendor refuses our configuration
+- **WHEN** a caller screens a Recipient Address and the vendor answers a 4xx other than 429 or 418, such as 401 or 403 for our API key (ADR-0019)
+- **THEN** the answer is 500 with error code `CSW-CMP-0007` and the message "Internal Server Error", naming no vendor and carrying no vendor text; nothing is recorded; and the vendor's status, with its body when the HTTP client gives one, is logged at ERROR without the API key
+
+#### Scenario: Invalid request
+- **WHEN** a caller sends no Exchange ID, an unknown Asset, a blank address, or an address not shaped as an address on the Asset's network (such as an Ethereum address for BTC, `not-an-address`, or an address with surrounding spaces)
+- **THEN** the answer is 400 with error code `CSW-CMP-0001` and a link to that code's documentation, and no screening is made or recorded
+
+### Requirement: A repeated screening returns the recorded decision
+A screening for an Exchange ID, Asset and address already screened with a clear or flagged result SHALL return the decision recorded with the first such result, without calling the vendor again, whatever unavailable results were recorded before or after it. A screening with no clear or flagged result on record SHALL be made again. Addresses SHALL be compared exactly, letter case and trailing spaces included.
+
+#### Scenario: Creation retried
+- **WHEN** the same Exchange ID, Asset and address are screened twice and the first result was flagged
+- **THEN** both answers are refuse, the vendor is called once, and the compliance record holds one result for them
+
+#### Scenario: Retry after the vendor was unavailable
+- **WHEN** the vendor was unavailable for the first screening and reports the address clean on the second
+- **THEN** the second answer is proceed, and the compliance record holds both results
+
+#### Scenario: A late unavailable result does not hide a settled one
+- **WHEN** a clear result is on record and an overlapping call for the same Exchange ID, Asset and address records an unavailable result after it
+- **THEN** the next screening answers with the decision recorded with the clear result, and the vendor is not called
+
+#### Scenario: Addresses differing only in letter case
+- **WHEN** an address is on record with a clear result and the same Exchange ID and Asset are screened with that address in upper case
+- **THEN** the second address is screened on its own
+
+### Requirement: Only named routes are admitted
+compliance-service SHALL admit on its application port, with no credential, its internal routes under `/internal/v1/**` (ADR-0017) and the public routes of ADR-0012 that it serves (none), and SHALL refuse every other path there, `/actuator/**` included, with 401 and error code `CSW-CMP-0002`. The lists SHALL be pinned by a test. `compliance-service-client` SHALL send no `Authorization` header and read only its base URL from configuration.
+
+#### Scenario: Internal call without a credential
+- **WHEN** a caller on the private network sends a screening request to `/internal/v1/screenings/recipient-address` with no credential
+- **THEN** the request is admitted and answered
+
+#### Scenario: Path outside the lists
+- **WHEN** a request is sent to the application port on a path outside the admitted lists, such as `/v1/screenings/recipient-address`, `/internalx/v1/screenings/recipient-address`, `/actuator/health` or `/actuator/prometheus`
+- **THEN** the answer is 401 with error code `CSW-CMP-0002`, and no screening is made or recorded
+
+#### Scenario: Route lists pinned
+- **WHEN** a route is added to or removed from the admitted lists
+- **THEN** the test that pins them fails until it is updated
+
+#### Scenario: Client sends no credential
+- **WHEN** `compliance-service-client` screens a Recipient Address
+- **THEN** its request carries no `Authorization` header
+
+### Requirement: The actuator answers only on the management port
+compliance-service's actuator SHALL listen on its own management port (ADR-0018), not on the application port, and SHALL expose health with the liveness and readiness groups, info and the Prometheus scrape there with no credential.
+
+#### Scenario: Probes and scrape on the management port
+- **WHEN** the liveness and readiness probes, health, info and the Prometheus scrape are requested on the management port with no credential
+- **THEN** each answers 200
+
+#### Scenario: Actuator refused on the application port
+- **WHEN** the same actuator paths are requested on the application port
+- **THEN** each answers 401 with error code `CSW-CMP-0002`
+
+### Requirement: The Screening interface returns clear, flagged or unavailable
+compliance-service's Screening interface SHALL screen an address on an Asset's network and return exactly one of clear, flagged or unavailable. What a result means for the Exchange SHALL be decided by the Compliance policy, not by the vendor adapter. An unavailable vendor SHALL give the result unavailable, not an error (ADR-0019).
+
+#### Scenario: Vendor unavailable is a result
+- **WHEN** the vendor times out, cannot be reached, answers 5xx, limits or bans us (429 or 418), or returns a body that cannot be read
+- **THEN** the Screening interface returns unavailable and raises no error to the caller
+
+### Requirement: A vendor refusing our configuration is not a screening result
+A vendor 4xx caused by our own configuration SHALL NOT be a screening result: the Screening interface SHALL raise an error instead, so that a bad credential is never recorded as a decision (ADR-0019).
+
+#### Scenario: Vendor refusing our configuration is not a result
+- **WHEN** the vendor answers a 4xx other than 429 or 418, such as 401 or 403
+- **THEN** the Screening interface raises an error and returns no result
+
+### Requirement: The Compliance policy is configurable
+The Compliance policy SHALL turn each screening result into proceed, hold or refuse by configuration, without a code change. Its defaults SHALL be: clear proceeds, flagged is refused, unavailable is refused.
+
+#### Scenario: Default policy
+- **WHEN** the service runs with no policy configuration
+- **THEN** clear gives proceed, flagged gives refuse and unavailable gives refuse
+
+#### Scenario: Flagged held instead of refused
+- **WHEN** the policy is configured to hold a flagged result
+- **THEN** a flagged Recipient Address gives the decision hold
+
+### Requirement: Each screening result is kept in the compliance record
+Every screening that returns a result SHALL be recorded in compliance-service's own database, keyed by Exchange ID, with the Asset, the address, the result, the decision and the time it was made.
+
+#### Scenario: Result recorded
+- **WHEN** a Recipient Address is screened for an Exchange ID
+- **THEN** the compliance record holds, under that Exchange ID, the Asset, the address, the screening result, the decision and the time of the screening
+
+### Requirement: The Didit adapter is thin
+The Didit adapter SHALL send the address and the Asset's network to Didit's wallet screening API with the API key from configuration, and SHALL map Didit's answer to clear, flagged or unavailable without any other decision, or raise an error for a 4xx caused by our configuration (ADR-0019). It SHALL be tested against a WireMock stub.
+
+#### Scenario: Sanctions hit
+- **WHEN** Didit reports a screened address with a sanctions hit
+- **THEN** the adapter returns flagged
+
+#### Scenario: High severity
+- **WHEN** Didit reports a screened address with severity HIGH or CRITICAL and no sanctions hit
+- **THEN** the adapter returns flagged
+
+#### Scenario: Low severity
+- **WHEN** Didit reports a screened address with severity UNKNOWN, LOW or MEDIUM and no sanctions hit
+- **THEN** the adapter returns clear
+
+#### Scenario: Not screened
+- **WHEN** Didit answers with status PENDING or ERROR, times out, cannot be reached, or answers 5xx, 429 or 418
+- **THEN** the adapter returns unavailable
+
+#### Scenario: Didit refuses our request
+- **WHEN** Didit answers 400, 401, 403, 404, 409 or 422
+- **THEN** the adapter raises an error, logs Didit's status, with its body when the HTTP client gives one, at ERROR without the API key, and returns no result
+
+#### Scenario: Screened answer without a usable verdict
+- **WHEN** Didit answers SCREENED without `sanctions_hit`, without a severity, or with a severity it does not list (such as `SEVERE` or `low`)
+- **THEN** the adapter returns unavailable, so the default policy refuses
+
+#### Scenario: Flagged severities misconfigured
+- **WHEN** `application.clients.didit.flagged-severities` is empty or names a severity Didit does not list (such as `CRITCAL` or `high`)
+- **THEN** compliance-service refuses to start
+
+#### Scenario: Request sent
+- **WHEN** a USDT Recipient Address is screened
+- **THEN** Didit receives the address with blockchain ETH and the configured API key in the `x-api-key` header

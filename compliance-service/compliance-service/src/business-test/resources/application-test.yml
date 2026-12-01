@@ -1,0 +1,36 @@
+# The MySQL and Kafka containers supply the real connections (@ServiceConnection);
+# these values only stand in for the environment variables of the base file.
+spring:
+  datasource:
+    url: jdbc:mysql://supplied-by-the-container/test
+    username: test
+    password: test
+  kafka:
+    bootstrap-servers: supplied-by-the-container:9092
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+  cloud:
+    openfeign:
+      client:
+        config:
+          # The base file's timeouts hold here, so a slow Didit is met as the client meets it.
+          didit:
+            default-request-headers:
+              x-api-key: test-api-key
+
+# A port chosen at start-up, read with @LocalManagementPort (ADR-0016, ADR-0018).
+management:
+  server:
+    port: 0
+
+application:
+  api:
+    error-docs-url: https://errors.test/compliance
+  # application.clients.didit.url is the shared WireMock server's, set at run time (ADR-0016).
+
+logging:
+  level:
+    com.cryptoswap.compliance: DEBUG
+    org.hibernate.SQL: DEBUG

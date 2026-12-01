@@ -1,0 +1,72 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: compliance-service
+  autoconfigure:
+    # No user signs in to this service (ADR-0017); skip the generated in-memory user.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  datasource:
+    url: jdbc:mysql://${DATABASE_HOST}:${DATABASE_PORT:3306}/${DATABASE_NAME}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+  cloud:
+    openfeign:
+      client:
+        config:
+          # Together under the 5 s read timeout of compliance-service-client, so a slow Didit gives the caller the
+          # policy's decision, not a timeout of its own.
+          didit:
+            connect-timeout: 1000
+            read-timeout: 3000
+            default-request-headers:
+              x-api-key: ${DIDIT_API_KEY}
+
+application:
+  # What each screening result means for an Exchange; unavailable fails closed.
+  compliance-policy:
+    on-clear: ${COMPLIANCE_POLICY_ON_CLEAR:PROCEED}
+    on-flagged: ${COMPLIANCE_POLICY_ON_FLAGGED:REFUSE}
+    on-unavailable: ${COMPLIANCE_POLICY_ON_UNAVAILABLE:REFUSE}
+  api:
+    error-docs-url: ${API_ERROR_DOCS_URL}
+  clients:
+    didit:
+      url: ${DIDIT_BASE_URL:https://verification.didit.me}
+      # Didit severities that count as flagged, beside any sanctions hit; the service refuses to start on a
+      # severity Didit does not list.
+      flagged-severities: ${DIDIT_FLAGGED_SEVERITIES:HIGH,CRITICAL}
+
+logging:
+  level:
+    com.cryptoswap.compliance: INFO
+    org.apache.kafka: WARN
+    org.hibernate: WARN
+
+# The actuator answers on its own port, never on server.port (ADR-0018).
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

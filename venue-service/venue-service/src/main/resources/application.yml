@@ -1,0 +1,64 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: venue-service
+  autoconfigure:
+    # No route takes a user or password (ADR-0017), so no generated default user either.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  datasource:
+    url: jdbc:mysql://${DATABASE_HOST}:${DATABASE_PORT:3306}/${DATABASE_NAME}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+  cloud:
+    openfeign:
+      client:
+        config:
+          binance:
+            connect-timeout: 2000
+            read-timeout: 5000
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+
+application:
+  api:
+    # Each error body links to {error-docs-url}/{code}.
+    error-docs-url: ${API_ERROR_DOCS_URL}
+  # A quote answers within this budget, a 503 past it (Tomcat notices within a second);
+  # venue-service-client reads for 13 s, so change both together.
+  quote:
+    timeout: 10s
+  clients:
+    binance:
+      url: ${BINANCE_BASE_URL:https://api.binance.com}
+  # The Venue's credentials are held by venue-service only (ADR-0008, ADR-0015).
+  binance:
+    api-key: ${BINANCE_API_KEY}
+    secret-key: ${BINANCE_SECRET_KEY}
+
+logging:
+  level:
+    com.cryptoswap.venue: INFO
+    org.hibernate: WARN
+
+# The actuator answers on its own port, which the ingress never reaches (ADR-0018).
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

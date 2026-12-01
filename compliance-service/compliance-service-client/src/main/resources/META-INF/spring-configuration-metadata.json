@@ -1,0 +1,9 @@
+{
+  "properties": [
+    {
+      "name": "application.clients.compliance.url",
+      "type": "java.lang.String",
+      "description": "Base URL of compliance-service on the private network. Its internal routes take no credential (ADR-0017)."
+    }
+  ]
+}

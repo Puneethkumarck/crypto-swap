@@ -1,0 +1,19 @@
+plugins {
+  id 'java-library'
+}
+
+apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
+
+dependencies {
+  api project(":venue-service-api")
+  api "org.springframework.cloud:spring-cloud-starter-openfeign"
+  implementation "tools.jackson.core:jackson-databind"
+
+  testFixturesApi testFixtures(project(":venue-service-api"))
+  testFixturesImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
+  testImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
+  // A consumer of the client is a Spring MVC service: its message converters decode the answers.
+  testImplementation "org.springframework.boot:spring-boot-starter-webmvc"
+  // Gradle runs JUnit through the platform launcher; only the Spring Boot plugin adds it by itself.
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
