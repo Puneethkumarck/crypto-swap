@@ -25,7 +25,7 @@ export default function HowItWorksPage() {
         </li>
         <li>
           You get an Exchange ID, a private link to save and a Deposit Address for this Exchange only. Send the amount
-          within 24 hours.
+          before the time shown with it runs out.
         </li>
         <li>
           We confirm the deposit, check it, exchange it on a Venue and send the coins to your Recipient Address. The
@@ -36,8 +36,8 @@ export default function HowItWorksPage() {
       <h2>The Estimate is not a guarantee</h2>
       <p>
         Rates float, so the amount you receive can differ from the Estimate. If a fresh Estimate made just before your
-        deposit is exchanged is more than 2% worse than the one you saw, the Exchange waits for you to approve or
-        decline it.
+        deposit is exchanged is worse than the one you saw by more than a set threshold, the Exchange waits for you to
+        approve or decline it.
       </p>
 
       <h2>No sign-up does not mean no checks</h2>

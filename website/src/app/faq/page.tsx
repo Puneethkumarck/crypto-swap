@@ -27,12 +27,12 @@ export default function FaqPage() {
 
       <h2>Will I receive exactly the Estimate?</h2>
       <p>
-        Not exactly. Rates float, so the amount paid out can differ from the Estimate. If a fresh Estimate is more than
-        2% worse than the one you saw, your Exchange waits for you to approve it or ask for a refund.
+        Not exactly. Rates float, so the amount paid out can differ from the Estimate. If a fresh Estimate is worse than
+        the one you saw by more than a set threshold, your Exchange waits for you to approve it or ask for a refund.
       </p>
 
       <h2>How long do I have to send my deposit?</h2>
-      <p>24 hours from creating the Exchange. After that it shows Expired.</p>
+      <p>The page with your Deposit Address shows how long you have. After that the Exchange shows Expired.</p>
 
       <h2>What if my Exchange cannot complete?</h2>
       <p>

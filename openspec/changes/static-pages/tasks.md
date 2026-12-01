@@ -14,7 +14,7 @@
 - [x] 2.2 Add `supportMailto`; verify with unit tests for the subject and body with and without an Exchange ID, URI-component encoding (spaces as `%20`, `&`, `?`, `#`, non-ASCII) and CRLF line breaks
 - [x] 2.3 Add the client `SupportForm`; verify with tests that sending opens the expected `mailto:` link through the injected opener, that a blank message shows the inline error, keeps the Exchange ID and opens nothing, and that `fetch` is never called
 - [x] 2.4 Add the Support page with the address as a mail link and the form; verify with a test for the heading, the `mailto:` link and the form, rendered with a `fetch` stub that is never called
-- [x] 2.5 Declare `NEXT_PUBLIC_SUPPORT_EMAIL` as an input of `nextBuild` in `website/build.gradle` and name it in the website row of `docs/agents/harness.md`; verify by running `make check` twice with different values and seeing `nextBuild` run again
+- [x] 2.5 Declare `NEXT_PUBLIC_SUPPORT_EMAIL` as an input of `nextBuild` in `website/build.gradle` and name it in the website row of `docs/agents/harness.md`; verify by running `./gradlew :website:nextBuild` again unchanged (up to date) and with a different `NEXT_PUBLIC_SUPPORT_EMAIL` (runs again and inlines the address)
 
 ## 3. Integration
 
