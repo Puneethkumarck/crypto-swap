@@ -59,8 +59,9 @@ dependencies {
   implementation "org.springframework.boot:spring-boot-starter-security"
   runtimeOnly "io.micrometer:micrometer-registry-prometheus"
 
-  // Messaging: Kafka (ADR-0014)
+  // Messaging: Kafka through Spring Kafka (ADR-0014), every event written through the outbox
   implementation "org.springframework.boot:spring-boot-starter-kafka"
+  implementation "io.namastack:namastack-outbox-starter-jdbc:$namastackVersion"
 
   // Persistence: MySQL, JPA, Flyway
   implementation "org.springframework.boot:spring-boot-starter-data-jpa"
@@ -81,6 +82,7 @@ dependencies {
   testFixturesApi "org.testcontainers:testcontainers-junit-jupiter"
   testFixturesApi "org.testcontainers:testcontainers-mysql"
   testFixturesApi "org.testcontainers:testcontainers-kafka"
+  testFixturesApi "org.springframework.kafka:spring-kafka"
   testFixturesApi "org.wiremock:wiremock-standalone:$wiremockVersion"
   testFixturesApi "org.awaitility:awaitility"
   testFixturesImplementation "com.github.f4b6a3:uuid-creator:$uuidCreatorVersion"
