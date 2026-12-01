@@ -1,0 +1,15 @@
+{
+  "groups": [
+    {
+      "name": "application.clients.venue-service",
+      "description": "The venue-service client of venue-service-client."
+    }
+  ],
+  "properties": [
+    {
+      "name": "application.clients.venue-service.url",
+      "type": "java.lang.String",
+      "description": "Base URL of venue-service, such as http://venue-service:8080. A path on it is kept; the client calls the internal routes under it with no credential (ADR-0017)."
+    }
+  ]
+}

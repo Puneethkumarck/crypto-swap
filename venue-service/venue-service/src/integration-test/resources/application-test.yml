@@ -1,0 +1,30 @@
+# The MySQL container supplies the real connection (@ServiceConnection); these values
+# only stand in for the environment variables of the base file. Binance's base URL is the
+# shared WireMock server's, set at run time (ADR-0016).
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          binance:
+            read-timeout: 1000
+  datasource:
+    url: jdbc:mysql://supplied-by-the-container/test
+    username: test
+    password: test
+
+application:
+  api:
+    error-docs-url: https://errors.test/venue
+  binance:
+    api-key: test-api-key
+    secret-key: test-secret-key
+
+logging:
+  level:
+    com.cryptoswap.venue: DEBUG
+
+# The actuator's own port, chosen at start-up like the application's (ADR-0016, ADR-0018).
+management:
+  server:
+    port: 0
