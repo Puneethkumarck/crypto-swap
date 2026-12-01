@@ -17,8 +17,12 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.exceptions.TransferRaceException;
 import com.cryptoswap.custody.domain.transfer.TransferRepository;
+import com.cryptoswap.custody.domain.transfer.model.core.TransferPurpose;
+import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
+import com.cryptoswap.custody.test.fixtures.DepositFixtures;
 import tools.jackson.databind.ObjectMapper;
+import java.util.Locale;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +85,21 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
     // then
     assertThat(actual).contains(saved);
+  }
+
+  @Test
+  void shouldFindEveryReturnOfADepositWhateverTheAddressesLetterCase() {
+    // given
+    var failed = transfers.save(failedTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)));
+    var again = transfers.save(newTransfer(new RequestTransfer("return-again", TransferPurpose.RETURN_DEPOSIT, null,
+      CryptoAmount.of("0.4", Asset.ETH), VENUE_ADDRESS, DepositFixtures.SOME_TRANSFER_ID, SOME_ETH_ADDRESS)));
+    transfers.save(newTransfer(SWEEP_REQUEST));
+
+    // when
+    var actual = transfers.findReturnsOf(DepositFixtures.SOME_TRANSFER_ID, SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT));
+
+    // then
+    assertThat(actual).containsExactlyInAnyOrder(failed, again);
   }
 
   @Test

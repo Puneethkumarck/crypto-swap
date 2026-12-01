@@ -15,6 +15,8 @@ import com.cryptoswap.custody.api.model.DepositAddressResponse;
 import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.custody.test.KafkaTopicReader;
 import com.cryptoswap.custody.test.KafkaTopicWriter;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.List;
@@ -36,15 +38,17 @@ class DepositAddressReleaseBusinessTest extends BusinessTest {
   private static final AssignDepositAddressRequest ETH = new AssignDepositAddressRequest(AssetCode.ETH);
 
   private final JdbcTemplate jdbcTemplate;
+  private final MeterRegistry meterRegistry;
   private final KafkaTopicWriter requests;
   private final String bootstrapServers;
   private KafkaTopicReader deadLetters;
 
   @Autowired
   DepositAddressReleaseBusinessTest(@LocalServerPort int port, ApplicationContext context, ObjectMapper objectMapper,
-    JdbcTemplate jdbcTemplate, KafkaConnectionDetails kafka) {
+    JdbcTemplate jdbcTemplate, KafkaConnectionDetails kafka, MeterRegistry meterRegistry) {
     super(port, context, objectMapper);
     this.jdbcTemplate = jdbcTemplate;
+    this.meterRegistry = meterRegistry;
     this.bootstrapServers = String.join(",", kafka.getBootstrapServers());
     this.requests = new KafkaTopicWriter(bootstrapServers, objectMapper);
   }
@@ -112,6 +116,9 @@ class DepositAddressReleaseBusinessTest extends BusinessTest {
 
     // then
     assertThat(deadLetters.read(1, WAIT)).anyMatch(record -> key.equals(record.key()));
+    await().atMost(WAIT).untilAsserted(() -> assertThat(meterRegistry.find(DeadLetterConsumer.METRIC)
+      .tag("queue", CustodyTopics.DEPOSIT_ADDRESS_RELEASES).counter()).isNotNull()
+      .extracting(Counter::count).isEqualTo(1.0));
   }
 
   private void release(UUID exchangeId) {

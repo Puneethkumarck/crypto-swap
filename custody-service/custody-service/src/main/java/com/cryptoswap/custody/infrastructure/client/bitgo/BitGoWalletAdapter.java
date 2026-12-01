@@ -48,7 +48,10 @@ public class BitGoWalletAdapter implements Wallet {
   // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
   static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
   // A send in one of these states never went out, and BitGo will not take its sequenceId again.
-  static final Set<String> DEAD_STATES = Set.of("failed", "rejected", "removed", "replaced", "abandoned");
+  // "replaced" is not among them: another transaction carried the coins, so it is left unconfirmed
+  // for an operator rather than reported as nothing sent.
+  static final Set<String> DEAD_STATES = Set.of("failed", "rejected", "removed");
+  static final String REPLACED = "replaced";
   static final String REFUSED_SEND = "The custody vendor refused the send with status %d";
   static final String DEAD_SEND = "The custody vendor reports the send as %s";
   private static final int NOT_FOUND = 404;
@@ -215,6 +218,11 @@ public class BitGoWalletAdapter implements Wallet {
     }
     if (transfer == null) {
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the look-up");
+    }
+    if (REPLACED.equals(transfer.state())) {
+      log.error("BitGo reports a send replaced by another transaction asset={} sequenceId={}", asset,
+        order.dedupeKey());
+      throw TransferUnconfirmedException.of(order.dedupeKey(), "the send was replaced by another transaction");
     }
     if (transfer.state() != null && DEAD_STATES.contains(transfer.state())) {
       log.error("BitGo reports a send that did not go out asset={} sequenceId={} state={}", asset,

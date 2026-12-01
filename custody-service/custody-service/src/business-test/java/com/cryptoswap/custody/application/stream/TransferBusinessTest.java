@@ -189,6 +189,31 @@ class TransferBusinessTest extends BusinessTest {
   }
 
   @Test
+  void shouldNotReturnADepositTwiceUnderTwoReferences() {
+    // given
+    deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 3));
+    var first = requestTransferCommandBuilder().idempotencyReference("return-" + UUID.randomUUID())
+      .purpose(TransferPurpose.RETURN_DEPOSIT).exchangeId(null).amount(new BigDecimal("0.4"))
+      .destinationAddress(VENUE_ADDRESS).depositTransferId(SOME_TRANSFER_ID).depositAddress(SOME_ETH_ADDRESS)
+      .build();
+    var second = requestTransferCommandBuilder().idempotencyReference("return-" + UUID.randomUUID())
+      .purpose(TransferPurpose.RETURN_DEPOSIT).exchangeId(null).amount(new BigDecimal("0.4"))
+      .destinationAddress(VENUE_ADDRESS).depositTransferId(SOME_TRANSFER_ID).depositAddress(SOME_ETH_ADDRESS)
+      .build();
+    bitGo.stubSendCoins(new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, VENUE_ADDRESS, "400000000000000000",
+      ETH_PASSPHRASE, null), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1"));
+
+    // when
+    requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, first);
+    requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, second);
+
+    // then
+    var outcomes = resultsIn(results.read(2, WAIT)).stream().map(TransferSettledEvent::outcome).toList();
+    assertThat(outcomes).containsExactly(TransferOutcome.COMPLETED, TransferOutcome.FAILED);
+    assertThat(bitGo.sendCoinsRequests()).isEqualTo(1);
+  }
+
+  @Test
   void shouldFailAReturnOfADepositItHasNotRecordedWithoutSending() {
     // given
     var command = requestTransferCommandBuilder().idempotencyReference("return-" + UUID.randomUUID())

@@ -40,14 +40,14 @@ Transitions: `SEND_TRIGGERED → SEND_COMPLETED` (publishes the result) and `SEN
 2. A finished transfer: stop, nothing is sent or published again. A new one: check it (below), then send. One found in flight (`SEND_TRIGGERED` before this delivery): ask the vendor for a transfer under its dedupe key first, and send only when there is none.
 3. `TransferCommandHandler.complete` or `fail` (one transaction): the transition, and the result to the outbox.
 
-The dedupe key is the transfer's `publicId`, BitGo's `sequenceId` (BitGoJS `sendCoins.ts`: "the system only confirms one send request per sequenceId"), looked up with `GET /api/v2/{coin}/wallet/{walletId}/transfer/sequenceId/{sequenceId}` (`wallet.ts` `transferBySequenceId`); a 404 there means not sent.
+The dedupe key is the transfer's `publicId`, BitGo's `sequenceId` (BitGoJS `sendCoins.ts`: "the system only confirms one send request per sequenceId"), looked up with `GET /api/v2/{coin}/wallet/{walletId}/transfer/sequenceId/{sequenceId}` (`wallet.ts` `transferBySequenceId`); a 404 there means not sent. A transfer BitGo reports `failed`, `rejected` or `removed` never went out and fails; one reported `replaced` went out under another transaction and stays unconfirmed for an operator.
 
 **Ambiguous is not failed.** Only a definite refusal (a 4xx other than 429 and 418, `WalletClientException`) fails a transfer. A timeout, 5xx, 429/418 (`WalletServerException`, retryable) or an answer without a transaction hash, a pending approval among them (`TransferUnconfirmedException`, retryable), leave it `SEND_TRIGGERED`; the binder tries the record again (each attempt reconciles first), then dead-letters it for an operator. A failed result could otherwise make exchange-service refund coins that were sent.
 
 ### Checks before sending
 
 - A destination address goes through the existing `AddressValidator` (format, checksum, vendor); a refused address fails the transfer without a send.
-- A return of one deposit names the deposit by the vendor's transfer ID and its Deposit Address, the key `Deposit` already has (one transfer can credit two of our addresses). It is sent only when that deposit is recorded, in the request's Asset, for the request's Exchange (or none), and the amount is at most the deposit's; otherwise the transfer fails.
+- A return of one deposit names the deposit by the vendor's transfer ID and its Deposit Address, the key `Deposit` already has (one transfer can credit two of our addresses). It is sent only when that deposit is recorded, in the request's Asset, for the request's Exchange (or none), the amount is at most the deposit's, and no other return of it (under another reference) has been sent or is in flight; otherwise the transfer fails. Requests about one deposit share its Kafka key, so this check runs one at a time.
 - Contract shape is checked by Bean Validation on the request; which fields each purpose needs is checked by the domain request `RequestTransfer` as it is mapped (an `@AssertTrue` method in the contract would become a JSON property). Either way `PayloadValidatingConsumer` dead-letters a malformed request before anything is recorded.
 - A delivery that asks BitGo holds a claim on the transfer (`claimed_until`, 15 s, beyond the client's 2 s + 5 s timeouts); another delivery of the same request meanwhile throws a retryable `TransferRaceException`. A vendor call that does not settle the transfer gives the claim up before the exception goes back to the binder, so the retry reconciles at once.
 
@@ -84,6 +84,7 @@ The domain says `WalletSource.DEPOSITS` or `HOLDING`; the BitGo adapter resolves
 
 - [A send stays unconfirmed past the bounded attempts] → dead-lettered and alerted on; an operator replays the record, which reconciles by the dedupe key first, so a replay cannot send twice.
 - [A second send under the same `sequenceId` while BitGo is still processing the first] → BitGo refuses it, which would read as a refusal; the reconcile before every resend makes this need two in-flight attempts at once, which per-key ordering of the consumer rules out except across a rebalance.
+- [A second delivery of a request while the first holds its claim (a rebalance)] → it is retried within the binder's attempts and then dead-lettered; replaying it later is a no-op, since the first settles the transfer.
 - [Fee estimate size is configuration] → a rough size gives a rough estimate; the result carries the fee actually paid, which the Ledger records.
 - [A released address is free at once] → a late deposit to it after reassignment names the new Exchange; #33's cooldown closes this.
 

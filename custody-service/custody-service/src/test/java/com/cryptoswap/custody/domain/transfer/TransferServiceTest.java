@@ -10,6 +10,7 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTransferBuilder;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnRequest;
@@ -34,6 +35,7 @@ import com.cryptoswap.custody.domain.transfer.model.core.TransferPurpose;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
 import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import com.cryptoswap.custody.domain.wallet.Wallet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -63,6 +65,9 @@ class TransferServiceTest {
 
   @Mock
   private DepositRepository deposits;
+
+  @Mock
+  private TransferRepository transfers;
 
   @InjectMocks
   private TransferService service;
@@ -234,6 +239,9 @@ class TransferServiceTest {
       givenValid(transfer);
       given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
         .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      var earlierFailed = failedTransfer(request);
+      given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(transfer,
+        earlierFailed));
       given(wallet.send(transfer.order())).willReturn(new VendorSend.Sent(SOME_SENT));
 
       // when
@@ -241,6 +249,25 @@ class TransferServiceTest {
 
       // then
       then(commandHandler).should().complete(transfer.publicId(), SOME_SENT);
+    }
+
+    @Test
+    void shouldFailWithoutSendingWhenAnotherReturnOfTheDepositWasSent() {
+      // given
+      var transfer = recordedNew(request);
+      givenValid(transfer);
+      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
+        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      var earlier = completedTransfer(request);
+      given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(earlier, transfer));
+
+      // when
+      service.handle(request);
+
+      // then
+      then(commandHandler).should().fail(transfer.publicId(),
+        "The deposit is returned by transfer " + earlier.publicId());
+      then(wallet).should(never()).send(transfer.order());
     }
 
     @ParameterizedTest

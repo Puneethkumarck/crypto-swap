@@ -47,7 +47,7 @@ custody-service SHALL record each request under its idempotent reference before 
 - **THEN** it is dead-lettered, the vendor is not called and nothing is published
 
 ### Requirement: Each request has one result
-For each recorded request custody-service SHALL publish exactly one result, completed or failed. A completed result SHALL carry the vendor's transfer ID, the transaction hash and the network fee paid, in the Asset the fee is paid in. A failed result SHALL carry the reason.
+custody-service SHALL publish exactly one result, completed or failed, for each recorded request once it settles; a request still in flight has none. A completed result SHALL carry the vendor's transfer ID, the transaction hash and the network fee paid, in the Asset the fee is paid in. A failed result SHALL carry the reason.
 
 #### Scenario: Vendor sends
 - **WHEN** the vendor accepts the send and answers with its transfer ID, the transaction hash and the fee
@@ -70,7 +70,7 @@ For each recorded request custody-service SHALL publish exactly one result, comp
 - **THEN** no result is published, the request stays in flight and is tried again within the consumer's bounded attempts, after which it is dead-lettered and alerted on (ADR-0019)
 
 ### Requirement: One deposit can be returned by its vendor transfer ID
-A request to return one deposit SHALL name the deposit by the vendor's transfer ID and its Deposit Address, and SHALL work for a deposit no Exchange holds. custody-service SHALL send it only when it has recorded that deposit, in the request's Asset, for the request's Exchange (or none), with an amount no larger than the deposit.
+A request to return one deposit SHALL name the deposit by the vendor's transfer ID and its Deposit Address, and SHALL work for a deposit no Exchange holds. custody-service SHALL send it only when it has recorded that deposit, in the request's Asset, for the request's Exchange (or none), with an amount no larger than the deposit, and no other return of it has been sent or is in flight.
 
 #### Scenario: Deposit no Exchange holds
 - **WHEN** a request with no Exchange ID asks to return 0.4 ETH of a recorded 0.5 ETH deposit that no Exchange held, to an address
@@ -82,6 +82,10 @@ A request to return one deposit SHALL name the deposit by the vendor's transfer 
 
 #### Scenario: Unknown or mismatched deposit
 - **WHEN** a return names a transfer ID and Deposit Address custody-service has not recorded, a deposit of another Asset or another Exchange, or more than the deposit's amount
+- **THEN** a failed result is published and the vendor is not asked to send
+
+#### Scenario: Deposit returned already
+- **WHEN** a return, under a new reference, names a deposit that another return has sent or is sending
 - **THEN** a failed result is published and the vendor is not asked to send
 
 ### Requirement: Results go through the outbox, keyed by the Exchange

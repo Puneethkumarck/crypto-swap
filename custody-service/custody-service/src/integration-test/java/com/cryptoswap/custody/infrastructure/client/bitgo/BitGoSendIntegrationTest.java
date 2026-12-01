@@ -252,6 +252,19 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
     }
 
     @Test
+    void shouldReportAReplacedSendAsUnconfirmed() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH, "replaced", null));
+
+      // when / then
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: the send was replaced by another transaction"
+          .formatted(KEY));
+    }
+
+    @Test
     void shouldReportASendStillBeingSignedAsUnconfirmed() {
       // given
       bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,

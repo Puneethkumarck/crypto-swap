@@ -26,7 +26,8 @@ CREATE TABLE transfer (
   PRIMARY KEY (id),
   CONSTRAINT uq_transfer_reference UNIQUE (idempotency_reference),
   CONSTRAINT uq_transfer_public_id UNIQUE (public_id),
-  INDEX ix_transfer_exchange_id (exchange_id)
+  INDEX ix_transfer_exchange_id (exchange_id),
+  INDEX ix_transfer_deposit (deposit_transfer_id, deposit_address)
 );
 
 CREATE TABLE transfer_status_history (

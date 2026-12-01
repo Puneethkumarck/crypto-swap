@@ -29,11 +29,13 @@ public class TransferService implements EventHandler<RequestTransfer> {
   static final String DEPOSIT_OF_ANOTHER_ASSET = "The deposit is in %s, not %s";
   static final String DEPOSIT_OF_ANOTHER_EXCHANGE = "The deposit was not made to this Exchange's Deposit Address";
   static final String MORE_THAN_THE_DEPOSIT = "The amount %s is more than the deposit of %s";
+  static final String RETURNED_ALREADY = "The deposit is returned by transfer %s";
 
   private final TransferCommandHandler commandHandler;
   private final Wallet wallet;
   private final AddressValidator addressValidator;
   private final DepositRepository deposits;
+  private final TransferRepository transfers;
 
   @Override
   public void handle(RequestTransfer request) {
@@ -84,8 +86,8 @@ public class TransferService implements EventHandler<RequestTransfer> {
     return Optional.empty();
   }
 
-  // A return is sent only for a recorded deposit of its Asset, held for its Exchange (or none), and
-  // for no more than that deposit.
+  // A return is sent only for a recorded deposit of its Asset, held for its Exchange (or none), for
+  // no more than that deposit, and only when no other return of it has been sent or is in flight.
   private Optional<String> refusalOfReturn(Transfer transfer) {
     var transferId = Objects.requireNonNull(transfer.depositTransferId(), "a return names its deposit");
     var address = Objects.requireNonNull(transfer.depositAddress(), "a return names its deposit");
@@ -104,6 +106,11 @@ public class TransferService implements EventHandler<RequestTransfer> {
       return Optional.of(MORE_THAN_THE_DEPOSIT.formatted(transfer.amount().value().toPlainString(),
         deposit.amount().value().toPlainString()));
     }
-    return Optional.empty();
+    // Requests about one deposit share its Kafka key, so they are checked one at a time.
+    return transfers.findReturnsOf(transferId, address).stream()
+      .filter(other -> !other.publicId().equals(transfer.publicId()))
+      .filter(other -> other.getCurrentState() != Transfer.Status.SEND_FAILED)
+      .findFirst()
+      .map(other -> RETURNED_ALREADY.formatted(other.publicId()));
   }
 }
