@@ -155,3 +155,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `withSystemProperties("X=")` removes X rather than setting it empty
 
 #77, 2026-12-01. Spring Boot's `TestPropertyValues` (behind `ApplicationContextRunner.withSystemProperties` and `withPropertyValues`) treats an empty value as "clear the property", so a test of an empty environment variable runs with `application.yml`'s default instead. Add a `SystemEnvironmentPropertySource` with the empty value through `withInitializer` instead, as `custody-service/.../application/config/DepositConfirmationsPropertiesTest` does.
+
+### Free text compared on an idempotent retry must be well-formed Unicode
+
+#37, 2026-12-01. A lone UTF-16 surrogate (`"ops-\ud800"`, sent as the JSON escape) passes `@NotBlank`, `@Size` and `@Pattern`, but the JDBC driver writes it to MySQL as `?`, so an identical retry no longer equals the row and is refused. Add `@Pattern(regexp = "\\P{Cs}*")` to every text field a retry compares (`ReviewDecisionRequest.WELL_FORMED`). Test it through MockMvc with a raw JSON body holding the `\\ud800` escape, as `InternalComplianceRecordControllerIntegrationTest` does, rather than a serialized request whose surrogate must survive the String-to-bytes step intact.
+
+### An operator identity is personal data: log the Exchange ID and key, not who acted
+
+#37, 2026-12-01. Reviewers flagged `log.info("... by {}", operator)` under the Logging standard's "never personal data": the Ops Console sends a person's name or email. The compliance record keeps who acted; log lines carry only the Exchange ID, the idempotency key and the outcome.
