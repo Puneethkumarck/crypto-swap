@@ -87,3 +87,23 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A Spring test context with `@MockitoBean` gets its own MySQL and Kafka containers
 
 #20, 2026-12-01. `TestcontainersConfiguration` declares the containers as beans, so every distinct test context starts its own broker; a listener in one context never consumes another context's records. Mocking a domain port with `@MockitoBean` is how compliance-service drives a retryable listener failure, which no vendor answer produces (an unavailable vendor is a result); drive vendor answers through WireMock in the business tests.
+
+### Under JPA a duplicate key is a DataIntegrityViolationException, not a DuplicateKeyException
+
+#19, 2026-12-01. A `saveAndFlush` that breaks a MySQL unique key reaches the adapter as Spring's plain `DataIntegrityViolationException`; `catch (DuplicateKeyException)` never fires, and only an integration test shows it. Check the cause instead: Hibernate's `ConstraintViolationException` with kind `UNIQUE` and a constraint name ending in the key's name, as `ledger-service/.../infrastructure/db/posting/UniqueKeys.java` does.
+
+### Spring Cloud Stream's Kafka binder does not see @ServiceConnection
+
+#19, 2026-12-01. The binder reads `spring.kafka.bootstrap-servers` (or its own `brokers`) and ignores the connection details a `@ServiceConnection` Kafka container supplies, so in tests it dials the profile's placeholder and the health check reports DOWN. Register `spring.cloud.stream.kafka.binder.brokers` from the container with a `DynamicPropertyRegistrar` bean in `TestcontainersConfiguration` (ledger-service). jqwik 1.10 needs `exclude group: 'org.junit.platform'` beside JUnit 6, or no test engine starts; `harness.md` records both.
+
+### Error bodies need an explicit JSON content type, or a 406 turns into the not-admitted 401
+
+#8, 2026-12-01. A request whose `Accept` header the route cannot satisfy (`Accept: text/plain` on a JSON route) makes the `@RestControllerAdvice` answer unwritable too; Spring then calls `sendError`, the container dispatches to `/error`, and the deny-by-default chain answers 401. MockMvc does no error dispatch, so its tests pass anyway. Build every error `ResponseEntity` with `.contentType(MediaType.APPLICATION_JSON)`, as exchange-service's `GlobalExceptionHandler` does.
+
+### MapStruct takes any `T name(T)` method on a target type for a fluent setter
+
+#8, 2026-12-01. Mapping into `CryptoAmount` failed with "Unmapped target property: max" because the record had an instance method `CryptoAmount max(CryptoAmount)`. Make such helpers static on a type MapStruct builds (`CryptoAmount.larger(a, b)`), rather than ignoring the phantom property.
+
+### Write tests to the Testing standard's letter from the start; reviewers check it line by line
+
+#8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when`, whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists.

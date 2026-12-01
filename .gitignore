@@ -6,3 +6,6 @@ build/
 # Archived OpenSpec changes stay local; openspec/specs holds what they decided.
 openspec/changes/archive/
 .idea/
+
+# jqwik writes its database of failed seeds to the working directory when a runner (PIT) skips junit-platform.properties.
+.jqwik-database

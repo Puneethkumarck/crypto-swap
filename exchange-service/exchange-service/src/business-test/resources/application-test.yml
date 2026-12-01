@@ -1,6 +1,13 @@
 # The MySQL and Kafka containers supply the real connections (@ServiceConnection);
-# these values only stand in for the environment variables of the base file.
+# these values only stand in for the environment variables of the base file. venue-service is a
+# stub on the shared WireMock server, whose URL is set at run time (ADR-0016); venue-service-client
+# keeps the timeouts it ships.
 spring:
+  autoconfigure:
+    # BusinessTest builds the service's own client from the port the service took (ADR-0016).
+    exclude:
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+      - com.cryptoswap.exchange.client.ExchangeServiceClientAutoConfiguration
   datasource:
     url: jdbc:mysql://supplied-by-the-container/test
     username: test
@@ -12,7 +19,18 @@ spring:
       hibernate:
         format_sql: true
 
+application:
+  api:
+    error-docs-url: https://errors.test/exchange
+  estimate:
+    margin: 0.005
+
 logging:
   level:
     com.cryptoswap.exchange: DEBUG
     org.hibernate.SQL: DEBUG
+
+# The actuator's own port, chosen at start-up like the application's (ADR-0016, ADR-0018).
+management:
+  server:
+    port: 0
