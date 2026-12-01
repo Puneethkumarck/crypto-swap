@@ -17,6 +17,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
@@ -43,6 +44,14 @@ class GlobalExceptionHandler {
     log.info("Unreadable request: {}", exception.getMessage(), exception);
     return answer(HttpStatus.BAD_REQUEST, apiErrors.of(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST,
       "The request body cannot be read"));
+  }
+
+  // A path variable of the wrong type, such as an Exchange ID that is not a UUID.
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  ResponseEntity<ApiError> handleInvalidPathVariable(MethodArgumentTypeMismatchException exception) {
+    log.info("Invalid path variable: {}", exception.getMessage(), exception);
+    return answer(HttpStatus.BAD_REQUEST, apiErrors.of(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST,
+      "The request is invalid", Map.of(exception.getName(), List.of("is not a valid value"))));
   }
 
   // ADR-0019: our own configuration was refused by the vendor; the body names no vendor and carries no vendor text.
