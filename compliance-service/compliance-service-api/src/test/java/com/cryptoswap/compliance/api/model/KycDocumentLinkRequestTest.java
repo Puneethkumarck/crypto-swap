@@ -68,6 +68,42 @@ class KycDocumentLinkRequestTest {
       "must not be blank; must not start or end with a space"));
   }
 
+  @Test
+  void shouldRefuseADocumentReferenceWithALoneSurrogate() {
+    // given
+    var request = SOME_KYC_DOCUMENT_LINK_REQUEST.toBuilder().documentReference("passport-\udc00.pdf").build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEqualTo(Map.of("documentReference", "must be well-formed Unicode"));
+  }
+
+  @Test
+  void shouldRefuseAnOperatorWithALoneSurrogate() {
+    // given
+    var request = SOME_KYC_DOCUMENT_LINK_REQUEST.toBuilder().operator("ops-\ud800").build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEqualTo(Map.of("operator", "must be well-formed Unicode"));
+  }
+
+  @Test
+  void shouldAcceptADocumentReferenceWithACharacterOutsideTheBasicPlane() {
+    // given
+    var request = SOME_KYC_DOCUMENT_LINK_REQUEST.toBuilder().documentReference("passport-😀.pdf").build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
   private static Map<String, String> violationsOf(KycDocumentLinkRequest request) {
     return VALIDATOR.validate(request).stream()
       .collect(Collectors.toMap(violation -> violation.getPropertyPath().toString(),

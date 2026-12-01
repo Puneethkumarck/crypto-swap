@@ -30,8 +30,7 @@ public class ReviewService {
     }
     try {
       var decision = commandHandler.recordDecision(exchangeId, idempotencyKey, outcome, operator);
-      log.info("Review decision {} of Exchange {} recorded under key {} by {}", outcome, exchangeId, idempotencyKey,
-        operator);
+      log.info("Review decision {} of Exchange {} recorded under key {}", outcome, exchangeId, idempotencyKey);
       return RecordedEntry.newlyRecorded(decision);
     } catch (DuplicateIdempotencyKeyException e) {
       var winner = queryHandler.findDecision(exchangeId, idempotencyKey).orElseThrow(() -> e);
@@ -48,7 +47,7 @@ public class ReviewService {
     }
     try {
       var link = commandHandler.linkKycDocument(exchangeId, idempotencyKey, documentReference, operator);
-      log.info("KYC document of Exchange {} linked under key {} by {}", exchangeId, idempotencyKey, operator);
+      log.info("KYC document of Exchange {} linked under key {}", exchangeId, idempotencyKey);
       return RecordedEntry.newlyRecorded(link);
     } catch (DuplicateIdempotencyKeyException e) {
       var winner = queryHandler.findKycDocument(exchangeId, idempotencyKey).orElseThrow(() -> e);

@@ -72,6 +72,30 @@ class ReviewDecisionRequestTest {
     assertThat(actual).isEqualTo(Map.of("operator", "must not be blank; must not start or end with a space"));
   }
 
+  @Test
+  void shouldRefuseAnOperatorWithALoneSurrogate() {
+    // given
+    var request = SOME_REVIEW_DECISION_REQUEST.toBuilder().operator("ops-\ud800").build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEqualTo(Map.of("operator", "must be well-formed Unicode"));
+  }
+
+  @Test
+  void shouldAcceptAnOperatorWithACharacterOutsideTheBasicPlane() {
+    // given
+    var request = SOME_REVIEW_DECISION_REQUEST.toBuilder().operator("ops-😀").build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
   private static Map<String, String> violationsOf(ReviewDecisionRequest request) {
     return VALIDATOR.validate(request).stream()
       .collect(Collectors.toMap(violation -> violation.getPropertyPath().toString(),

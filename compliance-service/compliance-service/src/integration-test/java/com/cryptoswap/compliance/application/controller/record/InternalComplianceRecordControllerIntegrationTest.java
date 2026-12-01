@@ -314,6 +314,38 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
     assertThat(recordedFor(exchangeId, result)).isEqualTo(new Recorded(400, List.of(), List.of()));
   }
 
+  @Test
+  void shouldRefuseAnOperatorWithALoneSurrogate() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+
+    // when
+    var result = postWithKey(PATH + exchangeId + "/review-decisions", SOME_IDEMPOTENCY_KEY, """
+      {"outcome": "RELEASE", "operator": "ops-\\ud800"}
+      """);
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, INVALID,
+      Map.of("operator", List.of("must be well-formed Unicode")));
+    assertThat(recordedFor(exchangeId, result)).isEqualTo(new Recorded(400, List.of(), List.of()));
+  }
+
+  @Test
+  void shouldRefuseADocumentReferenceWithALoneSurrogate() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+
+    // when
+    var result = postWithKey(PATH + exchangeId + "/kyc-documents", SOME_IDEMPOTENCY_KEY, """
+      {"documentReference": "passport-\\udc00.pdf", "operator": "ops-alice"}
+      """);
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, INVALID,
+      Map.of("documentReference", List.of("must be well-formed Unicode")));
+    assertThat(recordedFor(exchangeId, result)).isEqualTo(new Recorded(400, List.of(), List.of()));
+  }
+
   @ParameterizedTest
   @ArgumentsSource(InvalidKycDocumentLinkRequestProvider.class)
   void shouldRefuseAnInvalidKycDocumentLink(KycDocumentLinkRequest request, String field, String message)

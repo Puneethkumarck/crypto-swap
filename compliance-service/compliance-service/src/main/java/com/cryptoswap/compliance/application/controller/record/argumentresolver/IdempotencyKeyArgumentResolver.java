@@ -30,7 +30,7 @@ public class IdempotencyKeyArgumentResolver implements HandlerMethodArgumentReso
       throw new MissingRequestHeaderException(IdempotencyKey.HEADER, parameter);
     }
     if (!VALID.matcher(key).matches()) {
-      throw new InvalidIdempotencyKeyException();
+      throw InvalidIdempotencyKeyException.ofHeader();
     }
     return key;
   }

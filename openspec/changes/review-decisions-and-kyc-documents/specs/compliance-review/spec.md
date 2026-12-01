@@ -78,7 +78,7 @@ The answer to `GET /internal/v1/compliance-records/{exchangeId}` SHALL also carr
 - **THEN** the answer is 200 with empty lists of review decisions and KYC documents
 
 ### Requirement: Review and KYC requests are validated
-compliance-service SHALL refuse with 400 and error code `CSW-CMP-0001`, recording nothing, a review decision or KYC link whose path segment is not a UUID, whose `Idempotency-Key` header is missing or is not 3 to 36 visible ASCII characters, whose operator is missing, blank, longer than 128 characters or starts or ends with a space, whose outcome is not release or refund, or whose document reference is missing, blank, longer than 256 characters or starts or ends with a space.
+compliance-service SHALL refuse with 400 and error code `CSW-CMP-0001`, recording nothing, a review decision or KYC link whose path segment is not a UUID, whose `Idempotency-Key` header is missing or is not 3 to 36 visible ASCII characters, or whose outcome is not release or refund. Operator (at most 128 characters) and document reference (at most 256) SHALL be present, not blank, not start or end with a space, and be well-formed Unicode.
 
 #### Scenario: Missing idempotency key
 - **WHEN** a review decision is posted without an `Idempotency-Key` header
@@ -91,6 +91,10 @@ compliance-service SHALL refuse with 400 and error code `CSW-CMP-0001`, recordin
 #### Scenario: Invalid body
 - **WHEN** a review decision is posted with a blank operator, an operator of 129 characters, an operator ending in a space, no outcome, or the outcome `APPROVE`; or a KYC link with a blank document reference, one of 257 characters, or one starting with a space
 - **THEN** the answer is 400 with error code `CSW-CMP-0001`, and nothing is recorded
+
+#### Scenario: Text that is not well-formed Unicode
+- **WHEN** a review decision is posted with an operator holding a lone UTF-16 surrogate, or a KYC link with such a document reference
+- **THEN** the answer is 400 with error code `CSW-CMP-0001` saying the field must be well-formed Unicode, and nothing is recorded
 
 #### Scenario: Not an Exchange ID
 - **WHEN** a review decision or KYC link is posted with a path segment that is not a UUID
