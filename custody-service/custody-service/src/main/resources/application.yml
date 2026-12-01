@@ -1,0 +1,86 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: custody-service
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  datasource:
+    url: jdbc:mysql://${DATABASE_HOST}:${DATABASE_PORT:3306}/${DATABASE_NAME}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        # Instants are stored as UTC whatever the JVM's time zone.
+        jdbc:
+          time_zone: UTC
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+  cloud:
+    openfeign:
+      client:
+        config:
+          bitgo:
+            connect-timeout: 2000
+            read-timeout: 5000
+
+application:
+  api:
+    error-docs-url: ${API_ERROR_DOCS_URL:https://docs.crypto-swap.invalid/errors}
+  # Each Asset's pool holds at most this many slots, reserved, free and held together.
+  deposit-address-pool:
+    capacity:
+      BTC: ${DEPOSIT_ADDRESS_POOL_CAPACITY_BTC:100}
+      ETH: ${DEPOSIT_ADDRESS_POOL_CAPACITY_ETH:100}
+      USDT_ERC20: ${DEPOSIT_ADDRESS_POOL_CAPACITY_USDT_ERC20:100}
+      USDC_ERC20: ${DEPOSIT_ADDRESS_POOL_CAPACITY_USDC_ERC20:100}
+    # ADR-0004: a slot is reserved before the vendor is asked. The claim outlasts the BitGo
+    # client's 2 s connect and 5 s read timeouts, so it ends only when its request died.
+    claim: ${DEPOSIT_ADDRESS_CLAIM:15s}
+    poll-interval: ${DEPOSIT_ADDRESS_POLL_INTERVAL:100ms}
+  clients:
+    # BitGo Express, BitGo's local proxy. The access token stays in custody-service (ADR-0004).
+    bitgo:
+      url: ${BITGO_EXPRESS_URL}
+      access-token: ${BITGO_ACCESS_TOKEN}
+      wallets:
+        BTC:
+          coin: ${BITGO_BTC_COIN:btc}
+          wallet-id: ${BITGO_BTC_WALLET_ID}
+        ETH:
+          coin: ${BITGO_ETH_COIN:eth}
+          wallet-id: ${BITGO_ETH_WALLET_ID}
+        # ERC-20 tokens arrive at forwarder addresses of the Ethereum wallet.
+        USDT_ERC20:
+          coin: ${BITGO_ETH_COIN:eth}
+          wallet-id: ${BITGO_ETH_WALLET_ID}
+        USDC_ERC20:
+          coin: ${BITGO_ETH_COIN:eth}
+          wallet-id: ${BITGO_ETH_WALLET_ID}
+
+logging:
+  level:
+    com.cryptoswap.custody: INFO
+    org.hibernate: WARN
+
+# ADR-0018: the actuator answers on its own port, never on server.port.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

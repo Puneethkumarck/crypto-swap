@@ -1,0 +1,44 @@
+plugins {
+  id 'java-library'
+}
+
+apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
+
+// The client's test starts a consumer's Spring context, so it is an integration test (the
+// Testing standard keeps Spring out of unit tests). It needs no container and runs in check.
+testing {
+  suites {
+    integrationTest(JvmTestSuite) {
+      sources {
+        java { srcDirs = ['src/integration-test/java'] }
+      }
+      dependencies {
+        implementation project()
+      }
+    }
+  }
+}
+
+configurations {
+  integrationTestImplementation.extendsFrom testImplementation
+  integrationTestCompileOnly.extendsFrom testCompileOnly
+  integrationTestAnnotationProcessor.extendsFrom testAnnotationProcessor
+  integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+dependencies {
+  api project(":custody-service-api")
+  api "org.springframework.cloud:spring-cloud-starter-openfeign"
+
+  testFixturesApi testFixtures(project(":custody-service-api"))
+  integrationTestImplementation testFixtures(project())
+  integrationTestImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
+  // A consumer's context: Jackson and the HTTP message converters the Feign client uses.
+  integrationTestImplementation "org.springframework.boot:spring-boot-starter-webmvc"
+  // Gradle starts the JUnit Platform only with its launcher on the test runtime classpath.
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+tasks.named('check') {
+  dependsOn testing.suites.integrationTest
+}

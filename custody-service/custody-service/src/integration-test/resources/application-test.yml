@@ -1,0 +1,49 @@
+# The MySQL container supplies the real connection (@ServiceConnection) and WireMock the
+# BitGo URL (@DynamicPropertySource); these values only stand in for the environment.
+# A management port chosen at start-up, read back with @LocalManagementPort (ADR-0016, ADR-0018).
+management:
+  server:
+    port: 0
+
+spring:
+  datasource:
+    url: jdbc:mysql://supplied-by-the-container/test
+    username: test
+    password: test
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+  # Shorter than the base 5 s read timeout, so a test can make BitGo time out quickly.
+  cloud:
+    openfeign:
+      client:
+        config:
+          bitgo:
+            read-timeout: 1000
+
+application:
+  deposit-address-pool:
+    capacity:
+      BTC: 2
+      ETH: 3
+      USDT_ERC20: 3
+      USDC_ERC20: 3
+  clients:
+    bitgo:
+      url: http://supplied-by-wiremock
+      access-token: test-bitgo-token
+      wallets:
+        BTC:
+          wallet-id: 0123456789abcdef0123456789abcdef
+        ETH:
+          wallet-id: fedcba9876543210fedcba9876543210
+        USDT_ERC20:
+          wallet-id: fedcba9876543210fedcba9876543210
+        USDC_ERC20:
+          wallet-id: fedcba9876543210fedcba9876543210
+
+logging:
+  level:
+    com.cryptoswap.custody: DEBUG
+    org.hibernate.SQL: DEBUG

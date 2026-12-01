@@ -1,0 +1,105 @@
+plugins {
+  id 'java-library'
+}
+
+apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
+
+dependencies {
+  api "org.springframework.boot:spring-boot-starter-validation"
+  api "org.jspecify:jspecify:$jspecifyVersion"
+
+  // Invalid-request providers, shared by the validation tests here and the controller tests.
+  testFixturesApi "org.junit.jupiter:junit-jupiter-params"
+
+  testImplementation "org.springframework.boot:spring-boot-starter-test"
+  // Gradle starts the JUnit Platform only with its launcher on the test runtime classpath.
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+// Binary compatibility with the last published version (japicmp). The baseline is
+// custodyServiceApiBaselineVersion in the root gradle.properties; while it is empty,
+// nothing has been published and the comparison is skipped.
+def baselineProperty = rootProject.name.split('-').collect { it.capitalize() }.join('').uncapitalize() + 'ApiBaselineVersion'
+def baselineVersion = providers.gradleProperty(baselineProperty).getOrElse('').trim()
+def baselineCoordinates = "${project.group}:${project.name}:${baselineVersion}"
+
+def remoteRepository = providers.environmentVariable('MAVEN_REPOSITORY_URL')
+
+repositories {
+  // Where publish-lib.gradle publishes to; it serves this module's baseline only.
+  exclusiveContent {
+    forRepository {
+      maven {
+        name = 'internalBaseline'
+        url = uri(remoteRepository.getOrElse("${rootDir}/build/repo"))
+        if (remoteRepository.isPresent()) {
+          credentials {
+            username = providers.environmentVariable('MAVEN_REPOSITORY_USER').getOrNull()
+            password = providers.environmentVariable('MAVEN_REPOSITORY_PASSWORD').getOrNull()
+          }
+        }
+      }
+    }
+    filter {
+      includeVersion(project.group.toString(), project.name, baselineVersion ?: 'none')
+    }
+  }
+}
+
+configurations {
+  japicmpCli {
+    canBeConsumed = false
+  }
+}
+
+dependencies {
+  japicmpCli "com.github.siom79.japicmp:japicmp:$japicmpVersion:jar-with-dependencies"
+}
+
+// The baseline has this module's own coordinates. A named configuration of this project,
+// and the composite build, would both resolve it to the project itself, so it is resolved
+// through a detached configuration with the composite's substitution switched off.
+def japicmpBaseline = configurations.detachedConfiguration()
+japicmpBaseline.transitive = false
+japicmpBaseline.resolutionStrategy.useGlobalDependencySubstitutionRules = false
+if (baselineVersion) {
+  japicmpBaseline.dependencies.add(dependencies.create(baselineCoordinates))
+}
+
+tasks.register('japicmp', JavaExec) {
+  group = 'verification'
+  description = 'Fails on a binary-incompatible change since the published baseline.'
+
+  def newJar = tasks.named('jar').flatMap { it.archiveFile }
+  // A Configuration cannot be stored in the configuration cache; its files can.
+  def baseline = japicmpBaseline.incoming.files
+  def report = layout.buildDirectory.file('reports/japicmp/japicmp.txt')
+  // The task actions run from the configuration cache, where the project and the
+  // script's logger no longer exist: they use these values and the task's own logger.
+  def moduleName = project.name
+  def coordinates = baselineCoordinates.toString()
+  inputs.files(newJar, baseline)
+  outputs.file(report)
+  onlyIf('a baseline version is named') { task ->
+    if (!baselineVersion) {
+      task.logger.lifecycle("japicmp: compatibility check skipped for ${moduleName}: no baseline is named " +
+        "(${baselineProperty} is empty in gradle.properties).")
+    }
+    !baselineVersion.isEmpty()
+  }
+
+  classpath = configurations.japicmpCli
+  mainClass = 'japicmp.JApiCmp'
+  argumentProviders.add({
+    ['--old', baseline.singleFile.path, '--new', newJar.get().asFile.path,
+      '--only-modified', '--ignore-missing-classes', '--error-on-binary-incompatibility']
+  } as CommandLineArgumentProvider)
+  doFirst { task ->
+    task.logger.lifecycle("japicmp: comparing ${moduleName} with ${coordinates}")
+    task.standardOutput = new org.apache.tools.ant.util.TeeOutputStream(System.out, report.get().asFile.newOutputStream())
+  }
+}
+
+tasks.named('check') {
+  dependsOn 'japicmp'
+}

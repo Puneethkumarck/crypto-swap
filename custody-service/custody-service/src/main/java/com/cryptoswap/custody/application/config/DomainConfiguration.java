@@ -1,0 +1,41 @@
+package com.cryptoswap.custody.application.config;
+
+import com.cryptoswap.custody.domain.depositaddress.Pause;
+import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
+import com.cryptoswap.custody.domain.depositaddress.model.core.ReservationTimings;
+import com.cryptoswap.custody.domain.exceptions.DepositAddressWaitException;
+import java.time.Clock;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration(proxyBeanMethods = false)
+public class DomainConfiguration {
+
+  // The one place the system clock is read; domain code takes this bean (ADR-0011).
+  @Bean
+  Clock clock() {
+    return Clock.systemUTC();
+  }
+
+  @Bean
+  PoolCapacities poolCapacities(DepositAddressPoolProperties properties) {
+    return new PoolCapacities(properties.capacity());
+  }
+
+  @Bean
+  ReservationTimings reservationTimings(DepositAddressPoolProperties properties) {
+    return new ReservationTimings(properties.claim(), properties.pollInterval());
+  }
+
+  @Bean
+  Pause pause() {
+    return duration -> {
+      try {
+        Thread.sleep(duration);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw DepositAddressWaitException.interrupted(e);
+      }
+    };
+  }
+}
