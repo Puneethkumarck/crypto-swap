@@ -1,10 +1,10 @@
-# Spec Delta
+# deposit-notification Specification
 
 ## Purpose
 
 custody-service turns the custody vendor's report of a transfer into one of its Deposit Addresses into a deposit notification on Kafka that the rest of the system can trust: a forged or replayed webhook has no effect (ADR-0012).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The vendor webhook needs a valid signature
 custody-service SHALL accept a custody vendor webhook only when its `X-Signature-SHA256` header holds the hex HMAC-SHA256 of the raw request body under the configured webhook secret, compared in constant time. Without it the webhook SHALL be refused with 401 before the vendor is called or anything is recorded.
