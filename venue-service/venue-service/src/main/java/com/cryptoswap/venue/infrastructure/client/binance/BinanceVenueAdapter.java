@@ -1,6 +1,7 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
+import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueServerException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.venue.domain.quote.Venue;
@@ -33,6 +34,8 @@ class BinanceVenueAdapter implements Venue {
 
   private static final String VENUE = "Binance";
   private static final String TRADING = "TRADING";
+  private static final int TOO_MANY_REQUESTS = 429;
+  private static final int RATE_LIMIT_BAN = 418;
 
   // The six Binance markets that cover the 12 pairs, base Asset first.
   private static final List<List<Asset>> MARKETS = List.of(
@@ -120,14 +123,28 @@ class BinanceVenueAdapter implements Venue {
       .orElseThrow(() -> VenueUnavailableException.unexpectedAnswer("Binance gave no trade fee for " + symbol));
   }
 
-  // A timeout or a refused connection reaches here as Feign's RetryableException.
+  // A timeout or a refused connection reaches here as Feign's RetryableException. A 4xx answers a
+  // request built from our configuration, so it is a refusal (ADR-0019), except Binance's rate
+  // limit (429) and the ban that follows ignored 429s (418), which say "try later".
+  // Feign makes a 429 with a Retry-After header a RetryableException, so the status is read first.
   private static <T> @Nullable T call(Supplier<@Nullable T> request) {
     try {
       return request.get();
-    } catch (RetryableException | FeignException.FeignServerException e) {
-      throw VenueServerException.noAnswer(VENUE, e);
     } catch (FeignException e) {
-      throw VenueUnavailableException.unreadableAnswer(VENUE, e);
+      throw translate(e);
     }
+  }
+
+  private static RuntimeException translate(FeignException exception) {
+    if (exception.status() == TOO_MANY_REQUESTS || exception.status() == RATE_LIMIT_BAN) {
+      return VenueUnavailableException.limitedRate(VENUE, exception.status(), exception);
+    }
+    if (exception instanceof RetryableException || exception instanceof FeignException.FeignServerException) {
+      return VenueServerException.noAnswer(VENUE, exception);
+    }
+    if (exception instanceof FeignException.FeignClientException) {
+      return VenueRefusedException.refused(VENUE, exception.status(), exception);
+    }
+    return VenueUnavailableException.unreadableAnswer(VENUE, exception);
   }
 }

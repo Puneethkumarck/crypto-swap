@@ -33,4 +33,9 @@ public class VenueUnavailableException extends RuntimeException {
   public static VenueUnavailableException unreadableAnswer(String venue, Throwable cause) {
     return new VenueUnavailableException("%s gave an answer that cannot be read".formatted(venue), cause);
   }
+
+  // The Venue asks us to slow down; trying again at once would make it worse.
+  public static VenueUnavailableException limitedRate(String venue, int status, Throwable cause) {
+    return new VenueUnavailableException("%s limited our request rate with %d".formatted(venue, status), cause);
+  }
 }

@@ -16,8 +16,6 @@ class DefaultVenueServiceClient implements VenueServiceClient {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final int SERVICE_UNAVAILABLE = 503;
-  // venue-service's code for an unavailable Venue; its business tests check that the two agree.
-  private static final String VENUE_UNAVAILABLE = "CSW-VEN-0003";
 
   private final VenueServiceFeignClient feignClient;
 
@@ -26,18 +24,18 @@ class DefaultVenueServiceClient implements VenueServiceClient {
   }
 
   @Override
-  public QuoteResult quote(Asset send, Asset receive) {
+  public VenueQuoteResponse quote(Asset send, Asset receive) {
     try {
-      return new QuoteResult.Quoted(complete(feignClient.quote(send, receive)));
+      return complete(feignClient.quote(send, receive));
     } catch (RetryableException e) {
       throw VenueServiceException.unreachable(e);
     } catch (DecodeException e) {
       throw VenueServiceException.notAQuote(e.status(), e);
     } catch (FeignException e) {
       var error = errorOf(e);
-      if (e.status() == SERVICE_UNAVAILABLE
-        && error.map(ApiError::code).filter(VENUE_UNAVAILABLE::equals).isPresent()) {
-        return new QuoteResult.VenueUnavailable();
+      var unavailable = error.filter(apiError -> VenueUnavailableException.CODE.equals(apiError.code()));
+      if (e.status() == SERVICE_UNAVAILABLE && unavailable.isPresent()) {
+        throw new VenueUnavailableException(unavailable.get(), e);
       }
       throw VenueServiceException.refused(e.status(), error.orElse(null));
     }

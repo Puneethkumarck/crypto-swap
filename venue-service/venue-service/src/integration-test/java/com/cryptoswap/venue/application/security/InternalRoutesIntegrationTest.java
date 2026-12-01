@@ -19,8 +19,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-// ADR-0017: venue-service admits /internal/v1/** without a credential and refuses every other path.
-// The routes it maps there are pinned below, so adding or widening one is a visible change.
+// ADR-0017: venue-service admits /internal/v1/** without a credential and refuses every other path on
+// its application port, the actuator included (ADR-0018: it answers on the management port, which
+// ManagementPortIntegrationTest covers). The routes it maps are pinned below, so adding or widening
+// one is a visible change. The actuator's paths sit on their own handler mapping, not this one.
 class InternalRoutesIntegrationTest extends RestControllerAbstractTest {
 
   private static final Set<String> PUBLIC_ROUTES = Set.of();
@@ -71,8 +73,10 @@ class InternalRoutesIntegrationTest extends RestControllerAbstractTest {
     assertThat(mvcResult.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
   }
 
+  // MockMvc requests arrive on the application port, where the actuator is refused (ADR-0018).
   @ParameterizedTest
-  @ValueSource(strings = {"/actuator/health", "/actuator/prometheus", ERROR_PAGE, "/v1/quotes", "/internal/quotes",
+  @ValueSource(strings = {"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness",
+    "/actuator/prometheus", ERROR_PAGE, "/v1/quotes", "/internal/quotes",
     "/internal/v2/quotes", "/"})
   void shouldRefuseEveryPathOutsideTheInternalRoutesWithoutCallingTheVenue(String path) throws Exception {
     // given

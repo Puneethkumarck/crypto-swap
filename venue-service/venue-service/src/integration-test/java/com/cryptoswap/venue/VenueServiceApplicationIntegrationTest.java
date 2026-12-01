@@ -51,7 +51,8 @@ class VenueServiceApplicationIntegrationTest extends FullContextIntegrationTest 
     assertThat(flyway.info().pending()).isEmpty();
   }
 
-  // Health is not reachable over HTTP (ADR-0017 admits only internal routes), so it is read in-process.
+  // Read in-process; over HTTP it answers on the management port only (ADR-0018), which
+  // ManagementPortIntegrationTest covers.
   @Test
   void shouldReportHealthy() {
     // when

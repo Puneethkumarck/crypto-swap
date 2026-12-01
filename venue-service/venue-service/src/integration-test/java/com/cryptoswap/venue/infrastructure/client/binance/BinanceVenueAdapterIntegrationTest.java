@@ -1,5 +1,6 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -9,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
+import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueServerException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.venue.domain.quote.Venue;
@@ -220,17 +222,49 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Test
-  void shouldReportAClientErrorAsUnavailableWithoutTryingAgain() {
+  void shouldReportAClientErrorAsARefusalWithoutTryingAgain() {
     // given
     stubs.stubEveryMarket();
     stubs.tradeFee().answersEveryRequestWith(HttpStatus.UNAUTHORIZED);
 
     // when / then
     assertThatThrownBy(() -> adapter.market(BTC_USDT))
+      .isInstanceOf(VenueRefusedException.class)
+      .isNotInstanceOf(VenueUnavailableException.class)
+      .hasMessage("Binance refused a request built from our configuration with 401");
+    server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tradeFee().path())));
+  }
+
+  // Binance's 429 asks the caller to slow down, and 418 is the ban that follows ignored 429s: the
+  // Venue is unavailable to us for now, which is not our configuration's fault.
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
+  void shouldReportALimitedRateAsUnavailableWithoutTryingAgain(HttpStatus status) {
+    // given
+    stubs.stubEveryMarket();
+    stubs.tickerPrice().answersEveryRequestWith(status);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.market(BTC_USDT))
       .isInstanceOf(VenueUnavailableException.class)
       .isNotInstanceOf(VenueServerException.class)
-      .hasMessage("Binance gave an answer that cannot be read");
-    server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tradeFee().path())));
+      .hasMessage("Binance limited our request rate with " + status.value());
+    server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tickerPrice().path())));
+  }
+
+  // Binance sends Retry-After with a 429, which Feign turns into its RetryableException.
+  @Test
+  void shouldNotTryAgainAtOnceWhenTheVenueSaysWhenToRetry() {
+    // given
+    stubs.stubEveryMarket();
+    stubs.tickerPrice().answersEveryRequestWith(aResponse().withStatus(429).withHeader("Retry-After", "1"));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.market(BTC_USDT))
+      .isInstanceOf(VenueUnavailableException.class)
+      .isNotInstanceOf(VenueServerException.class)
+      .hasMessage("Binance limited our request rate with 429");
+    server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tickerPrice().path())));
   }
 
   @Test

@@ -1,10 +1,12 @@
 package com.cryptoswap.venue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.venue.api.model.Asset;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
-import com.cryptoswap.venue.client.QuoteResult;
+import com.cryptoswap.venue.client.VenueServiceException;
+import com.cryptoswap.venue.client.VenueUnavailableException;
 import com.cryptoswap.venue.test.WireMockHolder;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubs;
 import tools.jackson.databind.ObjectMapper;
@@ -64,22 +66,34 @@ class VenueQuoteBusinessTest extends BusinessTest {
     var actual = pairs.stream().map(pair -> venueServiceClient.quote(pair.getFirst(), pair.getLast())).toList();
 
     // then
-    assertThat(actual).hasSize(12).allSatisfy(result -> assertThat(result).isInstanceOf(QuoteResult.Quoted.class));
-    assertThat(actual.stream().map(result -> QuoteShape.of(((QuoteResult.Quoted) result).quote())).toList())
-      .isEqualTo(expected);
+    assertThat(actual.stream().map(QuoteShape::of).toList()).hasSize(12).isEqualTo(expected);
   }
 
+  // The client's own Venue-unavailable code and the service's agree (ADR-0019).
   @Test
   void shouldReportAnUnavailableVenueAndNoPrice() {
     // given
     binance.stubEveryMarket();
     binance.exchangeInfo().answersEveryRequestWith(HttpStatus.SERVICE_UNAVAILABLE);
 
-    // when
-    var result = venueServiceClient.quote(Asset.BTC, Asset.USDT);
+    // when / then
+    assertThatThrownBy(() -> venueServiceClient.quote(Asset.BTC, Asset.USDT))
+      .isInstanceOfSatisfying(VenueUnavailableException.class,
+        exception -> assertThat(exception.error().code()).isEqualTo(VenueUnavailableException.CODE));
+  }
 
-    // then
-    assertThat(result).isEqualTo(new QuoteResult.VenueUnavailable());
+  // ADR-0019: a Venue that refuses our credentials is not worth retrying, and names no vendor.
+  @Test
+  void shouldReportAVenueThatRefusesOurCredentialsAsAServerError() {
+    // given
+    binance.stubEveryMarket();
+    binance.tradeFee().answersEveryRequestWith(HttpStatus.UNAUTHORIZED);
+
+    // when / then
+    assertThatThrownBy(() -> venueServiceClient.quote(Asset.BTC, Asset.USDT))
+      .isInstanceOfSatisfying(VenueServiceException.class,
+        exception -> assertThat(exception.status()).isEqualTo(500))
+      .hasMessage("venue-service answered 500 CSW-VEN-0500");
   }
 
   @Test
@@ -88,11 +102,9 @@ class VenueQuoteBusinessTest extends BusinessTest {
     binance.stubEveryMarket();
     binance.capitalConfig().answersEveryRequestLate(Duration.ofSeconds(2));
 
-    // when
-    var result = venueServiceClient.quote(Asset.ETH, Asset.USDC);
-
-    // then
-    assertThat(result).isEqualTo(new QuoteResult.VenueUnavailable());
+    // when / then
+    assertThatThrownBy(() -> venueServiceClient.quote(Asset.ETH, Asset.USDC))
+      .isInstanceOf(VenueUnavailableException.class);
   }
 
   @Test

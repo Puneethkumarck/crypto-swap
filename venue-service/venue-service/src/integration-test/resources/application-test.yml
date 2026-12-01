@@ -23,3 +23,8 @@ application:
 logging:
   level:
     com.cryptoswap.venue: DEBUG
+
+# The actuator's own port, chosen at start-up like the application's (ADR-0016, ADR-0018).
+management:
+  server:
+    port: 0

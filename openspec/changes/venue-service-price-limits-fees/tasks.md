@@ -47,10 +47,10 @@
 ## 8. ADR-0018 and ADR-0019
 
 - [x] 8.1 Update the change artifacts for ADR-0018, ADR-0019 and the ADR-0004 pool-reservation paragraph (no effect on venue-service)
-- [ ] 8.2 Test-first ADR-0018: `management.server.port` `${MANAGEMENT_PORT:8081}` in the base `application.yml` and 0 in both test profiles, health probes enabled; `ManagementPortIntegrationTest` on `RANDOM_PORT` showing health, liveness, readiness and prometheus answer on `@LocalManagementPort` and are refused on the application port; `SecurityConfig` admitting `EndpointRequest.toAnyEndpoint()` only on the management port; the route-pin test's comments and actuator cases updated
-- [ ] 8.3 Test-first ADR-0019 in the adapter and handler: a Binance 4xx (not 429 or 418) becomes `VenueRefusedException`, not retried, answered as a sanitised 500 `CSW-VEN-0500` logged at ERROR; 429 and 418 stay unavailable (503)
-- [ ] 8.4 Test-first ADR-0019 in the client: `quote` returns `VenueQuoteResponse`, a 503 with `CSW-VEN-0003` raises `VenueUnavailableException` (not a `VenueServiceException`, code kept as `VenueUnavailableException.CODE`); `QuoteResult` removed; client and business tests updated
-- [ ] 8.5 `make check` exits 0 on the committed clean tree
+- [x] 8.2 Test-first ADR-0018: `management.server.port` `${MANAGEMENT_PORT:8081}` in the base `application.yml` and 0 in both test profiles, health probes enabled; `ManagementPortIntegrationTest` on `RANDOM_PORT` showing health, liveness, readiness and prometheus answer on `@LocalManagementPort` and are refused on the application port; `SecurityConfig` admitting `EndpointRequest.toAnyEndpoint()` only on the management port; the route-pin test's comments and actuator cases updated
+- [x] 8.3 Test-first ADR-0019 in the adapter and handler: a Binance 4xx (not 429 or 418) becomes `VenueRefusedException`, not retried, answered as a sanitised 500 `CSW-VEN-0500` logged at ERROR; 429 and 418 stay unavailable (503)
+- [x] 8.4 Test-first ADR-0019 in the client: `quote` returns `VenueQuoteResponse`, a 503 with `CSW-VEN-0003` raises `VenueUnavailableException` (not a `VenueServiceException`, code kept as `VenueUnavailableException.CODE`); `QuoteResult` removed; client and business tests updated
+- [x] 8.5 `make check` exits 0 on the committed clean tree
 
 ## Workflow follow-up
 

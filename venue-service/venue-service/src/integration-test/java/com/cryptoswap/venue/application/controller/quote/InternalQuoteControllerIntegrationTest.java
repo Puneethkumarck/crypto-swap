@@ -84,6 +84,34 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
     assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");
   }
 
+  // ADR-0019: a Venue that refuses a request built from our configuration is our fault, not the
+  // caller's, and not worth retrying; the answer names no vendor.
+  @Test
+  void shouldAnswerASanitisedServerErrorWhenTheVenueRefusesOurRequest() throws Exception {
+    // given
+    binance.stubEveryMarket();
+    binance.tradeFee().answersEveryRequestWith(HttpStatus.UNAUTHORIZED);
+
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC").param("receive", "USDT")).andReturn();
+
+    // then
+    assertApiError(mvcResult, HttpStatus.INTERNAL_SERVER_ERROR, "CSW-VEN-0500", "Internal Server Error");
+  }
+
+  @Test
+  void shouldReportALimitedRateAsAnUnavailableVenue() throws Exception {
+    // given
+    binance.stubEveryMarket();
+    binance.tickerPrice().answersEveryRequestWith(HttpStatus.TOO_MANY_REQUESTS);
+
+    // when
+    var mvcResult = mockMvc.perform(get(QUOTES).param("send", "BTC").param("receive", "USDT")).andReturn();
+
+    // then
+    assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");
+  }
+
   @Test
   void shouldReportAHaltedMarketAsAnUnavailableVenue() throws Exception {
     // given

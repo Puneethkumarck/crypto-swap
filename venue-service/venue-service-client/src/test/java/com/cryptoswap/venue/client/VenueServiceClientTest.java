@@ -72,7 +72,7 @@ class VenueServiceClientTest {
     var actual = client.quote(Asset.BTC, Asset.ETH);
 
     // then
-    assertThat(actual).usingRecursiveComparison().isEqualTo(new QuoteResult.Quoted(BTC_ETH_QUOTE_RESPONSE));
+    assertThat(actual).usingRecursiveComparison().isEqualTo(BTC_ETH_QUOTE_RESPONSE);
   }
 
   @Test
@@ -90,17 +90,25 @@ class VenueServiceClientTest {
       .withHeader("Authorization", absent()));
   }
 
+  // ADR-0019: a distinct exception the caller may retry, which a catch of VenueServiceException does
+  // not swallow.
   @Test
-  void shouldReportAnUnavailableVenueAsSuchAndNotAsAQuote() {
+  void shouldRaiseAnUnavailableVenueAsItsOwnRetryableException() {
     // given
     server.stubFor(get(urlPathEqualTo(QUOTES))
       .willReturn(jsonResponse(JSON.writeValueAsString(VENUE_UNAVAILABLE_ERROR), 503)));
 
-    // when
-    var actual = client.quote(Asset.ETH, Asset.BTC);
+    // when / then
+    assertThatThrownBy(() -> client.quote(Asset.ETH, Asset.BTC))
+      .isInstanceOfSatisfying(VenueUnavailableException.class,
+        exception -> assertThat(exception.error()).usingRecursiveComparison().isEqualTo(VENUE_UNAVAILABLE_ERROR))
+      .isNotInstanceOf(VenueServiceException.class)
+      .hasMessage("venue-service reports the Venue unavailable");
+  }
 
-    // then
-    assertThat(actual).isEqualTo(new QuoteResult.VenueUnavailable());
+  @Test
+  void shouldKeepTheVenueUnavailableCodeAsItsOwnConstant() {
+    assertThat(VenueUnavailableException.CODE).isEqualTo(VENUE_UNAVAILABLE_ERROR.code());
   }
 
   @Test

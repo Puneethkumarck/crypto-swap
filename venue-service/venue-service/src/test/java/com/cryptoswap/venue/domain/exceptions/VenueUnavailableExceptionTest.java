@@ -18,4 +18,18 @@ class VenueUnavailableExceptionTest {
     // then
     assertThat(exception).hasMessage("Binance gave an answer that cannot be read").hasCause(cause);
   }
+
+  @Test
+  void shouldNameTheStatusOfALimitedRateAndKeepTheCause() {
+    // given
+    var cause = new IOException("Too many requests");
+
+    // when
+    var exception = VenueUnavailableException.limitedRate("Binance", 429, cause);
+
+    // then
+    assertThat(exception).isNotInstanceOf(VenueServerException.class)
+      .hasMessage("Binance limited our request rate with 429")
+      .hasCause(cause);
+  }
 }

@@ -3,6 +3,7 @@ package com.cryptoswap.venue.application.controller;
 import com.cryptoswap.venue.api.model.ApiError;
 import com.cryptoswap.venue.api.model.Asset;
 import com.cryptoswap.venue.domain.exceptions.UnsupportedPairException;
+import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Map;
@@ -45,12 +46,22 @@ class GlobalExceptionHandler {
     return error(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, message);
   }
 
-  // The cause stays in the log; the caller learns only that there is no quote.
+  // ADR-0019: the caller may retry later. The cause stays in the log; the caller learns only that
+  // there is no quote, and nothing of the vendor.
   @ExceptionHandler(VenueUnavailableException.class)
   ResponseEntity<ApiError> handleVenueUnavailable(VenueUnavailableException exception) {
     log.error("No quote, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
     return error(HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE,
       HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase());
+  }
+
+  // ADR-0019: the Venue refused a request built from our configuration. That is our fault, never the
+  // caller's, so a sanitised 500; the Venue's answer is the logged cause.
+  @ExceptionHandler(VenueRefusedException.class)
+  ResponseEntity<ApiError> handleVenueRefused(VenueRefusedException exception) {
+    log.error("No quote, the Venue refused our request code={}", ErrorCodes.INTERNAL_ERROR, exception);
+    return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR,
+      HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
   }
 
   @ExceptionHandler(Exception.class)

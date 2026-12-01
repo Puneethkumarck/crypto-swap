@@ -5,7 +5,8 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 // venue-service refused the query, could not be reached, or gave an answer that is not a quote. An
-// unavailable Venue is not this exception but QuoteResult.VenueUnavailable.
+// unavailable Venue is not this exception but VenueUnavailableException, so a catch of this one never
+// swallows a failure worth retrying.
 public class VenueServiceException extends RuntimeException {
 
   private final int status;
