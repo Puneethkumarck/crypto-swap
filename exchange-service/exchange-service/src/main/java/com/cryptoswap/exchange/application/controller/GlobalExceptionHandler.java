@@ -8,7 +8,6 @@ import com.cryptoswap.exchange.domain.exceptions.InternalException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
 import com.cryptoswap.exchange.domain.exceptions.UnsupportedPairException;
-import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -90,15 +89,8 @@ class GlobalExceptionHandler {
     return answer(status, ErrorCodes.VENUE_UNAVAILABLE, status.getReasonPhrase());
   }
 
-  // The Architecture standard answers another service's 4xx with 400. The message names neither
-  // venue-service's answer nor the Venue; the cause stays in the log.
-  @ExceptionHandler(VenueServiceClientException.class)
-  @ResponseStatus(HttpStatus.BAD_REQUEST)
-  ResponseEntity<ApiError> handleQuoteRefused(VenueServiceClientException exception) {
-    log.info("Refused a request code={} reason={}", ErrorCodes.QUOTE_REFUSED, exception.getMessage(), exception);
-    return answer(HttpStatus.BAD_REQUEST, ErrorCodes.QUOTE_REFUSED, "No quote can be given for this pair");
-  }
-
+  // Ours or venue-service's failure, never the Guest's: venue-service unreachable, failing, refusing
+  // the query (ADR-0019: another service's 4xx is our bug, not a 400) or answering no usable quote.
   @ExceptionHandler(InternalException.class)
   @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
   ResponseEntity<ApiError> handleInternal(InternalException exception) {

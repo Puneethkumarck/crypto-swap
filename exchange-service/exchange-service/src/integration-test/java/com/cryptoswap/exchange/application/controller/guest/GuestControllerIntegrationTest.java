@@ -9,7 +9,7 @@ import static com.cryptoswap.exchange.api.model.GuestFixtures.amount;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE_WITH_HIGH_VENUE_MINIMUM;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.ETH_USDT_QUOTE;
-import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.UNSUPPORTED_PAIR_ERROR;
+import static com.cryptoswap.exchange.test.fixtures.VenueServiceRefusalProvider.UNPROCESSABLE_QUOTE_ERROR;
 import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.VENUE_UNAVAILABLE_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,16 +22,22 @@ import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidAmountProvider;
+import com.cryptoswap.exchange.test.fixtures.VenueServiceRefusalProvider;
 import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
+import com.cryptoswap.venue.api.model.ApiError;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -359,16 +365,53 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
   }
 
-  @Test
-  void shouldAnswerBadRequestWhenVenueServiceRefusesTheQuery() throws Exception {
+  // ADR-0019: the Guest's input was checked before the call, so a refused call is our bug, never a
+  // 400; the body is the reason phrase and nothing of venue-service's answer.
+  @ParameterizedTest
+  @ArgumentsSource(VenueServiceRefusalProvider.class)
+  void shouldAnswerASanitisedErrorWhenVenueServiceRefusesTheEstimateQuery(int status, ApiError error)
+    throws Exception {
     // given
-    venueService.stubError(QuoteQuery.BTC_ETH, 400, UNSUPPORTED_PAIR_ERROR);
+    venueService.stubError(QuoteQuery.BTC_ETH, status, error);
 
     // when
     var result = estimate("BTC", "ETH", "SEND", "0.5");
 
     // then
-    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.QUOTE_REFUSED, "No quote can be given for this pair");
+    assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error");
+  }
+
+  @ParameterizedTest
+  @ArgumentsSource(VenueServiceRefusalProvider.class)
+  void shouldAnswerASanitisedErrorWhenVenueServiceRefusesTheLimitsQuery(int status, ApiError error) throws Exception {
+    // given
+    venueService.stubError(QuoteQuery.BTC_ETH, status, error);
+
+    // when
+    var result = limits("BTC", "ETH");
+
+    // then
+    assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error");
+  }
+
+  @Nested
+  @ExtendWith(OutputCaptureExtension.class)
+  class LoggingTests {
+
+    @Test
+    void shouldLogVenueServicesRefusalAtError(CapturedOutput output) throws Exception {
+      // given
+      venueService.stubError(QuoteQuery.BTC_ETH, 422, UNPROCESSABLE_QUOTE_ERROR);
+
+      // when
+      estimate("BTC", "ETH", "SEND", "0.5");
+
+      // then
+      assertThat(output.getOut())
+        .containsPattern("ERROR .*Unexpected error code=" + ErrorCodes.INTERNAL_ERROR)
+        .contains("venue-service refused the quote query with 422 CSW-VEN-0042: "
+          + "venue-service could not process the quote query for BTC and ETH");
+    }
   }
 
   @Test
