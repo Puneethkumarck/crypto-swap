@@ -51,6 +51,8 @@
 - [x] 8.3 Test-first ADR-0019 in the adapter and handler: a Binance 4xx (not 429 or 418) becomes `VenueRefusedException`, not retried, answered as a sanitised 500 `CSW-VEN-0500` logged at ERROR; 429 and 418 stay unavailable (503)
 - [x] 8.4 Test-first ADR-0019 in the client: `quote` returns `VenueQuoteResponse`, a 503 with `CSW-VEN-0003` raises `VenueUnavailableException` (not a `VenueServiceException`, code kept as `VenueUnavailableException.CODE`); `QuoteResult` removed; client and business tests updated
 - [x] 8.5 `make check` exits 0 on the committed clean tree
+- [x] 8.6 Cite the amended ADR-0019 in design.md for 429/418 and unusable answers giving 503, and drop the open item it settles
+- [x] 8.7 `make check` exits 0 on the committed clean tree after 8.6
 
 ## Workflow follow-up
 
