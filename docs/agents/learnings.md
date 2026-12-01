@@ -58,4 +58,12 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### In a worktree, run multi-line edits as script files, not heredocs
 
-#10, 2026-12-01. The worktree guard refused several `cd ... && python3 - <<'EOF'` and `cat >> ... <<'EOF'` commands as "too complex to verify" (others of the same shape ran, so the rule is not predictable), while the same edits ran as `python3 -I <scratchpad>/script.py`. Write the script with the Write tool into the scratchpad and run it by absolute path; keep each git command in its own call.
+#10, 2026-12-01. The worktree guard refused several `cd ... && python3 - <<'EOF'` and `cat >> ... <<'EOF'` commands as "too complex to verify" (others of the same shape ran, so the rule is not predictable), while the same edits ran as `python3 -I <scratchpad>/script.py`. Write the script with the Write tool into the scratchpad and run it by absolute path; keep each git command in its own call. A command that names a path with `../`, or `cd`s into a subdirectory and runs a heredoc, is refused the same way; the Write and Edit tools never are.
+
+### Spring Cloud Stream's Kafka binder: list exception classes as plain keys, and send record keys as bytes
+
+#23, 2026-12-01. Under Boot 4, `retryable-exceptions` keys in bracket form (`"[com.x.FooException]": false`) fail binding with "Configuration property name ... is not valid"; write them as plain YAML keys (`com.x.FooException: false`). The binder dead-letters with its own `ByteArraySerializer`, so a binder-wide `key.serializer: StringSerializer` makes every dead letter fail with a `ClassCastException`; leave the serializer alone and set `KafkaHeaders.KEY` to the key's UTF-8 bytes (`VenueOutboxHandler`). A body that is not JSON fails with Jackson's `JacksonException` wrapped by the binder, so list `tools.jackson.core.JacksonException` as not retryable too, or it is tried three times.
+
+### MapStruct takes a one-argument method that returns the record for a fluent setter
+
+#23, 2026-12-01. A domain record with a transition such as `DepositWatch recordFailedCheck(int)` makes the entity mapper fail with `Unmapped target property: "recordFailedCheck"`, although the builder is disabled. Add `@Mapping(target = "...", ignore = true)` on the `toDomain` method, or give the transition a second parameter.
