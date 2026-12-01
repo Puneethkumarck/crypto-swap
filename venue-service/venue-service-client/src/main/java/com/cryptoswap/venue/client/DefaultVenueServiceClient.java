@@ -3,12 +3,14 @@ package com.cryptoswap.venue.client;
 import com.cryptoswap.venue.api.model.ApiError;
 import com.cryptoswap.venue.api.model.Asset;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
+import com.cryptoswap.venue.api.model.FundingAddressResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import feign.FeignException;
 import feign.codec.DecodeException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
@@ -16,6 +18,8 @@ class DefaultVenueServiceClient implements VenueServiceClient {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final int SERVICE_UNAVAILABLE = 503;
+  private static final String QUOTE = "quote";
+  private static final String FUNDING_ADDRESS = "funding address";
 
   private final VenueServiceFeignClient feignClient;
 
@@ -28,10 +32,19 @@ class DefaultVenueServiceClient implements VenueServiceClient {
   // carries Retry-After a RetryableException.
   @Override
   public VenueQuoteResponse quote(Asset send, Asset receive) {
+    return call(QUOTE, () -> complete(feignClient.quote(send, receive)));
+  }
+
+  @Override
+  public FundingAddressResponse fundingAddress(Asset asset) {
+    return call(FUNDING_ADDRESS, () -> complete(feignClient.fundingAddress(asset)));
+  }
+
+  private static <T> T call(String asked, Supplier<T> request) {
     try {
-      return complete(feignClient.quote(send, receive));
+      return request.get();
     } catch (DecodeException e) {
-      throw VenueServiceException.notAQuote(e.status(), e);
+      throw VenueServiceException.without(asked, e.status(), e);
     } catch (FeignException e) {
       if (e.status() <= 0) {
         throw VenueServiceException.unreachable(e);
@@ -50,9 +63,17 @@ class DefaultVenueServiceClient implements VenueServiceClient {
     if (quote == null
       || Stream.of(quote.send(), quote.receive(), quote.price(), quote.venueFeeRate()).anyMatch(field -> field == null)
       || Stream.of(quote.minimum(), quote.maximum(), quote.networkFee()).anyMatch(amount -> !complete(amount))) {
-      throw VenueServiceException.notAQuote(200, null);
+      throw VenueServiceException.without(QUOTE, 200, null);
     }
     return quote;
+  }
+
+  // A 200 whose body lacks the Asset or the address is not a funding address.
+  private static FundingAddressResponse complete(@Nullable FundingAddressResponse address) {
+    if (address == null || address.asset() == null || address.address() == null || address.address().isBlank()) {
+      throw VenueServiceException.without(FUNDING_ADDRESS, 200, null);
+    }
+    return address;
   }
 
   private static boolean complete(@Nullable CryptoAmountResponse amount) {

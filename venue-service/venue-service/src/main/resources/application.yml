@@ -18,7 +18,35 @@ spring:
       maximum-pool-size: ${DATABASE_POOL_SIZE:10}
   jpa:
     open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
   cloud:
+    # Every message listener bean, ;-separated.
+    function:
+      definition: watchDeposit
+    stream:
+      default-binder: kafka
+      bindings:
+        # A record is tried three times in all; one that can never succeed is dead-lettered at once (ADR-0014).
+        watchDeposit-in-0:
+          destination: ${application.resource-name-prefix}venue-watch-deposit-commands
+          group: venue-service
+          consumer:
+            max-attempts: 3
+            back-off-initial-interval: 1000
+            retryable-exceptions:
+              com.cryptoswap.venue.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              # A body that is not JSON, or not the contract's JSON.
+              tools.jackson.core.JacksonException: false
+      kafka:
+        bindings:
+          watchDeposit-in-0:
+            consumer:
+              enable-dlq: true
+              dlq-name: ${application.resource-name-prefix}venue-watch-deposit-commands-dlq
     openfeign:
       client:
         config:
@@ -29,7 +57,50 @@ spring:
     generator:
       write-bigdecimal-as-plain: true
 
+namastack:
+  outbox:
+    polling:
+      trigger: fixed
+      batch-size: 20
+      fixed:
+        interval: 2s
+    retry:
+      policy: exponential
+      max-retries: 5
+      jitter: 200ms
+      exponential:
+        initial-delay: 1s
+        max-delay: 1m
+        multiplier: 2.0
+    processing:
+      stop-on-first-failure: true
+    jdbc:
+      table-prefix: "venue_"
+      schema-initialization:
+        enabled: false
+
 application:
+  # Prefixes every topic name, so environments sharing a broker do not share topics.
+  resource-name-prefix: ${RESOURCE_NAME_PREFIX:}
+  event-routing:
+    outbound:
+      DepositCreditedEvent:
+        channel: KAFKA
+        destination: ${application.resource-name-prefix}venue-deposit-watch-status-notifications
+  # How often messaging.dlq.messages is read from the broker.
+  dlq-metrics:
+    refresh: PT1M
+  schedule:
+    # Asks the Venue about every open deposit watch; a watch has no deadline.
+    deposit-credit-poll:
+      fixed-delay: PT30S
+      initial-delay: PT30S
+      max-attempts: 5
+      watches-per-poll: 100
+  # A funding-address query answers within this budget, a 503 past it; venue-service-client
+  # reads for 13 s.
+  funding-address:
+    timeout: 10s
   api:
     # Each error body links to {error-docs-url}/{code}.
     error-docs-url: ${API_ERROR_DOCS_URL}
@@ -48,6 +119,7 @@ application:
 logging:
   level:
     com.cryptoswap.venue: INFO
+    org.apache.kafka: WARN
     org.hibernate: WARN
 
 # The actuator answers on its own port, which the ingress never reaches (ADR-0018).

@@ -62,6 +62,16 @@ dependencies {
   // Outbound HTTP: the Venue's API
   implementation "org.springframework.cloud:spring-cloud-starter-openfeign"
 
+  // Messaging: Kafka through Spring Cloud Stream, sent from the transactional outbox (ADR-0014)
+  implementation "org.springframework.cloud:spring-cloud-stream"
+  implementation "org.springframework.cloud:spring-cloud-stream-binder-kafka"
+  implementation "io.namastack:namastack-outbox-starter-jdbc:$namastackVersion"
+
+  // Scheduled jobs, one replica at a time
+  implementation "net.javacrumbs.shedlock:shedlock-spring:$shedlockVersion"
+  implementation "net.javacrumbs.shedlock:shedlock-provider-jdbc-template:$shedlockVersion"
+  implementation "com.github.f4b6a3:uuid-creator:$uuidCreatorVersion"
+
   // Persistence: MySQL, JPA, Flyway
   implementation "org.springframework.boot:spring-boot-starter-data-jpa"
   implementation "org.springframework.boot:spring-boot-starter-flyway"
@@ -76,6 +86,9 @@ dependencies {
   testFixturesApi "org.springframework.boot:spring-boot-testcontainers"
   testFixturesApi "org.testcontainers:testcontainers-junit-jupiter"
   testFixturesApi "org.testcontainers:testcontainers-mysql"
+  testFixturesApi "org.testcontainers:testcontainers-kafka"
+  // KafkaTestClient plays exchange-service on the broker.
+  testFixturesApi "org.apache.kafka:kafka-clients"
   testFixturesApi "org.wiremock:wiremock-standalone:$wiremockVersion"
   testFixturesApi "org.awaitility:awaitility"
 

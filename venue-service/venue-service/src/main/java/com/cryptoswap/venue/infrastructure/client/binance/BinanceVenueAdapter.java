@@ -1,8 +1,11 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
+import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.call;
+import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.networkOf;
+import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.present;
+
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.common.model.CryptoAmount;
-import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
 import com.cryptoswap.venue.domain.exceptions.VenueServerException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.venue.domain.quote.VenueTermsProvider;
@@ -12,13 +15,8 @@ import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.Filte
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.SymbolInfo;
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.TradeFee;
 import com.cryptoswap.venue.infrastructure.client.binance.mapper.BinanceMarketMapper;
-import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
@@ -29,10 +27,6 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 class BinanceVenueAdapter implements VenueTermsProvider {
-
-  private static final String VENUE = "Binance";
-  private static final int TOO_MANY_REQUESTS = 429;
-  private static final int RATE_LIMIT_BAN = 418;
 
   // The six Binance markets that cover the 12 pairs, base Asset first.
   private static final List<List<Asset>> MARKETS = List.of(
@@ -81,14 +75,6 @@ class BinanceVenueAdapter implements VenueTermsProvider {
     return mapper.toWithdrawalFee(config, asset);
   }
 
-  // Binance's network codes, unverified until the vendor sandbox check (#47).
-  private static String networkOf(Asset asset) {
-    return switch (asset.network()) {
-      case BITCOIN -> "BTC";
-      case ETHEREUM -> "ETH";
-    };
-  }
-
   private SymbolInfo symbolInfo(String symbol, Asset base, Asset quote) {
     var exchangeInfo = call(() -> binance.exchangeInfo(symbol));
     var info = present(exchangeInfo == null ? null : exchangeInfo.symbols())
@@ -115,38 +101,5 @@ class BinanceVenueAdapter implements VenueTermsProvider {
       .filter(fee -> symbol.equals(fee.symbol()) && fee.takerCommission() != null)
       .findFirst()
       .orElseThrow(() -> VenueUnavailableException.unexpectedAnswer("Binance gave no trade fee for " + symbol));
-  }
-
-  // The elements of a list in an answer, without the list's nulls or the list's absence.
-  private static <T> Stream<T> present(@Nullable List<@Nullable T> list) {
-    return Optional.ofNullable(list).stream().flatMap(List::stream).filter(Objects::nonNull)
-      .map(Objects::requireNonNull);
-  }
-
-  // A timeout or a refused connection reaches here as Feign's RetryableException with no status.
-  // Feign also makes any error answer with a Retry-After header a RetryableException, whatever its
-  // status, so the status decides first. A 4xx answers a request built from our configuration, so it
-  // is a refusal (ADR-0019), except Binance's rate limit (429) and the ban that follows ignored 429s
-  // (418), which say "try later" and count as unavailable.
-  private static <T> @Nullable T call(Supplier<@Nullable T> request) {
-    try {
-      return request.get();
-    } catch (FeignException e) {
-      throw translate(e);
-    }
-  }
-
-  private static RuntimeException translate(FeignException exception) {
-    var status = exception.status();
-    if (status == TOO_MANY_REQUESTS || status == RATE_LIMIT_BAN) {
-      return VenueUnavailableException.limitedRate(VENUE, status, exception);
-    }
-    if (status >= 400 && status < 500) {
-      return VenueRefusedException.refused(VENUE, status, exception);
-    }
-    if (status >= 500 || status <= 0) {
-      return VenueServerException.noAnswer(VENUE, exception);
-    }
-    return VenueUnavailableException.unreadableAnswer(VENUE, exception);
   }
 }

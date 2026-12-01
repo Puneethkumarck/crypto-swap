@@ -26,7 +26,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 class InternalRoutesIntegrationTest extends RestControllerAbstractTest {
 
   private static final Set<String> PUBLIC_ROUTES = Set.of();
-  private static final Set<String> INTERNAL_ROUTES = Set.of("/internal/v1/quotes");
+  private static final Set<String> INTERNAL_ROUTES = Set.of("/internal/v1/quotes", "/internal/v1/funding-addresses");
   // Spring's error page is mapped by the framework; it is refused like any path outside the lists.
   private static final String ERROR_PAGE = "/error";
 

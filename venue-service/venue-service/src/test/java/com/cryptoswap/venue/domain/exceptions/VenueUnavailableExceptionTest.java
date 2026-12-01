@@ -41,6 +41,6 @@ class VenueUnavailableExceptionTest {
 
     // then
     assertThat(exception).isNotInstanceOf(VenueServerException.class)
-      .hasMessage("The Venue gave no quote within 10000 ms");
+      .hasMessage("The Venue gave no answer within 10000 ms");
   }
 }

@@ -8,12 +8,22 @@ spring:
         config:
           binance:
             read-timeout: 1000
+  kafka:
+    bootstrap-servers: supplied-by-the-container:9092
   datasource:
     url: jdbc:mysql://supplied-by-the-container/test
     username: test
     password: test
 
 application:
+  resource-name-prefix: test-
+  funding-address:
+    timeout: 2s
+  # The poll would call the Binance stub that the tests assert on; tests that need it call the
+  # domain service themselves.
+  schedule:
+    deposit-credit-poll:
+      initial-delay: PT1H
   api:
     error-docs-url: https://errors.test/venue
   binance:

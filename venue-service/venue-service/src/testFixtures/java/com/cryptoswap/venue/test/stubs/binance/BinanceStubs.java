@@ -2,17 +2,22 @@ package com.cryptoswap.venue.test.stubs.binance;
 
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.AllCoins;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.CoinConfigResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositAddressRequest;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositAddressResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositHistoryRequest;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositRecordResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.ExchangeInfoResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.NetworkResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.SymbolResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.TickerPriceResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.TradeFeeResponse;
+import com.cryptoswap.venue.test.stubs.binance.DepositHistoryStubDefinition.Step;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 
-// Binance's four endpoints as venue-service calls them, one StubDefinition each, with answers
+// Binance's endpoints as venue-service calls them, one StubDefinition each, with answers
 // shaped like Binance's documented responses.
 public class BinanceStubs {
 
@@ -49,16 +54,30 @@ public class BinanceStubs {
       network("ETH", "USDT", false, "3.2", "10", "9999999"))),
     new CoinConfigResponse("USDC", "USD Coin", List.of(network("ETH", "USDC", true, "3.5", "10", "9999999"))));
 
+  // Binance's deposit statuses: 0 pending, 1 success, 6 credited but cannot withdraw, 2 rejected.
+  public static final int PENDING = 0;
+  public static final int SUCCESS = 1;
+  public static final int CREDITED_NOT_WITHDRAWABLE = 6;
+  public static final int REJECTED = 2;
+
+  // Our account's deposit addresses: one for Bitcoin, one shared by ETH and its ERC-20 tokens.
+  public static final String BTC_FUNDING_ADDRESS = "1HPn8Rx2y6nNSfagQBKy27GB99Vbzg89wv";
+  public static final String ETH_FUNDING_ADDRESS = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984";
+
   private final TickerPriceStubDefinition tickerPrice;
   private final ExchangeInfoStubDefinition exchangeInfo;
   private final TradeFeeStubDefinition tradeFee;
   private final CapitalConfigStubDefinition capitalConfig;
+  private final DepositAddressStubDefinition depositAddress;
+  private final DepositHistoryStubDefinition depositHistory;
 
   public BinanceStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.tickerPrice = new TickerPriceStubDefinition(objectMapper, server);
     this.exchangeInfo = new ExchangeInfoStubDefinition(objectMapper, server);
     this.tradeFee = new TradeFeeStubDefinition(objectMapper, server);
     this.capitalConfig = new CapitalConfigStubDefinition(objectMapper, server);
+    this.depositAddress = new DepositAddressStubDefinition(objectMapper, server);
+    this.depositHistory = new DepositHistoryStubDefinition(objectMapper, server);
   }
 
   public TickerPriceStubDefinition tickerPrice() {
@@ -75,6 +94,51 @@ public class BinanceStubs {
 
   public CapitalConfigStubDefinition capitalConfig() {
     return capitalConfig;
+  }
+
+  public DepositAddressStubDefinition depositAddress() {
+    return depositAddress;
+  }
+
+  public DepositHistoryStubDefinition depositHistory() {
+    return depositHistory;
+  }
+
+  // Each Asset's deposit address on its own network, as Binance answers it.
+  public void stubFundingAddresses() {
+    stubFundingAddress("BTC", "BTC", BTC_FUNDING_ADDRESS);
+    stubFundingAddress("ETH", "ETH", ETH_FUNDING_ADDRESS);
+    stubFundingAddress("USDT", "ETH", ETH_FUNDING_ADDRESS);
+    stubFundingAddress("USDC", "ETH", ETH_FUNDING_ADDRESS);
+  }
+
+  public void stubFundingAddress(String coin, String network, String address) {
+    depositAddress.respondsWith(new DepositAddressRequest(coin, network),
+      new DepositAddressResponse(address, coin, "", "https://etherscan.io/address/" + address));
+  }
+
+  // The transaction's history, the same on every poll.
+  public void stubDepositHistory(String coin, String txId, List<DepositRecordResponse> answer) {
+    depositHistory.respondsWith(new DepositHistoryRequest(coin, txId), answer);
+  }
+
+  // The transaction's history over several polls, such as a late credit.
+  public void scriptDepositHistory(String coin, String txId, List<Step> script) {
+    depositHistory.plays(new DepositHistoryRequest(coin, txId), script);
+  }
+
+  public static Step absentFor(int polls) {
+    return new Step(List.of(), polls);
+  }
+
+  public static Step answerFor(int polls, DepositRecordResponse... entries) {
+    return new Step(List.of(entries), polls);
+  }
+
+  // One entry of the deposit history, shaped like Binance's documented example.
+  public static DepositRecordResponse deposit(String coin, String network, String txId, int status, String amount) {
+    return new DepositRecordResponse("769800519366885376", amount, coin, network, status, ETH_FUNDING_ADDRESS, "",
+      txId, 1764547200000L, 1764547260000L, 0, "12/12", 0, 0, 0);
   }
 
   public void stubEveryMarket() {

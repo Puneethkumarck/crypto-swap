@@ -34,4 +34,18 @@ public final class BinanceStubModels {
   // The capital configuration is asked for all coins at once, with no parameter.
   public record AllCoins() {
   }
+
+  public record DepositAddressRequest(String coin, String network) {
+  }
+
+  public record DepositAddressResponse(String address, String coin, String tag, String url) {
+  }
+
+  public record DepositHistoryRequest(String coin, String txId) {
+  }
+
+  public record DepositRecordResponse(String id, String amount, String coin, String network, int status,
+    String address, String addressTag, String txId, long insertTime, long completeTime, int transferType,
+    String confirmTimes, int unlockConfirm, int walletType, int travelRuleStatus) {
+  }
 }
