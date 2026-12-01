@@ -1,0 +1,122 @@
+import {
+  assets,
+  estimate,
+  limits,
+  pairs,
+  type AssetResponse,
+  type CryptoAmountResponse,
+  type EstimateResponse,
+} from "./generated";
+
+// The website's only door to exchange-service: the generated client (ADR-0010), with every optional field
+// of the OpenAPI document narrowed to what the form needs. An answer missing a field is a failed answer.
+
+export type AssetCode = NonNullable<AssetResponse["asset"]>;
+export type Network = NonNullable<AssetResponse["network"]>;
+export type Side = NonNullable<EstimateResponse["side"]>;
+
+export type Asset = { code: AssetCode; network: Network; decimals: number };
+export type Pair = { send: AssetCode; receive: AssetCode };
+export type CryptoAmount = { value: string; asset: AssetCode };
+export type Limits = { minimum: CryptoAmount; maximum: CryptoAmount };
+export type Estimate = Limits & { side: Side; sendAmount: CryptoAmount; receiveAmount: CryptoAmount };
+export type EstimateQuery = { pair: Pair; side: Side; amount: string };
+
+export type Failure =
+  | { kind: "refused"; code: string; message: string }
+  | { kind: "unavailable" }
+  | { kind: "failed" }
+  | { kind: "aborted" };
+export type Result<T> = { ok: true; value: T } | { ok: false; failure: Failure };
+
+type Answer = { data?: unknown; error?: unknown; response?: Response };
+
+const SERVICE_UNAVAILABLE = 503;
+const FAILED: Result<never> = { ok: false, failure: { kind: "failed" } };
+
+// Empty means the page's own origin, where the ingress forwards /v1/guest/** to exchange-service (ADR-0017).
+function baseUrl(): string {
+  return (process.env.NEXT_PUBLIC_EXCHANGE_API_URL || window.location.origin).replace(/\/+$/, "");
+}
+
+export async function listAssets(signal?: AbortSignal): Promise<Result<Asset[]>> {
+  const answer = await assets({ baseUrl: baseUrl(), signal });
+  return read(answer, signal, (data) => listOf(data, toAsset));
+}
+
+export async function listPairs(signal?: AbortSignal): Promise<Result<Pair[]>> {
+  const answer = await pairs({ baseUrl: baseUrl(), signal });
+  return read(answer, signal, (data) => listOf(data, (item) => toPair(item as Partial<Pair>)));
+}
+
+export async function getLimits(pair: Pair, signal?: AbortSignal): Promise<Result<Limits>> {
+  const answer = await limits({ baseUrl: baseUrl(), signal, query: pair });
+  return read(answer, signal, (data) => toLimits(data as Partial<Limits>));
+}
+
+export async function getEstimate(query: EstimateQuery, signal?: AbortSignal): Promise<Result<Estimate>> {
+  const answer = await estimate({
+    baseUrl: baseUrl(),
+    signal,
+    query: { send: query.pair.send, receive: query.pair.receive, side: query.side, amount: query.amount },
+  });
+  return read(answer, signal, (data) => toEstimate(data as EstimateResponse));
+}
+
+function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data: unknown) => T | undefined): Result<T> {
+  if (signal?.aborted) {
+    return { ok: false, failure: { kind: "aborted" } };
+  }
+  const { response } = answer;
+  if (!response) {
+    return FAILED;
+  }
+  if (response.ok) {
+    const value = narrow(answer.data);
+    return value === undefined ? FAILED : { ok: true, value };
+  }
+  if (response.status === SERVICE_UNAVAILABLE) {
+    return { ok: false, failure: { kind: "unavailable" } };
+  }
+  const error = answer.error as { code?: unknown; message?: unknown } | undefined;
+  if (response.status < 500 && typeof error?.code === "string" && typeof error.message === "string") {
+    return { ok: false, failure: { kind: "refused", code: error.code, message: error.message } };
+  }
+  return FAILED;
+}
+
+function listOf<T>(data: unknown, narrow: (item: unknown) => T | undefined): T[] | undefined {
+  if (!Array.isArray(data)) {
+    return undefined;
+  }
+  const items = data.map(narrow);
+  return items.every((item) => item !== undefined) ? (items as T[]) : undefined;
+}
+
+function toAsset(item: unknown): Asset | undefined {
+  const { asset, network, decimals } = (item ?? {}) as AssetResponse;
+  return asset && network && decimals !== undefined ? { code: asset, network, decimals } : undefined;
+}
+
+function toPair(item: Partial<Pair> | undefined): Pair | undefined {
+  return item?.send && item.receive ? { send: item.send, receive: item.receive } : undefined;
+}
+
+function toAmount(amount: CryptoAmountResponse | undefined): CryptoAmount | undefined {
+  return amount?.value && amount.asset ? { value: amount.value, asset: amount.asset } : undefined;
+}
+
+function toLimits(data: { minimum?: CryptoAmountResponse; maximum?: CryptoAmountResponse } | undefined) {
+  const minimum = toAmount(data?.minimum);
+  const maximum = toAmount(data?.maximum);
+  return minimum && maximum ? { minimum, maximum } : undefined;
+}
+
+function toEstimate(data: EstimateResponse | undefined): Estimate | undefined {
+  const bounds = toLimits(data);
+  const sendAmount = toAmount(data?.sendAmount);
+  const receiveAmount = toAmount(data?.receiveAmount);
+  return bounds && data?.side && sendAmount && receiveAmount
+    ? { side: data.side, sendAmount, receiveAmount, ...bounds }
+    : undefined;
+}

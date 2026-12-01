@@ -1,0 +1,159 @@
+import { apiError, estimateBody, fakeExchangeService } from "@/test/fake-exchange-service";
+
+import { getEstimate, getLimits, listAssets, listPairs } from "./guest-api";
+
+const BTC_ETH = { send: "BTC", receive: "ETH" } as const;
+
+describe("guest API", () => {
+  let service: ReturnType<typeof fakeExchangeService>;
+
+  beforeEach(() => {
+    service = fakeExchangeService();
+    vi.stubGlobal("fetch", service.fetch);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("lists the Assets with their network and decimals", async () => {
+    const result = await listAssets();
+
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        { code: "BTC", network: "BITCOIN", decimals: 8 },
+        { code: "ETH", network: "ETHEREUM", decimals: 18 },
+        { code: "USDT", network: "ETHEREUM", decimals: 6 },
+        { code: "USDC", network: "ETHEREUM", decimals: 6 },
+      ],
+    });
+  });
+
+  it("lists the pairs", async () => {
+    const result = await listPairs();
+
+    expect(result.ok && result.value).toHaveLength(12);
+    expect(result.ok && result.value[0]).toEqual({ send: "BTC", receive: "ETH" });
+  });
+
+  it("calls the page's own origin when no address is configured", async () => {
+    await listAssets();
+
+    expect(service.requestsTo("/v1/guest/assets")[0]?.origin).toBe(window.location.origin);
+  });
+
+  it("calls the configured exchange-service address", async () => {
+    vi.stubEnv("NEXT_PUBLIC_EXCHANGE_API_URL", "https://api.example.test");
+
+    await listAssets();
+
+    expect(service.requestsTo("/v1/guest/assets")[0]?.origin).toBe("https://api.example.test");
+  });
+
+  it("calls the guest route of an address configured with a trailing slash", async () => {
+    vi.stubEnv("NEXT_PUBLIC_EXCHANGE_API_URL", "https://api.example.test/");
+
+    await listAssets();
+
+    expect(service.requestsTo("/v1/guest/assets")).toHaveLength(1);
+  });
+
+  it("asks for a pair's limits", async () => {
+    const result = await getLimits(BTC_ETH);
+
+    expect(result).toEqual({
+      ok: true,
+      value: { minimum: { value: "0.00010061", asset: "BTC" }, maximum: { value: "100", asset: "BTC" } },
+    });
+    expect(service.requestsTo("/v1/guest/limits")[0]?.search).toBe("?send=BTC&receive=ETH");
+  });
+
+  it("asks for an Estimate on the side the amount was entered", async () => {
+    service.on("/v1/guest/estimates", () => ({
+      status: 200,
+      body: estimateBody("BTC", "ETH", "RECEIVE", "0.50306588", "10"),
+    }));
+
+    const result = await getEstimate({ pair: BTC_ETH, side: "RECEIVE", amount: "10" });
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        side: "RECEIVE",
+        sendAmount: { value: "0.50306588", asset: "BTC" },
+        receiveAmount: { value: "10", asset: "ETH" },
+        minimum: { value: "0.00010061", asset: "BTC" },
+        maximum: { value: "100", asset: "BTC" },
+      },
+    });
+    expect(service.requestsTo("/v1/guest/estimates")[0]?.search).toBe("?send=BTC&receive=ETH&side=RECEIVE&amount=10");
+  });
+
+  it("reports a refusal with exchange-service's code and message", async () => {
+    service.on("/v1/guest/estimates", () =>
+      apiError(400, "CSW-EXC-0010", "The amount to send is below the minimum of 0.00010061 BTC"),
+    );
+
+    const result = await getEstimate({ pair: BTC_ETH, side: "SEND", amount: "0.0001" });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: {
+        kind: "refused",
+        code: "CSW-EXC-0010",
+        message: "The amount to send is below the minimum of 0.00010061 BTC",
+      },
+    });
+  });
+
+  it("reports an unavailable Venue as unavailable", async () => {
+    service.on("/v1/guest/limits", () => apiError(503, "CSW-EXC-0012", "The Venue is unavailable"));
+
+    const result = await getLimits(BTC_ETH);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "unavailable" } });
+  });
+
+  it("reports a server error as failed", async () => {
+    service.on("/v1/guest/assets", () => apiError(500, "CSW-EXC-0500", "Internal Server Error"));
+
+    const result = await listAssets();
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
+  it("reports no answer as failed", async () => {
+    service.on("/v1/guest/pairs", () => "no answer");
+
+    const result = await listPairs();
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
+  it("reports an answer missing a field as failed", async () => {
+    service.on("/v1/guest/limits", () => ({ status: 200, body: { send: "BTC", receive: "ETH" } }));
+
+    const result = await getLimits(BTC_ETH);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
+  it("reports a refusal without an error body as failed", async () => {
+    service.on("/v1/guest/limits", () => ({ status: 400, body: "not an error" }));
+
+    const result = await getLimits(BTC_ETH);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
+  it("reports a request the caller aborted as aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await getLimits(BTC_ETH, controller.signal);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "aborted" } });
+  });
+});
