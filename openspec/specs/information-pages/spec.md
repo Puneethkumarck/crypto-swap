@@ -1,8 +1,10 @@
+# information-pages Specification
+
 ## Purpose
 
 The website's pages that tell a Guest how crypto-swap works and how to reach support: the footer on every page, How it works, FAQ, Terms of Service, Privacy Policy, AML/KYC policy and Support.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The footer links the information pages
 Every page of the website SHALL carry a footer with a link to each information page: How it works at `/how-it-works`, FAQ at `/faq`, Terms of Service at `/terms`, Privacy Policy at `/privacy`, AML/KYC policy at `/aml-kyc` and Support at `/support`.
