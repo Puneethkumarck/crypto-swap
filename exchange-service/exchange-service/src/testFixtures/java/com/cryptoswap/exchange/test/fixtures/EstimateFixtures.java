@@ -1,0 +1,51 @@
+package com.cryptoswap.exchange.test.fixtures;
+
+import static lombok.AccessLevel.PRIVATE;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
+import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.estimate.model.core.VenueTerms;
+import com.cryptoswap.venue.api.model.CryptoAmountResponse;
+import com.cryptoswap.venue.api.model.VenueQuoteResponse;
+import lombok.NoArgsConstructor;
+import java.math.BigDecimal;
+
+// The worked example of the guest-estimate spec: BTC to ETH at 20 ETH per BTC, a Venue fee rate of
+// 0.001, a network fee of 0.001 ETH, Venue limits of 0.0001 to 100 BTC, and a Margin of 0.005 (the
+// test profiles' value). Its rate factor is 20 x 0.999 x 0.995 = 19.8801.
+@NoArgsConstructor(access = PRIVATE)
+public final class EstimateFixtures {
+
+  public static final Pair BTC_ETH = new Pair(Asset.BTC, Asset.ETH);
+  public static final Margin SOME_MARGIN = new Margin(new BigDecimal("0.005"));
+
+  public static final VenueTerms BTC_ETH_TERMS = new VenueTerms(BTC_ETH, new BigDecimal("20"),
+    cryptoAmount("0.0001", Asset.BTC), cryptoAmount("100", Asset.BTC), new BigDecimal("0.001"),
+    cryptoAmount("0.001", Asset.ETH));
+
+  public static final VenueQuoteResponse BTC_ETH_QUOTE = new VenueQuoteResponse(
+    com.cryptoswap.venue.api.model.Asset.BTC, com.cryptoswap.venue.api.model.Asset.ETH, "20",
+    new CryptoAmountResponse("0.0001", com.cryptoswap.venue.api.model.Asset.BTC),
+    new CryptoAmountResponse("100", com.cryptoswap.venue.api.model.Asset.BTC), "0.001",
+    new CryptoAmountResponse("0.001", com.cryptoswap.venue.api.model.Asset.ETH));
+
+  // The same pair with a Venue minimum above the amount whose Estimate covers the network fee.
+  public static final VenueQuoteResponse BTC_ETH_QUOTE_WITH_HIGH_VENUE_MINIMUM = new VenueQuoteResponse(
+    com.cryptoswap.venue.api.model.Asset.BTC, com.cryptoswap.venue.api.model.Asset.ETH, "20",
+    new CryptoAmountResponse("0.01", com.cryptoswap.venue.api.model.Asset.BTC),
+    new CryptoAmountResponse("100", com.cryptoswap.venue.api.model.Asset.BTC), "0.001",
+    new CryptoAmountResponse("0.001", com.cryptoswap.venue.api.model.Asset.ETH));
+
+  // ETH to USDT, for amounts entered in a 6-decimal Asset.
+  public static final VenueQuoteResponse ETH_USDT_QUOTE = new VenueQuoteResponse(
+    com.cryptoswap.venue.api.model.Asset.ETH, com.cryptoswap.venue.api.model.Asset.USDT, "3000",
+    new CryptoAmountResponse("0.002", com.cryptoswap.venue.api.model.Asset.ETH),
+    new CryptoAmountResponse("900", com.cryptoswap.venue.api.model.Asset.ETH), "0.001",
+    new CryptoAmountResponse("1.5", com.cryptoswap.venue.api.model.Asset.USDT));
+
+  public static CryptoAmount cryptoAmount(String value, Asset asset) {
+    return new CryptoAmount(new BigDecimal(value), asset);
+  }
+}

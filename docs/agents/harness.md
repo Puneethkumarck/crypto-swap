@@ -33,7 +33,7 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 | `gradle.properties` | Every version: Java, Gradle, plugins, libraries, test container images. Also the Gradle performance settings (see Caches) |
 | `config/` | The Spotless formatter profile and the Checkstyle rules, shared by every build, and the samples the fixed-port check tests itself on |
 | `platform/architecture-rules/` | The crypto-swap ArchUnit rules, with a violating and a compliant sample per rule |
-| `exchange-service/` | The first service: `exchange-service`, `exchange-service-api`, `exchange-service-client` |
+| `exchange-service/` | The first service: `exchange-service`, `exchange-service-api`, `exchange-service-client`. Its guest routes' OpenAPI document is committed at `exchange-service/openapi/guest-api.json`; venue-service is a WireMock stub in its tests |
 | `compliance-service/` | Screening, the Compliance policy and the compliance record: `compliance-service`, `compliance-service-api`, `compliance-service-client`. Didit is a WireMock stub in its tests |
 | `custody-service/` | The Wallet interface and its BitGo adapter, the Deposit Address pool and address validation: `custody-service`, `custody-service-api`, `custody-service-client` |
 | `website/` | The Guest website: Next.js in TypeScript, an included build whose `spotlessApply`, `fast` and `check` run npm scripts. `eslint-rules/` holds the crypto-swap ESLint rules, with a violating sample under `eslint-rules/samples/` |
@@ -58,7 +58,7 @@ The table is the target. What runs today, after the build skeleton (#4):
 | --- | --- | --- |
 | `make fmt` | Spotless apply on every backend build; Prettier on the website | |
 | `make fast` | Version pins; no fixed test ports; Spotless check; compile with Error Prone and NullAway, warnings as errors; Checkstyle; unit tests; `ArchitectureTest`, `TestPackageArchitectureTest` and the crypto-swap rules; website Prettier check, ESLint (with the action-secret rule), `tsc --noEmit` and Vitest | Stage-to-Status and state machine tests; Exchange ID test |
-| `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module; the website's production build (`next build`) | OpenAPI drift; Ledger property tests; idempotency, public route, guest creation, webhook and Deposit Address tests |
+| `make check` | `fast`; integration and business tests on MySQL 8.4 and Kafka containers; JaCoCo 80% line and 70% branch; PIT on `domain..` at 70%; japicmp on the `-api` module; the website's production build (`next build`); exchange-service's OpenAPI drift and public route tests | Ledger property tests; idempotency, guest creation, webhook and Deposit Address tests |
 
 Warm, `make fast` takes about 1 second with nothing changed and about 8 seconds after an edit (Apple M1 Pro, one empty service).
 
@@ -111,7 +111,7 @@ make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
 
 ## Gates on a service with no domain code
 
-exchange-service has no domain class yet. Two gates cannot check an empty domain, so the build lets them pass while `src/main/java/.../domain` holds no Java source other than `package-info.java`, and applies them by itself from the first class on. Nothing is edited to switch them on.
+A new service starts with no domain class (exchange-service gained its first with #8). Two gates cannot check an empty domain, so the build lets them pass while `src/main/java/.../domain` holds no Java source other than `package-info.java`, and applies them by itself from the first class on. Nothing is edited to switch them on.
 
 - The standard's two domain rules in `ArchitectureTest` fail when they select no class. The `architectureTest` task sets ArchUnit's `archRule.failOnEmptyShould` to `false` only while the domain is empty.
 - PIT's `failWhenNoMutations` is `false` only while the domain is empty.
@@ -126,6 +126,7 @@ The build files come from the Project Structure standard. They differ in these w
 - **Removed for v1** (ADR-0014, ADR-0015): the Spring Cloud AWS BOM and its SQS, SNS and Secrets Manager starters, `spring-cloud-aws-testcontainers`, LocalStack and `localstackImage`, the OAuth2 resource-server and client starters, `spring-boot-starter-security-test`, and their configuration keys.
 - **Deferred until a ticket uses them**: the Spring Cloud BOM, Spring Cloud Stream and its test binder, Namastack outbox, OpenFeign, ShedLock, Sentry, `nv-i18n`, `uuid-creator`, the called-service lines, PDF and CSV. Add each back from the standard, with its version in `gradle.properties`. venue-service has the Spring Cloud BOM (`springCloudVersion`) and OpenFeign, for Binance and its own `-client` (#7).
 - **Added back by compliance-service** (#11): the Spring Cloud BOM and OpenFeign (as venue-service), and `uuid-creator`.
+- **Added back by exchange-service** (#8): the Spring Cloud BOM, Spring Security, and `venue-service-client` as the first called-service line (no version: the composite build substitutes the included build). `exchange-service-client` builds its Feign client on `feign-java11`, as compliance-service-client does. springdoc (`springdocVersion`) is on the integration-test classpath only, for the OpenAPI drift check.
 - **compliance-service-client** builds its Feign client on the JDK HTTP client (`feign-java11`), not Feign's default `HttpURLConnection` client, which loses the body of a 401 answer and so the `ApiError` of a refused call. It sends no OAuth2 token (ADR-0015, ADR-0017).
 - **Added**: Spring Boot's Kafka starter, JSpecify, Spotless, Error Prone with NullAway, Checkstyle, PIT, japicmp, the `architecture-rules` fixture, the `architectureTest` task, and the foojay toolchain resolver.
 - **Changed, because the standard's line does not work here**:
@@ -143,7 +144,8 @@ The build files come from the Project Structure standard. They differ in these w
 | State machine transitions | Where a lifecycle uses a state machine, only listed transitions are allowed (ADR-0011) | `fast` |
 | Injected `Clock` | No system clock in domain or jobs, so time-dependent code is testable (ADR-0011) | `fast`, ArchUnit, `platform/architecture-rules` |
 | Amount placement | A class never uses `CryptoAmount` or `Asset` beside `Money` or `CurrencyCode`; no `double` or `float` in domain, contracts or persistence models (ADR-0013). That every coin amount is a `CryptoAmount` stays a review matter | `fast`, ArchUnit, `platform/architecture-rules` |
-| Public routes | Only `/v1/guest/**` and `/webhooks/{vendor}/**` are public (ADR-0012) | `check` |
+| Public routes | Only `/v1/guest/**` and `/webhooks/{vendor}/**` are public (ADR-0012). exchange-service pins the routes its controllers map and refuses every other path with 401 | `check`, `RouteAdmissionIntegrationTest` in each service |
+| OpenAPI drift | The committed `exchange-service/openapi/guest-api.json` is what the guest routes generate. On a change, the test fails and names the generated file in `exchange-service/exchange-service/build/openapi/` to copy over it. springdoc is on the integration-test classpath only, so production serves no docs route | `check`, `OpenApiDriftIntegrationTest` |
 | Guest creation | A replay never returns a secret; non-UUID keys refused; same key with a different payload refused (ADR-0012) | `check` |
 | Exchange ID | Public ID is random, never time-based (ADR-0012) | `fast` |
 | Webhook | Bad signature refused, replay processed once, body never trusted over the vendor's API (ADR-0012) | `check`, WireMock |
