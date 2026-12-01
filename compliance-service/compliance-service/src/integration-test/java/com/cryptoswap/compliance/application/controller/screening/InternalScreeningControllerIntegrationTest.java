@@ -15,7 +15,6 @@ import com.cryptoswap.compliance.api.model.InvalidRecipientAddressScreeningReque
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.application.controller.ErrorCodes;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
-import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.RestControllerAbstractTest;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
@@ -125,6 +124,8 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
       HttpStatus.TOO_MANY_REQUESTS);
     var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    // The fixture's USDT payout to SOME_ETH_ADDRESS, refused.
+    var expected = addressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE).build();
 
     // when
     var result = screen(objectMapper.writeValueAsString(request));
@@ -133,8 +134,9 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
       .usingRecursiveComparison()
       .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "REFUSE")));
-    assertThat(complianceRecord.findByExchangeId(exchangeId)).extracting(AddressScreening::result)
-      .containsExactly(ScreeningResult.UNAVAILABLE);
+    // The ids are the service's own, and the time is its clock's.
+    assertThat(complianceRecord.findByExchangeId(exchangeId)).usingRecursiveComparison()
+      .ignoringFields("id", "publicId", "screenedAt").isEqualTo(List.of(expected));
   }
 
   // ADR-0019: a vendor 4xx caused by our configuration is a sanitised 500 and never a recorded decision.

@@ -13,6 +13,7 @@ import com.cryptoswap.compliance.test.FullContextIntegrationTest;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
@@ -169,6 +170,22 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
 
     // then
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
+  }
+
+  // ADR-0019: a vendor that cannot be reached is unavailable.
+  @ParameterizedTest
+  @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "EMPTY_RESPONSE",
+    "RANDOM_DATA_THEN_CLOSE"})
+  void shouldBeUnavailableWhenTheConnectionToDiditBreaks(Fault fault) {
+    // given
+    diditStubs.stubWalletScreeningFault(ETH_REQUEST, fault);
+
+    // when
+    var actual = adapter.screenAddress(Asset.ETH, SOME_ETH_ADDRESS);
+
+    // then
+    assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
+    diditStubs.verifyWalletScreeningCalls(1, ETH_REQUEST);
   }
 
   @Test

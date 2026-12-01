@@ -1,7 +1,8 @@
-package com.cryptoswap.compliance;
+package com.cryptoswap.compliance.application.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.compliance.BusinessTest;
 import com.cryptoswap.compliance.api.model.ApiError;
 import tools.jackson.databind.json.JsonMapper;
 import java.net.URI;

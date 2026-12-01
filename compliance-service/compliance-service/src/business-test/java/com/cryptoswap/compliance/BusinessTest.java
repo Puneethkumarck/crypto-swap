@@ -43,7 +43,7 @@ public abstract class BusinessTest {
   }
 
   @BeforeEach
-  void resetStubs() {
+  protected void resetStubs() {
     WireMockHolder.server().resetAll();
   }
 }

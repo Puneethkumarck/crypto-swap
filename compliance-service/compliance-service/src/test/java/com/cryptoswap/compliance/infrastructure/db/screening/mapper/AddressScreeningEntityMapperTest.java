@@ -15,6 +15,7 @@ class AddressScreeningEntityMapperTest {
     // given
     var expected = new AddressScreeningEntity();
     expected.setId(SOME_ADDRESS_SCREENING.id());
+    expected.setPublicId(SOME_ADDRESS_SCREENING.publicId());
     expected.setExchangeId(SOME_ADDRESS_SCREENING.exchangeId());
     expected.setAsset(SOME_ADDRESS_SCREENING.asset());
     expected.setAddress(SOME_ADDRESS_SCREENING.address());

@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
+import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -46,6 +47,11 @@ public abstract class StubDefinition<Req, Res> {
   public void respondsLate(Req request, Res response, Duration delay) {
     server.stubFor(requestMatcher(request)
       .willReturn(okJson(objectMapper.writeValueAsString(response)).withFixedDelay((int) delay.toMillis())));
+  }
+
+  // The connection breaks: the service gets no HTTP answer at all.
+  public void respondsWithFault(Req request, Fault fault) {
+    server.stubFor(requestMatcher(request).willReturn(aResponse().withFault(fault)));
   }
 
   public void verifyCalls(int count, Req request) {

@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Map;
@@ -63,6 +64,10 @@ public class DiditStubs {
   public void stubWalletScreeningDelayed(WalletScreeningRequest request, WalletScreeningAnswer answer,
     Duration delay) {
     walletScreening.respondsLate(request, answer, delay);
+  }
+
+  public void stubWalletScreeningFault(WalletScreeningRequest request, Fault fault) {
+    walletScreening.respondsWithFault(request, fault);
   }
 
   public void verifyWalletScreeningCalls(int count, WalletScreeningRequest request) {

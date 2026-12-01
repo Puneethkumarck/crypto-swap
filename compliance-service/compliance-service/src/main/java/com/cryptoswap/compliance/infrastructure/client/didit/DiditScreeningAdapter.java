@@ -7,6 +7,7 @@ import com.cryptoswap.compliance.domain.screening.ScreeningProvider;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
+import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -23,14 +24,27 @@ class DiditScreeningAdapter implements ScreeningProvider {
   private static final String SCREENED = "SCREENED";
   private static final int TOO_MANY_REQUESTS = 429;
   private static final int BANNED = 418;
-  private static final Set<String> SEVERITIES = Set.of("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL");
+  private static final List<String> SEVERITY_NAMES = List.of("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL");
+  private static final Set<String> SEVERITIES = Set.copyOf(SEVERITY_NAMES);
 
   private final DiditFeignClient didit;
   private final Set<String> flaggedSeverities;
 
   DiditScreeningAdapter(DiditFeignClient didit, DiditProperties properties) {
     this.didit = didit;
-    this.flaggedSeverities = Set.copyOf(properties.flaggedSeverities());
+    this.flaggedSeverities = flaggedSeveritiesOf(properties);
+  }
+
+  // A severity Didit does not list, or none at all, would let every severity through as clear, so the service
+  // refuses to start instead.
+  private static Set<String> flaggedSeveritiesOf(DiditProperties properties) {
+    var configured = Set.copyOf(properties.flaggedSeverities());
+    if (configured.isEmpty() || !SEVERITIES.containsAll(configured)) {
+      throw new IllegalArgumentException(
+        "application.clients.didit.flagged-severities must name one or more of %s, not %s".formatted(
+          SEVERITY_NAMES, configured));
+    }
+    return configured;
   }
 
   @Override
@@ -41,7 +55,7 @@ class DiditScreeningAdapter implements ScreeningProvider {
       if (refusedOurRequest(e.status())) {
         // Status and body only: the request, and so its x-api-key header, is never logged.
         log.error("Didit refused the wallet screening for {} with {}: {}", asset, e.status(), e.contentUTF8());
-        throw new ScreeningProviderClientException(e.status(), e);
+        throw ScreeningProviderClientException.refused(e.status(), e);
       }
       log.error("Didit wallet screening failed for {}: {}", asset, e.status(), e);
       return ScreeningResult.UNAVAILABLE;

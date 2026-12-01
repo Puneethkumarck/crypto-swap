@@ -29,25 +29,28 @@ spring:
     openfeign:
       client:
         config:
+          # Together under the 5 s read timeout of compliance-service-client, so a slow Didit gives the caller the
+          # policy's decision, not a timeout of its own.
           didit:
-            connect-timeout: 2000
-            read-timeout: 5000
+            connect-timeout: 1000
+            read-timeout: 3000
             default-request-headers:
               x-api-key: ${DIDIT_API_KEY}
 
 application:
   # What each screening result means for an Exchange; unavailable fails closed.
   compliance-policy:
-    on-clear: PROCEED
-    on-flagged: REFUSE
-    on-unavailable: REFUSE
+    on-clear: ${COMPLIANCE_POLICY_ON_CLEAR:PROCEED}
+    on-flagged: ${COMPLIANCE_POLICY_ON_FLAGGED:REFUSE}
+    on-unavailable: ${COMPLIANCE_POLICY_ON_UNAVAILABLE:REFUSE}
   api:
     error-docs-url: ${API_ERROR_DOCS_URL}
   clients:
     didit:
       url: ${DIDIT_BASE_URL:https://verification.didit.me}
-      # Didit severities that count as flagged, beside any sanctions hit.
-      flagged-severities: HIGH,CRITICAL
+      # Didit severities that count as flagged, beside any sanctions hit; the service refuses to start on a
+      # severity Didit does not list.
+      flagged-severities: ${DIDIT_FLAGGED_SEVERITIES:HIGH,CRITICAL}
 
 logging:
   level:

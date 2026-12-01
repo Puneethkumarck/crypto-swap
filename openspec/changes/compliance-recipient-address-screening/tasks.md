@@ -68,3 +68,13 @@
 - [x] 11.2 Add `InternalException` and `ScreeningProviderClientException` in `domain.exceptions`, throw it from `DiditScreeningAdapter` for a 4xx other than 429 and 418, add `ErrorCodes.SCREENING_PROVIDER_REFUSED` and map it in `GlobalExceptionHandler`
 - [x] 11.3 Update the spec and the design, citing ADR-0019
 - [x] 11.4 Run `make check`
+
+## 12. Final review
+
+- [x] 12.1 Write the tests first: the contract refuses an address not shaped for its Asset's network (wrong network, surrounding spaces, wrong length, mixed-case bech32) and accepts Base58, bech32 and EIP-55 shapes; the JPA adapter tells addresses apart by trailing spaces; the adapter gives unavailable when the connection to Didit breaks; the adapter refuses to start on an empty or unlisted flagged severity; a business test with the base timeouts gets refuse through the client from a Didit slower than the client's read timeout; the controller test compares the whole recorded entry
+- [x] 12.2 Add `@RecipientAddressFormat` and drop `@Size`; move the address column to `utf8mb4_0900_bin`; check the configured flagged severities in the adapter; set Didit's timeouts to 1000 ms connect and 3000 ms read; read the policy and the flagged severities from environment variables
+- [x] 12.3 Give `AddressScreening` a package-private builder, `createNew` and a `publicId`; build the fixtures through `createNew`; build `ScreeningProviderClientException` through `refused`
+- [x] 12.4 Move the transaction to `AddressScreeningQueryHandler` and `AddressScreeningCommandHandler`, called by the non-transactional service; drop `@Transactional` from the JPA adapter
+- [x] 12.5 Move the screening and route-admission business tests under `application`
+- [x] 12.6 Run `make check`
+

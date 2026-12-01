@@ -1,5 +1,7 @@
 package com.cryptoswap.compliance.api.model;
 
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.recipientAddressScreeningRequestBuilder;
 
 import java.util.stream.Stream;
@@ -10,6 +12,8 @@ import org.junit.jupiter.params.provider.ArgumentsProvider;
 // One invalid request per validation rule: the request, the field it breaks and the message.
 // Shared by the contract's validation test and the controller test.
 public class InvalidRecipientAddressScreeningRequestProvider implements ArgumentsProvider {
+
+  private static final String NOT_AN_ADDRESS = "must be an address on the network of the asset";
 
   @Override
   @SuppressWarnings("NullAway") // a missing field is what these requests are made of
@@ -22,7 +26,19 @@ public class InvalidRecipientAddressScreeningRequestProvider implements Argument
         "must not be blank"),
       Arguments.of(recipientAddressScreeningRequestBuilder().address(" ").build(), "address",
         "must not be blank"),
-      Arguments.of(recipientAddressScreeningRequestBuilder().address("a".repeat(129)).build(), "address",
-        "size must be between 0 and 128"));
+      Arguments.of(recipientAddressScreeningRequestBuilder().asset(Asset.BTC).address("not-an-address").build(),
+        "address", NOT_AN_ADDRESS),
+      Arguments.of(recipientAddressScreeningRequestBuilder().asset(Asset.BTC).address(SOME_ETH_ADDRESS).build(),
+        "address", NOT_AN_ADDRESS),
+      Arguments.of(recipientAddressScreeningRequestBuilder().asset(Asset.USDT).address(SOME_BTC_ADDRESS).build(),
+        "address", NOT_AN_ADDRESS),
+      Arguments.of(recipientAddressScreeningRequestBuilder().address(SOME_ETH_ADDRESS + " ").build(), "address",
+        NOT_AN_ADDRESS),
+      Arguments.of(recipientAddressScreeningRequestBuilder().asset(Asset.BTC).address(" " + SOME_BTC_ADDRESS).build(),
+        "address", NOT_AN_ADDRESS),
+      Arguments.of(recipientAddressScreeningRequestBuilder().address(SOME_ETH_ADDRESS + "0").build(), "address",
+        NOT_AN_ADDRESS),
+      Arguments.of(recipientAddressScreeningRequestBuilder().asset(Asset.BTC).address("Bc1" + SOME_BTC_ADDRESS
+        .substring(3)).build(), "address", NOT_AN_ADDRESS));
   }
 }

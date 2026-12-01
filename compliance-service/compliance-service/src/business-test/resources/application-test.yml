@@ -15,8 +15,8 @@ spring:
     openfeign:
       client:
         config:
+          # The base file's timeouts hold here, so a slow Didit is met as the client meets it.
           didit:
-            read-timeout: 1000
             default-request-headers:
               x-api-key: test-api-key
 

@@ -4,11 +4,12 @@ import lombok.Builder;
 import java.util.UUID;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 
+// The address must have the shape of an address on the Asset's network, which also bounds its length.
 @Builder(toBuilder = true)
+@RecipientAddressFormat
 public record RecipientAddressScreeningRequest(
   @NotNull UUID exchangeId,
   @NotNull Asset asset,
-  @NotBlank @Size(max = 128) String address) {
+  @NotBlank String address) {
 }

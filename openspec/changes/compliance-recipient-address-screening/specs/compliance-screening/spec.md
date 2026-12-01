@@ -58,16 +58,20 @@ compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017
 - **WHEN** a caller screens a Recipient Address and the vendor does not answer usably
 - **THEN** the answer is 200 with the decision refuse, under the default Compliance policy
 
+#### Scenario: Vendor too slow
+- **WHEN** a caller screens a Recipient Address through `compliance-service-client` and the vendor does not answer within its timeouts
+- **THEN** the caller gets 200 with the decision refuse before the client's own read timeout, under the default Compliance policy
+
 #### Scenario: Vendor refuses our configuration
 - **WHEN** a caller screens a Recipient Address and the vendor answers a 4xx other than 429 or 418, such as 401 or 403 for our API key (ADR-0019)
 - **THEN** the answer is 500 with error code `CSW-CMP-0007` and the message "Internal Server Error", naming no vendor and carrying no vendor text; nothing is recorded; and the vendor's status, with its body when the HTTP client gives one, is logged at ERROR without the API key
 
 #### Scenario: Invalid request
-- **WHEN** a caller sends no Exchange ID, an unknown Asset or a blank address
+- **WHEN** a caller sends no Exchange ID, an unknown Asset, a blank address, or an address not shaped as an address on the Asset's network (such as an Ethereum address for BTC, `not-an-address`, or an address with surrounding spaces)
 - **THEN** the answer is 400 with error code `CSW-CMP-0001` and a link to that code's documentation, and no screening is made or recorded
 
 ### Requirement: A repeated screening returns the recorded decision
-A screening for an Exchange ID, Asset and address already screened with a clear or flagged result SHALL return the decision recorded with the first such result, without calling the vendor again, whatever unavailable results were recorded before or after it. A screening with no clear or flagged result on record SHALL be made again. Addresses SHALL be compared exactly, letter case included.
+A screening for an Exchange ID, Asset and address already screened with a clear or flagged result SHALL return the decision recorded with the first such result, without calling the vendor again, whatever unavailable results were recorded before or after it. A screening with no clear or flagged result on record SHALL be made again. Addresses SHALL be compared exactly, letter case and trailing spaces included.
 
 #### Scenario: Creation retried
 - **WHEN** the same Exchange ID, Asset and address are screened twice and the first result was flagged
@@ -163,7 +167,7 @@ The Didit adapter SHALL send the address and the Asset's network to Didit's wall
 - **THEN** the adapter returns clear
 
 #### Scenario: Not screened
-- **WHEN** Didit answers with status PENDING or ERROR, times out, or answers 5xx, 429 or 418
+- **WHEN** Didit answers with status PENDING or ERROR, times out, cannot be reached, or answers 5xx, 429 or 418
 - **THEN** the adapter returns unavailable
 
 #### Scenario: Didit refuses our request
@@ -173,6 +177,10 @@ The Didit adapter SHALL send the address and the Asset's network to Didit's wall
 #### Scenario: Screened answer without a usable verdict
 - **WHEN** Didit answers SCREENED without `sanctions_hit`, without a severity, or with a severity it does not list (such as `SEVERE` or `low`)
 - **THEN** the adapter returns unavailable, so the default policy refuses
+
+#### Scenario: Flagged severities misconfigured
+- **WHEN** `application.clients.didit.flagged-severities` is empty or names a severity Didit does not list (such as `CRITCAL` or `high`)
+- **THEN** compliance-service refuses to start
 
 #### Scenario: Request sent
 - **WHEN** a USDT Recipient Address is screened

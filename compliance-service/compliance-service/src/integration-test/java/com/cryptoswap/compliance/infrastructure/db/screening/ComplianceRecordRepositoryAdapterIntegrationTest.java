@@ -99,6 +99,21 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
     assertThat(actual).isEmpty();
   }
 
+  // utf8mb4_bin pads with spaces when it compares; utf8mb4_0900_bin does not.
+  @Test
+  void shouldTellAddressesApartByTrailingSpaces() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
+      .decision(Decision.PROCEED).build());
+
+    // when
+    var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS + "  ");
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
   @Test
   void shouldListEveryScreeningOfAnExchangeOldestFirst() {
     // given

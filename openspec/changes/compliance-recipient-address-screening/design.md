@@ -26,12 +26,12 @@ The parent spec (#3) lists the four v1 Assets (BTC, ETH, USDT and USDC on Ethere
 
 | Package (`com.cryptoswap.compliance.`) | Holds |
 | --- | --- |
-| `api.model` (in `-api`) | `RecipientAddressScreeningRequest(UUID exchangeId, Asset asset, String address)` (with a Lombok builder), `ScreeningDecisionResponse(UUID exchangeId, Decision decision)`, the contract enums `Asset` and `Decision`, and `ApiError`. Its test fixtures publish `RecipientAddressScreeningFixtures` and `InvalidRecipientAddressScreeningRequestProvider` |
+| `api.model` (in `-api`) | `RecipientAddressScreeningRequest(UUID exchangeId, Asset asset, String address)` (with a Lombok builder, and the class-level `@RecipientAddressFormat` with its validator), `ScreeningDecisionResponse(UUID exchangeId, Decision decision)`, the contract enums `Asset` and `Decision`, and `ApiError`. Its test fixtures publish `RecipientAddressScreeningFixtures` and `InvalidRecipientAddressScreeningRequestProvider` |
 | `client` (in `-client`) | The standard's client module: `ComplianceServiceClient` (interface), `DefaultComplianceServiceClient`, `ComplianceServiceFeignClient` (Spring MVC annotations), `ComplianceServiceClientAutoConfiguration` (registered in `AutoConfiguration.imports`, `@ConditionalOnMissingBean`, reads only `application.clients.compliance.url`, documented in `spring-configuration-metadata.json`; the timeouts are the standard's 2000 ms connect and 5000 ms read). No credential and no OAuth2 interceptor (ADR-0015, ADR-0017). Every failure is a `ComplianceServiceException` carrying the HTTP status and, as an `Optional`, the `ApiError` |
 | `domain.common.model` | `Asset` (enum: coin, network, decimals), `CryptoAmount` |
-| `domain.exceptions` | `InternalException` (abstract, always a sanitised 500), `ScreeningProviderClientException` (the vendor refused a request built from our configuration) |
-| `domain.screening` | `ScreeningProvider` (port), `ComplianceRecordRepository` (port: save, the first clear or flagged entry for an Exchange ID, Asset and address, and every entry of an Exchange ID), `RecipientAddressScreeningService` |
-| `domain.screening.model.core` | `ScreeningResult` (CLEAR, FLAGGED, UNAVAILABLE), `Decision` (PROCEED, HOLD, REFUSE), `CompliancePolicy` (record: one Decision per result), `AddressScreening` (a record entry, with its own time-based id from `uuid-creator`) |
+| `domain.exceptions` | `InternalException` (abstract, always a sanitised 500), `ScreeningProviderClientException` (the vendor refused a request built from our configuration; private constructor, built by `refused(status, cause)`) |
+| `domain.screening` | `ScreeningProvider` (port), `ComplianceRecordRepository` (port: save, the first clear or flagged entry for an Exchange ID, Asset and address, and every entry of an Exchange ID), `AddressScreeningQueryHandler` (`@Transactional(readOnly = true)`: the first settled entry), `AddressScreeningCommandHandler` (`@Transactional`: the policy's decision, a new entry at the `Clock`'s time, saved), `RecipientAddressScreeningService` (not transactional: query handler, vendor, command handler) |
+| `domain.screening.model.core` | `ScreeningResult` (CLEAR, FLAGGED, UNAVAILABLE), `Decision` (PROCEED, HOLD, REFUSE), `CompliancePolicy` (record: one Decision per result), `AddressScreening` (a record entry: the standard's aggregate record with `@Builder(toBuilder = true, access = PACKAGE)`, made only by `createNew`, with a time-based `id` and `publicId` from `uuid-creator`; append-only, so no state machine, status history or `ChangeResult`) |
 | `application.controller.screening` | `InternalScreeningController`; its MapStruct mapper in `mapper` |
 | `application.controller` | `GlobalExceptionHandler`, `ErrorCodes`, `ApiErrors` (builds each `ApiError` with its `documentLink`) |
 | `application.security` | `NotAdmittedEntryPoint`: writes the 401 `ApiError` for a refused request |
@@ -47,7 +47,7 @@ The contract keeps its own `Asset` and `Decision` enums, because `api.model` may
 
 | Code | HTTP | When |
 | --- | --- | --- |
-| `CSW-CMP-0001` | 400 | The request body breaks the contract: a missing or invalid field, an unreadable body or an unknown Asset |
+| `CSW-CMP-0001` | 400 | The request body breaks the contract: a missing or invalid field, an address not shaped as an address on its Asset's network, an unreadable body or an unknown Asset |
 | `CSW-CMP-0002` | 401 | A path outside the admitted lists |
 | `CSW-CMP-0003` | 404 | No route matches under the admitted paths |
 | `CSW-CMP-0004` | 405 | Wrong method on a route |
@@ -66,19 +66,23 @@ Creation in exchange-service retries with the same Exchange ID. The service firs
 
 The record is append-only, with one row per screening. Concurrent first calls may both screen, and both rows are kept. Reading the first settled row, not the latest row, means a late unavailable row (a call whose vendor timed out) cannot hide a settled one, and once a settled row exists every later call returns the same decision. No unique key is needed: unavailable rows repeat by design, and the lookup decides which settled answer stands.
 
-The address is stored with a binary collation (`utf8mb4_bin`), so it compares byte for byte: Bitcoin's Base58 addresses are case-sensitive, and two addresses that differ only in letter case are two screenings.
+The address is stored with a binary NO PAD collation (`utf8mb4_0900_bin`), so it compares byte for byte, trailing spaces included (`utf8mb4_bin` pads with spaces when it compares): Bitcoin's Base58 addresses are case-sensitive, and two addresses that differ only in letter case are two screenings.
+
+### Address format
+
+`@RecipientAddressFormat` on the request checks that the address has the shape of an address on its Asset's network before any vendor call, so a Guest's typo is a 400 (ADR-0019: the caller's own mistake is caught first). BTC takes Base58 P2PKH or P2SH (`1` or `3`, 26 to 35 characters) or bech32 / bech32m in one case (`bc1` or `BC1`, 42 to 62 characters); ETH, USDT and USDC take `0x` and 40 hex digits in any case (EIP-55). It checks the shape only, not the checksum. The shape bounds the length, so the `@Size` it replaces is gone. A missing Asset or a blank address passes it, so each mistake is reported once, on `address`.
 
 ### Compliance policy
 
-`application.compliance-policy.on-clear|on-flagged|on-unavailable`, bound to `CompliancePolicyProperties` with defaults PROCEED, REFUSE and REFUSE, and turned into the domain `CompliancePolicy` bean. Unavailable fails closed. The issue names no default for it, and refusing creation loses nothing: the Guest has not deposited yet.
+`application.compliance-policy.on-clear|on-flagged|on-unavailable` (`COMPLIANCE_POLICY_ON_CLEAR`, `_ON_FLAGGED`, `_ON_UNAVAILABLE`), bound to `CompliancePolicyProperties` with defaults PROCEED, REFUSE and REFUSE, and turned into the domain `CompliancePolicy` bean. Unavailable fails closed. The issue names no default for it, and refusing creation loses nothing: the Guest has not deposited yet.
 
 ### Didit adapter
 
 Didit's docs ([wallet screening](https://docs.didit.me/management-api/transactions/screen-wallet.md), read 2026-11-30) give:
 - Request: `POST {base-url}/v3/wallet-screening/` with header `x-api-key` and body `{"wallet_address": "...", "blockchain": "BTC" | "ETH"}`. USDT and USDC (ERC-20) are screened as `ETH` addresses, since Didit lists USDT and USDC only as legacy Ethereum aliases.
 - Response fields used: `status` (`SCREENED`, `PENDING`, `ERROR`), `sanctions_hit` (boolean), `severity` (`UNKNOWN`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`). Every other field is ignored, including `raw_response`.
-- Mapping (ADR-0019): anything other than `SCREENED`, a 5xx, a 429 or 418, a timeout, no connection or an unreadable body gives UNAVAILABLE. Any other 4xx is a request built from our configuration (the API key, the URL, the request shape) and throws `ScreeningProviderClientException`, so no result is recorded. A 400 or 422 for an address Didit rejects is treated the same way: Didit's docs do not tell a bad address from a bad request, and our own validation runs first. A `SCREENED` answer must carry `sanctions_hit` and a `severity` Didit lists; one that does not breaks Didit's contract and gives UNAVAILABLE, so the policy fails closed on it (Architecture Standards: check response invariants in the adapter). `SCREENED` with `sanctions_hit` true, or with severity in `application.clients.didit.flagged-severities` (default HIGH and CRITICAL), gives FLAGGED. Any other `SCREENED` answer gives CLEAR.
-- `DiditFeignClient`, a `@FeignClient` at `application.clients.didit.url` (`DIDIT_BASE_URL`), with timeouts of 2000 ms connect and 5000 ms read and the `x-api-key` header from `DIDIT_API_KEY` (ADR-0015), both under `spring.cloud.openfeign.client.config.didit`. Every failure is logged at ERROR. A refused request logs Didit's status and body, never the request or its `x-api-key` header; the JDK HTTP client behind Feign gives no body for a 401 to a POST, so a 401 logs its status only.
+- Mapping (ADR-0019): anything other than `SCREENED`, a 5xx, a 429 or 418, a timeout, no connection or an unreadable body gives UNAVAILABLE. Any other 4xx is a request built from our configuration (the API key, the URL, the request shape) and throws `ScreeningProviderClientException`, so no result is recorded. A 400 or 422 for an address Didit rejects is treated the same way: Didit's docs do not tell a bad address from a bad request, and our own validation runs first. A `SCREENED` answer must carry `sanctions_hit` and a `severity` Didit lists; one that does not breaks Didit's contract and gives UNAVAILABLE, so the policy fails closed on it (Architecture Standards: check response invariants in the adapter). `SCREENED` with `sanctions_hit` true, or with severity in `application.clients.didit.flagged-severities` (`DIDIT_FLAGGED_SEVERITIES`, default HIGH and CRITICAL), gives FLAGGED. The adapter refuses to start when that list is empty or names a severity Didit does not list (such as `high` or `CRITCAL`), since such a list would let every severity through as clear. Any other `SCREENED` answer gives CLEAR.
+- `DiditFeignClient`, a `@FeignClient` at `application.clients.didit.url` (`DIDIT_BASE_URL`), with timeouts of 1000 ms connect and 3000 ms read, so that together they stay under the 5000 ms read timeout of `compliance-service-client` and a slow Didit gives the caller the policy's decision, not a client timeout (a business test with the base timeouts pins this) and the `x-api-key` header from `DIDIT_API_KEY` (ADR-0015), both under `spring.cloud.openfeign.client.config.didit`. Every failure is logged at ERROR. A refused request logs Didit's status and body, never the request or its `x-api-key` header; the JDK HTTP client behind Feign gives no body for a 401 to a POST, so a 401 logs its status only.
 - The call is made once and not retried. The Architecture Standard retries reads only, and a write only when the downstream takes an idempotency key; a wallet screening is a POST to Didit, and its API takes none. A creation that exchange-service retries screens again after an unavailable result, which is the retry.
 - The adapter keeps the vendor's name. The Screening interface (`ScreeningProvider`) is the role; this adapter speaks Didit's API and nothing else, and the issue names it as the first of several adapters.
 
@@ -86,7 +90,7 @@ Turning a severity into flagged is the adapter mapping the vendor's vocabulary o
 
 ### Compliance record table
 
-Flyway `V1__11_create_address_screening.sql`: `address_screening(id CHAR(36) PK, exchange_id CHAR(36) NOT NULL, asset VARCHAR(16), address VARCHAR(128) COLLATE utf8mb4_bin, result VARCHAR(16), decision VARCHAR(16), screened_at DATETIME(6))`, with an index on `(exchange_id, asset, address, screened_at)`. The UUID columns map with `@JdbcTypeCode(VARCHAR)`. Hibernate validates the schema at start-up (`ddl-auto: validate`). `id` is time-based, made in the domain by `uuid-creator` when a screening is recorded. `exchange_id` is the caller's Exchange ID. `screened_at` comes from the injected `Clock`.
+Flyway `V1__11_create_address_screening.sql`: `address_screening(id CHAR(36) PK, public_id CHAR(36) UNIQUE, exchange_id CHAR(36) NOT NULL, asset VARCHAR(16), address VARCHAR(128) COLLATE utf8mb4_0900_bin, result VARCHAR(16), decision VARCHAR(16), screened_at DATETIME(6))`, with an index on `(exchange_id, asset, address, screened_at)`. The UUID columns map with `@JdbcTypeCode(VARCHAR)`. Hibernate validates the schema at start-up (`ddl-auto: validate`). `id` and `public_id` are time-based, made in the domain by `uuid-creator` when a screening is recorded; nothing exposes `public_id` yet, and it is what a later read of the record (#37) returns. `exchange_id` is the caller's Exchange ID. `screened_at` comes from the injected `Clock`.
 
 ### Admitted routes (ADR-0017, ADR-0018)
 
@@ -112,8 +116,12 @@ A unit test pins the two lists. An integration test shows the internal route ans
 
 ## Risks / Trade-offs
 
-- [Didit rejects one address with a 4xx] → That Exchange gets a 500, not a refuse, and nothing is recorded. ADR-0019 counts every 4xx but 429 and 418 as our configuration, and the address is validated before the call. If Didit turns out to answer 4xx for addresses it cannot screen, that answer should become unavailable, under a change to this adapter.
+- [Didit rejects one well-formed address with a 4xx] → The format check catches a wrong network, stray spaces and most typos before the call, but not a bad checksum. An address of the right shape that Didit still rejects gets a 500, not a refuse, and nothing is recorded: ADR-0019 counts every 4xx but 429 and 418 as our configuration. If Didit turns out to answer 4xx for addresses it cannot screen, that answer should become unavailable, under a change to this adapter.
 
 - [Didit's contract changes or differs from the docs] → The adapter reads only three fields, and its WireMock test pins them. A live check against Didit's sandbox belongs to #47.
 - [Severity cut-off is a compliance choice made in configuration] → It sits in `application.clients.didit.flagged-severities`, documented here, so a compliance operator can change it without code.
 - [Parallel changes touch `settings.gradle`, `gradle.properties` and `harness.md`] → Each gets one added line, which merges trivially.
+
+## Review findings not fixed
+
+- **Business tests at the base package (final review)**: `RecipientAddressScreeningBusinessTest` moved to `application.controller.screening` and `RouteAdmissionBusinessTest` to `application.config`, beside its integration test. `ServiceHealthBusinessTest` stays at `com.cryptoswap.compliance`: it tests the actuator, not a controller resource, and exchange-service keeps its own copy at the base package; moving one would split the two services' layouts.

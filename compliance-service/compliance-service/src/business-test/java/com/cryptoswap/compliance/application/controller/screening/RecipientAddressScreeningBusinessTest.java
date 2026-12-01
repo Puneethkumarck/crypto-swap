@@ -1,4 +1,4 @@
-package com.cryptoswap.compliance;
+package com.cryptoswap.compliance.application.controller.screening;
 
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
@@ -6,10 +6,12 @@ import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtu
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.cryptoswap.compliance.BusinessTest;
 import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.Asset;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
+import com.cryptoswap.compliance.client.ComplianceServiceClientAutoConfiguration;
 import com.cryptoswap.compliance.client.ComplianceServiceException;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
@@ -110,6 +112,27 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
     assertThat(new Outcome(List.of(first, retried), recordOf(exchangeId))).usingRecursiveComparison()
       .isEqualTo(expected);
     diditStubs.verifyWalletScreeningCalls(2, didit);
+  }
+
+  // Didit's connect and read timeouts together stay under the client's read timeout, so the caller gets the
+  // policy's decision rather than a timeout of its own (ADR-0019).
+  @Test
+  void shouldRefuseAndRecordUnavailableWhenDiditIsTooSlow() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
+    diditStubs.stubWalletScreeningDelayed(didit, WalletScreeningAnswer.screened(false, "LOW"),
+      ComplianceServiceClientAutoConfiguration.READ_TIMEOUT);
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    var expected = new Outcome(
+      List.of(new ScreeningDecisionResponse(exchangeId, Decision.REFUSE)),
+      List.of(new RecordedScreening(exchangeId, "USDT", SOME_ETH_ADDRESS, "UNAVAILABLE", "REFUSE")));
+
+    // when
+    var answer = client.screenRecipientAddress(request);
+
+    // then
+    assertThat(new Outcome(List.of(answer), recordOf(exchangeId))).usingRecursiveComparison().isEqualTo(expected);
   }
 
   @Test

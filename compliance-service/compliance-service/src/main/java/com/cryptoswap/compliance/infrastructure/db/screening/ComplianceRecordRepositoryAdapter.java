@@ -12,8 +12,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
+// Joins the transaction of the domain handler that calls it.
 @Component
 @RequiredArgsConstructor
 class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
@@ -24,20 +24,17 @@ class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
   private final AddressScreeningEntityMapper mapper;
 
   @Override
-  @Transactional
   public AddressScreening save(AddressScreening screening) {
     return mapper.toDomain(repository.save(mapper.toEntity(screening)));
   }
 
   @Override
-  @Transactional(readOnly = true)
   public Optional<AddressScreening> findFirstSettled(UUID exchangeId, Asset asset, String address) {
     return repository.findFirstByExchangeIdAndAssetAndAddressAndResultInOrderByScreenedAtAscIdAsc(exchangeId, asset,
       address, SETTLED).map(mapper::toDomain);
   }
 
   @Override
-  @Transactional(readOnly = true)
   public List<AddressScreening> findByExchangeId(UUID exchangeId) {
     return repository.findByExchangeIdOrderByScreenedAtAscIdAsc(exchangeId).stream()
       .map(mapper::toDomain)

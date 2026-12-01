@@ -1,36 +1,32 @@
 package com.cryptoswap.compliance.domain.screening;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
-import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
-import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import java.time.Clock;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
+// Not transactional: it calls the screening vendor between reading the record and writing to it, so no transaction
+// or connection is held during the call.
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RecipientAddressScreeningService {
 
   private final ScreeningProvider screeningProvider;
-  private final ComplianceRecordRepository complianceRecordRepository;
-  private final CompliancePolicy compliancePolicy;
-  private final Clock clock;
+  private final AddressScreeningQueryHandler queryHandler;
+  private final AddressScreeningCommandHandler commandHandler;
 
   public Decision screen(UUID exchangeId, Asset asset, String address) {
-    var recorded = complianceRecordRepository.findFirstSettled(exchangeId, asset, address);
+    var recorded = queryHandler.findFirstSettled(exchangeId, asset, address);
     if (recorded.isPresent()) {
       log.info("Recipient Address of Exchange {} already screened: {}", exchangeId, recorded.get().decision());
       return recorded.get().decision();
     }
     var result = screeningProvider.screenAddress(asset, address);
-    var decision = compliancePolicy.decide(result);
-    complianceRecordRepository.save(AddressScreening.record(exchangeId, asset, address, result, decision,
-      clock.instant()));
-    log.info("Recipient Address of Exchange {} screened {}: {}", exchangeId, result, decision);
-    return decision;
+    var screening = commandHandler.record(exchangeId, asset, address, result);
+    log.info("Recipient Address of Exchange {} screened {}: {}", exchangeId, result, screening.decision());
+    return screening.decision();
   }
 }
