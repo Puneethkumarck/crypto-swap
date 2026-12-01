@@ -1,14 +1,20 @@
 package com.cryptoswap.exchange.domain.exceptions;
 
-// venue-service refused our quote query with a 4xx. The Architecture standard's error translation
-// answers another service's 4xx with 400; the Guest's own input was checked before the query.
-public class VenueServiceClientException extends RuntimeException {
+import org.jspecify.annotations.Nullable;
+
+// venue-service refused our quote query with a 4xx. The Guest's input was checked before the query,
+// so a refusal is our bug and answers a sanitised 500 (ADR-0019). The message carries venue-service's
+// answer for the ERROR log; no answer to the Guest repeats it.
+public class VenueServiceClientException extends InternalException {
 
   private VenueServiceClientException(String message, Throwable cause) {
     super(message, cause);
   }
 
-  public static VenueServiceClientException refused(int status, Throwable cause) {
-    return new VenueServiceClientException("venue-service refused the quote query with %d".formatted(status), cause);
+  public static VenueServiceClientException refused(int status, @Nullable String code, @Nullable String message,
+    Throwable cause) {
+    var answer = (code == null ? "" : " " + code) + (message == null ? "" : ": " + message);
+    return new VenueServiceClientException("venue-service refused the quote query with %d%s".formatted(status, answer),
+      cause);
   }
 }

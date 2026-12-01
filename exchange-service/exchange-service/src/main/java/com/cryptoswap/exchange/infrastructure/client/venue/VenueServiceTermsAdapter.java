@@ -8,6 +8,7 @@ import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.exchange.infrastructure.client.venue.mapper.VenueQuoteMapper;
+import com.cryptoswap.venue.api.model.ApiError;
 import com.cryptoswap.venue.client.VenueServiceClient;
 import com.cryptoswap.venue.client.VenueServiceException;
 import lombok.RequiredArgsConstructor;
@@ -16,9 +17,9 @@ import org.springframework.stereotype.Component;
 // The Venue's terms through venue-service-client, asked once per Guest query. venue-service already
 // tries each Venue call three times within its 10 s quote budget, and venue-service-client reads for
 // 13 s, so a retry here would only hold the Guest past exchange-service-client's read timeout.
-// An unavailable Venue stays retryable (ADR-0019). venue-service failing otherwise is translated as
-// the Architecture standard says: no answer or 5xx, a 4xx (answered 400), or an answer that is not a
-// usable quote.
+// An unavailable Venue stays retryable (ADR-0019). venue-service failing otherwise is internal, a
+// sanitised 500 to the Guest: no answer or 5xx, a 4xx (our bug, as the Guest's input was checked
+// before the query; ADR-0019), or an answer that is not a usable quote.
 @Component
 @RequiredArgsConstructor
 class VenueServiceTermsAdapter implements VenueTermsProvider {
@@ -57,7 +58,9 @@ class VenueServiceTermsAdapter implements VenueTermsProvider {
       return VenueServiceServerException.of(status, exception);
     }
     if (status >= CLIENT_ERROR) {
-      return VenueServiceClientException.refused(status, exception);
+      var error = exception.error();
+      return VenueServiceClientException.refused(status, error.map(ApiError::code).orElse(null),
+        error.map(ApiError::message).orElse(null), exception);
     }
     return VenueServiceResponseException.notAQuote(exception);
   }

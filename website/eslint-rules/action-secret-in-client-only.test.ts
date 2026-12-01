@@ -79,14 +79,25 @@ ruleTester.run("action-secret-in-client-only", rule, {
   ],
 });
 
+// The first lint loads the Next and typescript-eslint configurations, which takes well over Vitest's
+// default 5 s while other builds share the machine.
+const LOAD_TIMEOUT_MS = 60_000;
+
 describe("the committed violation", () => {
-  it("is rejected by the website's lint configuration when placed in the app", async () => {
-    const eslint = new ESLint({ cwd: fileURLToPath(new URL("..", import.meta.url)) });
-    const sample = readFileSync(new URL("./samples/server-module-touches-action-secret.tsx", import.meta.url), "utf8");
+  it(
+    "is rejected by the website's lint configuration when placed in the app",
+    async () => {
+      const eslint = new ESLint({ cwd: fileURLToPath(new URL("..", import.meta.url)) });
+      const sample = readFileSync(
+        new URL("./samples/server-module-touches-action-secret.tsx", import.meta.url),
+        "utf8",
+      );
 
-    const [result] = await eslint.lintText(sample, { filePath: "src/app/sample/page.tsx" });
+      const [result] = await eslint.lintText(sample, { filePath: "src/app/sample/page.tsx" });
 
-    const ruleIds = result?.messages.map((message) => message.ruleId) ?? [];
-    expect(ruleIds).toContain("crypto-swap/action-secret-in-client-only");
-  });
+      const ruleIds = result?.messages.map((message) => message.ruleId) ?? [];
+      expect(ruleIds).toContain("crypto-swap/action-secret-in-client-only");
+    },
+    LOAD_TIMEOUT_MS,
+  );
 });
