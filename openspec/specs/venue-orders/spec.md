@@ -1,10 +1,10 @@
-# Spec Delta
+# venue-orders Specification
 
 ## Purpose
 
 Lets exchange-service trade an Exchange's deposit on the Venue. venue-service places each Venue Order request on the Venue once, and reports how much filled, the proceeds, the Venue fee and the Venue's order reference (ADR-0002, ADR-0022).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Venue Order requests are consumed from Kafka
 venue-service SHALL consume `PlaceVenueOrderCommand` from `${prefix}venue-place-order-commands`. Each command carries the Exchange ID, an idempotent reference of at most 64 characters, the Asset sent with the positive amount to sell, and the Asset to receive. The amount SHALL have no more decimal places than its Asset. The two Assets SHALL differ.
