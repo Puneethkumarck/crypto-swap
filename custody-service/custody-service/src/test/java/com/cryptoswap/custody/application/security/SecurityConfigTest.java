@@ -16,9 +16,9 @@ class SecurityConfigTest {
   private static final int LISTENING_FOR_THE_APPLICATION = 18080;
 
   @Test
-  void shouldServeNoPublicRoute() {
+  void shouldServeOnlyTheCustodyVendorsWebhookPublicly() {
     // when / then
-    assertThat(SecurityConfig.PUBLIC_ROUTES).isEmpty();
+    assertThat(SecurityConfig.PUBLIC_ROUTES).containsExactly("/webhooks/bitgo/**");
   }
 
   @Test

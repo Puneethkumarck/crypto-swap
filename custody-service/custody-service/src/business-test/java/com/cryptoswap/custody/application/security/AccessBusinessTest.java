@@ -16,7 +16,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 
-// Over real HTTP, through the whole filter chain: only /internal/v1/** is admitted (ADR-0017).
+// Over real HTTP, through the whole filter chain: only /internal/v1/** (ADR-0017) and the custody
+// vendor's webhook route (ADR-0012) are admitted.
 class AccessBusinessTest extends BusinessTest {
 
   private record Answer(String method, String path, int status) {
@@ -28,9 +29,10 @@ class AccessBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldRefuseEveryRouteOutsideTheInternalOnes() throws Exception {
+  void shouldRefuseEveryRouteOutsideTheAdmittedOnes() throws Exception {
     // given
-    var paths = List.of("/actuator/health", "/internal/v2/deposit-address-pools/BTC", "/v1/guest/estimates");
+    var paths = List.of("/actuator/health", "/internal/v2/deposit-address-pools/BTC", "/v1/guest/estimates",
+      "/webhooks/other/transfers");
     var expected = new ArrayList<Answer>();
     paths.forEach(path -> {
       expected.add(new Answer("GET", path, 403));
@@ -60,6 +62,18 @@ class AccessBusinessTest extends BusinessTest {
 
     // then
     assertThat(answer).isEqualTo(new Answer("GET", "/internal/v1/deposit-address-pools/BTC", 200));
+  }
+
+  @Test
+  void shouldAdmitTheVendorsWebhookWithoutACredential() throws Exception {
+    // when
+    Answer answer;
+    try (var client = HttpClient.newHttpClient()) {
+      answer = call(client, "POST", "/webhooks/bitgo/transfers");
+    }
+
+    // then: admitted, and refused by the route itself for its missing signature
+    assertThat(answer).isEqualTo(new Answer("POST", "/webhooks/bitgo/transfers", 401));
   }
 
   private Answer call(HttpClient client, String method, String path) throws Exception {

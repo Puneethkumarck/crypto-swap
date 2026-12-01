@@ -6,11 +6,14 @@ import static com.cryptoswap.custody.application.controller.ErrorCodes.EXCHANGE_
 import static com.cryptoswap.custody.application.controller.ErrorCodes.INTERNAL_ERROR;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.INVALID_REQUEST;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.ROUTE_NOT_SUPPORTED;
+import static com.cryptoswap.custody.application.controller.ErrorCodes.WEBHOOK_SIGNATURE_INVALID;
 
 import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
+import com.cryptoswap.custody.domain.exceptions.InvalidWebhookException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
+import com.cryptoswap.custody.domain.exceptions.WebhookSignatureException;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.exc.InvalidFormatException;
 import java.util.ArrayList;
@@ -80,6 +83,18 @@ public class GlobalExceptionHandler {
     return clientError(HttpStatus.UNPROCESSABLE_CONTENT, EXCHANGE_HOLDS_ANOTHER_ASSET, String.valueOf(e.getMessage()),
       Map.of(),
       e);
+  }
+
+  // ADR-0012: an unsigned or forged webhook is refused before anything is fetched or recorded.
+  @ExceptionHandler(WebhookSignatureException.class)
+  ResponseEntity<ApiError> webhookSignatureInvalid(WebhookSignatureException e) {
+    return clientError(HttpStatus.UNAUTHORIZED, WEBHOOK_SIGNATURE_INVALID,
+      "The webhook's signature is missing or not valid", Map.of(), e);
+  }
+
+  @ExceptionHandler(InvalidWebhookException.class)
+  ResponseEntity<ApiError> invalidWebhook(InvalidWebhookException e) {
+    return clientError(HttpStatus.BAD_REQUEST, INVALID_REQUEST, String.valueOf(e.getMessage()), Map.of(), e);
   }
 
   @ExceptionHandler({NoResourceFoundException.class, HttpRequestMethodNotSupportedException.class,

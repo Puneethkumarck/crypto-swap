@@ -79,10 +79,11 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("The custody vendor refused to issue an address for BTC");
   }
 
-  @Test
-  void shouldReportAFailedIssueAsAServerFailure() {
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"SERVICE_UNAVAILABLE", "TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
+  void shouldReportAFailedIssueAsAServerFailure(HttpStatus status) {
     // given
-    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, HttpStatus.SERVICE_UNAVAILABLE);
+    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, status);
 
     // when / then
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))
@@ -199,10 +200,11 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("The custody vendor refused to verify an address for BTC");
   }
 
-  @Test
-  void shouldReportAFailedCheckAsAServerFailure() {
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"INTERNAL_SERVER_ERROR", "TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
+  void shouldReportAFailedCheckAsAServerFailure(HttpStatus status) {
     // given
-    bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_BECH32_ADDRESS, HttpStatus.INTERNAL_SERVER_ERROR);
+    bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_BECH32_ADDRESS, status);
 
     // when / then
     assertThatThrownBy(() -> adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS))

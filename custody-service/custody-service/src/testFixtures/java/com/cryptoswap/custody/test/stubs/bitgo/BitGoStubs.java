@@ -1,12 +1,15 @@
 package com.cryptoswap.custody.test.stubs.bitgo;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddressResponse;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoVerifyAddressResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -14,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 
 // BitGo Express as custody-service's test profile configures it (application-test.yml).
@@ -26,17 +30,92 @@ public class BitGoStubs {
   public static final String ETH_WALLET_ID = "fedcba9876543210fedcba9876543210";
   public static final CreateAddressCall BTC_ADDRESS_CALL = new CreateAddressCall(BTC_COIN, BTC_WALLET_ID);
   public static final CreateAddressCall ETH_ADDRESS_CALL = new CreateAddressCall(ETH_COIN, ETH_WALLET_ID);
+  public static final String USDT_COIN = "usdt";
+  public static final String USDC_COIN = "usdc";
+  public static final String RECEIVE = "receive";
+  public static final String SEND = "send";
+  public static final String UNCONFIRMED = "unconfirmed";
+  public static final String CONFIRMED = "confirmed";
 
   private final ObjectMapper objectMapper;
   private final WireMockServer server;
   private final CreateAddressStubDefinition createAddress;
   private final VerifyAddressStubDefinition verifyAddress;
+  private final GetTransferStubDefinition getTransfer;
 
   public BitGoStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.objectMapper = objectMapper;
     this.server = server;
     this.createAddress = new CreateAddressStubDefinition(objectMapper, server);
     this.verifyAddress = new VerifyAddressStubDefinition(objectMapper, server);
+    this.getTransfer = new GetTransferStubDefinition(objectMapper, server);
+  }
+
+  // A transfer as BitGo's get-transfer route reports it; each entry is (address, wallet, value
+  // in base units), and wallet is null for an address of a wallet that is not ours.
+  public static BitGoTransferResponse transfer(String coin, String walletId, String transferId, String txid,
+    int confirmations, String state, String type, List<BitGoTransferResponse.Entry> entries) {
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, entries);
+  }
+
+  public static final String SENDER = "0x0000000000000000000000000000000000000001";
+
+  // 0.5 ETH from SENDER into the address of our Ethereum wallet, as one transfer reports it.
+  public static BitGoTransferResponse ethDeposit(String address, int confirmations, String state) {
+    return transfer(ETH_COIN, ETH_WALLET_ID, "59cd72485007a239fb00282ed480da1f",
+      "0x8a3d7a0e5e0c2b8f4c1d9e6b7a5f3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b", confirmations, state, RECEIVE,
+      List.of(entry(SENDER, null, "-500000000000000000"), entry(address, ETH_WALLET_ID, "500000000000000000")));
+  }
+
+  public static BitGoTransferResponse.Entry entry(String address, @Nullable String walletId, String valueString) {
+    return new BitGoTransferResponse.Entry(address, walletId, valueString);
+  }
+
+  public void stubGetTransfer(GetTransferCall call, BitGoTransferResponse transfer) {
+    getTransfer.respondsWith(call, transfer);
+  }
+
+  // Each call answers the next report, as BitGo's does while the transfer gains confirmations.
+  public void stubGetTransferReports(GetTransferCall call, List<BitGoTransferResponse> reports) {
+    var scenario = "reports of " + call;
+    for (int i = 0; i < reports.size(); i++) {
+      var state = i == 0 ? STARTED : "reported " + i;
+      var mapping = getTransfer.requestMatcher(call)
+        .inScenario(scenario)
+        .whenScenarioStateIs(state)
+        .willReturn(okJson(objectMapper.writeValueAsString(reports.get(i))));
+      server.stubFor(i == reports.size() - 1 ? mapping : mapping.willSetStateTo("reported " + (i + 1)));
+    }
+  }
+
+  public void stubGetTransfer(GetTransferCall call, HttpStatus status) {
+    getTransfer.respondsWith(call, status, Map.of("error", "transfer not found", "name", "InvalidTransferId"));
+  }
+
+  public void stubGetTransferAnswering(GetTransferCall call, HttpStatus status, String body) {
+    server.stubFor(getTransfer.requestMatcher(call)
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  // Feign makes any answer with Retry-After a RetryableException, whatever its status.
+  public void stubGetTransferRefusingWithRetryAfter(GetTransferCall call, HttpStatus status) {
+    server.stubFor(getTransfer.requestMatcher(call)
+      .willReturn(aResponse().withStatus(status.value()).withHeader("Retry-After", "1")
+        .withHeader("Content-Type", "application/json").withBody("{\"error\":\"unauthorized\"}")));
+  }
+
+  public void stubGetTransferConnectionReset(GetTransferCall call) {
+    server.stubFor(getTransfer.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+  }
+
+  public void stubGetTransferAfter(GetTransferCall call, BitGoTransferResponse transfer, Duration delay) {
+    server.stubFor(getTransfer.requestMatcher(call)
+      .willReturn(okJson(objectMapper.writeValueAsString(transfer)).withFixedDelay((int) delay.toMillis())));
+  }
+
+  public int getTransferRequests() {
+    return server.findAll(getRequestedFor(urlMatching("/api/v2/.*/transfer/.*"))).size();
   }
 
   public void stubCreateAddress(CreateAddressCall call, String address) {

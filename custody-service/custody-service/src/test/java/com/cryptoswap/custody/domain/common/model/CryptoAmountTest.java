@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -18,6 +19,18 @@ class CryptoAmountTest {
 
     // then
     assertThat(amount).isEqualTo(new CryptoAmount(new BigDecimal(value), asset));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"BTC, 150000, 0.0015", "BTC, 2500000000, 25", "ETH, 500000000000000000, 0.5",
+    "ETH, 1, 0.000000000000000001",
+    "USDT_ERC20, 250000000, 250", "USDC_ERC20, 12500000, 12.5", "BTC, 0, 0"})
+  void shouldCountBaseUnitsInTheAssetsDecimalsWithoutTrailingZeros(Asset asset, String baseUnits, String expected) {
+    // when
+    var amount = CryptoAmount.ofBaseUnits(new BigInteger(baseUnits), asset);
+
+    // then
+    assertThat(amount).isEqualTo(new CryptoAmount(new BigDecimal(expected), asset));
   }
 
   @ParameterizedTest
