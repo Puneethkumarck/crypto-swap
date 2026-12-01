@@ -45,6 +45,36 @@ public final class BinanceStubModels {
   public record DepositHistoryRequest(String coin, String txId) {
   }
 
+  // POST /api/v3/order: a MARKET order sells either quantity or quoteOrderQty; the other is absent.
+  public record NewOrderRequest(String symbol, String side, @Nullable String quantity,
+    @Nullable String quoteOrderQty) {
+  }
+
+  public record QueryOrderRequest(String symbol, String origClientOrderId) {
+  }
+
+  public record AccountTradesRequest(String symbol, long orderId) {
+  }
+
+  // An order as Binance answers a placement with newOrderRespType FULL, or a query (no fills).
+  public record OrderResponse(String symbol, long orderId, long orderListId, String clientOrderId, long transactTime,
+    String price, String origQty, String executedQty, String origQuoteOrderQty, String cummulativeQuoteQty,
+    String status, String timeInForce, String type, String side, long workingTime, String selfTradePreventionMode,
+    @Nullable List<FillResponse> fills) {
+  }
+
+  public record FillResponse(String price, String qty, String commission, String commissionAsset, long tradeId) {
+  }
+
+  public record AccountTradeResponse(String symbol, long id, long orderId, long orderListId, String price, String qty,
+    String quoteQty, String commission, String commissionAsset, long time, boolean isBuyer, boolean isMaker,
+    boolean isBestMatch) {
+  }
+
+  // Binance's error answer: a negative code and a text.
+  public record ErrorResponse(int code, String msg) {
+  }
+
   public record DepositRecordResponse(String id, @Nullable String amount, String coin, String network, int status,
     String address, String addressTag, String txId, long insertTime, long completeTime, int transferType,
     String confirmTimes, int unlockConfirm, int walletType, int travelRuleStatus) {
