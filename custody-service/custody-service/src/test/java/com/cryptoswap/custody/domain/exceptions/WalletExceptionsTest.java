@@ -73,4 +73,42 @@ class WalletExceptionsTest {
       .hasCause(CAUSE)
       .isInstanceOf(InternalException.class);
   }
+
+  @Test
+  void shouldNameTheWalletWhenTheVendorFailsWhileListingWebhooks() {
+    // when
+    var exception = WalletServerException.whileListingWebhooks("w1", CAUSE);
+
+    // then
+    assertThat(exception).hasMessage("The custody vendor could not list the webhooks of wallet w1").hasCause(CAUSE)
+      .isInstanceOf(RetryableException.class);
+  }
+
+  @Test
+  void shouldNameTheWalletWhenTheVendorFailsWhileAddingAWebhook() {
+    // when
+    var exception = WalletServerException.whileAddingWebhook("w1", CAUSE);
+
+    // then
+    assertThat(exception).hasMessage("The custody vendor could not add a webhook to wallet w1").hasCause(CAUSE);
+  }
+
+  @Test
+  void shouldNameTheWalletWhenTheVendorRefusesToListWebhooks() {
+    // when
+    var exception = WalletClientException.whileListingWebhooks("w1", CAUSE);
+
+    // then
+    assertThat(exception).hasMessage("The custody vendor refused to list the webhooks of wallet w1").hasCause(CAUSE)
+      .isInstanceOf(InternalException.class);
+  }
+
+  @Test
+  void shouldNameTheWalletWhenTheVendorRefusesToAddAWebhook() {
+    // when
+    var exception = WalletClientException.whileAddingWebhook("w1", CAUSE);
+
+    // then
+    assertThat(exception).hasMessage("The custody vendor refused to add a webhook to wallet w1").hasCause(CAUSE);
+  }
 }

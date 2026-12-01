@@ -72,6 +72,10 @@ dependencies {
   implementation "io.namastack:namastack-outbox-starter-jdbc:$namastackVersion"
   implementation "org.springframework.cloud:spring-cloud-starter-stream-kafka"
 
+  // Scheduled jobs, one replica at a time
+  implementation "net.javacrumbs.shedlock:shedlock-spring:$shedlockVersion"
+  implementation "net.javacrumbs.shedlock:shedlock-provider-jdbc-template:$shedlockVersion"
+
   // Internal IDs
   implementation "com.github.f4b6a3:uuid-creator:$uuidCreatorVersion"
 

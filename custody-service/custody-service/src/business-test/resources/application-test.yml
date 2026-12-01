@@ -34,11 +34,17 @@ application:
       ETH: 3
       USDT_ERC20: 3
       USDC_ERC20: 3
+  # Off: a cached context would reconcile against the shared WireMock in the background. The
+  # tests of the reconciliation job switch it on for their own context.
+  schedule:
+    transfer-webhook-reconciliation:
+      enabled: false
   clients:
     bitgo:
       url: http://supplied-by-wiremock
       access-token: test-bitgo-token
       webhook-secret: test-bitgo-webhook-secret
+      webhook-base-url: https://custody.crypto-swap.invalid
       wallets:
         BTC:
           wallet-id: 0123456789abcdef0123456789abcdef

@@ -91,6 +91,22 @@ application:
     # client's 2 s connect and 5 s read timeouts, so it ends only when its request died.
     claim: ${DEPOSIT_ADDRESS_CLAIM:15s}
     poll-interval: ${DEPOSIT_ADDRESS_POLL_INTERVAL:100ms}
+  # The confirmations each Asset's deposit needs; exchange-service is to read the same variables
+  # (#18). The defaults are the decided counts (#3); an environment may override them.
+  deposit-confirmations:
+    required:
+      BTC: ${DEPOSIT_CONFIRMATIONS_BTC:2}
+      ETH: ${DEPOSIT_CONFIRMATIONS_ETH:12}
+      USDT_ERC20: ${DEPOSIT_CONFIRMATIONS_USDT_ERC20:12}
+      USDC_ERC20: ${DEPOSIT_CONFIRMATIONS_USDC_ERC20:12}
+  schedule:
+    # Soon after start-up and then every 10 minutes, each BitGo wallet is given a transfer webhook
+    # at 0 confirmations and at each of its Assets' required counts. A failed run sets the
+    # transfer.webhooks.reconciliation.failed gauge to 1, a successful one to 0. Always on; only the
+    # test profiles and application-local.yml set enabled: false.
+    transfer-webhook-reconciliation:
+      initial-delay: PT10S
+      fixed-delay: PT10M
   clients:
     # BitGo Express, BitGo's local proxy. The access token stays in custody-service (ADR-0004).
     bitgo:
@@ -98,6 +114,8 @@ application:
       access-token: ${BITGO_ACCESS_TOKEN}
       # The secret BitGo signs its webhooks with (X-Signature-SHA256, ADR-0012).
       webhook-secret: ${BITGO_WEBHOOK_SECRET}
+      # Our public base URL; BitGo calls POST {webhook-base-url}/webhooks/bitgo/transfers.
+      webhook-base-url: ${BITGO_WEBHOOK_BASE_URL}
       wallets:
         BTC:
           coin: ${BITGO_BTC_COIN:btc}
