@@ -15,7 +15,10 @@ public record AccountBalance(Account account, CryptoAmount balance) {
   }
 
   public static AccountBalance of(Account account, Asset asset, BigDecimal debitMinusCredit) {
-    var net = new CryptoAmount(debitMinusCredit, asset);
+    return of(account, new CryptoAmount(debitMinusCredit, asset));
+  }
+
+  public static AccountBalance of(Account account, CryptoAmount net) {
     var onNormalSide = account.normalSide() == Side.DEBIT ? net : net.negate();
     return new AccountBalance(account, onNormalSide.toAssetScale());
   }

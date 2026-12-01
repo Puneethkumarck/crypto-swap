@@ -43,7 +43,7 @@ class PostingRequestedConsumerTest {
   void shouldDeadLetterAReusedReference() {
     // given
     var consumer = consumer(request -> {
-      throw new ReferenceReusedException(request.reference());
+      throw ReferenceReusedException.of(request.reference());
     });
 
     // when / then

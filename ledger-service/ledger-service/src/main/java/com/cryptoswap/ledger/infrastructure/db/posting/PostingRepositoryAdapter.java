@@ -32,7 +32,7 @@ class PostingRepositoryAdapter implements PostingRepository {
       return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(posting)));
     } catch (DataIntegrityViolationException e) {
       if (UniqueKeys.violated(e, "uk_posting_reference")) {
-        throw new DuplicateReferenceException(posting.reference(), e);
+        throw DuplicateReferenceException.of(posting.reference(), e);
       }
       throw e;
     }

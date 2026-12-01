@@ -6,7 +6,12 @@ public class DuplicateReferenceException extends RuntimeException implements Ret
 
   private static final long serialVersionUID = 1L;
 
-  public DuplicateReferenceException(String reference, Throwable cause) {
-    super("A request with reference %s was recorded concurrently".formatted(reference), cause);
+  private DuplicateReferenceException(String message, Throwable cause) {
+    super(message, cause);
+  }
+
+  public static DuplicateReferenceException of(String reference, Throwable cause) {
+    return new DuplicateReferenceException(
+      "A request with reference %s was recorded concurrently".formatted(reference), cause);
   }
 }

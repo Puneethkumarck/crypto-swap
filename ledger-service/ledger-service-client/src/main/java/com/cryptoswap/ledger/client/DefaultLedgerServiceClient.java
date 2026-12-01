@@ -8,7 +8,6 @@ import com.cryptoswap.ledger.api.model.PostingPageResponse;
 import feign.Feign;
 import feign.FeignException;
 import feign.Request;
-import feign.RetryableException;
 import feign.Retryer;
 import feign.codec.DecodeException;
 import feign.codec.Decoder;
@@ -69,13 +68,25 @@ public class DefaultLedgerServiceClient implements LedgerServiceClient {
   private static <T> T call(Supplier<T> request) {
     try {
       return request.get();
-    } catch (RetryableException e) {
-      throw LedgerServiceException.unreachable(e);
     } catch (DecodeException e) {
       throw LedgerServiceException.unreadableAnswer(e.status(), e);
     } catch (FeignException e) {
-      throw LedgerServiceException.refused(e.status(), errorOf(e.contentUTF8()), e);
+      // Classified by status first: Feign makes any answer with Retry-After a RetryableException, and a timeout or
+      // refused connection is one with no status.
+      if (e.status() <= 0) {
+        throw LedgerServiceException.unreachable(e);
+      }
+      throw LedgerServiceException.refused(e.status(), errorOf(bodyOf(e)), e);
     }
+  }
+
+  // A RetryableException keeps the answer's body on its cause.
+  private static String bodyOf(FeignException e) {
+    var body = e.contentUTF8();
+    if (body.isEmpty() && e.getCause() instanceof FeignException cause) {
+      return cause.contentUTF8();
+    }
+    return body;
   }
 
   private static @Nullable ApiError errorOf(String body) {

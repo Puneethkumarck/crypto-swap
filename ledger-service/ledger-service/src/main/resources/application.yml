@@ -54,6 +54,11 @@ spring:
             key.serializer: org.apache.kafka.common.serialization.StringSerializer
           consumer-properties:
             key.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        # A send returns only once Kafka has acknowledged the record, so a failed send throws in the outbox
+        # handler and Namastack retries the record instead of completing it.
+        default:
+          producer:
+            sync: true
         bindings:
           postingRequested-in-0:
             consumer:

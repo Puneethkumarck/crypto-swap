@@ -89,6 +89,16 @@ Every `PostingProcessedEvent` SHALL be written to a Namastack outbox in the same
 ### Requirement: Failed requests are retried a bounded number of times, then dead-lettered
 The Posting request consumer SHALL try a request that fails with a retryable fault at most three times, then move it to the dead-letter topic `{prefix}ledger-posting-requests-dlq`. A request that can never succeed (a payload that breaks the contract or a reused reference) SHALL go to the dead-letter topic without retry. Each record that reaches the dead-letter topic SHALL be logged at ERROR and counted on the metric `ledger.dead.letters`, on which the alert is raised.
 
+A request also breaks the contract when its reference is longer than 128 characters, its description longer than 255, it has more than 100 entries, or an amount has more than 20 integer digits or 18 decimal places. A transient database fault (a lost connection, a deadlock, a lock timeout) SHALL be retried.
+
+#### Scenario: Retryable fault
+- **WHEN** processing a Posting request fails with a retryable fault on every try
+- **THEN** it is tried three times and then is on the dead-letter topic
+
+#### Scenario: Fault that can never succeed
+- **WHEN** processing a Posting request fails with a fault that is not retryable
+- **THEN** it is tried once and then is on the dead-letter topic
+
 #### Scenario: Invalid payload
 - **WHEN** a Posting request with no Exchange ID, or with a single entry, is published
 - **THEN** it is on the dead-letter topic, nothing is posted, no result is published, and `ledger.dead.letters` has risen by one

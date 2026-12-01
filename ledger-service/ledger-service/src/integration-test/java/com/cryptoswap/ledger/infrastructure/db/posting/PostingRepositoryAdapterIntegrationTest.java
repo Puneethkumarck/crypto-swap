@@ -11,7 +11,6 @@ import com.cryptoswap.ledger.domain.exceptions.DuplicateReferenceException;
 import com.cryptoswap.ledger.domain.posting.PostingRefusalRepository;
 import com.cryptoswap.ledger.domain.posting.PostingRepository;
 import com.cryptoswap.ledger.domain.posting.model.core.Account;
-import com.cryptoswap.ledger.domain.posting.model.core.NetBalance;
 import com.cryptoswap.ledger.domain.posting.model.core.Posting;
 import com.cryptoswap.ledger.domain.posting.model.core.PostingRefusal;
 import com.cryptoswap.ledger.domain.posting.model.core.RefusalReason;
@@ -154,7 +153,7 @@ class PostingRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
   private Map<String, BigDecimal> netBalances() {
     return inTransaction(() -> postings.findNetBalances()).stream()
       .collect(Collectors.toMap(balance -> balance.account() + "/" + balance.asset(),
-        NetBalance::debitMinusCredit));
+        balance -> balance.debitMinusCredit().value()));
   }
 
   private static BigDecimal change(Map<String, BigDecimal> before, Map<String, BigDecimal> after, String key) {

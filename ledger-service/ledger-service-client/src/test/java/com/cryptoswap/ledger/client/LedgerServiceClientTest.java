@@ -165,6 +165,29 @@ class LedgerServiceClientTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
+  // Feign makes an answer with Retry-After a RetryableException; it is still an answer, not an unreachable service.
+  @Test
+  void shouldThrowTheApiErrorOfAnAnswerWithRetryAfter() {
+    // given
+    SERVER.stubFor(get(urlEqualTo(BALANCES_PATH)).willReturn(aResponse().withStatus(503)
+      .withHeader("Content-Type", "application/json")
+      .withHeader("Retry-After", "5")
+      .withBody("""
+        {"code": "CSW-LED-0500", "status": "SERVICE_UNAVAILABLE", "message": "Service Unavailable",
+         "details": {"documentLink": "https://errors.test/CSW-LED-0500", "errors": {}}}
+        """)));
+    var expected = new Failure(503, Optional.of(new ApiError("CSW-LED-0500", "SERVICE_UNAVAILABLE",
+      "Service Unavailable", new ApiError.Detail("https://errors.test/CSW-LED-0500",
+        Map.<String, List<String>>of()))),
+      "ledger-service answered 503 CSW-LED-0500");
+
+    // when
+    var actual = balancesFailureWith(SERVER.baseUrl());
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
   @Test
   void shouldThrowWithoutAnApiErrorWhenTheBodyIsNotOne() {
     // given

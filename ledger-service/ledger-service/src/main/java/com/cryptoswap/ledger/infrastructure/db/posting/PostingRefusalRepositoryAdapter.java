@@ -23,7 +23,7 @@ class PostingRefusalRepositoryAdapter implements PostingRefusalRepository {
       return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(refusal)));
     } catch (DataIntegrityViolationException e) {
       if (UniqueKeys.violated(e, "uk_posting_refusal_reference")) {
-        throw new DuplicateReferenceException(refusal.reference(), e);
+        throw DuplicateReferenceException.of(refusal.reference(), e);
       }
       throw e;
     }

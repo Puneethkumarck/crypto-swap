@@ -34,7 +34,8 @@ public class DeadLetterConsumer implements Consumer<Message<byte[]>> {
   public void accept(Message<byte[]> message) {
     var headers = message.getHeaders();
     var originalTopic = text(headers, ORIGINAL_TOPIC);
-    log.error("Dead letter from {} with key {}: {}: {}", originalTopic, text(headers, KafkaHeaders.RECEIVED_KEY),
+    log.error("Dead letter originalTopic={} key={} exception={} message={}", originalTopic,
+      text(headers, KafkaHeaders.RECEIVED_KEY),
       text(headers, EXCEPTION_CLASS), text(headers, EXCEPTION_MESSAGE));
     Counter.builder(METRIC)
       .description("Records that reached a dead-letter topic")

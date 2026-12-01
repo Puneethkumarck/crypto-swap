@@ -29,7 +29,7 @@ public record PostingRefusal(
 
   public static PostingRefusal createNew(PostingRequest request, RefusalReason reason, Instant refusedAt) {
     return PostingRefusal.builder()
-      .id(UuidCreator.getTimeBased())
+      .id(UuidCreator.getTimeOrderedEpoch())
       .exchangeId(request.exchangeId())
       .reference(request.reference())
       .fingerprint(request.fingerprint())

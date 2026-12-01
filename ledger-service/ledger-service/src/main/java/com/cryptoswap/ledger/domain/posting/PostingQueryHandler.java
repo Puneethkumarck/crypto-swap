@@ -1,12 +1,12 @@
 package com.cryptoswap.ledger.domain.posting;
 
 import com.cryptoswap.ledger.domain.common.model.Asset;
+import com.cryptoswap.ledger.domain.common.model.CryptoAmount;
 import com.cryptoswap.ledger.domain.posting.model.core.Account;
 import com.cryptoswap.ledger.domain.posting.model.core.AccountBalance;
 import com.cryptoswap.ledger.domain.posting.model.core.NetBalance;
 import com.cryptoswap.ledger.domain.posting.model.core.PostingPage;
 import lombok.RequiredArgsConstructor;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -33,8 +33,8 @@ public class PostingQueryHandler {
     var balances = new ArrayList<AccountBalance>();
     for (var eachAccount : narrowed(Account.values(), account)) {
       for (var eachAsset : narrowed(Asset.values(), asset)) {
-        balances.add(AccountBalance.of(eachAccount, eachAsset,
-          net.getOrDefault(key(eachAccount, eachAsset), BigDecimal.ZERO)));
+        balances.add(AccountBalance.of(eachAccount,
+          net.getOrDefault(key(eachAccount, eachAsset), CryptoAmount.zero(eachAsset))));
       }
     }
     return List.copyOf(balances);

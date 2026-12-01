@@ -52,14 +52,15 @@ public record Posting(
     return balances(toEntries(request)) ? Optional.empty() : Optional.of(RefusalReason.UNBALANCED);
   }
 
-  // A new Posting for a request the Ledger accepts, with time-based ids of its own.
+  // A new Posting for a request the Ledger accepts, with time-ordered ids of its own: their text sorts in the order
+  // they were made, so the id breaks a tie between Postings made in the same microsecond.
   public static Posting createNew(PostingRequest request, Instant postedAt) {
     refusalReasonOf(request).ifPresent(reason -> {
       throw new IllegalArgumentException("The Ledger refuses this request: " + reason);
     });
     return Posting.builder()
-      .id(UuidCreator.getTimeBased())
-      .publicId(UuidCreator.getTimeBased())
+      .id(UuidCreator.getTimeOrderedEpoch())
+      .publicId(UuidCreator.getTimeOrderedEpoch())
       .exchangeId(request.exchangeId())
       .reference(request.reference())
       .description(request.description())

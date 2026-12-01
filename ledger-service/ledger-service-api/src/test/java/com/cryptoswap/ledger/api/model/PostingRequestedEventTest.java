@@ -22,6 +22,21 @@ class PostingRequestedEventTest {
   private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
   @Test
+  void shouldAcceptTheLargestAmountTheLedgerHolds() {
+    // given
+    var largest = new BigDecimal("99999999999999999999.999999999999999999");
+    var request = postingRequestedEventBuilder().entries(List.of(
+      debit(Account.CUSTODY, Asset.ETH, largest.toPlainString()),
+      credit(Account.OWED_TO_GUESTS, Asset.ETH, largest.toPlainString()))).build();
+
+    // when
+    var actual = VALIDATOR.validate(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
   void shouldAcceptAWellFormedRequest() {
     // when
     var actual = VALIDATOR.validate(postingRequestedEventBuilder().build());
@@ -52,7 +67,13 @@ class PostingRequestedEventTest {
       Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
         entry.toBuilder().asset(null).build())).build(), "entries[1].asset"),
       Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
-        entry.toBuilder().amount(null).build())).build(), "entries[1].amount"));
+        entry.toBuilder().amount(null).build())).build(), "entries[1].amount"),
+      Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
+        entry.toBuilder().amount(new BigDecimal("100000000000000000000")).build())).build(), "entries[1].amount"),
+      Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
+        entry.toBuilder().amount(new BigDecimal("0.0000000000000000001")).build())).build(), "entries[1].amount"),
+      Arguments.of(postingRequestedEventBuilder().entries(List.of(entry,
+        entry.toBuilder().amount(new BigDecimal("1E+999999999")).build())).build(), "entries[1].amount"));
   }
 
   @ParameterizedTest

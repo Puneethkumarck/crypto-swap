@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
 import com.cryptoswap.ledger.domain.common.model.Asset;
+import com.cryptoswap.ledger.domain.common.model.CryptoAmount;
 import com.cryptoswap.ledger.domain.posting.model.core.Account;
 import com.cryptoswap.ledger.domain.posting.model.core.AccountBalance;
 import com.cryptoswap.ledger.domain.posting.model.core.NetBalance;
@@ -33,8 +34,8 @@ class PostingQueryHandlerTest {
   void shouldReportEveryAccountInEveryAssetWithZeroWhereNothingWasPosted() {
     // given
     given(postingRepository.findNetBalances()).willReturn(List.of(
-      new NetBalance(Account.CUSTODY, Asset.BTC, new BigDecimal("0.500000000000000000")),
-      new NetBalance(Account.OWED_TO_GUESTS, Asset.BTC, new BigDecimal("-0.500000000000000000"))));
+      new NetBalance(Account.CUSTODY, new CryptoAmount(new BigDecimal("0.500000000000000000"), Asset.BTC)),
+      new NetBalance(Account.OWED_TO_GUESTS, new CryptoAmount(new BigDecimal("-0.500000000000000000"), Asset.BTC))));
     var expected = new ArrayList<AccountBalance>();
     for (var account : Account.values()) {
       for (var asset : Asset.values()) {
@@ -59,8 +60,8 @@ class PostingQueryHandlerTest {
   void shouldNarrowToOneAccountAndOneAsset() {
     // given
     given(postingRepository.findNetBalances()).willReturn(List.of(
-      new NetBalance(Account.VENUE, Asset.ETH, new BigDecimal("10")),
-      new NetBalance(Account.VENUE, Asset.BTC, new BigDecimal("1"))));
+      new NetBalance(Account.VENUE, new CryptoAmount(new BigDecimal("10"), Asset.ETH)),
+      new NetBalance(Account.VENUE, new CryptoAmount(new BigDecimal("1"), Asset.BTC))));
 
     // when
     var actual = handler.findBalances(Account.VENUE, Asset.ETH);

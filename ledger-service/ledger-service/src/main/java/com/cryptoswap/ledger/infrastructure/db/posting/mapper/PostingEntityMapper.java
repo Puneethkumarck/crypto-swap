@@ -44,7 +44,7 @@ public interface PostingEntityMapper {
 
   default NetBalance toDomain(AccountBalanceViewEntity entity) {
     var key = Objects.requireNonNull(entity.getKey());
-    return new NetBalance(Objects.requireNonNull(key.getAccount()), Objects.requireNonNull(key.getAsset()),
-      Objects.requireNonNull(entity.getDebitMinusCredit()));
+    return new NetBalance(Objects.requireNonNull(key.getAccount()),
+      new CryptoAmount(Objects.requireNonNull(entity.getDebitMinusCredit()), Objects.requireNonNull(key.getAsset())));
   }
 }

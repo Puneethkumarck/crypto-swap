@@ -44,21 +44,23 @@ public class PostingCommandHandler implements EventHandler<PostingRequest> {
     var refusal = Posting.refusalReasonOf(request);
     if (refusal.isPresent()) {
       var refused = refusalRepository.save(PostingRefusal.createNew(request, refusal.get(), now));
-      log.info("Posting request {} of Exchange {} refused: {}", request.reference(), request.exchangeId(),
+      log.info("Posting request refused reference={} exchangeId={} reason={}", request.reference(),
+        request.exchangeId(),
         refused.reason());
       return PostingResult.refused(refused);
     }
     var posting = postingRepository.save(Posting.createNew(request, now));
-    log.info("Posting request {} of Exchange {} posted as {}", request.reference(), request.exchangeId(),
+    log.info("Posting request posted reference={} exchangeId={} postingId={}", request.reference(),
+      request.exchangeId(),
       posting.publicId());
     return PostingResult.posted(posting);
   }
 
   private static void requireSameRequest(PostingRequest request, String handledFingerprint, String fingerprint) {
     if (!handledFingerprint.equals(fingerprint)) {
-      throw new ReferenceReusedException(request.reference());
+      throw ReferenceReusedException.of(request.reference());
     }
-    log.info("Posting request {} of Exchange {} already handled; redelivery ignored", request.reference(),
+    log.info("Posting request already handled, redelivery ignored reference={} exchangeId={}", request.reference(),
       request.exchangeId());
   }
 }
