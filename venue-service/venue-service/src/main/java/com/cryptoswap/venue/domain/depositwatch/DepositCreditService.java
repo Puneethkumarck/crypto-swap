@@ -64,13 +64,15 @@ public class DepositCreditService {
       log.error("Deposit watches not checked, the Venue refused our request watchId={}", watch.publicId(), e);
       return CheckOutcome.VENUE_DOWN;
     }
+    // The Venue answered about this watch: the next poll goes on after it, even if handling the
+    // answer fails, so a watch whose handling keeps failing cannot hold the head of the queue.
+    cursor.set(watchId);
     switch (deposit) {
       case VenueDeposit.Pending() -> log.debug("Deposit not yet credited watchId={} exchangeId={}", watch.publicId(),
         watch.exchangeId());
       case VenueDeposit.Credited(var amount) -> commandHandler.credit(watch.id(), amount);
       case VenueDeposit.Unusable(var reason) -> commandHandler.recordFailedCheck(watch.id(), reason);
     }
-    cursor.set(watchId);
     return CheckOutcome.CHECKED;
   }
 }

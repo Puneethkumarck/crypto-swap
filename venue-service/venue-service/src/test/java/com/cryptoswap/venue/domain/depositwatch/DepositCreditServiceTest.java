@@ -5,8 +5,10 @@ import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.TRANSACTIO
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.aWatchDeposit;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.openWatch;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 
 import com.cryptoswap.venue.domain.common.model.Asset;
 import com.cryptoswap.venue.domain.depositwatch.DepositCreditService.CheckOutcome;
@@ -82,6 +84,28 @@ class DepositCreditServiceTest {
       .willThrow(VenueUnavailableException.unexpectedAnswer("down"));
     service.check(service.openWatches().getFirst());
     service.check(second.id());
+
+    // when
+    var next = service.openWatches();
+
+    // then
+    assertThat(next).containsExactly(second.id());
+  }
+
+  // A watch whose credit cannot be saved, poll after poll, does not keep the poll from the others.
+  @Test
+  void shouldGoOnPastAWatchWhoseAnswerCouldNotBeHandled() {
+    // given
+    var first = openWatch(aWatchDeposit().idempotencyReference("a").build());
+    var second = openWatch(aWatchDeposit().idempotencyReference("b").build());
+    given(repository.findWatchingAfter(null, 2)).willReturn(List.of(first.id(), second.id()));
+    given(repository.findWatchingAfter(first.id(), 2)).willReturn(List.of(second.id()));
+    given(repository.findById(first.id())).willReturn(Optional.of(first));
+    given(venue.deposit(Asset.USDT, TRANSACTION_HASH, REQUESTED_AT))
+      .willReturn(new VenueDeposit.Credited(BigDecimal.TEN));
+    willThrow(new IllegalStateException("cannot save")).given(commandHandler).credit(first.id(), BigDecimal.TEN);
+    var page = service.openWatches();
+    assertThatThrownBy(() -> service.check(page.getFirst())).isInstanceOf(IllegalStateException.class);
 
     // when
     var next = service.openWatches();
