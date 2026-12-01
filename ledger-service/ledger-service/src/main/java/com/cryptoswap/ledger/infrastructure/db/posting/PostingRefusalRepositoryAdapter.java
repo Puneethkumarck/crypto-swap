@@ -6,7 +6,7 @@ import com.cryptoswap.ledger.domain.posting.model.core.PostingRefusal;
 import com.cryptoswap.ledger.infrastructure.db.posting.mapper.PostingRefusalEntityMapper;
 import lombok.RequiredArgsConstructor;
 import java.util.Optional;
-import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 // Joins the transaction of the domain handler that calls it.
@@ -21,8 +21,11 @@ class PostingRefusalRepositoryAdapter implements PostingRefusalRepository {
   public PostingRefusal save(PostingRefusal refusal) {
     try {
       return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(refusal)));
-    } catch (DuplicateKeyException e) {
-      throw new DuplicateReferenceException(refusal.reference(), e);
+    } catch (DataIntegrityViolationException e) {
+      if (UniqueKeys.violated(e, "uk_posting_refusal_reference")) {
+        throw new DuplicateReferenceException(refusal.reference(), e);
+      }
+      throw e;
     }
   }
 

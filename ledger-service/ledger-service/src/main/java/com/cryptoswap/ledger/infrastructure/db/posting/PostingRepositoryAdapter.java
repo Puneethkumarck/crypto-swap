@@ -10,7 +10,7 @@ import lombok.RequiredArgsConstructor;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
@@ -30,8 +30,11 @@ class PostingRepositoryAdapter implements PostingRepository {
   public Posting save(Posting posting) {
     try {
       return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(posting)));
-    } catch (DuplicateKeyException e) {
-      throw new DuplicateReferenceException(posting.reference(), e);
+    } catch (DataIntegrityViolationException e) {
+      if (UniqueKeys.violated(e, "uk_posting_reference")) {
+        throw new DuplicateReferenceException(posting.reference(), e);
+      }
+      throw e;
     }
   }
 
