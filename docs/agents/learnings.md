@@ -67,3 +67,12 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Run a single test task with `DOCKER_HOST` set, as the `Makefile` does
 
 #17, 2026-12-01. `./gradlew :custody-service:custody-service:integrationTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context. Prefix the command with `DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')`.
+
+### `Clock.systemUTC()` gives nanoseconds on Linux and microseconds on macOS
+
+#17, 2026-12-01. An instant taken from the system clock and stored in a `TIMESTAMP(6)` column comes back to the microsecond, so a value compared before and after a database round trip matches on a Mac and differs on the CI runner, which runs only after the merge. Truncate instants a record stores to `ChronoUnit.MICROS` when they are made, as custody-service's `Deposit` does.
+
+### An outbox handler must wait for the broker: Kafka sends are asynchronous by default
+
+#17, 2026-12-01. Spring Cloud Stream's `StreamBridge.send` (and a bare `KafkaTemplate.send`) returns once the record is handed to the producer, so a broker that never takes it leaves the outbox record completed and the event lost. custody-service sets `spring.cloud.stream.kafka.default.producer.sync: true` and checks it through the binder (`OutboxEventPublisherIntegrationTest`); with `KafkaTemplate`, wait on the returned future (`send(...).get(...)`) inside the `@OutboxHandler`.
+

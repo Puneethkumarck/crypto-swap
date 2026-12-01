@@ -25,7 +25,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
-import org.springframework.core.env.Environment;
+import org.springframework.cloud.stream.binder.BinderFactory;
+import org.springframework.cloud.stream.binder.ExtendedPropertiesBinder;
+import org.springframework.cloud.stream.binder.kafka.properties.KafkaConsumerProperties;
+import org.springframework.cloud.stream.binder.kafka.properties.KafkaProducerProperties;
+import org.springframework.messaging.MessageChannel;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -37,16 +41,16 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   private final TransactionTemplate transaction;
   private final KafkaConnectionDetails kafka;
   private final String topic;
-  private final Environment environment;
+  private final BinderFactory binderFactory;
   private KafkaTopicReader topicReader;
 
   @Autowired
   OutboxEventPublisherIntegrationTest(ObjectMapper objectMapper, EventPublisher<DepositNotified> publisher,
     TransactionTemplate transaction, KafkaConnectionDetails kafka,
     @Value("${application.event-routing.outbound.DepositNotification.destination}") String topic,
-    Environment environment) {
+    BinderFactory binderFactory) {
     super(objectMapper);
-    this.environment = environment;
+    this.binderFactory = binderFactory;
     this.publisher = publisher;
     this.transaction = transaction;
     this.kafka = kafka;
@@ -109,15 +113,20 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
       .satisfies(record -> assertThat(objectMapper.readTree(record.value())).isEqualTo(expected));
   }
 
-  // The Kafka binder's defaults for every producer binding, StreamBridge's dynamic ones included,
-  // live under spring.cloud.stream.kafka.default; the binder reads them in its own child context.
+  // Asks the Kafka binder itself, which lives in its own child context, for the producer settings
+  // it gives the topic StreamBridge sends to.
   @Test
+  @SuppressWarnings("unchecked")
   void shouldWaitForTheBrokerBeforeCountingASendAsDone() {
+    // given
+    var binder = (ExtendedPropertiesBinder<MessageChannel, KafkaConsumerProperties, KafkaProducerProperties>) binderFactory
+      .getBinder(null, MessageChannel.class);
+
     // when
-    var sync = environment.getProperty("spring.cloud.stream.kafka.default.producer.sync", Boolean.class);
+    var producer = binder.getExtendedProducerProperties(topic);
 
     // then
-    assertThat(sync).isTrue();
+    assertThat(producer.isSync()).isTrue();
   }
 
   @Test
