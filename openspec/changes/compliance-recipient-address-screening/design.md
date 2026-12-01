@@ -2,7 +2,7 @@
 
 ## Context
 
-compliance-service is the second backend service. exchange-service is still an empty skeleton (#4), so this is the first service with domain code, and the first with a WireMock stub, a JPA adapter and an internal HTTP route. ADR-0008 puts screening, the Compliance policy and the compliance record in compliance-service. ADR-0010 sets MySQL, the standards' layers and the `com.cryptoswap.compliance` group. ADR-0013 sets `CryptoAmount` and `Asset`. ADR-0015 drops OAuth2. ADR-0016 sets random test ports. ADR-0017 puts service-to-service routes under `/internal/v1/**` and admits them by the private network, with no credential.
+compliance-service is the second backend service. exchange-service is still an empty skeleton (#4), so this is the first service with domain code, and the first with a WireMock stub, a JPA adapter and an internal HTTP route. ADR-0008 puts screening, the Compliance policy and the compliance record in compliance-service. ADR-0010 sets MySQL, the standards' layers and the `com.cryptoswap.compliance` group. ADR-0013 sets `CryptoAmount` and `Asset`. ADR-0015 drops OAuth2. ADR-0016 sets random test ports. ADR-0017 puts service-to-service routes under `/internal/v1/**` and admits them by the private network, with no credential. ADR-0018 moves the actuator to its own management port. ADR-0019 maps a vendor failure the service answers to 503 or 500.
 
 The parent spec (#3) lists the four v1 Assets (BTC, ETH, USDT and USDC on Ethereum) and names Didit as the screening vendor. It assumes a flagged Recipient Address refuses creation.
 
@@ -12,7 +12,7 @@ The parent spec (#3) lists the four v1 Assets (BTC, ETH, USDT and USDC on Ethere
 - Scaffold compliance-service by copying exchange-service, as `harness.md` says ("A new service").
 - Build the domain: `Asset` and `CryptoAmount`, the `ScreeningProvider` port (Screening interface), `CompliancePolicy`, and the compliance record port. Add a service that screens a Recipient Address.
 - Add the Didit adapter, the JPA adapter with a Flyway migration, and the controller with its `-api` contract and `-client` client.
-- Admit only named routes in Spring Security (ADR-0017): the internal route without a credential, everything else refused.
+- Admit only named routes in Spring Security (ADR-0017): the internal route without a credential, everything else refused on the application port; the actuator answers only on the management port (ADR-0018).
 
 **Non-Goals:**
 - Deposit screening requests over Kafka (#20), review decisions and KYC references (#37), and reads of the record for the Ops Console.
@@ -34,7 +34,7 @@ The parent spec (#3) lists the four v1 Assets (BTC, ETH, USDT and USDC on Ethere
 | `application.controller.screening` | `InternalScreeningController`; its MapStruct mapper in `mapper` |
 | `application.controller` | `GlobalExceptionHandler`, `ErrorCodes`, `ApiErrors` (builds each `ApiError` with its `documentLink`) |
 | `application.security` | `NotAdmittedEntryPoint`: writes the 401 `ApiError` for a refused request |
-| `application.config` | `CompliancePolicyProperties`, `DiditProperties`, `ApiProperties`, `ComplianceConfiguration` (the `Clock` and the `CompliancePolicy` beans), `FeignConfiguration` (`@EnableFeignClients`), `SecurityConfiguration` (the route lists and the `SecurityFilterChain`) |
+| `application.config` | `CompliancePolicyProperties`, `DiditProperties`, `ApiProperties`, `ComplianceConfiguration` (the `Clock` and the `CompliancePolicy` beans), `FeignConfiguration` (`@EnableFeignClients`), `SecurityConfiguration` (the route lists, the management-port matcher and the `SecurityFilterChain`) |
 | `infrastructure.client.didit` | `DiditFeignClient`, `DiditScreeningAdapter implements ScreeningProvider` (its only caller), Didit request and response records |
 | `infrastructure.db.screening` | `AddressScreeningEntity`, its Spring Data repository, `ComplianceRecordRepositoryAdapter`; `AddressScreeningEntityMapper` in `mapper` |
 
@@ -56,7 +56,7 @@ The contract keeps its own `Asset` and `Decision` enums, because `api.model` may
 
 `ErrorCodes` builds each code with a helper that zero-pads to four digits and refuses anything above 9999. Every `ApiError` carries `details.documentLink` = `${application.api.error-docs-url}/{code}` (`API_ERROR_DOCS_URL`); a validation failure also carries the field messages in `details.errors`. Client errors are logged at INFO with the exception, server errors at ERROR.
 
-A vendor failure is not an error: the Screening interface returns unavailable and the policy decides.
+A vendor failure is not an error: the Screening interface returns unavailable and the policy decides. ADR-0019 sets the status a service answers when it answers a vendor failure as one (503, or a sanitised 500 for a 4xx caused by our configuration). This service does not: issue #11 makes unavailable one of the Screening interface's three results and leaves its meaning to the Compliance policy, which records it and answers 200 with a decision (refuse by default, failing closed). So no 503 code and no retryable client exception exist here.
 
 ### Repeated calls
 
@@ -86,35 +86,30 @@ Turning a severity into flagged is the adapter mapping the vendor's vocabulary o
 
 Flyway `V1__11_create_address_screening.sql`: `address_screening(id CHAR(36) PK, exchange_id CHAR(36) NOT NULL, asset VARCHAR(16), address VARCHAR(128) COLLATE utf8mb4_bin, result VARCHAR(16), decision VARCHAR(16), screened_at DATETIME(6))`, with an index on `(exchange_id, asset, address, screened_at)`. The UUID columns map with `@JdbcTypeCode(VARCHAR)`. Hibernate validates the schema at start-up (`ddl-auto: validate`). `id` is time-based, made in the domain by `uuid-creator` when a screening is recorded. `exchange_id` is the caller's Exchange ID. `screened_at` comes from the injected `Clock`.
 
-### Admitted routes (ADR-0017)
+### Admitted routes (ADR-0017, ADR-0018)
 
-`SecurityConfiguration` holds three lists and one `SecurityFilterChain`:
+The actuator listens on `management.server.port` (`${MANAGEMENT_PORT:8081}` in `application.yml`, `0` in both test profiles, ADR-0016) and not on `server.port`. It exposes `health`, `info` and `prometheus`, with the liveness and readiness health groups enabled (`management.endpoint.health.probes.enabled`).
+
+`SecurityConfiguration` holds two lists and one `SecurityFilterChain`, which Spring Boot applies to both ports:
 
 | List | Paths | Why |
 | --- | --- | --- |
 | `PUBLIC_ROUTES` | none | compliance-service serves no route of ADR-0012 |
 | `INTERNAL_ROUTES` | `/internal/v1/**` | ADR-0017 |
-| `HEALTH_ROUTES` | `/actuator/health`, `/actuator/info` | The health and info endpoints, exact paths only, kept reachable as before; health groups such as `/actuator/health/liveness`, `/actuator/prometheus` and every other actuator path stay closed |
 
-Each list is `permitAll()`; `anyRequest()` is `denyAll()`. CSRF is off (no browser and no cookie reaches the service), sessions are stateless, and form login, basic auth and logout are off. A refused request reaches `NotAdmittedEntryPoint`, which writes 401 with `CSW-CMP-0002` directly, so no `/error` dispatch (itself refused) is involved. The generated in-memory user is not created.
+The chain admits the actuator's endpoints (`EndpointRequest.toAnyEndpoint()`) only for a request whose local port is the management port, read per request from the `local.management.port` the server publishes (so a random test port works). Each list is `permitAll()`; `anyRequest()` is `denyAll()`, so on the application port `/actuator/**` is refused like any other unlisted path. CSRF is off (no browser and no cookie reaches the service), sessions are stateless, and form login, basic auth and logout are off. A refused request reaches `NotAdmittedEntryPoint`, which writes 401 with `CSW-CMP-0002` directly, so no `/error` dispatch (itself refused) is involved. The generated in-memory user is not created.
 
-The health and info entries go beyond ADR-0017's "and nothing else", and the standards ask for more (`/actuator/health/liveness`, `/actuator/health/readiness` and `/actuator/prometheus` respond; the Project Structure standard's `public-paths` is `/actuator/**`). That is one decision for every service, not this change's, and is open below. Until it is made the lists stay as they are.
-
-A unit test pins the three lists. An integration test shows the internal route answers without any credential, and that paths outside the lists are refused: the old `/v1/screenings/recipient-address`, `/internal`, `/internalx/v1/...`, `/internal/v10/...`, `/actuator/env` and `/actuator/prometheus`. A business test shows the refusal over real HTTP.
+A unit test pins the two lists. An integration test shows the internal route answers without any credential, and that paths outside the lists are refused: the old `/v1/screenings/recipient-address`, `/internal`, `/internalx/v1/...`, `/internal/v10/...`, and on the application port `/actuator/health`, `/actuator/health/liveness`, `/actuator/env` and `/actuator/prometheus`. Business tests over real HTTP show the liveness and readiness probes, health, info and the Prometheus scrape answer on the management port (`@LocalManagementPort`) and are refused on the application port.
 
 ### Tests
 
 - Unit (in `make fast`): `Asset`, `CryptoAmount`, `AddressScreening`, `CompliancePolicy`, `RecipientAddressScreeningService` (BDDMockito), both mappers, `ErrorCodes`, `CompliancePolicyProperties` bound from configuration, request validation (in `-api`, through the shared invalid-request provider), the pinned route lists, and the auto-configured client against WireMock (in `-client`): no `Authorization` header, a base URL with a path prefix, the `ApiError` of a refused call, an unreadable 200, an unreachable service, and a client the service defines itself. PIT runs on `domain..`.
 - Fixtures: `RecipientAddressScreeningFixtures` and `InvalidRecipientAddressScreeningRequestProvider` in the `-api` test fixtures; `AddressScreeningFixtures`, `RestControllerAbstractTest` (with `MvcResponseReader` and `assertApiError`), `StubDefinition` and `DiditStubs` with one `WalletScreeningStubDefinition` in the service's. The stubs are built on the shared WireMock server rather than `WireMockRuntimeInfo` (ADR-0016).
-- Integration: the Didit adapter against WireMock (one per-JVM `WireMockServer` holder on a dynamic port, in `testFixtures`), the JPA adapter on MySQL (the first settled entry wins over a late unavailable one; addresses differing only in case are different), and the controller with MockMvc covering the decisions, validation (no vendor call and nothing recorded), request errors with their own codes, a clear result answered from the record despite a later unavailable one, an address in another letter case screened on its own, the refused paths (nothing recorded) and health.
-- Business: `RecipientAddressScreeningBusinessTest`, through the service's own client built from `@LocalServerPort` as the auto-configuration builds it, with `DiditStubs` on the shared WireMock server. It checks the answers, the calls Didit received, a refused path over real HTTP and every entry of the Exchange's record, read through the `ComplianceRecordRepository` port.
+- Integration: the Didit adapter against WireMock (one per-JVM `WireMockServer` holder on a dynamic port, in `testFixtures`), the JPA adapter on MySQL (the first settled entry wins over a late unavailable one; addresses differing only in case are different), and the controller with MockMvc covering the decisions, validation (no vendor call and nothing recorded), request errors with their own codes, a clear result answered from the record despite a later unavailable one, an address in another letter case screened on its own, and the refused paths, the actuator among them (nothing recorded).
+- Business: `RecipientAddressScreeningBusinessTest`, through the service's own client built from `@LocalServerPort` as the auto-configuration builds it, with `DiditStubs` on the shared WireMock server. It checks the answers, the calls Didit received, a refused path over real HTTP and every entry of the Exchange's record, read through the `ComplianceRecordRepository` port. `ServiceHealthBusinessTest` and `RouteAdmissionBusinessTest` check the actuator on both ports.
 
 ## Risks / Trade-offs
 
 - [Didit's contract changes or differs from the docs] → The adapter reads only three fields, and its WireMock test pins them. A live check against Didit's sandbox belongs to #47.
 - [Severity cut-off is a compliance choice made in configuration] → It sits in `application.clients.didit.flagged-severities`, documented here, so a compliance operator can change it without code.
 - [Parallel changes touch `settings.gradle`, `gradle.properties` and `harness.md`] → Each gets one added line, which merges trivially.
-
-## Open Questions
-
-- Which actuator paths a service admits without a credential. ADR-0017 admits `/internal/v1/**` and the public routes "and nothing else"; the Architecture Standard requires `/actuator/health/liveness`, `/actuator/health/readiness` and `/actuator/prometheus` to respond, and this change keeps `/actuator/health` and `/actuator/info` open. Either ADR-0017 is amended to name the actuator paths every service admits (the probes and the scrape behind the network, like internal routes), or the actuator moves to a management port the security chain does not cover. It applies to every service, so it is left to a decision of its own.

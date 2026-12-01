@@ -55,3 +55,9 @@
 - [x] 9.7 Replace the hand-rolled clients with OpenFeign: `DiditFeignClient` behind the adapter, and the standard's client module with its auto-configuration; `ComplianceServiceException.error()` returns an `Optional`
 - [x] 9.8 Add the fixtures, the invalid-request provider, `StubDefinition` with one stub definition per Didit endpoint, and `RestControllerAbstractTest`
 - [x] 9.9 Run `make check`
+
+## 10. Actuator on a management port (ADR-0018)
+
+- [ ] 10.1 Write the tests first: the route-pinning test pins two lists; the integration test refuses `/actuator/health`, `/actuator/health/liveness`, `/actuator/env` and `/actuator/prometheus` on the application port; the business tests read `@LocalManagementPort` and show the probes, health, info and the scrape answer on the management port and are refused on the application port
+- [ ] 10.2 Set `management.server.port: ${MANAGEMENT_PORT:8081}` and enable the probe groups in `application.yml`, `0` in both test profiles; drop `HEALTH_ROUTES` and admit `EndpointRequest.toAnyEndpoint()` only for a request on the management port
+- [ ] 10.3 Run `make check`

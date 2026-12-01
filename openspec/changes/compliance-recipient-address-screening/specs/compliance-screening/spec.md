@@ -82,27 +82,34 @@ A screening for an Exchange ID, Asset and address already screened with a clear 
 - **THEN** the second address is screened on its own
 
 ### Requirement: Only named routes are admitted
-compliance-service SHALL admit, with no credential, its internal routes under `/internal/v1/**` (ADR-0017), the public routes of ADR-0012 that it serves (none) and its health and info endpoints, and SHALL refuse every other path with 401 and error code `CSW-CMP-0002`. The lists SHALL be pinned by a test. `compliance-service-client` SHALL send no `Authorization` header and read only its base URL from configuration.
+compliance-service SHALL admit on its application port, with no credential, its internal routes under `/internal/v1/**` (ADR-0017) and the public routes of ADR-0012 that it serves (none), and SHALL refuse every other path there, `/actuator/**` included, with 401 and error code `CSW-CMP-0002`. The lists SHALL be pinned by a test. `compliance-service-client` SHALL send no `Authorization` header and read only its base URL from configuration.
 
 #### Scenario: Internal call without a credential
 - **WHEN** a caller on the private network sends a screening request to `/internal/v1/screenings/recipient-address` with no credential
 - **THEN** the request is admitted and answered
 
 #### Scenario: Path outside the lists
-- **WHEN** a request is sent to a path outside the admitted lists, such as `/v1/screenings/recipient-address`, `/internalx/v1/screenings/recipient-address` or `/actuator/env`
+- **WHEN** a request is sent to the application port on a path outside the admitted lists, such as `/v1/screenings/recipient-address`, `/internalx/v1/screenings/recipient-address`, `/actuator/health` or `/actuator/prometheus`
 - **THEN** the answer is 401 with error code `CSW-CMP-0002`, and no screening is made or recorded
 
 #### Scenario: Route lists pinned
 - **WHEN** a route is added to or removed from the admitted lists
 - **THEN** the test that pins them fails until it is updated
 
-#### Scenario: Health stays reachable
-- **WHEN** the service's health endpoint is requested with no credential
-- **THEN** it answers 200
-
 #### Scenario: Client sends no credential
 - **WHEN** `compliance-service-client` screens a Recipient Address
 - **THEN** its request carries no `Authorization` header
+
+### Requirement: The actuator answers only on the management port
+compliance-service's actuator SHALL listen on its own management port (ADR-0018), not on the application port, and SHALL expose health with the liveness and readiness groups, info and the Prometheus scrape there with no credential.
+
+#### Scenario: Probes and scrape on the management port
+- **WHEN** the liveness and readiness probes, health, info and the Prometheus scrape are requested on the management port with no credential
+- **THEN** each answers 200
+
+#### Scenario: Actuator refused on the application port
+- **WHEN** the same actuator paths are requested on the application port
+- **THEN** each answers 401 with error code `CSW-CMP-0002`
 
 ### Requirement: The Screening interface returns clear, flagged or unavailable
 compliance-service's Screening interface SHALL screen an address on an Asset's network and return exactly one of clear, flagged or unavailable. What a result means for the Exchange SHALL be decided by the Compliance policy, not by the vendor adapter.
