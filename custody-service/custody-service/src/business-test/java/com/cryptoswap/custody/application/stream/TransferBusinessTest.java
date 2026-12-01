@@ -320,12 +320,14 @@ class TransferBusinessTest extends BusinessTest {
     var exchangeId = UUID.randomUUID();
     var command = requestTransferCommandBuilder().idempotencyReference("hold-" + exchangeId)
       .purpose(TransferPurpose.MOVE_TO_HOLDING).exchangeId(exchangeId).build();
+    var before = deadLetters();
 
     // when
     publish(command);
 
     // then
     assertThat(deadLetterArrives(exchangeId)).isTrue();
+    await().atMost(WAIT).untilAsserted(() -> assertThat(deadLetters() - before).isEqualTo(1.0));
     assertThat(bitGo.sendCoinsRequests()).isZero();
   }
 

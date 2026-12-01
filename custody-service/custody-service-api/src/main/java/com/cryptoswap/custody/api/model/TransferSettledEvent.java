@@ -11,7 +11,8 @@ import org.jspecify.annotations.Nullable;
 // custody-service's public ID of the transfer. COMPLETED: the custody vendor accepted the send,
 // and vendorTransferId and transactionHash are set; networkFee, in networkFeeAsset (ETH for the
 // ERC-20 Assets), is set when the vendor reported it. FAILED: nothing was sent, and failureReason
-// says why.
+// says why. destinationAddress is null for a move to the holding wallet, which goes to the holding
+// wallet's own address.
 public record TransferSettledEvent(
   UUID transferId,
   String idempotencyReference,
@@ -19,7 +20,7 @@ public record TransferSettledEvent(
   @Nullable UUID exchangeId,
   AssetCode asset,
   BigDecimal amount,
-  String destinationAddress,
+  @Nullable String destinationAddress,
   @Nullable String depositTransferId,
   @Nullable String depositAddress,
   TransferOutcome outcome,

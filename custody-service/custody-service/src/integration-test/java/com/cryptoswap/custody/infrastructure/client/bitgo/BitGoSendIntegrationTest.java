@@ -237,31 +237,31 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThat(actual).isEqualTo(Optional.empty());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"failed", "rejected", "removed"})
-    void shouldReportASendThatNeverWentOutAsRefused(String state) {
+    @Test
+    void shouldReportARejectedSendAsRefused() {
       // given
       bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
-        null, state, null));
+        null, "rejected", null));
 
       // when
       var actual = adapter.findSent(ETH_SWEEP);
 
       // then
-      assertThat(actual).contains(new VendorSend.Refused("The custody vendor reports the send as " + state));
+      assertThat(actual).contains(new VendorSend.Refused("The custody vendor reports the send as rejected"));
     }
 
-    @Test
-    void shouldReportAReplacedSendAsUnconfirmed() {
+    @ParameterizedTest
+    @ValueSource(strings = {"failed", "removed", "replaced"})
+    void shouldReportASendWhoseCoinsMayStillMoveAsUnconfirmed(String state) {
       // given
       bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
-        SOME_SEND_HASH, "replaced", null));
+        SOME_SEND_HASH, state, null));
 
       // when / then
       assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP))
         .isInstanceOf(TransferUnconfirmedException.class)
-        .hasMessage("The custody vendor has not confirmed transfer %s: the send was replaced by another transaction"
-          .formatted(KEY));
+        .hasMessage("The custody vendor has not confirmed transfer %s: BitGo reports the send as %s"
+          .formatted(KEY, state));
     }
 
     @Test
