@@ -33,8 +33,8 @@ application:
   api:
     # Each error body links to {error-docs-url}/{code}.
     error-docs-url: ${API_ERROR_DOCS_URL}
-  # A quote answers within this budget, a 503 past it; venue-service-client reads for one second
-  # longer, so change both together.
+  # A quote answers within this budget, a 503 past it (Tomcat notices within a second);
+  # venue-service-client reads for 13 s, so change both together.
   quote:
     timeout: 10s
   clients:

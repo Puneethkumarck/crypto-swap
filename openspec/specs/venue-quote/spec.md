@@ -122,7 +122,7 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 
 #### Scenario: Client timeouts
 - **WHEN** a consuming service sets no timeout for the client
-- **THEN** the client connects within 2 s and reads within 11 s, one second past venue-service's quote budget
+- **THEN** the client connects within 2 s and reads within 13 s, past venue-service's 10 s quote budget and the second Tomcat may take to notice it
 
 #### Scenario: Base URL with a path
 - **WHEN** the client's base URL carries a path, such as `http://gateway/venue`
