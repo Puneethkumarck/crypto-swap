@@ -53,7 +53,7 @@
 - [x] 10.2 Test-first ADR-0019: `WalletServerException` no longer an `InternalException`, answered 503 with `CSW-CUS-0006` and a message naming no vendor; a BitGo 4xx logged at ERROR with its answer and still a sanitised 500 (`CSW-CUS-0004`); `CustodyServiceUnavailableException` and `CustodyServiceErrorCodes` in the client; verify the controller, adapter and client integration tests and a business test where BitGo is down
 - [x] 10.3 Test-first the reservation in the domain: `DepositAddress` slot transitions (`reserveFor`, `claimFor`, `fillIn`, `assignTo`), `Reservation`, `ReservationTimings`, the `Pause` port, `AssignDepositAddressHandler.reserve`/`fillIn`/`release` and the `DepositAddressService` loop; verify unit tests cover each branch listed in design.md and PIT stays above its threshold
 - [x] 10.4 Change the migration (nullable `address`, `issued_at`, new `claimed_until`), the entity, the Spring Data queries (free = filled with no Exchange; abandoned = unfilled with a lapsed claim; slots counted) and the adapter (`delete`, `findById`); verify integration tests on MySQL counting BitGo requests: same Exchange in parallel with a slow vendor asks once, last-slot race asks once, two Assets in parallel ask once, vendor failures beyond the capacity then a success assign, a duplicate address releases its slot and the Exchange's retry succeeds, abandoned reservations of the same and of another Exchange are reused
-- [ ] 10.5 Verify `make check` exits 0 on the committed clean tree
+- [x] 10.5 Verify `make check` exits 0 on the committed clean tree
 
 ## Workflow follow-up
 
