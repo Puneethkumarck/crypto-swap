@@ -12,6 +12,7 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTransferBuilder;
@@ -130,7 +131,7 @@ class TransferCommandHandlerTest {
     given(repository.save(result.transfer())).willReturn(result.transfer());
 
     // when
-    handlerAt(SETTLE_CLOCK).complete(inFlight.publicId(), SOME_SENT);
+    handlerAt(SETTLE_CLOCK).complete(inFlight, SOME_SENT);
 
     // then
     then(repository).should().save(result.transfer());
@@ -148,7 +149,7 @@ class TransferCommandHandlerTest {
     given(repository.save(result.transfer())).willReturn(result.transfer());
 
     // when
-    handlerAt(SETTLE_CLOCK).complete(inFlight.publicId(), withoutFee);
+    handlerAt(SETTLE_CLOCK).complete(inFlight, withoutFee);
 
     // then
     then(publisher).should().publish((TransferSettled) result.event());
@@ -165,7 +166,7 @@ class TransferCommandHandlerTest {
     given(repository.save(result.transfer())).willReturn(result.transfer());
 
     // when
-    handlerAt(SETTLE_CLOCK).fail(inFlight.publicId(), SOME_REFUSAL);
+    handlerAt(SETTLE_CLOCK).fail(inFlight, SOME_REFUSAL);
 
     // then
     then(repository).should().save(result.transfer());
@@ -175,11 +176,12 @@ class TransferCommandHandlerTest {
   @Test
   void shouldNotSettleATransferTwice() {
     // given
-    var settled = completedTransfer(SWEEP_REQUEST);
+    var held = newTransfer(SWEEP_REQUEST);
+    var settled = held.complete(SOME_SENT, SETTLE_CLOCK).transfer();
     given(repository.findByPublicId(settled.publicId())).willReturn(Optional.of(settled));
 
     // when
-    handlerAt(SETTLE_CLOCK).fail(settled.publicId(), SOME_REFUSAL);
+    handlerAt(SETTLE_CLOCK).fail(held, SOME_REFUSAL);
 
     // then
     then(repository).should().findByPublicId(settled.publicId());
@@ -190,13 +192,13 @@ class TransferCommandHandlerTest {
   @Test
   void shouldRefuseToSettleAnUnknownTransfer() {
     // given
-    var unknown = newTransfer(SWEEP_REQUEST).publicId();
-    given(repository.findByPublicId(unknown)).willReturn(Optional.empty());
+    var unknown = newTransfer(SWEEP_REQUEST);
+    given(repository.findByPublicId(unknown.publicId())).willReturn(Optional.empty());
 
     // when / then
     assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).complete(unknown, SOME_SENT))
       .isInstanceOf(TransferNotFoundException.class)
-      .hasMessage("No transfer %s is recorded".formatted(unknown));
+      .hasMessage("No transfer %s is recorded".formatted(unknown.publicId()));
   }
 
   @Test
@@ -248,10 +250,59 @@ class TransferCommandHandlerTest {
     given(repository.save(unclaimed)).willReturn(unclaimed);
 
     // when
-    handlerAt(SETTLE_CLOCK).unclaim(inFlight);
+    handlerAt(SETTLE_CLOCK).unclaim(inFlight, false);
 
     // then
     then(repository).should().save(unclaimed);
+  }
+
+  @Test
+  void shouldGiveUpTheClaimAndForgetASendTheVendorDidNotTake() {
+    // given
+    var attempted = attemptedTransfer(SWEEP_REQUEST);
+    var released = attempted.unclaim().transfer().forgetSendAttempt().transfer();
+    given(repository.findByPublicId(attempted.publicId())).willReturn(Optional.of(attempted));
+    given(repository.save(released)).willReturn(released);
+
+    // when
+    handlerAt(SETTLE_CLOCK).unclaim(attempted, true);
+
+    // then
+    then(repository).should().save(released);
+  }
+
+  @Test
+  void shouldRecordThatTheVendorHoldsTheSendForAnApproval() {
+    // given
+    var attempted = attemptedTransfer(SWEEP_REQUEST);
+    var awaiting = attempted.recordAwaitingApproval("approval-1").transfer();
+    given(repository.save(awaiting)).willReturn(awaiting);
+
+    // when
+    var actual = handlerAt(SETTLE_CLOCK).recordAwaitingApproval(attempted, "approval-1");
+
+    // then
+    assertThat(actual).isEqualTo(awaiting);
+  }
+
+  // The coins left custody after the failed result was published, which only an operator can put right.
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldLogAtErrorASendAcceptedForATransferAlreadyFailed(CapturedOutput output) {
+    // given
+    var held = newTransfer(SWEEP_REQUEST);
+    var failed = held.fail(SOME_REFUSAL, SETTLE_CLOCK).transfer();
+    given(repository.findByPublicId(held.publicId())).willReturn(Optional.of(failed));
+
+    // when
+    handlerAt(SETTLE_CLOCK).complete(held, SOME_SENT);
+
+    // then
+    then(repository).should().findByPublicId(held.publicId());
+    then(repository).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+    assertThat(output.getAll()).containsPattern("ERROR .*Transfer sent by the vendor after its failed result was "
+      + "published transferId=" + held.publicId());
   }
 
   @Test
@@ -262,7 +313,7 @@ class TransferCommandHandlerTest {
     given(repository.findByPublicId(held.publicId())).willReturn(Optional.of(takenSince));
 
     // when
-    handlerAt(CLAIM_ENDED_CLOCK).unclaim(held);
+    handlerAt(CLAIM_ENDED_CLOCK).unclaim(held, true);
 
     // then
     then(repository).should().findByPublicId(held.publicId());
@@ -276,7 +327,7 @@ class TransferCommandHandlerTest {
     given(repository.findByPublicId(settled.publicId())).willReturn(Optional.of(settled));
 
     // when
-    handlerAt(SETTLE_CLOCK).unclaim(settled);
+    handlerAt(SETTLE_CLOCK).unclaim(settled, false);
 
     // then
     then(repository).should().findByPublicId(settled.publicId());

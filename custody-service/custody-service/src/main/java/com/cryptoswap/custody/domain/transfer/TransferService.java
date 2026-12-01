@@ -4,6 +4,7 @@ import com.cryptoswap.custody.domain.EventHandler;
 import com.cryptoswap.custody.domain.address.AddressValidator;
 import com.cryptoswap.custody.domain.deposit.DepositRepository;
 import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
+import com.cryptoswap.custody.domain.exceptions.SendNotTakenException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
@@ -16,15 +17,17 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 // Moves coins out of custody once per request (ADR-0004, ADR-0022). It records and claims the
-// request first, then asks the custody vendor with no transaction open, then settles the transfer.
-// Just before the vendor is asked to send, it commits that a send was attempted. A transfer an
-// earlier delivery attempted to send is looked up at the vendor by its dedupe key before anything
-// else, so a redelivery never sends twice. Until a send was attempted, a refusal (the vendor's or
-// one of the checks here) fails the transfer. After it, only the vendor's record of that send may
-// fail it: a refusal could be the vendor refusing a second send of a transfer it holds, so the
-// transfer stays in flight and the exception goes back to the consumer, which tries the request
-// again and at last dead-letters it for an operator. A delivery that does not settle the transfer
-// gives up its claim, so the next one may start at once.
+// request first, then asks the custody vendor with no transaction open, then settles the transfer
+// as this delivery last saved it. Just before the vendor is asked to send, it commits that a send
+// was attempted. A transfer an earlier delivery attempted to send is looked up at the vendor by
+// its dedupe key before anything else, so a redelivery never sends twice, and one the vendor holds
+// for an approval is never sent again. Until a send was attempted, a refusal (the vendor's or one
+// of the checks here) fails the transfer. After it, the transfer fails only when the vendor
+// reports that send moved no coins, or refuses the resend naming an error that is not about the
+// dedupe key; a refusal that may be about the key, or a check here, leaves it in flight, and the
+// exception goes back to the consumer, which tries the request again and at last dead-letters it
+// for an operator. A delivery that does not settle the transfer gives up its claim, so the next
+// one may start at once; when the vendor did not take its send, it forgets the attempt too.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -38,6 +41,7 @@ public class TransferService implements EventHandler<RequestTransfer> {
   static final String RETURNED_ALREADY = "The deposit is returned by transfer %s";
   static final String REFUSED_AFTER_AN_ATTEMPT = "the vendor refused a send an earlier attempt may have made: %s";
   static final String NOT_SENT_AGAIN = "an earlier attempt may have sent it, and it may not be sent again: %s";
+  static final String AWAITING_APPROVAL = "the send awaits approval %s and is not sent again";
 
   private final TransferCommandHandler commandHandler;
   private final Wallet wallet;
@@ -58,9 +62,12 @@ public class TransferService implements EventHandler<RequestTransfer> {
         var earlier = wallet.findSent(recorded.order());
         if (earlier.isPresent()) {
           log.info("Transfer found at the vendor under its dedupe key transferId={}", recorded.publicId());
-          settle(recorded, earlier.get());
-          claim.settled();
+          settle(claim, earlier.get(), false);
           return;
+        }
+        if (recorded.awaitingApproval()) {
+          throw TransferUnconfirmedException.of(recorded.order().dedupeKey(),
+            AWAITING_APPROVAL.formatted(recorded.pendingApprovalId()));
         }
       }
       var refusal = refusalOf(recorded);
@@ -73,28 +80,45 @@ public class TransferService implements EventHandler<RequestTransfer> {
             recorded.publicId(), refusal.get());
           throw TransferUnconfirmedException.of(recorded.order().dedupeKey(), NOT_SENT_AGAIN.formatted(refusal.get()));
         }
-        commandHandler.fail(recorded.publicId(), refusal.get());
+        commandHandler.fail(claim.transfer(), refusal.get());
         claim.settled();
         return;
       }
       claim.update(commandHandler.recordSendAttempt(claim.transfer()));
-      var answer = wallet.send(recorded.order());
-      if (attemptedEarlier && answer instanceof VendorSend.Refused refused) {
-        // An earlier attempt may have reached the vendor (a send waiting for approval is not yet a
-        // transfer), so a refusal now does not prove nothing was sent.
-        throw TransferUnconfirmedException.of(recorded.order().dedupeKey(),
-          REFUSED_AFTER_AN_ATTEMPT.formatted(refused.reason()));
+      VendorSend answer;
+      try {
+        answer = wallet.send(recorded.order());
+      } catch (SendNotTakenException e) {
+        claim.sendNotTaken(!attemptedEarlier);
+        throw e;
       }
-      settle(recorded, answer);
-      claim.settled();
+      settle(claim, answer, !attemptedEarlier);
     }
   }
 
-  private void settle(Transfer transfer, VendorSend answer) {
+  // Settles the transfer from the vendor's answer. A refusal that may be about the dedupe key
+  // fails it only on a first attempt; one the vendor holds for an approval stays in flight.
+  private void settle(HeldClaim claim, VendorSend answer, boolean firstAttempt) {
+    var transfer = claim.transfer();
+    var dedupeKey = transfer.order().dedupeKey();
     switch (answer) {
-      case VendorSend.Sent sent -> commandHandler.complete(transfer.publicId(), sent.transfer());
-      case VendorSend.Refused refused -> commandHandler.fail(transfer.publicId(), refused.reason());
+      case VendorSend.Sent sent -> commandHandler.complete(transfer, sent.transfer());
+      case VendorSend.Refused refused -> commandHandler.fail(transfer, refused.reason());
+      case VendorSend.MovedNoCoins dead -> commandHandler.fail(transfer, dead.reason());
+      case VendorSend.RefusedUnderItsKey refused -> {
+        if (!firstAttempt) {
+          // An earlier attempt may have reached the vendor (a send waiting for approval is not yet
+          // a transfer), so this refusal does not prove nothing was sent.
+          throw TransferUnconfirmedException.of(dedupeKey, REFUSED_AFTER_AN_ATTEMPT.formatted(refused.reason()));
+        }
+        commandHandler.fail(transfer, refused.reason());
+      }
+      case VendorSend.AwaitingApproval awaiting -> {
+        claim.update(commandHandler.recordAwaitingApproval(transfer, awaiting.approvalId()));
+        throw TransferUnconfirmedException.of(dedupeKey, AWAITING_APPROVAL.formatted(awaiting.approvalId()));
+      }
     }
+    claim.settled();
   }
 
   // Why the transfer must not be sent, if it must not.
@@ -168,6 +192,7 @@ public class TransferService implements EventHandler<RequestTransfer> {
 
     private Transfer transfer;
     private boolean settled;
+    private boolean forgetSendAttempt;
 
     private HeldClaim(Transfer transfer) {
       this.transfer = transfer;
@@ -185,6 +210,11 @@ public class TransferService implements EventHandler<RequestTransfer> {
       settled = true;
     }
 
+    // The vendor did not take this delivery's send; forget is whether no earlier one was attempted.
+    void sendNotTaken(boolean forget) {
+      forgetSendAttempt = forget;
+    }
+
     @Override
     public void close() {
       if (settled) {
@@ -192,7 +222,7 @@ public class TransferService implements EventHandler<RequestTransfer> {
       }
       log.warn("Transfer left in flight, to be tried again transferId={} reference={} sendAttempted={}",
         transfer.publicId(), transfer.idempotencyReference(), transfer.sendAttempted());
-      commandHandler.unclaim(transfer);
+      commandHandler.unclaim(transfer, forgetSendAttempt);
     }
   }
 }

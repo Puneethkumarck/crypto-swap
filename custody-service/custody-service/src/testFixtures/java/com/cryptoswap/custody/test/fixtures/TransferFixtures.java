@@ -67,6 +67,19 @@ public final class TransferFixtures {
       .build();
   }
 
+  // A second return of SOME_TRANSFER_ID's deposit to the address, under its own reference.
+  public static RequestTransfer anotherReturnRequest(String depositAddress) {
+    return requestTransferBuilder()
+      .idempotencyReference("return-again")
+      .purpose(TransferPurpose.RETURN_DEPOSIT)
+      .exchangeId(null)
+      .amount(CryptoAmount.of("0.4", Asset.ETH))
+      .destinationAddress(VENUE_ADDRESS)
+      .depositTransferId(DepositFixtures.SOME_TRANSFER_ID)
+      .depositAddress(depositAddress)
+      .build();
+  }
+
   // Recorded at REQUESTED_AT and claimed until 15 s later; compare it ignoring its random IDs.
   public static Transfer newTransfer(RequestTransfer request) {
     return Transfer.createNew(request, REQUEST_CLOCK, CLAIM_DURATION);

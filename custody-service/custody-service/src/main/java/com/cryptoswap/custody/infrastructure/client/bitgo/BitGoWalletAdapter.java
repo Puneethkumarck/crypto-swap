@@ -8,6 +8,7 @@ import com.cryptoswap.custody.domain.common.model.Network;
 import com.cryptoswap.custody.domain.deposit.model.core.Credit;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
+import com.cryptoswap.custody.domain.exceptions.SendNotTakenException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
@@ -23,6 +24,9 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigInteger;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,6 +70,10 @@ public class BitGoWalletAdapter implements Wallet {
   static final Set<Integer> REQUEST_REFUSALS = Set.of(400, 422);
   // BitGo's error code: a short token, never its free-text message.
   private static final Pattern ERROR_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]{0,63}");
+  // An error code that names the sequenceId: BitGo refusing a second send under one it holds. The
+  // exact code is not documented (#47), so any code naming a sequence or a duplicate counts.
+  private static final Pattern DUPLICATE_KEY = Pattern.compile("(?i).*(sequence|duplicate).*");
+  static final String UNNAMED_APPROVAL = "unnamed";
   private static final int NOT_FOUND = 404;
   private static final int BYTES_PER_KB = 1000;
 
@@ -182,6 +190,11 @@ public class BitGoWalletAdapter implements Wallet {
     try {
       response = client.sendCoins(coin, source.walletId(), request);
     } catch (FeignException e) {
+      if (isNotTaken(e)) {
+        log.error("BitGo did not take a send asset={} coin={} sequenceId={} status={}", asset, coin,
+          order.dedupeKey(), e.status());
+        throw SendNotTakenException.of(asset, e);
+      }
       if (isUnavailable(e)) {
         log.error("BitGo failed to send asset={} coin={} sequenceId={} status={}", asset, coin, order.dedupeKey(),
           e.status());
@@ -190,7 +203,7 @@ public class BitGoWalletAdapter implements Wallet {
       if (REQUEST_REFUSALS.contains(e.status())) {
         log.error("BitGo refused a send asset={} coin={} sequenceId={} status={} answer={}", asset, coin,
           order.dedupeKey(), e.status(), e.contentUTF8());
-        return new VendorSend.Refused(refusalOf(e));
+        return refusalOf(e);
       }
       if (isRefusal(e)) {
         log.error("BitGo answered a send with a status that does not say it was not sent asset={} coin={} "
@@ -202,9 +215,18 @@ public class BitGoWalletAdapter implements Wallet {
         order.dedupeKey(), e.status());
       throw TransferUnconfirmedException.of(order.dedupeKey(), "an unreadable answer to the send");
     }
+    var pending = response == null ? null : response.pendingApproval();
+    if (response != null && response.transfer() == null && pending != null) {
+      var approvalId = pending.id();
+      log.error("BitGo holds a send for an approval asset={} coin={} sequenceId={} approvalId={}", asset, coin,
+        order.dedupeKey(), approvalId);
+      return new VendorSend.AwaitingApproval(approvalId == null || approvalId.isBlank()
+        ? UNNAMED_APPROVAL
+        : approvalId);
+    }
     if (response == null || response.transfer() == null) {
-      log.error("BitGo answered a send without its transfer asset={} coin={} sequenceId={} pendingApproval={}",
-        asset, coin, order.dedupeKey(), response != null && response.pendingApproval() != null);
+      log.error("BitGo answered a send without its transfer asset={} coin={} sequenceId={}", asset, coin,
+        order.dedupeKey());
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the send");
     }
     var transfer = response.transfer();
@@ -294,7 +316,7 @@ public class BitGoWalletAdapter implements Wallet {
     if (state != null && DEAD_STATES.contains(state)) {
       log.error("BitGo reports a send that did not go out asset={} sequenceId={} state={}", asset,
         order.dedupeKey(), state);
-      return new VendorSend.Refused(DEAD_SEND.formatted(state));
+      return new VendorSend.MovedNoCoins(DEAD_SEND.formatted(state));
     }
     if (REPLACED.equals(state)) {
       log.error("BitGo reports a send replaced by another transaction asset={} sequenceId={} transferId={}", asset,
@@ -317,17 +339,39 @@ public class BitGoWalletAdapter implements Wallet {
     return destination != null ? destination : walletOf(order.amount().asset()).holding().address();
   }
 
-  // The status, with BitGo's error code when its answer names one we can pass on.
-  private String refusalOf(FeignException e) {
+  // The refusal with its status and BitGo's error code. A code naming the sequenceId, or none we
+  // can read, may be BitGo refusing a second send under a sequenceId it holds.
+  private VendorSend refusalOf(FeignException e) {
+    var name = errorNameOf(e);
+    if (name == null) {
+      return new VendorSend.RefusedUnderItsKey(REFUSED_SEND.formatted(e.status()));
+    }
+    var reason = REFUSED_SEND_NAMED.formatted(e.status(), name);
+    return DUPLICATE_KEY.matcher(name).matches()
+      ? new VendorSend.RefusedUnderItsKey(reason)
+      : new VendorSend.Refused(reason);
+  }
+
+  private @Nullable String errorNameOf(FeignException e) {
     try {
       var name = objectMapper.readValue(e.contentUTF8(), BitGoErrorResponse.class).name();
-      if (name != null && ERROR_NAME.matcher(name).matches()) {
-        return REFUSED_SEND_NAMED.formatted(e.status(), name);
-      }
+      return name != null && ERROR_NAME.matcher(name).matches() ? name : null;
     } catch (JacksonException unreadable) {
       log.debug("BitGo refusal has no readable error code status={}", e.status(), unreadable);
+      return null;
     }
-    return REFUSED_SEND.formatted(e.status());
+  }
+
+  // BitGo did not take the request: it could not be connected to, or it limited or banned us
+  // before reading it. A timeout or a reset after connecting does not count: the send may have
+  // been read.
+  static boolean isNotTaken(FeignException e) {
+    var status = e.status();
+    if (status == TOO_MANY_REQUESTS || status == I_AM_A_TEAPOT) {
+      return true;
+    }
+    return status <= 0 && (e.getCause() instanceof ConnectException || e.getCause() instanceof UnknownHostException
+      || e.getCause() instanceof NoRouteToHostException);
   }
 
   // The fee BitGo reports, in base units of the Asset the fee is paid in; none when it reports

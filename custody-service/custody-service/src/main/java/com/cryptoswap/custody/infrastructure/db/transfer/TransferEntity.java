@@ -87,6 +87,9 @@ public class TransferEntity {
   @Column(name = "send_attempted_at")
   private @Nullable Instant sendAttemptedAt;
 
+  @Column(name = "pending_approval_id", length = 128)
+  private @Nullable String pendingApprovalId;
+
   @Column(name = "vendor_transfer_id", length = 128)
   private @Nullable String vendorTransferId;
 

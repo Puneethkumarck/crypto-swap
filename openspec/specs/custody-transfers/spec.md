@@ -45,8 +45,24 @@ custody-service SHALL record each request under its idempotent reference before 
 - **THEN** the attempts that meet the claim are retried, the first attempt after the claim ends asks the vendor for the send under its dedupe key and publishes the result from it, and the request is not dead-lettered
 
 #### Scenario: Delivered twice at once
-- **WHEN** the same request is delivered twice at the same moment
-- **THEN** one delivery records and claims it and the other is retried, the vendor is asked to send once and one result is published
+- **WHEN** the same request is published twice to the transfer request topic, or two deliveries of it run at the same moment
+- **THEN** one delivery records and claims it and the other finds it settled or meets the claim and is retried; the vendor is asked to send once, one result is published and nothing is dead-lettered
+
+#### Scenario: Settled by a delivery whose claim was taken
+- **WHEN** a delivery settles a transfer that another delivery has claimed since this one last saved it
+- **THEN** the save is refused on the transfer's version and retried, and the result is published once, by the delivery that holds the claim
+
+#### Scenario: Vendor sends after the transfer failed
+- **WHEN** the vendor reports a send accepted for a transfer whose failed result was already published
+- **THEN** nothing more is published and the transfer is logged at ERROR for an operator: coins left custody after a failed result
+
+#### Scenario: Vendor holds the send for an approval
+- **WHEN** the vendor answers a send with a pending approval and no transfer
+- **THEN** the approval's ID is recorded, no result is published, and the vendor is never asked to send that request again: later deliveries only look the send up by its dedupe key, and the request is dead-lettered for an operator until the look-up finds the transfer
+
+#### Scenario: Vendor does not take the send
+- **WHEN** the vendor cannot be connected to, or limits us (429, 418), when asked for the first send of a request
+- **THEN** no result is published, the send attempt is forgotten, and the next attempt is a first attempt again
 
 #### Scenario: Retried after the vendor had not sent
 - **WHEN** a redelivered request in flight finds no transfer at the vendor under its dedupe key
@@ -88,15 +104,19 @@ custody-service SHALL publish exactly one result, completed or failed, for each 
 - **THEN** no result is published: the request stays in flight, is tried again within the bounded attempts and is then dead-lettered for an operator
 
 #### Scenario: Vendor refuses a send an earlier attempt may have made
-- **WHEN** the vendor refuses the send of a request whose send an earlier delivery attempted, and has no transfer under its dedupe key
+- **WHEN** the vendor has no transfer under the dedupe key of a request whose send an earlier delivery attempted, and refuses the resend with an error code naming the sequenceId, or with none it can be read by
 - **THEN** no failed result is published: the request stays in flight, is tried again within the bounded attempts and is then dead-lettered for an operator
+
+#### Scenario: Vendor refuses a resend for another reason
+- **WHEN** the vendor has no transfer under the dedupe key of a request whose send an earlier delivery attempted, and refuses the resend with 400 or 422 and an error code that does not name the sequenceId (for example insufficient funds)
+- **THEN** nothing was sent, and a failed result is published with the status and the error code
 
 #### Scenario: A check refuses a transfer whose send was attempted
 - **WHEN** a request whose send an earlier delivery attempted finds no transfer at the vendor under its dedupe key, and a check of custody-service now refuses it (the address check, or another return of its deposit in flight)
 - **THEN** no failed result is published and a returned deposit stays held: the request stays in flight, is tried again and is then dead-lettered for an operator
 
 #### Scenario: Vendor reports the send moved no coins
-- **WHEN** the vendor reports the send under the request's dedupe key as `rejected`, `failed` or `removed`
+- **WHEN** the vendor reports the send under the request's dedupe key, or in its answer to a send, as `rejected`, `failed` or `removed`
 - **THEN** a failed result is published with the reason "The custody vendor reports the send as" and the state, and a returned deposit is let go
 
 #### Scenario: Vendor reports the send replaced
@@ -113,7 +133,7 @@ custody-service SHALL publish exactly one result, completed or failed, for each 
 
 #### Scenario: Vendor unavailable
 - **WHEN** the vendor times out, cannot be reached, answers 5xx or limits us (429, 418), or answers without a transaction hash
-- **THEN** no result is published, the request stays in flight and is tried again within the consumer's bounded attempts, after which it is dead-lettered and alerted on (ADR-0019)
+- **THEN** no result is published, the request stays in flight and is tried again within the consumer's bounded attempts, after which it is dead-lettered and alerted on (ADR-0019); only a send the vendor did not take at all lets the next attempt be a first one
 
 ### Requirement: One deposit can be returned by its vendor transfer ID
 A request to return one deposit SHALL name the deposit by the vendor's transfer ID and its Deposit Address, and SHALL work for a deposit no Exchange holds. custody-service SHALL send it only when it has recorded that deposit, in the request's Asset, for the request's Exchange (or none), with an amount no larger than the deposit, and no other return of it has been sent or is in flight.
@@ -151,6 +171,10 @@ Each topic custody-service consumes SHALL be retried a bounded number of times o
 #### Scenario: Vendor stays unavailable
 - **WHEN** the vendor answers 503 to every attempt of a request
 - **THEN** the request is tried five times in all over more than the claim (waits of 1, 3, 9 and 27 s), each attempt with the same dedupe key, then dead-lettered and counted
+
+#### Scenario: Dead letter keeps its key's partition
+- **WHEN** a record read from one partition of a consumed topic is dead-lettered
+- **THEN** it is written to the partition of the dead-letter topic its key selects, so one Exchange's dead letters stay in order
 
 #### Scenario: Release fails for a while
 - **WHEN** a Deposit Address release fails with a transient error on every attempt

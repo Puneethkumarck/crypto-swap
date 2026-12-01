@@ -14,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,14 +66,17 @@ public class TransferCommandHandler {
     return repository.save(transfer.claim(clock, claim.duration()).transfer());
   }
 
+  // Settles the transfer as this delivery last saved it, so the save fails on its version when
+  // another delivery took the claim since. A send the vendor accepted for a transfer already
+  // published as failed is logged at ERROR: coins left custody after its failed result.
   @Transactional
-  public void complete(UUID publicId, SentTransfer sent) {
-    settle(publicId, transfer -> transfer.complete(sent, clock));
+  public void complete(Transfer held, SentTransfer sent) {
+    settle(held, transfer -> transfer.complete(sent, clock), true);
   }
 
   @Transactional
-  public void fail(UUID publicId, String reason) {
-    settle(publicId, transfer -> transfer.fail(reason, clock));
+  public void fail(Transfer held, String reason) {
+    settle(held, transfer -> transfer.fail(reason, clock), false);
   }
 
   // Holds the deposit a return will send back. Throws DepositReturnedException when another return
@@ -95,24 +97,44 @@ public class TransferCommandHandler {
     return attempted;
   }
 
+  // The vendor holds the send for an approval: it is never asked to send it again.
+  @Transactional
+  public Transfer recordAwaitingApproval(Transfer held, String approvalId) {
+    var awaiting = repository.save(held.recordAwaitingApproval(approvalId).transfer());
+    log.warn("Transfer send awaits an approval at the vendor transferId={} reference={} approvalId={}",
+      awaiting.publicId(), awaiting.idempotencyReference(), approvalId);
+    return awaiting;
+  }
+
   // Lets the next delivery take the transfer at once, after a vendor call that did not settle it.
   // Only the claim this delivery holds is given up: one another delivery took since is left alone.
+  // When the vendor did not take this delivery's send and no earlier one was attempted, the send
+  // attempt is forgotten too, so the next delivery's send is a first attempt.
   @Transactional
-  public void unclaim(Transfer held) {
+  public void unclaim(Transfer held, boolean forgetSendAttempt) {
     repository.findByPublicId(held.publicId())
       .filter(Transfer::isInFlight)
       .filter(current -> Objects.equals(current.claimedUntil(), held.claimedUntil()))
-      .ifPresent(current -> repository.save(current.unclaim().transfer()));
+      .ifPresent(current -> {
+        var unclaimed = current.unclaim().transfer();
+        repository.save(forgetSendAttempt ? unclaimed.forgetSendAttempt().transfer() : unclaimed);
+      });
   }
 
-  private void settle(UUID publicId, Function<Transfer, TransferChangeResult> change) {
-    var transfer = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
-    if (!transfer.isInFlight()) {
-      log.info("Transfer already settled transferId={} status={}", publicId, transfer.getCurrentState());
+  private void settle(Transfer held, Function<Transfer, TransferChangeResult> change, boolean sent) {
+    var publicId = held.publicId();
+    var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
+    if (!current.isInFlight()) {
+      if (sent && current.getCurrentState() == Transfer.Status.SEND_FAILED) {
+        log.error("Transfer sent by the vendor after its failed result was published transferId={} reference={} "
+          + "exchangeId={}", publicId, current.idempotencyReference(), current.exchangeId());
+      } else {
+        log.info("Transfer already settled transferId={} status={}", publicId, current.getCurrentState());
+      }
       return;
     }
-    var from = transfer.getCurrentState();
-    var result = change.apply(transfer);
+    var from = current.getCurrentState();
+    var result = change.apply(held);
     var saved = repository.save(result.transfer());
     if (result.event() instanceof TransferSettled settled) {
       publisher.publish(settled);

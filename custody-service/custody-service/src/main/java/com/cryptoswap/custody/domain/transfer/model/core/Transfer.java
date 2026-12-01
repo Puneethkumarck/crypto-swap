@@ -5,6 +5,7 @@ import static lombok.AccessLevel.PACKAGE;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.exceptions.TransferPurposeException;
+import com.cryptoswap.custody.domain.exceptions.TransferRuleViolationException;
 import com.cryptoswap.custody.domain.exceptions.TransferStateMachineException;
 import com.cryptoswap.custody.domain.statemachine.StateMachine;
 import com.cryptoswap.custody.domain.statemachine.StateProvider;
@@ -32,7 +33,8 @@ import org.jspecify.annotations.Nullable;
 // of the send may fail the transfer. A return holds its deposit (returnedDepositTransferId) from
 // just before it is sent until it fails, and the database lets one return at a time hold a deposit.
 // sentToAddress is where the vendor sent the coins: the request's destination, or the holding
-// wallet's address for a move to it.
+// wallet's address for a move to it. pendingApprovalId is set when the vendor holds the send for
+// an approval: it is never sent again, only looked up.
 @Builder(toBuilder = true, access = PACKAGE)
 public record Transfer(
   UUID id,
@@ -49,6 +51,7 @@ public record Transfer(
   Instant requestedAt,
   @Nullable Instant claimedUntil,
   @Nullable Instant sendAttemptedAt,
+  @Nullable String pendingApprovalId,
   @Nullable String vendorTransferId,
   @Nullable String sentToAddress,
   @Nullable String transactionHash,
@@ -186,6 +189,24 @@ public record Transfer(
     return withoutEvent(toBuilder().returnedDepositTransferId(depositTransferId).build());
   }
 
+  // Whether the vendor holds a send of it for an approval.
+  public boolean awaitingApproval() {
+    return pendingApprovalId != null;
+  }
+
+  // The vendor did not take this delivery's send (it could not be reached, or limited us), and no
+  // earlier delivery attempted one: the next delivery's send is a first attempt again.
+  public TransferChangeResult forgetSendAttempt() {
+    refuseUnlessInFlight();
+    return withoutEvent(toBuilder().sendAttemptedAt(null).build());
+  }
+
+  // The vendor holds the send for an approval.
+  public TransferChangeResult recordAwaitingApproval(String approvalId) {
+    refuseUnlessInFlight();
+    return withoutEvent(toBuilder().pendingApprovalId(approvalId).build());
+  }
+
   // Marked just before the vendor is asked to send, and claimed again for the whole send. The
   // first attempt's time is kept.
   public TransferChangeResult recordSendAttempt(Clock clock, Duration claim) {
@@ -253,7 +274,7 @@ public record Transfer(
 
   private void refuseUnlessInFlight() {
     if (!isInFlight()) {
-      throw new TransferStateMachineException(this, Status.SEND_TRIGGERED);
+      throw TransferRuleViolationException.notInFlight(this);
     }
   }
 

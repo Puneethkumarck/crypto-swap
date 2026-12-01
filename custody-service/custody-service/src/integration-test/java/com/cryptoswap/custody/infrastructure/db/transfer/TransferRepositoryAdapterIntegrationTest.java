@@ -8,6 +8,7 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.anotherReturnRequest;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
@@ -22,8 +23,6 @@ import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.TransferRaceException;
 import com.cryptoswap.custody.domain.transfer.TransferRepository;
-import com.cryptoswap.custody.domain.transfer.model.core.TransferPurpose;
-import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.fixtures.DepositFixtures;
 import tools.jackson.databind.ObjectMapper;
@@ -125,8 +124,7 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
   void shouldFindEveryReturnOfADepositWhateverTheAddressesLetterCase() {
     // given
     var failed = transfers.save(failedTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)));
-    var again = transfers.save(newTransfer(new RequestTransfer("return-again", TransferPurpose.RETURN_DEPOSIT, null,
-      CryptoAmount.of("0.4", Asset.ETH), VENUE_ADDRESS, DepositFixtures.SOME_TRANSFER_ID, SOME_ETH_ADDRESS)));
+    var again = transfers.save(newTransfer(anotherReturnRequest(SOME_ETH_ADDRESS)));
     transfers.save(newTransfer(SWEEP_REQUEST));
 
     // when
@@ -165,9 +163,7 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
   void shouldRefuseASecondReturnHoldingTheSameDeposit() {
     // given
     transfers.save(newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit().transfer());
-    var second = newTransfer(new RequestTransfer("return-again", TransferPurpose.RETURN_DEPOSIT, null,
-      CryptoAmount.of("0.4", Asset.ETH), VENUE_ADDRESS, DepositFixtures.SOME_TRANSFER_ID,
-      SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT))).holdDeposit().transfer();
+    var second = newTransfer(anotherReturnRequest(SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT))).holdDeposit().transfer();
 
     // when / then
     assertThatThrownBy(() -> transfers.save(second))
@@ -181,8 +177,7 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     // given
     var held = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit().transfer();
     var released = transfers.save(held.fail(SOME_REFUSAL, SETTLE_CLOCK).transfer());
-    var again = newTransfer(new RequestTransfer("return-again", TransferPurpose.RETURN_DEPOSIT, null,
-      CryptoAmount.of("0.4", Asset.ETH), VENUE_ADDRESS, DepositFixtures.SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
+    var again = newTransfer(anotherReturnRequest(SOME_ETH_ADDRESS))
       .holdDeposit().transfer();
 
     // when

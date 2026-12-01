@@ -18,6 +18,8 @@ import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
@@ -85,21 +87,20 @@ class InternalNetworkFeeControllerIntegrationTest extends RestControllerAbstract
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of())));
   }
 
-  @Test
-  void shouldAnswerASanitised500WhenTheVendorRefusesOrBreaksTheEstimate() throws Exception {
+  // The vendor refuses the estimate (a 4xx), or answers it without the rate the Asset's network needs.
+  @ParameterizedTest
+  @ValueSource(strings = {"BTC", "ETH"})
+  void shouldAnswerASanitised500WhenTheVendorRefusesOrBreaksTheEstimate(String asset) throws Exception {
     // given
     bitGo.stubFeeEstimate(BTC_COIN, HttpStatus.BAD_REQUEST);
     bitGo.stubFeeEstimateAnswering(ETH_COIN, "{}");
-    var expected = new ApiError("CSW-CUS-0004", "Internal Server Error", "Internal Server Error",
-      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0004", Map.of()));
 
     // when
-    var results = List.of(estimate("BTC"), estimate("ETH"));
+    var result = estimate(asset);
 
     // then
-    for (var result : results) {
-      assertApiError(result, 500, expected);
-    }
+    assertApiError(result, 500, new ApiError("CSW-CUS-0004", "Internal Server Error", "Internal Server Error",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0004", Map.of())));
   }
 
   private MvcResult estimate(String asset) throws Exception {

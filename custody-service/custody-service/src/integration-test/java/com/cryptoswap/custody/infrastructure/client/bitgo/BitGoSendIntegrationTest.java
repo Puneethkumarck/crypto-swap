@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
+import com.cryptoswap.custody.domain.exceptions.SendNotTakenException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
@@ -159,10 +160,11 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
         "The custody vendor refused the send with status %d (InsufficientBalance)".formatted(status.value())));
     }
 
+    // Without a code it can read, the refusal may be BitGo refusing a second send under the sequenceId.
     @ParameterizedTest
     @ValueSource(strings = {"{\"error\": \"insufficient balance\"}", "{\"name\": \"Not a code: see https://x\"}",
       "not json", ""})
-    void shouldReportARefusalWithoutAnErrorCodeItCanPassOnByItsStatus(String body) {
+    void shouldReportARefusalWithoutAnErrorCodeItCanPassOnAsUnderItsKey(String body) {
       // given
       bitGo.stubSendCoinsAnswering(ETH_SWEEP_CALL, HttpStatus.BAD_REQUEST, body);
 
@@ -170,7 +172,48 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       var actual = adapter.send(ETH_SWEEP);
 
       // then
-      assertThat(actual).isEqualTo(new VendorSend.Refused("The custody vendor refused the send with status 400"));
+      assertThat(actual).isEqualTo(
+        new VendorSend.RefusedUnderItsKey("The custody vendor refused the send with status 400"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DuplicateSequenceIdError", "SequenceIdInUse"})
+    void shouldReportARefusalNamingTheSequenceIdAsUnderItsKey(String name) {
+      // given
+      bitGo.stubSendCoinsRefusing(ETH_SWEEP_CALL, HttpStatus.BAD_REQUEST, name);
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.RefusedUnderItsKey(
+        "The custody vendor refused the send with status 400 (%s)".formatted(name)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"pendingApproval\": {\"id\": \"655686880765e37f\"}}",
+      "{\"status\": \"pendingApproval\", \"pendingApproval\": {\"id\": \"655686880765e37f\", \"state\": \"pending\"}}"})
+    void shouldReportASendHeldForAnApprovalWithItsId(String body) {
+      // given
+      bitGo.stubSendCoinsAnswering(ETH_SWEEP_CALL, HttpStatus.OK, body);
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.AwaitingApproval("655686880765e37f"));
+    }
+
+    @Test
+    void shouldNameAnApprovalBitGoGivesNoIdForAsUnnamed() {
+      // given
+      bitGo.stubSendCoinsAnswering(ETH_SWEEP_CALL, HttpStatus.OK, "{\"pendingApproval\": {}}");
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.AwaitingApproval("unnamed"));
     }
 
     // Our configuration's fault (ADR-0019), or an answer that does not say whether the send went out.
@@ -198,11 +241,11 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       var actual = adapter.send(ETH_SWEEP);
 
       // then
-      assertThat(actual).isEqualTo(new VendorSend.Refused("The custody vendor reports the send as failed"));
+      assertThat(actual).isEqualTo(new VendorSend.MovedNoCoins("The custody vendor reports the send as failed"));
     }
 
     @ParameterizedTest
-    @EnumSource(value = HttpStatus.class, names = {"SERVICE_UNAVAILABLE", "TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
+    @EnumSource(value = HttpStatus.class, names = {"SERVICE_UNAVAILABLE", "BAD_GATEWAY"})
     void shouldReportAnUnavailableVendor(HttpStatus status) {
       // given
       bitGo.stubSendCoins(ETH_SWEEP_CALL, status);
@@ -211,6 +254,19 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
         .isInstanceOf(WalletServerException.class)
         .hasMessage("The custody vendor could not send ETH");
+    }
+
+    // BitGo limited or banned us before it read the send.
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
+    void shouldReportASendBitGoDidNotTake(HttpStatus status) {
+      // given
+      bitGo.stubSendCoins(ETH_SWEEP_CALL, status);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isInstanceOf(SendNotTakenException.class)
+        .hasMessage("The custody vendor did not take the send of ETH");
     }
 
     @Test
@@ -225,7 +281,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{\"pendingApproval\": {\"id\": \"a1\"}}", "{\"txid\": \"0xabc\"}",
+    @ValueSource(strings = {"{}", "{\"txid\": \"0xabc\"}",
       "{\"transfer\": {\"id\": \"t1\"}}", "{\"transfer\": {\"txid\": \"0xabc\"}}"})
     void shouldReportASendWithoutItsTransferOrHashAsUnconfirmed(String body) {
       // given
@@ -290,7 +346,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       var actual = adapter.findSent(ETH_SWEEP);
 
       // then
-      assertThat(actual).contains(new VendorSend.Refused("The custody vendor reports the send as " + state));
+      assertThat(actual).contains(new VendorSend.MovedNoCoins("The custody vendor reports the send as " + state));
     }
 
     @Test

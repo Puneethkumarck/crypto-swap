@@ -104,6 +104,16 @@ public class BitGoStubs {
     sendCoins.respondsWith(call, status, Map.of("error", "the send is refused", "name", name, "requestId", "r1"));
   }
 
+  // BitGo answers the first send 503, then refuses each later one with the error code.
+  public void stubSendCoinsFailingOnceThenRefusing(SendCoinsCall call, HttpStatus status, String name) {
+    var scenario = "send " + call;
+    server.stubFor(sendCoins.requestMatcher(call).inScenario(scenario).whenScenarioStateIs(STARTED)
+      .willSetStateTo("failed once").willReturn(aResponse().withStatus(HttpStatus.SERVICE_UNAVAILABLE.value())));
+    server.stubFor(sendCoins.requestMatcher(call).inScenario(scenario).whenScenarioStateIs("failed once")
+      .willReturn(aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json")
+        .withBody(objectMapper.writeValueAsString(Map.of("error", "the send is refused", "name", name)))));
+  }
+
   public void stubSendCoinsAnswering(SendCoinsCall call, HttpStatus status, String body) {
     server.stubFor(sendCoins.requestMatcher(call)
       .willReturn(

@@ -10,5 +10,10 @@ public record BitGoSendCoinsResponse(
   @Nullable String status,
   @Nullable String txid,
   @Nullable BitGoTransferResponse transfer,
-  @Nullable Object pendingApproval) {
+  @Nullable PendingApproval pendingApproval) {
+
+  // The approval BitGo holds the send for; id names it.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record PendingApproval(@Nullable String id) {
+  }
 }

@@ -26,6 +26,7 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.common.model.UserDetails;
 import com.cryptoswap.custody.domain.exceptions.TransferPurposeException;
+import com.cryptoswap.custody.domain.exceptions.TransferRuleViolationException;
 import com.cryptoswap.custody.domain.exceptions.TransferStateMachineException;
 import com.cryptoswap.custody.domain.statemachine.StateMachine.Transition;
 import com.cryptoswap.custody.domain.transfer.model.TransferChangeResult;
@@ -45,6 +46,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class TransferTest {
+
+  private static final String SOME_APPROVAL_ID = "655686880765e37f";
 
   private static final String HOLDING_ADDRESS = "0xFb6916095ca1df60bB79Ce92cE3Ea74c37c5d359";
 
@@ -232,8 +235,8 @@ class TransferTest {
   void shouldRefuseToRecordASendAttemptOfASettledTransfer(Transfer settled) {
     // when / then
     assertThatThrownBy(() -> settled.recordSendAttempt(SETTLE_CLOCK, CLAIM_DURATION))
-      .isInstanceOf(TransferStateMachineException.class)
-      .hasMessage("Transfer %s cannot move from %s to SEND_TRIGGERED".formatted(settled.publicId(),
+      .isInstanceOf(TransferRuleViolationException.class)
+      .hasMessage("Transfer %s is %s, not in flight".formatted(settled.publicId(),
         settled.getCurrentState()));
   }
 
@@ -242,8 +245,8 @@ class TransferTest {
   void shouldRefuseToClaimASettledTransfer(Transfer settled) {
     // when / then
     assertThatThrownBy(() -> settled.claim(SETTLE_CLOCK, CLAIM_DURATION))
-      .isInstanceOf(TransferStateMachineException.class)
-      .hasMessage("Transfer %s cannot move from %s to SEND_TRIGGERED".formatted(settled.publicId(),
+      .isInstanceOf(TransferRuleViolationException.class)
+      .hasMessage("Transfer %s is %s, not in flight".formatted(settled.publicId(),
         settled.getCurrentState()));
   }
 
@@ -252,8 +255,8 @@ class TransferTest {
   void shouldRefuseToUnclaimASettledTransfer(Transfer settled) {
     // when / then
     assertThatThrownBy(settled::unclaim)
-      .isInstanceOf(TransferStateMachineException.class)
-      .hasMessage("Transfer %s cannot move from %s to SEND_TRIGGERED".formatted(settled.publicId(),
+      .isInstanceOf(TransferRuleViolationException.class)
+      .hasMessage("Transfer %s is %s, not in flight".formatted(settled.publicId(),
         settled.getCurrentState()));
   }
 
@@ -371,6 +374,63 @@ class TransferTest {
   }
 
   @Test
+  void shouldForgetASendAttemptTheVendorDidNotTake() {
+    // given
+    var attempted = attemptedTransfer(SWEEP_REQUEST);
+    var expected = new TransferChangeResult(attempted.toBuilder().sendAttemptedAt(null).build(), null);
+
+    // when
+    var actual = attempted.forgetSendAttempt();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldRecordThatTheVendorHoldsTheSendForAnApproval() {
+    // given
+    var attempted = attemptedTransfer(SWEEP_REQUEST);
+    var expected = new TransferChangeResult(attempted.toBuilder().pendingApprovalId(SOME_APPROVAL_ID).build(), null);
+
+    // when
+    var actual = attempted.recordAwaitingApproval(SOME_APPROVAL_ID);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldTellWhetherTheVendorHoldsTheSendForAnApproval() {
+    // given
+    var transfers = List.of(attemptedTransfer(SWEEP_REQUEST),
+      attemptedTransfer(SWEEP_REQUEST).recordAwaitingApproval(SOME_APPROVAL_ID).transfer());
+
+    // when
+    var awaiting = transfers.stream().map(Transfer::awaitingApproval).toList();
+
+    // then
+    assertThat(awaiting).containsExactly(false, true);
+  }
+
+  @ParameterizedTest
+  @MethodSource("settledTransfers")
+  void shouldRefuseToRecordAnApprovalForASettledTransfer(Transfer settled) {
+    // when / then
+    assertThatThrownBy(() -> settled.recordAwaitingApproval(SOME_APPROVAL_ID))
+      .isInstanceOf(TransferRuleViolationException.class)
+      .hasMessage("Transfer %s is %s, not in flight".formatted(settled.publicId(), settled.getCurrentState()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("settledTransfers")
+  void shouldRefuseToForgetASendAttemptOfASettledTransfer(Transfer settled) {
+    // when / then
+    assertThatThrownBy(settled::forgetSendAttempt)
+      .isInstanceOf(TransferRuleViolationException.class)
+      .hasMessage("Transfer %s is %s, not in flight".formatted(settled.publicId(), settled.getCurrentState()));
+  }
+
+  @Test
   void shouldTellWhetherASendWasAttempted() {
     // given
     var transfers = List.of(newTransfer(SWEEP_REQUEST), attemptedTransfer(SWEEP_REQUEST));
@@ -441,8 +501,8 @@ class TransferTest {
   void shouldRefuseToHoldADepositForASettledTransfer(Transfer settled) {
     // when / then
     assertThatThrownBy(settled::holdDeposit)
-      .isInstanceOf(TransferStateMachineException.class)
-      .hasMessage("Transfer %s cannot move from %s to SEND_TRIGGERED".formatted(settled.publicId(),
+      .isInstanceOf(TransferRuleViolationException.class)
+      .hasMessage("Transfer %s is %s, not in flight".formatted(settled.publicId(),
         settled.getCurrentState()));
   }
 
