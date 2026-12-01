@@ -13,7 +13,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 // Translates between our Wallet interface and BitGo Express; nothing else (ADR-0004).
-// A 4xx is logged at INFO, a 5xx, a timeout or a broken answer at ERROR.
+// Every failure is logged at ERROR (ADR-0019): a 4xx refuses our own configuration and is
+// logged with BitGo's answer; a 5xx, a timeout or a broken answer means BitGo is unavailable or
+// broken. No log names the access token.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -31,7 +33,8 @@ public class BitGoWalletAdapter implements Wallet {
     try {
       response = client.createAddress(wallet.coin(), wallet.walletId(), new BitGoCreateAddressRequest(ADDRESS_LABEL));
     } catch (FeignException.FeignClientException e) {
-      log.info("BitGo refused to issue an address asset={} coin={} status={}", asset, wallet.coin(), e.status());
+      log.error("BitGo refused to issue an address asset={} coin={} status={} answer={}", asset, wallet.coin(),
+        e.status(), e.contentUTF8());
       throw WalletClientException.whileIssuingAddress(asset, e);
     } catch (FeignException e) {
       log.error("BitGo failed to issue an address asset={} coin={} status={}", asset, wallet.coin(), e.status());
@@ -52,7 +55,8 @@ public class BitGoWalletAdapter implements Wallet {
     try {
       response = client.verifyAddress(coin, new BitGoVerifyAddressRequest(address));
     } catch (FeignException.FeignClientException e) {
-      log.info("BitGo refused to verify an address asset={} coin={} status={}", asset, coin, e.status());
+      log.error("BitGo refused to verify an address asset={} coin={} status={} answer={}", asset, coin, e.status(),
+        e.contentUTF8());
       throw WalletClientException.whileVerifyingAddress(asset, e);
     } catch (FeignException e) {
       log.error("BitGo failed to verify an address asset={} coin={} status={}", asset, coin, e.status());

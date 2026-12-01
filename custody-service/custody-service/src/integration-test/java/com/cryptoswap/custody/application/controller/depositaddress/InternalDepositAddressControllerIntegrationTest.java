@@ -179,10 +179,28 @@ class InternalDepositAddressControllerIntegrationTest extends RestControllerAbst
     assertApiError(result, 400, expected);
   }
 
+  // ADR-0019: an unavailable vendor answers 503 with our own code; the reserved slot is released.
   @Test
-  void shouldAnswerAVendorFailureWithoutItsDetail() throws Exception {
+  void shouldAnswerAnUnavailableVendorWithServiceUnavailable() throws Exception {
     // given
     bitGo.stubCreateAddress(BTC_ADDRESS_CALL, HttpStatus.SERVICE_UNAVAILABLE);
+    var expected = new ApiError("CSW-CUS-0006", "Service Unavailable",
+      "A service custody-service depends on is unavailable; try again later",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of()));
+
+    // when
+    var result = assign(SOME_EXCHANGE_ID, AssetCode.BTC);
+
+    // then
+    assertApiError(result, 503, expected);
+    assertThat(pool(AssetCode.BTC)).isEqualTo(new DepositAddressPoolResponse(AssetCode.BTC, 2, 2));
+  }
+
+  // ADR-0019: a vendor 4xx refuses our own configuration, so it is a sanitised 500, never a 400.
+  @Test
+  void shouldAnswerAVendorRefusalWithoutItsDetail() throws Exception {
+    // given
+    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, HttpStatus.FORBIDDEN);
     var expected = new ApiError("CSW-CUS-0004", "Internal Server Error", "Internal Server Error",
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0004", Map.of()));
 

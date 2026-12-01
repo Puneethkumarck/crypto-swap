@@ -16,9 +16,10 @@ class WalletExceptionsTest {
     var exception = WalletServerException.whileIssuingAddress(Asset.BTC, CAUSE);
 
     // then
+    // ADR-0019: answered 503, so not an InternalException, which always maps to 500.
     assertThat(exception).hasMessage("The custody vendor could not issue an address for BTC").hasCause(CAUSE)
       .isInstanceOf(RetryableException.class)
-      .isInstanceOf(InternalException.class);
+      .isNotInstanceOf(InternalException.class);
   }
 
   @Test

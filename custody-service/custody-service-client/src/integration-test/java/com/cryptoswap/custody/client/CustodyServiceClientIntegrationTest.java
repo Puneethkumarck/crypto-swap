@@ -129,6 +129,47 @@ class CustodyServiceClientIntegrationTest {
       .satisfies(e -> assertThat(((FeignException) e).contentUTF8()).contains("CSW-CUS-0002"));
   }
 
+  // ADR-0019: an unavailable custody vendor surfaces as its own exception, which callers may retry.
+  @Test
+  void shouldTurnAnUnavailableVendorIntoItsOwnException() {
+    // given
+    var body = """
+      {"code": "CSW-CUS-0006", "status": "Service Unavailable", "message": "try again later"}
+      """;
+    CUSTODY_SERVICE.stubFor(put(urlEqualTo("/internal/v1/exchanges/%s/deposit-address".formatted(EXCHANGE_ID)))
+      .willReturn(jsonResponse(body, 503)));
+    CUSTODY_SERVICE.stubFor(get(urlEqualTo("/internal/v1/deposit-address-pools/BTC"))
+      .willReturn(jsonResponse(body, 503)));
+    CUSTODY_SERVICE.stubFor(post(urlEqualTo("/internal/v1/address-validations")).willReturn(jsonResponse(body, 503)));
+
+    // when / then
+    assertThatThrownBy(() -> client.assignDepositAddress(EXCHANGE_ID, new AssignDepositAddressRequest(AssetCode.BTC)))
+      .isInstanceOf(CustodyServiceUnavailableException.class)
+      .hasCauseInstanceOf(FeignException.ServiceUnavailable.class)
+      .hasMessage("custody-service answered CSW-CUS-0006: its custody vendor is unavailable");
+    assertThatThrownBy(() -> client.depositAddressPool(AssetCode.BTC))
+      .isInstanceOf(CustodyServiceUnavailableException.class);
+    assertThatThrownBy(() -> client.validateAddress(CustodyApiFixtures.VALIDATE_ETH_ADDRESS_FOR_BTC))
+      .isInstanceOf(CustodyServiceUnavailableException.class);
+  }
+
+  @Test
+  void shouldKeepTheUnavailableCodeAsItsOwnConstant() {
+    // when / then
+    assertThat(CustodyServiceErrorCodes.CUSTODY_VENDOR_UNAVAILABLE).isEqualTo("CSW-CUS-0006");
+  }
+
+  @Test
+  void shouldSurfaceAnotherServiceUnavailableAsAFeignException() {
+    // given
+    CUSTODY_SERVICE.stubFor(get(urlEqualTo("/internal/v1/deposit-address-pools/BTC"))
+      .willReturn(jsonResponse("{\"code\": \"CSW-CUS-0004\"}", 503)));
+
+    // when / then
+    assertThatThrownBy(() -> client.depositAddressPool(AssetCode.BTC))
+      .isInstanceOf(FeignException.ServiceUnavailable.class);
+  }
+
   private static WireMockServer start() {
     var server = new WireMockServer(wireMockConfig().dynamicPort());
     server.start();

@@ -13,6 +13,8 @@ public final class ErrorCodes {
   public static final String EXCHANGE_HOLDS_ANOTHER_ASSET = code(3);
   public static final String INTERNAL_ERROR = code(4);
   public static final String ROUTE_NOT_SUPPORTED = code(5);
+  // ADR-0019: the custody vendor is unavailable; answered 503, and the caller may retry.
+  public static final String CUSTODY_VENDOR_UNAVAILABLE = code(6);
 
   static String code(int number) {
     if (number < 1 || number > 9999) {

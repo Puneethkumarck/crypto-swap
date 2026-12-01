@@ -1,5 +1,6 @@
 package com.cryptoswap.custody.application.controller;
 
+import static com.cryptoswap.custody.application.controller.ErrorCodes.CUSTODY_VENDOR_UNAVAILABLE;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.EXCHANGE_HOLDS_ANOTHER_ASSET;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.INTERNAL_ERROR;
@@ -9,6 +10,7 @@ import static com.cryptoswap.custody.application.controller.ErrorCodes.ROUTE_NOT
 import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
+import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.exc.InvalidFormatException;
 import java.util.ArrayList;
@@ -89,7 +91,18 @@ public class GlobalExceptionHandler {
     return clientError(status, ROUTE_NOT_SUPPORTED, "This route does not support the request", Map.of(), e);
   }
 
-  // Internal and downstream failures: the caller learns only that it failed (no vendor detail).
+  // ADR-0019: the custody vendor is down, slow or failing. The caller may retry; the body names
+  // no vendor and carries none of its text.
+  @ExceptionHandler(WalletServerException.class)
+  ResponseEntity<ApiError> custodyVendorUnavailable(WalletServerException e) {
+    log.error("Custody vendor unavailable", e);
+    var status = HttpStatus.SERVICE_UNAVAILABLE;
+    return ResponseEntity.status(status).body(apiError(CUSTODY_VENDOR_UNAVAILABLE, status,
+      "A service custody-service depends on is unavailable; try again later", Map.of()));
+  }
+
+  // Internal failures, and a vendor that refuses our own configuration (ADR-0019): the caller
+  // learns only that it failed (no vendor detail).
   @ExceptionHandler(Exception.class)
   ResponseEntity<ApiError> internalError(Exception e) {
     log.error("Request failed", e);

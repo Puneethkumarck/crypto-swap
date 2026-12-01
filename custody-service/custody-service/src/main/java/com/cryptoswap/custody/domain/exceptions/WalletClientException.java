@@ -3,7 +3,7 @@ package com.cryptoswap.custody.domain.exceptions;
 import com.cryptoswap.custody.domain.common.model.Asset;
 
 // The custody vendor refused our request with a 4xx. What it refuses (wallet, coin, token) is
-// our configuration, not the caller's request, so it is answered as a sanitised 500.
+// our configuration, not the caller's request, so it is answered as a sanitised 500 (ADR-0019).
 public class WalletClientException extends InternalException {
 
   private WalletClientException(String message, Throwable cause) {

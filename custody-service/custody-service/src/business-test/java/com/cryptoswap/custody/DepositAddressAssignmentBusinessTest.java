@@ -14,6 +14,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
+import com.cryptoswap.custody.client.CustodyServiceUnavailableException;
 import feign.FeignException;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
+import org.springframework.http.HttpStatus;
 
 class DepositAddressAssignmentBusinessTest extends BusinessTest {
 
@@ -84,5 +86,26 @@ class DepositAddressAssignmentBusinessTest extends BusinessTest {
     assertThat(bitGo.createAddressRequests(BTC_ADDRESS_CALL)).isZero();
     assertThat(custodyService.depositAddressPool(AssetCode.USDC_ERC20))
       .isEqualTo(new DepositAddressPoolResponse(AssetCode.USDC_ERC20, 3, 2));
+  }
+
+  // ADR-0019: the client turns custody-service's 503 into an exception the caller may retry, and
+  // the slot reserved for the failed call goes back to the pool.
+  @Test
+  void shouldTellTheCallerToRetryWhenTheVendorIsUnavailable() {
+    // given
+    bitGo.stubCreateAddress(ETH_ADDRESS_CALL, HttpStatus.SERVICE_UNAVAILABLE);
+    var before = custodyService.depositAddressPool(AssetCode.USDT_ERC20);
+
+    // when
+    var refusal = catchThrowableOfType(CustodyServiceUnavailableException.class,
+      () -> custodyService.assignDepositAddress(UUID.randomUUID(),
+        new AssignDepositAddressRequest(AssetCode.USDT_ERC20)));
+
+    // then
+    assertThat(apiErrorOf((FeignException) refusal.getCause())).isEqualTo(new ApiError("CSW-CUS-0006",
+      "Service Unavailable", "A service custody-service depends on is unavailable; try again later",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of())));
+    assertThat(custodyService.depositAddressPool(AssetCode.USDT_ERC20)).isEqualTo(before);
+    assertThat(bitGo.createAddressRequests(ETH_ADDRESS_CALL)).isEqualTo(1);
   }
 }

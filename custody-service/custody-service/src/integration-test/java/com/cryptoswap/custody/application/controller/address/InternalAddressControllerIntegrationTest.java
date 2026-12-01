@@ -125,10 +125,27 @@ class InternalAddressControllerIntegrationTest extends RestControllerAbstractTes
     assertApiError(result, 400, expected);
   }
 
+  // ADR-0019: an unavailable vendor answers 503 with our own code and no vendor text.
   @Test
-  void shouldAnswerAVendorFailureWithoutItsDetail() throws Exception {
+  void shouldAnswerAnUnavailableVendorWithServiceUnavailable() throws Exception {
     // given
     bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_LEGACY_ADDRESS, HttpStatus.BAD_GATEWAY);
+    var expected = new ApiError("CSW-CUS-0006", "Service Unavailable",
+      "A service custody-service depends on is unavailable; try again later",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of()));
+
+    // when
+    var result = validate(json(new ValidateAddressRequest(AssetCode.BTC, SOME_BTC_LEGACY_ADDRESS)));
+
+    // then
+    assertApiError(result, 503, expected);
+  }
+
+  // ADR-0019: a vendor 4xx refuses our own configuration, so it is a sanitised 500, never a 400.
+  @Test
+  void shouldAnswerAVendorRefusalWithoutItsDetail() throws Exception {
+    // given
+    bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_LEGACY_ADDRESS, HttpStatus.UNAUTHORIZED);
     var expected = new ApiError("CSW-CUS-0004", "Internal Server Error", "Internal Server Error",
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0004", Map.of()));
 

@@ -8,7 +8,8 @@ import com.cryptoswap.custody.api.model.DepositAddressResponse;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import java.util.UUID;
 
-// What consumers inject. A refused call surfaces as a feign.FeignException carrying the
+// What consumers inject. An unavailable custody vendor surfaces as CustodyServiceUnavailableException
+// (ADR-0019); any other refused call as a feign.FeignException carrying the
 // ApiError body, for the consumer's adapter to translate.
 public interface CustodyServiceClient {
 
