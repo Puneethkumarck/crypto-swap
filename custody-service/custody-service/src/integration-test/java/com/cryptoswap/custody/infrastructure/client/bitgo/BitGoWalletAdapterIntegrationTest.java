@@ -17,6 +17,7 @@ import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -96,6 +97,44 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
 
     // when / then
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC)).isInstanceOf(WalletServerException.class);
+  }
+
+  // The test profile's read timeout is 1 s.
+  @Test
+  void shouldReportATimeoutAsAServerFailure() {
+    // given
+    bitGo.stubCreateAddressAfter(BTC_ADDRESS_CALL, SOME_BTC_BECH32_ADDRESS, Duration.ofSeconds(3));
+
+    // when / then
+    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))
+      .isInstanceOf(WalletServerException.class)
+      .hasMessage("The custody vendor could not issue an address for BTC");
+  }
+
+  // ADR-0019: only a timeout, an unreachable vendor or a 5xx answers 503; a broken answer is a
+  // sanitised 500.
+  @ParameterizedTest
+  @MethodSource("brokenAnswers")
+  void shouldReportAnUnreadableIssueAnswerAsUnexpected(HttpStatus status, String body) {
+    // given
+    bitGo.stubCreateAddressAnswering(BTC_ADDRESS_CALL, status, body);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))
+      .isInstanceOf(WalletResponseException.class)
+      .hasMessage("The custody vendor sent an unexpected response: an unreadable answer to an issue for BTC");
+  }
+
+  @ParameterizedTest
+  @MethodSource("brokenAnswers")
+  void shouldReportAnUnreadableCheckAnswerAsUnexpected(HttpStatus status, String body) {
+    // given
+    bitGo.stubVerifyAddressAnswering(BTC_COIN, SOME_BTC_BECH32_ADDRESS, status, body);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS))
+      .isInstanceOf(WalletResponseException.class)
+      .hasMessage("The custody vendor sent an unexpected response: an unreadable answer to a check for BTC");
   }
 
   @Test
@@ -180,6 +219,13 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThatThrownBy(() -> adapter.isValidAddress(Asset.BTC, SOME_BTC_BECH32_ADDRESS))
       .isInstanceOf(WalletResponseException.class)
       .hasMessage("The custody vendor sent an unexpected response: no isValid for BTC");
+  }
+
+  private static Stream<Arguments> brokenAnswers() {
+    return Stream.of(
+      Arguments.of(HttpStatus.OK, "<html>not json</html>"),
+      Arguments.of(HttpStatus.OK, "{\"address\": "),
+      Arguments.of(HttpStatus.NOT_MODIFIED, ""));
   }
 
   private static Stream<Arguments> vendorAnswers() {

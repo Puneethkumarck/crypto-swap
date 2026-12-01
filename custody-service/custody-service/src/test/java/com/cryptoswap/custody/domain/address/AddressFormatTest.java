@@ -62,6 +62,39 @@ class AddressFormatTest {
     assertThat(AddressFormat.ETHEREUM.matches(address)).isFalse();
   }
 
+  // EIP-55's own examples, and addresses in one case, which carry no checksum.
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+    "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
+    "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB",
+    "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb",
+    "0x52908400098527886E0F7030069857D2E4169EE7",
+    "0xde709f2102306220921060314715629080e2fb77"})
+  void shouldAcceptAnEthereumAddressWhoseChecksumHolds(String address) {
+    // when / then
+    assertThat(AddressFormat.ETHEREUM.checksumHolds(address)).isTrue();
+  }
+
+  // One letter's case flipped, and one hex character replaced, in mixed-case addresses.
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+    "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD",
+    "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAee",
+    "0x742d35Cc6634C0532925a3b844Bc454e4438f44f"})
+  void shouldRefuseAnEthereumAddressWhoseChecksumFails(String address) {
+    // when / then
+    assertThat(AddressFormat.ETHEREUM.checksumHolds(address)).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"})
+  void shouldLeaveBitcoinChecksumsToTheVendor(String address) {
+    // when / then
+    assertThat(AddressFormat.BITCOIN.checksumHolds(address)).isTrue();
+  }
+
   @ParameterizedTest
   @EnumSource(Network.class)
   void shouldHaveAFormatForEveryNetwork(Network network) {

@@ -88,6 +88,19 @@ public class BitGoStubs {
     server.stubFor(createAddress.requestMatcher(call).willReturn(okJson("{\"id\": \"x\"}")));
   }
 
+  // A 2xx or 3xx answer whose body is not the answer BitGo documents.
+  public void stubCreateAddressAnswering(CreateAddressCall call, HttpStatus status, String body) {
+    server.stubFor(createAddress.requestMatcher(call)
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  public void stubVerifyAddressAnswering(String coin, String address, HttpStatus status, String body) {
+    server.stubFor(verifyAddress.requestMatcher(new VerifyAddressCall(coin, address))
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
   public void stubCreateAddressConnectionReset(CreateAddressCall call) {
     server
       .stubFor(createAddress.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));

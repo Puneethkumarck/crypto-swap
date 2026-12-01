@@ -11,6 +11,8 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -60,6 +62,23 @@ class AddressValidatorTest {
 
     // when
     var actual = addressValidator.validate(Asset.BTC, SOME_ETH_ADDRESS);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    then(wallet).shouldHaveNoInteractions();
+  }
+
+  // BitGo checks an Ethereum address's shape only, so a broken EIP-55 checksum is refused here.
+  @ParameterizedTest
+  @EnumSource(value = Asset.class, names = {"ETH", "USDT_ERC20", "USDC_ERC20"})
+  void shouldRefuseAnEthereumAddressWithABrokenChecksumWithoutAskingTheVendor(Asset asset) {
+    // given
+    var mistyped = "0x742d35cC6634C0532925a3b844Bc454e4438f44e";
+    var expected = new AddressValidation(asset, mistyped, false, AddressRefusalReason.NOT_VALID_ON_NETWORK,
+      "This address is not a valid Ethereum address. Check it for a mistyped or missing character.");
+
+    // when
+    var actual = addressValidator.validate(asset, mistyped);
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);

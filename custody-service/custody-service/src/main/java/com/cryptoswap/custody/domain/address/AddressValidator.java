@@ -9,8 +9,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-// Checks the address's shape for the Asset's network, then asks the custody vendor about the
-// addresses that pass, so a typo is explained without a vendor call.
+// Checks the address's shape for the Asset's network and any checksum the custody vendor does
+// not check, then asks the vendor about the addresses that pass, so a typo is explained without a
+// vendor call.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -26,7 +27,7 @@ public class AddressValidator {
       return AddressValidation.refused(asset, address, WRONG_FORMAT,
         "This address does not have the %s format: %s.".formatted(network.displayName(), format.description()));
     }
-    if (!wallet.isValidAddress(asset, address)) {
+    if (!format.checksumHolds(address) || !wallet.isValidAddress(asset, address)) {
       log.info("Address refused asset={} network={} reason={}", asset, network, NOT_VALID_ON_NETWORK);
       return AddressValidation.refused(asset, address, NOT_VALID_ON_NETWORK,
         "This address is not a valid %s address. Check it for a mistyped or missing character."
