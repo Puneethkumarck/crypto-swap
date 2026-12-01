@@ -120,6 +120,14 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #23, 2026-12-01. Architecture › Scheduled jobs counts attempts per item and fails the item at `max-attempts`. A job that polls a vendor until something happens (a credit, a confirmation) cannot count every poll, and ADR-0010 requires an ADR for any departure, which is the user's to accept. Raise it at the proposal step, not after review. A poll that stops at the first vendor-wide failure stalls for good on any per-item fault classed as vendor-wide (a field missing from one answer, a 4xx one item's parameters cause): return those as a result about the item, validate item parameters at the consumer, and move the poll's cursor only past items the vendor answered about (`DepositCreditService`).
 
+### A website test that loads the ESLint configuration needs a longer timeout
+
+#9, 2026-12-01. The first `ESLint.lintText` in a Vitest file loads the Next and typescript-eslint configurations, which takes 10 to 25 s while other builds share the machine, so the test passes alone and fails in `make fast` on Vitest's 5 s default. Give such a test (or a `beforeAll` that lints once to warm up) a 60 s timeout, as `direct-fetch-lint.test.ts` and `action-secret-in-client-only.test.ts` do; reproduce by running `npx vitest run` four times at once from `website/`.
+
+### An npm library with a TypeScript peer below 6 breaks `npm ci` on the website
+
+#9, 2026-12-01. The website pins TypeScript 6.0, so a library declaring `typescript: ^5.x` as a peer (`openapi-typescript` 7) fails `npm ci` with ERESOLVE. Check `npm view <pkg> peerDependencies` before choosing one; the generated client uses `@hey-api/openapi-ts`, whose peer range includes 6.
+
 ### The OpenAPI document lists an error status per route, not per cause
 
 #75, 2026-12-01. springdoc adds one response for each `@ResponseStatus` on a `@RestControllerAdvice` handler to every route, with only the reason phrase as its description, so `exchange-service/openapi/guest-api.json` never says which failure a 400 or 500 stands for. Moving one cause from 400 to 500 leaves the document unchanged while another handler still answers 400; run `OpenApiDriftIntegrationTest` to prove it rather than editing the file. Prove which cause gets which status with controller and business tests instead.
