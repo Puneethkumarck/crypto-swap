@@ -155,3 +155,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `withSystemProperties("X=")` removes X rather than setting it empty
 
 #77, 2026-12-01. Spring Boot's `TestPropertyValues` (behind `ApplicationContextRunner.withSystemProperties` and `withPropertyValues`) treats an empty value as "clear the property", so a test of an empty environment variable runs with `application.yml`'s default instead. Add a `SystemEnvironmentPropertySource` with the empty value through `withInitializer` instead, as `custody-service/.../application/config/DepositConfirmationsPropertiesTest` does.
+
+### Issues from spec #3 put the Exchange lifecycle on the state machine; the ADRs put it on Temporal
+
+#12, 2026-12-01. Spec #3 and the issues cut from it were written against an earlier ADR-0011 that moved the Exchange lifecycle to the database state machine; since 76297fe, ADR-0005 stands (Temporal drives it) and ADR-0011 is only the fallback. Before proposing an Exchange lifecycle issue, check whether that decision has been settled on #12; until it is, such an issue contradicts an ADR and is handed off.
