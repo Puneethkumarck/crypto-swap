@@ -25,8 +25,16 @@ After start-up custody-service SHALL ensure that each custody vendor wallet it i
 - **WHEN** a webhook is added to a wallet that holds an ERC-20 token Asset
 - **THEN** it is added so that it also fires for the wallet's token transfers
 
-#### Scenario: Required confirmations missing from the configuration
-- **WHEN** a configured Asset has no required confirmation count, or a negative one
+#### Scenario: Default required confirmations
+- **WHEN** the environment sets no required confirmation count
+- **THEN** Bitcoin requires 2 confirmations, and ETH, USDT (ERC-20) and USDC (ERC-20) require 12 each
+
+#### Scenario: A required count is overridden
+- **WHEN** the environment sets `DEPOSIT_CONFIRMATIONS_BTC` to 3
+- **THEN** Bitcoin requires 3 confirmations, and the other Assets keep their defaults
+
+#### Scenario: An invalid required count
+- **WHEN** an Asset's required confirmation count is configured empty, or negative
 - **THEN** the service refuses to start
 
 ### Requirement: Reconciliation is idempotent

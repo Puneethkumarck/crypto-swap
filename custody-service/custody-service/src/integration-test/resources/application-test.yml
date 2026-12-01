@@ -41,12 +41,6 @@ application:
       ETH: 3
       USDT_ERC20: 3
       USDC_ERC20: 3
-  deposit-confirmations:
-    required:
-      BTC: 2
-      ETH: 12
-      USDT_ERC20: 12
-      USDC_ERC20: 12
   # Off: a cached context would reconcile against the shared WireMock in the background. The
   # tests of the start-up registration switch it on for their own context.
   transfer-webhooks:

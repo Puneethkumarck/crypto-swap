@@ -92,13 +92,13 @@ application:
     claim: ${DEPOSIT_ADDRESS_CLAIM:15s}
     poll-interval: ${DEPOSIT_ADDRESS_POLL_INTERVAL:100ms}
   # The confirmations each Asset's deposit needs. exchange-service reads the same variables (#18).
-  # No default: the counts are not decided yet (#3).
+  # The defaults are the decided counts (#3); an environment may override them.
   deposit-confirmations:
     required:
-      BTC: ${DEPOSIT_CONFIRMATIONS_BTC}
-      ETH: ${DEPOSIT_CONFIRMATIONS_ETH}
-      USDT_ERC20: ${DEPOSIT_CONFIRMATIONS_USDT_ERC20}
-      USDC_ERC20: ${DEPOSIT_CONFIRMATIONS_USDC_ERC20}
+      BTC: ${DEPOSIT_CONFIRMATIONS_BTC:2}
+      ETH: ${DEPOSIT_CONFIRMATIONS_ETH:12}
+      USDT_ERC20: ${DEPOSIT_CONFIRMATIONS_USDT_ERC20:12}
+      USDC_ERC20: ${DEPOSIT_CONFIRMATIONS_USDC_ERC20:12}
   # After start-up each BitGo wallet gets a transfer webhook at 0 confirmations and at each of its
   # Assets' required counts. A failed attempt is retried with backoff, about 25 minutes in all,
   # then the transfer.webhooks.reconciliation.failed gauge reads 1.

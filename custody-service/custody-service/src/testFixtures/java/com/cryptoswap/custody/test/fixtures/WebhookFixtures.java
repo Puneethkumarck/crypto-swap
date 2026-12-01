@@ -10,7 +10,8 @@ import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import lombok.NoArgsConstructor;
 import java.util.Map;
 
-// The wallets and confirmation counts of the test profiles (application-test.yml).
+// The wallets of the test profiles (application-test.yml) and the default confirmation counts of
+// application.yml, which the test profiles keep.
 @NoArgsConstructor(access = PRIVATE)
 public final class WebhookFixtures {
 
