@@ -1,8 +1,10 @@
+# custody-transfers Specification
+
 ## Purpose
 
 custody-service moves coins out of custody when exchange-service asks, through the custody vendor (ADR-0004), sending each request once and reporting one result for it; it also tells what a transfer would cost in network fees before it is asked.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Transfer requests are consumed from Kafka
 custody-service SHALL consume transfer requests from its transfer request topic (ADR-0014). A request carries an idempotent reference, the purpose, the Asset, the amount, and, by purpose, the Exchange ID, the destination address, and the vendor's transfer ID and Deposit Address of the deposit to return.
