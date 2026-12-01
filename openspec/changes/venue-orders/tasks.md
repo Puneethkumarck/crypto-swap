@@ -2,11 +2,11 @@
 
 ## 1. Contracts
 
-- [ ] 1.1 Add `PlaceVenueOrderCommand` (with validation), `VenueOrderSettledEvent`, `VenueOrderOutcome` and the order topic names to `venue-service-api`, plus `VenueOrderContractFixtures` and an `InvalidPlaceVenueOrderCommandProvider` in its test fixtures. Verify with `PlaceVenueOrderCommandTest`, which covers each rule: a missing field, the same Asset on both sides, an amount that is not positive, and more decimals than the Asset has.
+- [x] 1.1 Add `PlaceVenueOrderCommand` (with validation), `VenueOrderSettledEvent`, `VenueOrderOutcome` and the order topic names to `venue-service-api`, plus `VenueOrderContractFixtures` and an `InvalidPlaceVenueOrderCommandProvider` in its test fixtures. Verify with `PlaceVenueOrderCommandTest`, which covers each rule: a missing field, the same Asset on both sides, an amount that is not positive, and more decimals than the Asset has.
 
 ## 2. Domain
 
-- [ ] 2.1 Add the `VenueOrder` aggregate:
+- [x] 2.1 Add the `VenueOrder` aggregate:
   - its state machine, external status, status history and `VenueOrderChangeResult`;
   - claim and attempt fields;
   - `complete` applies the rounding rules and `fail` bounds the reason;
@@ -14,8 +14,8 @@
   - the exceptions: state machine, race, not taken, idempotency.
 
   Verify with `VenueOrderTest` (transitions, rounding, remainder, price, reason cut, claim) and `StateMachineTest`-style transition tests.
-- [ ] 2.2 Add the `VenueOrderRepository` port, the `VenueOrders` Venue port and `VenueOrderCommandHandler`: `record`, `recordPlacementAttempt`, `complete`, `fail` and `unclaim`. Verify with `VenueOrderCommandHandlerTest`, which checks saves and publishes with `argThatIsEqualIgnoringTimestamps`.
-- [ ] 2.3 Add `VenueOrderService` (the ADR-0022 flow with `HeldClaim`). Verify with `VenueOrderServiceTest`, covering:
+- [x] 2.2 Add the `VenueOrderRepository` port, the `VenueOrders` Venue port and `VenueOrderCommandHandler`: `record`, `recordPlacementAttempt`, `complete`, `fail` and `unclaim`. Verify with `VenueOrderCommandHandlerTest`, which checks saves and publishes with `argThatIsEqualIgnoringTimestamps`.
+- [x] 2.3 Add `VenueOrderService` (the ADR-0022 flow with `HeldClaim`). Verify with `VenueOrderServiceTest`, covering:
   - first placement;
   - settled already;
   - look-up found or not found;
@@ -26,12 +26,12 @@
 
 ## 3. Persistence
 
-- [ ] 3.1 Add Flyway `V2__25_create_venue_order.sql`, plus `VenueOrderEntity`, its status history embeddable, the JPA repository, `VenueOrderEntityMapper` and `VenueOrderRepositoryAdapter`. The adapter translates the reference constraint into `VenueOrderRaceException`. Verify with `VenueOrderEntityMapperTest` and `VenueOrderRepositoryAdapterIntegrationTest` (round trip, find by reference, duplicate reference).
+- [x] 3.1 Add Flyway `V2__25_create_venue_order.sql`, plus `VenueOrderEntity`, its status history embeddable, the JPA repository, `VenueOrderEntityMapper` and `VenueOrderRepositoryAdapter`. The adapter translates the reference constraint into `VenueOrderRaceException`. Verify with `VenueOrderEntityMapperTest` and `VenueOrderRepositoryAdapterIntegrationTest` (round trip, find by reference, duplicate reference).
 
 ## 4. Binance adapter and stubs
 
-- [ ] 4.1 Make the signing interceptor also sign `/api/v3/order` and `/api/v3/myTrades`. Verify with `BinanceSigningInterceptorTest`.
-- [ ] 4.2 Add the order calls to `BinanceClient`, the response records, and `BinanceOrderAdapter implements VenueOrders`:
+- [x] 4.1 Make the signing interceptor also sign `/api/v3/order` and `/api/v3/myTrades`. Verify with `BinanceSigningInterceptorTest`.
+- [x] 4.2 Add the order calls to `BinanceClient`, the response records, and `BinanceOrderAdapter implements VenueOrders`:
   - market direction, step rounding and the request built;
   - translation of the FULL response, the query plus myTrades, and the error codes.
 
@@ -45,12 +45,12 @@
 
 ## 5. Messaging
 
-- [ ] 5.1 Add `PlaceVenueOrderConsumer` and its mapper, turn `DeadLetterConsumer` into a base class with one component per dead-letter binding, and add `MessagingConfiguration` (`DlqPartitionFunction`). Update the `application.yml` bindings, `EventRouting` inbound and outbound, the claim property, and both test profiles. Verify with `PlaceVenueOrderConsumerIntegrationTest` (valid, invalid and dead letter) and the updated `DeadLetterConsumerTest` and `EventRoutingTest`.
-- [ ] 5.2 Add the `VenueOrderSettled` case to `OutboxEventPublisher` with a `VenueOrderEventMapper`. Verify with `OutboxEventPublisherTest` and `VenueOrderEventMapperTest`.
+- [x] 5.1 Add `PlaceVenueOrderConsumer` and its mapper, turn `DeadLetterConsumer` into a base class with one component per dead-letter binding, and add `MessagingConfiguration` (`DlqPartitionFunction`). Update the `application.yml` bindings, `EventRouting` inbound and outbound, the claim property, and both test profiles. Verify with `PlaceVenueOrderConsumerIntegrationTest` (valid, invalid and dead letter) and the updated `DeadLetterConsumerTest` and `EventRoutingTest`.
+- [x] 5.2 Add the `VenueOrderSettled` case to `OutboxEventPublisher` with a `VenueOrderEventMapper`. Verify with `OutboxEventPublisherTest` and `VenueOrderEventMapperTest`.
 
 ## 6. Business tests
 
-- [ ] 6.1 Add `VenueOrderBusinessTest`, driven through Kafka with the Binance stub. It covers:
+- [x] 6.1 Add `VenueOrderBusinessTest`, driven through Kafka with the Binance stub. It covers:
   - full fill, SELL and BUY;
   - partial fill;
   - rejected;
@@ -65,7 +65,7 @@
 
 ## 7. Docs
 
-- [ ] 7.1 Update `docs/agents/harness.md` (the venue-service layout row) and `CONTEXT.md` if needed. Verify that the docs name the Venue Order topics and the stub's endpoints.
+- [x] 7.1 Update `docs/agents/harness.md` (the venue-service layout row) and `CONTEXT.md` if needed. Verify that the docs name the Venue Order topics and the stub's endpoints.
 
 ## Workflow follow-up
 

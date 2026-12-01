@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
 // guard. A refusal that may be the Venue's refusal of a duplicate fails the order only on a first
 // attempt. Any answer that does not settle the order leaves it in flight, and the exception goes
 // back to the consumer, which tries the request again and at last dead-letters it for an operator.
-// A delivery that does not settle the order gives up its claim, so the next one may start at once;
+// A delivery that does not settle the order gives up its claim, so the next one may start at once, and
 // when the Venue did not take its placement, it forgets the attempt too.
 @Slf4j
 @Service

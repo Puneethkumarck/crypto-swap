@@ -68,7 +68,7 @@ public final class BinanceResponses {
   }
 
   // An order as Binance answers a placement (newOrderRespType FULL, with its fills) or a query (no
-  // fills). Status FILLED, EXPIRED, EXPIRED_IN_MATCH and CANCELED are final; REJECTED placed nothing;
+  // fills). Status FILLED, EXPIRED, EXPIRED_IN_MATCH and CANCELED are final, REJECTED placed nothing,
   // NEW, PENDING_NEW and PARTIALLY_FILLED may still fill. executedQty is in the market's base Asset,
   // cummulativeQuoteQty in its quote Asset.
   @JsonIgnoreProperties(ignoreUnknown = true)
