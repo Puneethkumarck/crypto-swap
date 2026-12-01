@@ -31,3 +31,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### The agent shell is zsh: a variable holding several arguments is not split
 
 #51, 2026-11-30. `T="a b"; ./gradlew $T` passes one argument in zsh, so Gradle reports a task named `a b`. Write a small `bash` script in the scratchpad for commands that build argument lists, such as running two checkouts' suites at once.
+
+### A vendor's timeouts must add up to less than the caller's client read timeout
+
+#11, 2026-12-01. A service whose contract answers "unavailable" for a slow vendor (ADR-0019) only gets that answer to its caller when the vendor's connect plus read timeout ends before the caller's `-client` read timeout (5 s by the standard); with the standard's 2 s + 5 s on the vendor, the caller times out first and the decision is lost. The test profiles shortened the vendor's `read-timeout`, which hid this for a review round: leave the base timeouts in the business-test profile and pin the budget with a business test whose stub is slower than the client's `READ_TIMEOUT`.
+
+### An aggregate's package-private builder needs a fixture builder over `createNew`
+
+#11, 2026-12-01. `@Builder(toBuilder = true, access = PACKAGE)` hides the builder from `test.fixtures`, which every other test package uses. Put a Lombok `@Builder(builderMethodName = ..., builderClassName = "{Aggregate}Builder")` on a private static fixture method that calls `{Aggregate}.createNew(...)`, so call sites keep `fixtureBuilder().field(x).build()`; only tests in the aggregate's own package use its real builder, for the null-field cases (`compliance-service/.../test/fixtures/AddressScreeningFixtures.java`).
