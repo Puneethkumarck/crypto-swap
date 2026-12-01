@@ -38,6 +38,8 @@ public final class ErrorCodes {
   public static final String VENUE_UNAVAILABLE = code(12);
   // The caller accepts no representation the route can write; the error itself is still JSON.
   public static final String NOT_ACCEPTABLE = code(13);
+  // venue-service refused the quote query (a 4xx), answered 400 as the Architecture standard says.
+  public static final String QUOTE_REFUSED = code(14);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

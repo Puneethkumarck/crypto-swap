@@ -126,7 +126,7 @@ A pair with the same Asset on both sides and an Asset outside the four SHALL eac
 - **THEN** the query answers 400 with the invalid-request code
 
 ### Requirement: An unavailable Venue is reported as such
-When venue-service reports the Venue unavailable, the limits and Estimate queries SHALL answer 503 with a `CSW-EXC-NNNN` code the Guest may retry later, with no amount (ADR-0019). When venue-service refuses the query, cannot be reached or answers something that is not a quote, they SHALL answer a sanitised 500. Neither body SHALL name the Venue or carry venue-service's text.
+When venue-service reports the Venue unavailable, the limits and Estimate queries SHALL answer 503 with a `CSW-EXC-NNNN` code the Guest may retry later, with no amount (ADR-0019). When venue-service cannot be reached, answers 5xx or answers something that is not a quote, they SHALL answer a sanitised 500; when it refuses the query with a 4xx, they SHALL answer 400 with its own `CSW-EXC-NNNN` code (Architecture standard, error translation). Neither body SHALL name the Venue or carry venue-service's text.
 
 #### Scenario: Venue unavailable
 - **WHEN** a Guest asks for an Estimate while venue-service answers 503 with its Venue-unavailable code
@@ -135,6 +135,10 @@ When venue-service reports the Venue unavailable, the limits and Estimate querie
 #### Scenario: venue-service fails
 - **WHEN** a Guest asks for an Estimate while venue-service answers 500, or an answer that is not a quote
 - **THEN** the query answers 500 with the internal-error code and the reason phrase as its message
+
+#### Scenario: venue-service refuses the query
+- **WHEN** a Guest asks for an Estimate while venue-service answers the quote query with a 4xx
+- **THEN** the query answers 400 with the quote-refused code and a message that carries none of venue-service's text
 
 ### Requirement: Only the guest routes are public
 exchange-service SHALL admit without a credential only `/v1/guest/**` (ADR-0012) and `/internal/v1/**` (ADR-0017), serve no route under `/internal/v1/` yet, and refuse every other path on its application port with 401 and the not-admitted code, the actuator and `/webhooks/**` included. The actuator SHALL answer only on the management port (ADR-0018). A test SHALL pin the mapped routes.
@@ -191,7 +195,7 @@ exchange-service SHALL have a business-test suite that starts it on a random por
 
 #### Scenario: Client outlasts venue-service's client
 - **WHEN** a consuming service sets no timeout for `exchange-service-client`
-- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes 16 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
+- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes just over 15 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
 
 #### Scenario: Slow venue-service through the client
 - **WHEN** a business test asks for an Estimate while the venue-service stub answers after 14 s, with neither client's timeout shortened

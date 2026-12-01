@@ -17,7 +17,8 @@ import org.springframework.stereotype.Component;
 // tries each Venue call three times within its 10 s quote budget, and venue-service-client reads for
 // 13 s, so a retry here would only hold the Guest past exchange-service-client's read timeout.
 // An unavailable Venue stays retryable (ADR-0019). venue-service failing otherwise is translated as
-// the Architecture standard says: no answer or 5xx, a 4xx, or an answer that is not a usable quote.
+// the Architecture standard says: no answer or 5xx, a 4xx (answered 400), or an answer that is not a
+// usable quote.
 @Component
 @RequiredArgsConstructor
 class VenueServiceTermsAdapter implements VenueTermsProvider {

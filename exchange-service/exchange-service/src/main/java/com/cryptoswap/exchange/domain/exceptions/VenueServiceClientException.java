@@ -1,8 +1,8 @@
 package com.cryptoswap.exchange.domain.exceptions;
 
-// venue-service refused our quote query with a 4xx. The Guest's request was checked before the
-// query, so the query was ours to get right: a sanitised 500, never the Guest's 400.
-public class VenueServiceClientException extends InternalException {
+// venue-service refused our quote query with a 4xx. The Architecture standard's error translation
+// answers another service's 4xx with 400; the Guest's own input was checked before the query.
+public class VenueServiceClientException extends RuntimeException {
 
   private VenueServiceClientException(String message, Throwable cause) {
     super(message, cause);

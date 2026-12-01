@@ -9,6 +9,7 @@ import static com.cryptoswap.exchange.api.model.GuestFixtures.amount;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE_WITH_HIGH_VENUE_MINIMUM;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.ETH_USDT_QUOTE;
+import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.UNSUPPORTED_PAIR_ERROR;
 import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.VENUE_UNAVAILABLE_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -356,6 +357,18 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
 
     // then
     assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
+  }
+
+  @Test
+  void shouldAnswerBadRequestWhenVenueServiceRefusesTheQuery() throws Exception {
+    // given
+    venueService.stubError(QuoteQuery.BTC_ETH, 400, UNSUPPORTED_PAIR_ERROR);
+
+    // when
+    var result = estimate("BTC", "ETH", "SEND", "0.5");
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.QUOTE_REFUSED, "No quote can be given for this pair");
   }
 
   @Test

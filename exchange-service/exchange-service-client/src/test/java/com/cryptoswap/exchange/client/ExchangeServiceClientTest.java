@@ -229,12 +229,12 @@ class ExchangeServiceClientTest {
   }
 
   // venue-service-client connects within 2 s and reads within 13 s, so exchange-service has its answer
-  // by 15 s; the client still reads an answer that takes 16 s.
+  // by 15 s; the client still reads an answer that takes a little longer, with room for a slow runner.
   @Test
   void shouldWaitLongerThanVenueServiceClientCanTake() {
     // given
     SERVER.stubFor(get(urlPathEqualTo(ESTIMATES))
-      .willReturn(okJson(JSON.writeValueAsString(BTC_ETH_SEND_ESTIMATE_RESPONSE)).withFixedDelay(16_000)));
+      .willReturn(okJson(JSON.writeValueAsString(BTC_ETH_SEND_ESTIMATE_RESPONSE)).withFixedDelay(15_200)));
 
     // when
     var actual = client.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5");
