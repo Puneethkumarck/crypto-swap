@@ -187,7 +187,7 @@ public class BitGoWalletAdapter implements Wallet {
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the send");
     }
     var transfer = response.transfer();
-    return sentOf(order, asset, transfer, Objects.requireNonNullElse(transfer.txid(), response.txid()));
+    return sentOf(order, asset, transfer, transfer.txid() != null ? transfer.txid() : response.txid());
   }
 
   // The send BitGo holds under the order's dedupe key; empty when it has none (404).

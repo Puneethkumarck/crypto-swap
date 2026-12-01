@@ -48,7 +48,8 @@ The dedupe key is the transfer's `publicId`, BitGo's `sequenceId` (BitGoJS `send
 
 - A destination address goes through the existing `AddressValidator` (format, checksum, vendor); a refused address fails the transfer without a send.
 - A return of one deposit names the deposit by the vendor's transfer ID and its Deposit Address, the key `Deposit` already has (one transfer can credit two of our addresses). It is sent only when that deposit is recorded, in the request's Asset, for the request's Exchange (or none), and the amount is at most the deposit's; otherwise the transfer fails.
-- Contract shape, including which fields each purpose needs, is checked by Bean Validation on the request (`@AssertTrue` on a `@JsonIgnore` method), so a malformed request is dead-lettered by `PayloadValidatingConsumer` before anything is recorded.
+- Contract shape is checked by Bean Validation on the request; which fields each purpose needs is checked by the domain request `RequestTransfer` as it is mapped (an `@AssertTrue` method in the contract would become a JSON property). Either way `PayloadValidatingConsumer` dead-letters a malformed request before anything is recorded.
+- A delivery that asks BitGo holds a claim on the transfer (`claimed_until`, 15 s, beyond the client's 2 s + 5 s timeouts); another delivery of the same request meanwhile throws a retryable `TransferRaceException`. A vendor call that does not settle the transfer gives the claim up before the exception goes back to the binder, so the retry reconciles at once.
 
 ### Wallets per purpose
 
