@@ -50,6 +50,10 @@ venue-service SHALL ask the Venue's deposit history about every open watch at a 
 - **WHEN** more watches are open than one poll asks about, and the oldest never credit
 - **THEN** each poll takes the next page of open watches after the last one asked about, so every open watch is asked about in turn
 
+#### Scenario: A credited entry with no amount
+- **WHEN** the Venue lists the watch's transaction as credited but gives no amount
+- **THEN** no event is published, the failure is counted against that watch only, and the poll goes on to the next watch
+
 #### Scenario: A credit that cannot be an amount of the Asset
 - **WHEN** the Venue reports a credited amount for the watch that is not positive or has more decimal places than the Asset allows
 - **THEN** no event is published and the failure is counted against the watch; after the configured number of such failures (5 by default) the watch is marked failed, logged at ERROR, and no longer polled, and marking it failed publishes nothing (ADR-0021)
@@ -88,7 +92,7 @@ venue-service SHALL write `DepositCreditedEvent` to its outbox in the same trans
 The consumer SHALL try a record at most three times in all when processing fails with a transient fault, then move it to `${prefix}venue-watch-deposit-commands-dlq`. A record that can never succeed (an unreadable body, a missing or invalid field, a reference reused for another deposit) SHALL go to the dead-letter topic at once and be logged at ERROR. venue-service SHALL count every record that reaches the dead-letter topic on the counter `messaging.dlq.messages`, tagged `queue` with the topic it came from, so the alert on dead letters can fire.
 
 #### Scenario: Invalid command
-- **WHEN** a `WatchDepositCommand` arrives without a transaction hash, or with a body that is not JSON
+- **WHEN** a `WatchDepositCommand` arrives without a transaction hash, with one that is not 64 hexadecimal digits (after `0x` on Ethereum), or with a body that is not JSON
 - **THEN** no watch is recorded and the record is on the dead-letter topic after a single attempt
 
 #### Scenario: Transient failure

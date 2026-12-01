@@ -16,6 +16,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 // Binance's endpoints as venue-service calls them, one StubDefinition each, with answers
 // shaped like Binance's documented responses.
@@ -136,7 +137,8 @@ public class BinanceStubs {
   }
 
   // One entry of the deposit history, shaped like Binance's documented example.
-  public static DepositRecordResponse deposit(String coin, String network, String txId, int status, String amount) {
+  public static DepositRecordResponse deposit(String coin, String network, String txId, int status,
+    @Nullable String amount) {
     return new DepositRecordResponse("769800519366885376", amount, coin, network, status, ETH_FUNDING_ADDRESS, "",
       txId, 1764547200000L, 1764547260000L, 0, "12/12", 0, 0, 0);
   }

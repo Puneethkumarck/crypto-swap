@@ -2,6 +2,7 @@ package com.cryptoswap.venue.domain.depositwatch;
 
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.REQUESTED_AT;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.TRANSACTION_HASH;
+import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.aWatchDeposit;
 import static com.cryptoswap.venue.test.fixtures.DepositWatchFixtures.openWatch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -43,21 +44,73 @@ class DepositCreditServiceTest {
     service = new DepositCreditService(repository, venue, commandHandler, new DepositWatchLimits(5, 2));
   }
 
-  // Watches that never credit cannot hold the head of the list: each poll takes the next page.
+  // Watches that never credit cannot hold the head of the list: each poll goes on after the last
+  // watch asked about, and starts again from the first once none is left.
   @Test
-  void shouldPageThroughTheOpenWatchesPollByPoll() {
+  void shouldPageOnFromTheLastWatchAskedAbout() {
     // given
-    var first = UUID.randomUUID();
-    var second = UUID.randomUUID();
-    var third = UUID.randomUUID();
-    given(repository.findWatchingAfter(null, 2)).willReturn(List.of(first, second));
-    given(repository.findWatchingAfter(second, 2)).willReturn(List.of(third));
+    var first = openWatch(aWatchDeposit().idempotencyReference("a").build());
+    var second = openWatch(aWatchDeposit().idempotencyReference("b").build());
+    var third = openWatch(aWatchDeposit().idempotencyReference("c").build());
+    given(repository.findWatchingAfter(null, 2)).willReturn(List.of(first.id(), second.id()));
+    given(repository.findWatchingAfter(second.id(), 2)).willReturn(List.of(third.id()));
+    given(repository.findWatchingAfter(third.id(), 2)).willReturn(List.of());
+    given(repository.findById(first.id())).willReturn(Optional.of(first));
+    given(repository.findById(second.id())).willReturn(Optional.of(second));
+    given(repository.findById(third.id())).willReturn(Optional.of(third));
+    given(venue.deposit(Asset.USDT, TRANSACTION_HASH, REQUESTED_AT)).willReturn(new VenueDeposit.Pending());
 
     // when
-    var pages = List.of(service.openWatches(), service.openWatches(), service.openWatches());
+    var pages = List.of(askAll(), askAll(), askAll());
 
     // then
-    assertThat(pages).containsExactly(List.of(first, second), List.of(third), List.of(first, second));
+    assertThat(pages).containsExactly(List.of(first.id(), second.id()), List.of(third.id()),
+      List.of(first.id(), second.id()));
+  }
+
+  // A poll the Venue stops goes on, next time, from the watch it could not ask about.
+  @Test
+  void shouldAskAgainFromTheWatchTheVenueDidNotAnswer() {
+    // given
+    var first = openWatch(aWatchDeposit().idempotencyReference("a").build());
+    var second = openWatch(aWatchDeposit().idempotencyReference("b").build());
+    given(repository.findWatchingAfter(null, 2)).willReturn(List.of(first.id(), second.id()));
+    given(repository.findWatchingAfter(first.id(), 2)).willReturn(List.of(second.id()));
+    given(repository.findById(first.id())).willReturn(Optional.of(first));
+    given(repository.findById(second.id())).willReturn(Optional.of(second));
+    given(venue.deposit(Asset.USDT, TRANSACTION_HASH, REQUESTED_AT)).willReturn(new VenueDeposit.Pending())
+      .willThrow(VenueUnavailableException.unexpectedAnswer("down"));
+    service.check(service.openWatches().getFirst());
+    service.check(second.id());
+
+    // when
+    var next = service.openWatches();
+
+    // then
+    assertThat(next).containsExactly(second.id());
+  }
+
+  @Test
+  void shouldCountAnUnusableAnswerAgainstTheWatch() {
+    // given
+    var watch = openWatch();
+    given(repository.findById(watch.id())).willReturn(Optional.of(watch));
+    given(venue.deposit(Asset.USDT, TRANSACTION_HASH, REQUESTED_AT))
+      .willReturn(new VenueDeposit.Unusable("no amount"));
+
+    // when
+    var outcome = service.check(watch.id());
+
+    // then
+    assertThat(outcome).isEqualTo(CheckOutcome.CHECKED);
+    then(commandHandler).should().recordFailedCheck(watch.id(), "no amount");
+  }
+
+  // Asks about every watch of the next page, as the poll job does when the Venue answers.
+  private List<UUID> askAll() {
+    var page = service.openWatches();
+    page.forEach(service::check);
+    return page;
   }
 
   @Test

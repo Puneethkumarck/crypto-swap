@@ -67,7 +67,8 @@ class BinanceWalletAdapter implements FundingAddressProvider, VenueDeposits {
   }
 
   // Pending until Binance lists the transaction for the Asset's coin and network and every such
-  // entry is credited; the credited amount is their sum. Hashes are compared ignoring case.
+  // entry is credited; the credited amount is their sum. Hashes are compared ignoring case. A
+  // credited entry with no amount is unusable for this deposit only.
   @Override
   @Retryable(includes = VenueServerException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
   public VenueDeposit deposit(Asset asset, String transactionHash, Instant requestedAt) {
@@ -83,8 +84,7 @@ class BinanceWalletAdapter implements FundingAddressProvider, VenueDeposits {
       return new VenueDeposit.Pending();
     }
     if (entries.stream().anyMatch(entry -> entry.amount() == null)) {
-      throw VenueUnavailableException.unexpectedAnswer(
-        "Binance lists a credited deposit of %s with no amount".formatted(asset));
+      return new VenueDeposit.Unusable("Binance lists a credited deposit of %s with no amount".formatted(asset));
     }
     var amount = entries.stream().map(DepositRecord::amount).map(Objects::requireNonNull)
       .reduce(BigDecimal.ZERO, BigDecimal::add);

@@ -176,6 +176,37 @@ class DepositWatchCommandHandlerTest {
   }
 
   @Test
+  void shouldCountAFailedCheckReportedByTheVenue() {
+    // given
+    var watch = openWatch();
+    var saved = ArgumentCaptor.forClass(DepositWatch.class);
+    given(repository.findById(watch.id())).willReturn(Optional.of(watch));
+    given(repository.save(saved.capture())).willAnswer(invocation -> invocation.getArgument(0));
+
+    // when
+    handler.recordFailedCheck(watch.id(), "no amount");
+
+    // then
+    assertThat(saved.getValue()).isEqualTo(watch.recordFailedCheck(2, DepositWatchCommandHandler.UNUSABLE_CREDIT, CLOCK)
+      .depositWatch());
+  }
+
+  @Test
+  void shouldCountNoFailedCheckAgainstAWatchNoLongerOpen() {
+    // given
+    var credited = openWatch().credit(BigDecimal.ONE, CLOCK).depositWatch();
+    given(repository.findById(credited.id())).willReturn(Optional.of(credited));
+
+    // when
+    handler.recordFailedCheck(credited.id(), "no amount");
+
+    // then
+    then(repository).should().findById(credited.id());
+    then(repository).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
   void shouldFailTheWatchAtTheLimitOfFailedChecks() {
     // given
     var watch = openWatch().recordFailedCheck(2, DepositWatchCommandHandler.UNUSABLE_CREDIT, CLOCK).depositWatch();

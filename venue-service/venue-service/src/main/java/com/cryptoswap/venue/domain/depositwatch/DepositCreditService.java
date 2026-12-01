@@ -30,20 +30,26 @@ public class DepositCreditService {
   private final VenueDeposits venue;
   private final DepositWatchCommandHandler commandHandler;
   private final DepositWatchLimits limits;
-  // Where the last page of open watches ended. Each poll takes the next page and starts again from
-  // the oldest watch after the last one, so every open watch is asked about in turn, however many
-  // never credit.
+  // The last watch the Venue answered about. Each poll goes on after it and starts again from the
+  // oldest watch once none is left, so every open watch is asked about in turn, however many never
+  // credit, and a poll the Venue stops goes on from the watch it could not ask about. The poll runs
+  // on one replica at a time; another replica starts from the oldest watch.
   private final AtomicReference<@Nullable UUID> cursor = new AtomicReference<>();
 
   public List<UUID> openWatches() {
-    var page = repository.findWatchingAfter(cursor.get(), limits.watchesPerPoll());
-    cursor.set(page.size() < limits.watchesPerPoll() ? null : page.getLast());
+    var after = cursor.get();
+    var page = repository.findWatchingAfter(after, limits.watchesPerPoll());
+    if (page.isEmpty() && after != null) {
+      cursor.set(null);
+      return repository.findWatchingAfter(null, limits.watchesPerPoll());
+    }
     return page;
   }
 
   public CheckOutcome check(UUID watchId) {
     var found = repository.findById(watchId).filter(DepositWatch::isWatching);
     if (found.isEmpty()) {
+      cursor.set(watchId);
       return CheckOutcome.CHECKED;
     }
     var watch = found.get();
@@ -62,7 +68,9 @@ public class DepositCreditService {
       case VenueDeposit.Pending() -> log.debug("Deposit not yet credited watchId={} exchangeId={}", watch.publicId(),
         watch.exchangeId());
       case VenueDeposit.Credited(var amount) -> commandHandler.credit(watch.id(), amount);
+      case VenueDeposit.Unusable(var reason) -> commandHandler.recordFailedCheck(watch.id(), reason);
     }
+    cursor.set(watchId);
     return CheckOutcome.CHECKED;
   }
 }

@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
 
   // The reason a watch records when the Venue's credits for it stay unusable.
-  static final String UNUSABLE_CREDIT = "The Venue credited an amount that is not a positive amount of the Asset";
+  static final String UNUSABLE_CREDIT = "The Venue's answers about the deposit could not be used";
 
   private final DepositWatchRepository repository;
   private final EventPublisher<StateChangedEvent> publisher;
@@ -72,6 +72,12 @@ public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
     publisher.publish(result.event());
     log.info("Deposit credited on the Venue watchId={} exchangeId={} reference={} amount={} asset={}", saved.publicId(),
       saved.exchangeId(), saved.idempotencyReference(), creditedAmount.toPlainString(), saved.asset());
+  }
+
+  // Counts an answer of the Venue about this watch that cannot be used against the watch.
+  @Transactional
+  public void recordFailedCheck(UUID watchId, String detail) {
+    repository.findById(watchId).filter(DepositWatch::isWatching).ifPresent(watch -> recordFailedCheck(watch, detail));
   }
 
   // Counts the failure against the watch; the detail goes to the log, the history keeps the reason.

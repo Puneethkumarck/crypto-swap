@@ -7,6 +7,8 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class WatchDepositCommandTest {
 
@@ -34,11 +36,25 @@ class WatchDepositCommandTest {
   }
 
   @Test
-  void shouldRefuseATransactionHashLongerThanAnyChainsHash() {
+  void shouldAcceptABitcoinHashWithNoPrefix() {
     // when
-    var violations = VALIDATOR.validate(new WatchDepositCommand(EXCHANGE_ID, "sweep-1", Asset.BTC, "a".repeat(129)));
+    var violations = VALIDATOR.validate(new WatchDepositCommand(EXCHANGE_ID, "sweep-1", Asset.BTC, "Ab".repeat(32)));
 
     // then
-    assertThat(violations).hasSize(1);
+    assertThat(violations).isEmpty();
+  }
+
+  // Binance refuses a malformed txId, which would stop every poll at that watch.
+  @ParameterizedTest
+  @ValueSource(strings = {"0x", "ab", "0xzz5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b220",
+    "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b220601",
+    "0x5c50 ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060"})
+  void shouldRefuseAHashThatIsNot64HexadecimalDigits(String hash) {
+    // when
+    var violations = VALIDATOR.validate(new WatchDepositCommand(EXCHANGE_ID, "sweep-1", Asset.ETH, hash));
+
+    // then
+    assertThat(violations).extracting(violation -> violation.getPropertyPath().toString())
+      .containsExactly("transactionHash");
   }
 }

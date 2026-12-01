@@ -140,6 +140,18 @@ class BinanceWalletAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThat(actual).isEqualTo(new VenueDeposit.Credited(new BigDecimal("1250.50")));
   }
 
+  @Test
+  void shouldReportACreditedEntryWithNoAmountAsUnusable() {
+    // given
+    stubs.stubDepositHistory("USDT", HASH, List.of(deposit("USDT", "ETH", HASH, SUCCESS, null)));
+
+    // when
+    var actual = deposits.deposit(Asset.USDT, HASH, REQUESTED_AT);
+
+    // then
+    assertThat(actual).isEqualTo(new VenueDeposit.Unusable("Binance lists a credited deposit of USDT with no amount"));
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {PENDING, REJECTED})
   void shouldReportADepositNotYetCreditedAsPending(int status) {

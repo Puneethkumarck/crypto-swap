@@ -14,7 +14,7 @@
 
 - [x] 3.1 Domain: `FundingAddress` value, `FundingAddressProvider` port, `FundingAddressService`; unit tests
 - [x] 3.2 Binance adapter: deposit-address call (signed, coin and network), refusing a tag, an empty address or another coin as unusable; deposit-address stub definition; adapter integration tests (each Asset, tag, empty, 5xx retries, 401)
-- [x] 3.3 `InternalFundingAddressController` with its `WebAsyncTask` budget (`application.funding-address.timeout`), mapper; pin the route in `InternalRoutesIntegrationTest`; controller integration tests (each Asset, unknown Asset, 503, 500, budget)
+- [x] 3.3 `InternalFundingAddressController` with its `WebAsyncTask` budget (`application.funding-address.timeout`), mapper; pin the route in `InternalRoutesIntegrationTest`; controller integration tests (each Asset, unknown Asset, 503, 500); the budget in a business test
 - [x] 3.4 `venue-service-client`: `fundingAddress(Asset)` with its Feign method and answer checks; client unit tests (success, no `Authorization`, 503, incomplete answer)
 
 ## 4. Deposit watch
@@ -25,9 +25,10 @@
 - [x] 4.4 Persistence: `DepositWatchEntity`, JPA repository, adapter translating the reference constraint into a retryable exception, entity mapper; integration test
 - [x] 4.5 Binance adapter: deposit-history call with the window and the matching rule (case-insensitive hash, coin, network, statuses 1 and 6, summed amount); scriptable deposit-history stub definition (WireMock scenario); adapter integration tests
 - [x] 4.6 `WatchDepositConsumer` (`watchDeposit` bean) extending `PayloadValidatingConsumer`, binding with 3 attempts and the dead-letter topic; `DepositCreditPollJob` with ShedLock
-- [x] 4.7 Business tests through Kafka: new request then credit with the record keyed by the Exchange ID; late credit scripted over several polls; redelivery while watching and after the credit; reference reused for another deposit and an invalid command on the dead-letter topic with `messaging.dlq.messages` reporting it; outbox rollback leaves the watch open
+- [x] 4.7 Business tests through Kafka: new request then credit with the record keyed by the Exchange ID; late credit scripted over several polls; redelivery while watching and after the credit; reference reused for another deposit and an invalid command on the dead-letter topic with `messaging.dlq.messages` reporting it; an integration test that an outbox rollback leaves the watch open
 - [x] 4.8 Make `DepositWatch` the standard aggregate (ADR-0020, ADR-0021): `domain.statemachine` (`StateMachine`, `StateProvider`, `StateChangedEvent`) with unit tests; public ID, `DepositWatchChangeResult`, `DepositWatchStateMachineException`, `StatusHistory` with `UserDetails.SYSTEM_USER`, `Status.external()`; the ADR-0011 test of the transitions and the status map; `deposit_watch_status_history` and `public_id` in V1; `EventPublisher<StateChangedEvent>`; `depositWatchId` in `DepositCreditedEvent`
 - [x] 4.9 Count dead letters with a `DeadLetterConsumer` on `messaging.dlq.messages` as ledger-service does (`harness.md`), replacing the `DlqMetrics` gauge; unit test and the business test's scrape
+- [x] 4.10 Count a Venue answer about one deposit that cannot be used (a credited entry with no amount) against its watch, and page on from the last watch the Venue answered about, so neither stops the poll at one watch; require a 64-digit hexadecimal hash in `WatchDepositCommand`, since Binance refuses a malformed `txId`
 
 ## 5. Docs and gates
 
