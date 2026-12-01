@@ -50,7 +50,9 @@ export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?:
       }
       // A pair naming an Asset the form cannot label or check amounts for is not offered.
       const known = new Set(assets.ok ? assets.value.map((asset) => asset.code) : []);
-      const usable = pairs.ok ? pairs.value.filter((listed) => known.has(listed.send) && known.has(listed.receive)) : [];
+      const usable = pairs.ok
+        ? pairs.value.filter((listed) => known.has(listed.send) && known.has(listed.receive))
+        : [];
       if (!assets.ok || usable.length === 0) {
         setCatalog({ state: "unavailable" });
         return;
