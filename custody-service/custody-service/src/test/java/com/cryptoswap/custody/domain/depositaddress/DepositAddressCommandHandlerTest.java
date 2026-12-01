@@ -29,6 +29,7 @@ import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Assig
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Claimed;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.InProgress;
 import com.cryptoswap.custody.domain.depositaddress.model.events.AssignDepositAddressCommand;
+import com.cryptoswap.custody.domain.depositaddress.model.events.ReleaseDepositAddress;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import java.util.Optional;
@@ -348,6 +349,64 @@ class DepositAddressCommandHandlerTest {
 
     // then
     then(repository).should().findById(reserved.id());
+    then(repository).shouldHaveNoMoreInteractions();
+  }
+
+  // handle (release)
+
+  @Test
+  void shouldReleaseTheAddressTheExchangeHoldsUnderThePoolLock() {
+    // given
+    var held = heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID);
+    given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+    given(repository.findById(held.id())).willReturn(Optional.of(held));
+    given(repository.save(held.release())).willReturn(held.release());
+
+    // when
+    handler.handle(new ReleaseDepositAddress(SOME_EXCHANGE_ID));
+
+    // then
+    var order = inOrder(repository);
+    order.verify(repository).lockPool(Asset.ETH);
+    order.verify(repository).findById(held.id());
+    order.verify(repository).save(held.release());
+  }
+
+  @ParameterizedTest
+  @MethodSource("slotsNotHeld")
+  void shouldReleaseNothingWhenTheExchangeHoldsNoAddress(Optional<DepositAddress> slot) {
+    // given
+    given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(slot);
+
+    // when
+    handler.handle(new ReleaseDepositAddress(SOME_EXCHANGE_ID));
+
+    // then
+    then(repository).should().findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).shouldHaveNoMoreInteractions();
+  }
+
+  // Released already, or only a reservation waiting for its address.
+  private static Stream<Arguments> slotsNotHeld() {
+    return Stream.of(Arguments.of(Optional.empty()), Arguments.of(Optional.of(reservedSlot(Asset.ETH,
+      SOME_EXCHANGE_ID))));
+  }
+
+  @Test
+  void shouldNotReleaseAnAddressReleasedAndAssignedAgainWhileThePoolWasLocked() {
+    // given
+    var held = heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID);
+    var reassigned = held.release().assignTo(OTHER_EXCHANGE_ID, ASSIGN_CLOCK);
+    given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+    given(repository.findById(held.id())).willReturn(Optional.of(reassigned));
+
+    // when
+    handler.handle(new ReleaseDepositAddress(SOME_EXCHANGE_ID));
+
+    // then
+    then(repository).should().findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).should().lockPool(Asset.ETH);
+    then(repository).should().findById(held.id());
     then(repository).shouldHaveNoMoreInteractions();
   }
 

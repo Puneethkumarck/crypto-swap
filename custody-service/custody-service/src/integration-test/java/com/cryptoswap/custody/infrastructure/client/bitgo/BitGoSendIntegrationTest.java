@@ -1,0 +1,377 @@
+package com.cryptoswap.custody.infrastructure.client.bitgo;
+
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SEND_HASH;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_VENDOR_TRANSFER_ID;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_HOLDING;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_PASSPHRASE;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WALLET_ID;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_HOLDING;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_PASSPHRASE;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WALLET_ID;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDC_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDT_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sent;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sentTransfer;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.common.model.CryptoAmount;
+import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
+import com.cryptoswap.custody.domain.exceptions.WalletClientException;
+import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
+import com.cryptoswap.custody.domain.exceptions.WalletServerException;
+import com.cryptoswap.custody.domain.transfer.model.core.SentTransfer;
+import com.cryptoswap.custody.domain.transfer.model.core.TransferOrder;
+import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
+import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
+import com.cryptoswap.custody.test.FullContextIntegrationTest;
+import com.cryptoswap.custody.test.WireMockHolder;
+import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
+import com.cryptoswap.custody.test.stubs.bitgo.SendCoinsCall;
+import com.cryptoswap.custody.test.stubs.bitgo.SequenceIdCall;
+import tools.jackson.databind.ObjectMapper;
+import java.math.BigInteger;
+import java.util.Optional;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+
+// The BitGo adapter's sends, look-ups by sequenceId and fee estimates against BitGo Express as
+// WireMock: what it sends, and how it reads each answer (ADR-0019).
+class BitGoSendIntegrationTest extends FullContextIntegrationTest {
+
+  private static final String KEY = "0195a1c2-7d3e-7f00-8a1b-2c3d4e5f6a7b";
+  private static final TransferOrder ETH_SWEEP = new TransferOrder(KEY, CryptoAmount.of("0.5", Asset.ETH),
+    WalletSource.DEPOSITS, VENUE_ADDRESS);
+  private static final SendCoinsCall ETH_SWEEP_CALL = new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, VENUE_ADDRESS,
+    "500000000000000000", ETH_PASSPHRASE, KEY);
+  private static final SequenceIdCall ETH_LOOKUP = new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, KEY);
+
+  private final BitGoWalletAdapter adapter;
+  private final BitGoStubs bitGo;
+
+  @Autowired
+  BitGoSendIntegrationTest(ObjectMapper objectMapper, BitGoWalletAdapter adapter) {
+    super(objectMapper);
+    this.adapter = adapter;
+    this.bitGo = new BitGoStubs(objectMapper, WireMockHolder.server());
+  }
+
+  @Nested
+  class Send {
+
+    @Test
+    void shouldSendFromTheAssetsWalletAndReadTheTransfer() {
+      // given
+      bitGo.stubSendCoins(ETH_SWEEP_CALL, sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        "420000000000000"));
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        CryptoAmount.of("0.00042", Asset.ETH))));
+    }
+
+    @Test
+    void shouldSendATokenUnderItsOwnCoinAndReadItsFeeInEth() {
+      // given
+      var order = new TransferOrder(KEY, CryptoAmount.of("100", Asset.USDT_ERC20), WalletSource.DEPOSITS,
+        VENUE_ADDRESS);
+      bitGo.stubSendCoins(new SendCoinsCall(USDT_COIN, ETH_WALLET_ID, VENUE_ADDRESS, "100000000", ETH_PASSPHRASE,
+        KEY), sent(USDT_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1500000000000000"));
+
+      // when
+      var actual = adapter.send(order);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        CryptoAmount.of("0.0015", Asset.ETH))));
+    }
+
+    @Test
+    void shouldSendToTheHoldingWalletsAddressWhenTheOrderNamesNone() {
+      // given
+      var order = new TransferOrder(KEY, CryptoAmount.of("0.01", Asset.BTC), WalletSource.DEPOSITS, null);
+      bitGo.stubSendCoins(new SendCoinsCall(BTC_COIN, BTC_WALLET_ID, BTC_HOLDING.address(), "1000000",
+        BTC_PASSPHRASE, KEY), sent(BTC_COIN, BTC_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "5000"));
+
+      // when
+      var actual = adapter.send(order);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        CryptoAmount.of("0.00005", Asset.BTC))));
+    }
+
+    @Test
+    void shouldSendFromTheHoldingWalletWithItsPassphrase() {
+      // given
+      var order = new TransferOrder(KEY, CryptoAmount.of("100", Asset.USDC_ERC20), WalletSource.HOLDING,
+        VENUE_ADDRESS);
+      bitGo.stubSendCoins(new SendCoinsCall(USDC_COIN, ETH_HOLDING.walletId(), VENUE_ADDRESS, "100000000",
+        ETH_HOLDING.walletPassphrase(), KEY),
+        sent(USDC_COIN, ETH_HOLDING.walletId(), SOME_VENDOR_TRANSFER_ID,
+          SOME_SEND_HASH, null));
+
+      // when
+      var actual = adapter.send(order);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        null)));
+    }
+
+    @Test
+    void shouldReadAFeeThatIsNotAWholeNumberAsNone() {
+      // given
+      bitGo.stubSendCoins(ETH_SWEEP_CALL, sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        "0.1"));
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        null)));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "NOT_FOUND"})
+    void shouldReportARefusalAsRefused(HttpStatus status) {
+      // given
+      bitGo.stubSendCoins(ETH_SWEEP_CALL, status);
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Refused(
+        "The custody vendor refused the send with status " + status.value()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"SERVICE_UNAVAILABLE", "TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
+    void shouldReportAnUnavailableVendor(HttpStatus status) {
+      // given
+      bitGo.stubSendCoins(ETH_SWEEP_CALL, status);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isInstanceOf(WalletServerException.class)
+        .hasMessage("The custody vendor could not send ETH");
+    }
+
+    @Test
+    void shouldReportAConnectionResetAsUnavailable() {
+      // given
+      bitGo.stubSendCoinsConnectionReset(ETH_SWEEP_CALL);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isInstanceOf(WalletServerException.class)
+        .hasMessage("The custody vendor could not send ETH");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"pendingApproval\": {\"id\": \"a1\"}}", "{\"txid\": \"0xabc\"}",
+      "{\"transfer\": {\"id\": \"t1\"}}", "{\"transfer\": {\"txid\": \"0xabc\"}}"})
+    void shouldReportASendWithoutItsTransferOrHashAsUnconfirmed(String body) {
+      // given
+      bitGo.stubSendCoinsAnswering(ETH_SWEEP_CALL, HttpStatus.OK, body);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessageStartingWith("The custody vendor has not confirmed transfer " + KEY);
+    }
+
+    @Test
+    void shouldReportAnUnreadableAnswerAsUnconfirmed() {
+      // given
+      bitGo.stubSendCoinsAnswering(ETH_SWEEP_CALL, HttpStatus.OK, "not json");
+
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: an unreadable answer to the send"
+          .formatted(KEY));
+    }
+  }
+
+  @Nested
+  class FindSent {
+
+    @Test
+    void shouldFindTheSendUnderItsSequenceId() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH, "confirmed", "420000000000000"));
+
+      // when
+      var actual = adapter.findSent(ETH_SWEEP);
+
+      // then
+      assertThat(actual).contains(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        CryptoAmount.of("0.00042", Asset.ETH))));
+    }
+
+    @Test
+    void shouldFindNothingWhenBitGoHasNoSendUnderTheSequenceId() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, HttpStatus.NOT_FOUND);
+
+      // when
+      var actual = adapter.findSent(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(Optional.empty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"failed", "rejected", "removed"})
+    void shouldReportASendThatNeverWentOutAsRefused(String state) {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        null, state, null));
+
+      // when
+      var actual = adapter.findSent(ETH_SWEEP);
+
+      // then
+      assertThat(actual).contains(new VendorSend.Refused("The custody vendor reports the send as " + state));
+    }
+
+    @Test
+    void shouldReportASendStillBeingSignedAsUnconfirmed() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        null, "signed", null));
+
+      // when / then
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: no transfer ID or transaction hash yet"
+          .formatted(KEY));
+    }
+
+    @Test
+    void shouldReportAnUnavailableVendor() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, HttpStatus.BAD_GATEWAY);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP))
+        .isInstanceOf(WalletServerException.class)
+        .hasMessage("The custody vendor could not report a transfer for ETH");
+    }
+
+    @Test
+    void shouldReportARefusedLookUpAsUnconfirmed() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, HttpStatus.UNAUTHORIZED);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: the send could not be looked up"
+          .formatted(KEY));
+    }
+  }
+
+  @Nested
+  class EstimateNetworkFee {
+
+    @Test
+    void shouldPriceABitcoinTransferFromTheRatePerKb() {
+      // given
+      bitGo.stubFeeEstimate(BTC_COIN, new BitGoFeeEstimateResponse(BigInteger.valueOf(20_000), null, null));
+
+      // when
+      var actual = adapter.estimateNetworkFee(Asset.BTC);
+
+      // then
+      assertThat(actual).isEqualTo(CryptoAmount.of("0.00005", Asset.BTC));
+    }
+
+    @Test
+    void shouldRoundABitcoinFeeUpToASatoshi() {
+      // given
+      bitGo.stubFeeEstimate(BTC_COIN, new BitGoFeeEstimateResponse(BigInteger.valueOf(1_001), null, null));
+
+      // when
+      var actual = adapter.estimateNetworkFee(Asset.BTC);
+
+      // then
+      assertThat(actual).isEqualTo(CryptoAmount.of("0.00000251", Asset.BTC));
+    }
+
+    @Test
+    void shouldPriceAnErc20TransferInEthFromTheGasPrice() {
+      // given
+      bitGo.stubFeeEstimate(ETH_COIN, new BitGoFeeEstimateResponse(null, new BigInteger("420000000000000"),
+        BigInteger.valueOf(21_000)));
+
+      // when
+      var actual = adapter.estimateNetworkFee(Asset.USDC_ERC20);
+
+      // then
+      assertThat(actual).isEqualTo(CryptoAmount.of("0.003", Asset.ETH));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"feeEstimate\": 1000}", "{\"feeEstimate\": 1000, \"gasLimitEstimate\": 0}"})
+    void shouldReportAnEthereumEstimateWithoutItsGasPriceAsBroken(String body) {
+      // given
+      bitGo.stubFeeEstimateAnswering(ETH_COIN, body);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.estimateNetworkFee(Asset.ETH))
+        .isInstanceOf(WalletResponseException.class)
+        .hasMessage("The custody vendor sent an unexpected response: no feeEstimate and gasLimitEstimate in the fee "
+          + "estimate for ETH");
+    }
+
+    @Test
+    void shouldReportABitcoinEstimateWithoutItsRateAsBroken() {
+      // given
+      bitGo.stubFeeEstimate(BTC_COIN, new BitGoFeeEstimateResponse(null, null, null));
+
+      // when / then
+      assertThatThrownBy(() -> adapter.estimateNetworkFee(Asset.BTC))
+        .isInstanceOf(WalletResponseException.class)
+        .hasMessage("The custody vendor sent an unexpected response: no feePerKb in the fee estimate for BTC");
+    }
+
+    @Test
+    void shouldReportAnUnavailableVendor() {
+      // given
+      bitGo.stubFeeEstimateConnectionReset(BTC_COIN);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.estimateNetworkFee(Asset.BTC))
+        .isInstanceOf(WalletServerException.class)
+        .hasMessage("The custody vendor could not estimate the fee for BTC");
+    }
+
+    @Test
+    void shouldReportARefusal() {
+      // given
+      bitGo.stubFeeEstimate(BTC_COIN, HttpStatus.BAD_REQUEST);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.estimateNetworkFee(Asset.BTC))
+        .isInstanceOf(WalletClientException.class)
+        .hasMessage("The custody vendor refused to estimate the fee for BTC");
+    }
+  }
+}

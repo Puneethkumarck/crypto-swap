@@ -12,6 +12,8 @@ import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
 import com.cryptoswap.custody.application.config.BitGoProperties.HoldingWallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddressResponse;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoFeeEstimateResponse;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoSendCoinsResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoVerifyAddressResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -62,6 +64,9 @@ public class BitGoStubs {
   private final CreateAddressStubDefinition createAddress;
   private final VerifyAddressStubDefinition verifyAddress;
   private final GetTransferStubDefinition getTransfer;
+  private final SendCoinsStubDefinition sendCoins;
+  private final GetTransferBySequenceIdStubDefinition getBySequenceId;
+  private final FeeEstimateStubDefinition feeEstimate;
 
   public BitGoStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.objectMapper = objectMapper;
@@ -69,6 +74,77 @@ public class BitGoStubs {
     this.createAddress = new CreateAddressStubDefinition(objectMapper, server);
     this.verifyAddress = new VerifyAddressStubDefinition(objectMapper, server);
     this.getTransfer = new GetTransferStubDefinition(objectMapper, server);
+    this.sendCoins = new SendCoinsStubDefinition(objectMapper, server);
+    this.getBySequenceId = new GetTransferBySequenceIdStubDefinition(objectMapper, server);
+    this.feeEstimate = new FeeEstimateStubDefinition(objectMapper, server);
+  }
+
+  // A send BitGo accepted: its transfer with the hash and the fee in base units of the fee's Asset.
+  public static BitGoSendCoinsResponse sent(String coin, String walletId, String transferId, String txid,
+    @Nullable String feeString) {
+    return new BitGoSendCoinsResponse("signed", txid, sentTransfer(coin, walletId, transferId, txid, "signed",
+      feeString), null);
+  }
+
+  public static BitGoTransferResponse sentTransfer(String coin, String walletId, String transferId,
+    @Nullable String txid, String state, @Nullable String feeString) {
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, 0, state, SEND, feeString, List.of());
+  }
+
+  public void stubSendCoins(SendCoinsCall call, BitGoSendCoinsResponse response) {
+    sendCoins.respondsWith(call, response);
+  }
+
+  public void stubSendCoins(SendCoinsCall call, HttpStatus status) {
+    sendCoins.respondsWith(call, status, Map.of("error", "insufficient balance", "name", "Invalid"));
+  }
+
+  public void stubSendCoinsAnswering(SendCoinsCall call, HttpStatus status, String body) {
+    server.stubFor(sendCoins.requestMatcher(call)
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  public void stubSendCoinsConnectionReset(SendCoinsCall call) {
+    server.stubFor(sendCoins.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+  }
+
+  public List<String> sendCoinsBodies(String coin, String walletId) {
+    return server.findAll(postRequestedFor(urlEqualTo(SendCoinsStubDefinition.path(coin, walletId)))).stream()
+      .map(request -> request.getBodyAsString())
+      .toList();
+  }
+
+  public int sendCoinsRequests() {
+    return server.findAll(postRequestedFor(urlMatching("/api/v2/.*/sendcoins"))).size();
+  }
+
+  public void stubTransferBySequenceId(SequenceIdCall call, BitGoTransferResponse transfer) {
+    getBySequenceId.respondsWith(call, transfer);
+  }
+
+  public void stubTransferBySequenceId(SequenceIdCall call, HttpStatus status) {
+    getBySequenceId.respondsWith(call, status, Map.of("error", "transfer not found", "name", "NotFound"));
+  }
+
+  public int transferBySequenceIdRequests() {
+    return server.findAll(getRequestedFor(urlMatching("/api/v2/.*/transfer/sequenceId/.*"))).size();
+  }
+
+  public void stubFeeEstimate(String coin, BitGoFeeEstimateResponse response) {
+    feeEstimate.respondsWith(coin, response);
+  }
+
+  public void stubFeeEstimate(String coin, HttpStatus status) {
+    feeEstimate.respondsWith(coin, status, Map.of("error", "unsupported coin", "name", "Invalid"));
+  }
+
+  public void stubFeeEstimateAnswering(String coin, String body) {
+    server.stubFor(feeEstimate.requestMatcher(coin).willReturn(okJson(body)));
+  }
+
+  public void stubFeeEstimateConnectionReset(String coin) {
+    server.stubFor(feeEstimate.requestMatcher(coin).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
   }
 
   // A transfer as BitGo's get-transfer route reports it; each entry is (address, wallet, value

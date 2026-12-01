@@ -23,7 +23,7 @@ public final class CustodyApiFixtures {
     SOME_ETH_ADDRESS);
 
   public static final String SOME_TRANSFER_REFERENCE = "sweep-6f1c1b0e";
-  public static final String SOME_VENUE_ADDRESS = "0x8894E0a0c962CB723c1976a4421c95949bE2D4E3";
+  public static final String SOME_VENUE_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7";
 
   public static final RequestTransferCommand SWEEP_ETH_COMMAND = requestTransferCommandBuilder().build();
   public static final ReleaseDepositAddressCommand RELEASE_COMMAND = new ReleaseDepositAddressCommand(SOME_EXCHANGE_ID);
