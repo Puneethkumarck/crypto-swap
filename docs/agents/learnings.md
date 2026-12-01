@@ -59,3 +59,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### In a worktree, run multi-line edits as script files, not heredocs
 
 #10, 2026-12-01. The worktree guard refused several `cd ... && python3 - <<'EOF'` and `cat >> ... <<'EOF'` commands as "too complex to verify" (others of the same shape ran, so the rule is not predictable), while the same edits ran as `python3 -I <scratchpad>/script.py`. Write the script with the Write tool into the scratchpad and run it by absolute path; keep each git command in its own call.
+
+### Under JPA a duplicate key is a DataIntegrityViolationException, not a DuplicateKeyException
+
+#19, 2026-12-01. A `saveAndFlush` that breaks a MySQL unique key reaches the adapter as Spring's plain `DataIntegrityViolationException`; `catch (DuplicateKeyException)` never fires, and only an integration test shows it. Check the cause instead: Hibernate's `ConstraintViolationException` with kind `UNIQUE` and a constraint name ending in the key's name, as `ledger-service/.../infrastructure/db/posting/UniqueKeys.java` does.
+
+### Spring Cloud Stream's Kafka binder does not see @ServiceConnection
+
+#19, 2026-12-01. The binder reads `spring.kafka.bootstrap-servers` (or its own `brokers`) and ignores the connection details a `@ServiceConnection` Kafka container supplies, so in tests it dials the profile's placeholder and the health check reports DOWN. Register `spring.cloud.stream.kafka.binder.brokers` from the container with a `DynamicPropertyRegistrar` bean in `TestcontainersConfiguration` (ledger-service). jqwik 1.10 needs `exclude group: 'org.junit.platform'` beside JUnit 6, or no test engine starts; `harness.md` records both.
