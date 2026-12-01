@@ -73,6 +73,15 @@ public class TransferCommandHandler {
     settle(publicId, transfer -> transfer.fail(reason, clock));
   }
 
+  // Holds the deposit a return will send back. Throws DepositReturnedException when another return
+  // holds it; this transaction then rolls back, so the caller settles the transfer in a new one.
+  @Transactional
+  public void holdDeposit(UUID publicId) {
+    var transfer = repository.findByPublicId(publicId)
+      .orElseThrow(() -> new IllegalStateException("No transfer " + publicId));
+    repository.save(transfer.holdDeposit());
+  }
+
   // Lets the next delivery take the transfer at once, after a vendor call that did not settle it.
   @Transactional
   public void unclaim(UUID publicId) {

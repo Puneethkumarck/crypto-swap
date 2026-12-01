@@ -1,5 +1,6 @@
 package com.cryptoswap.custody.infrastructure.db.transfer;
 
+import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.TransferRaceException;
 import com.cryptoswap.custody.domain.transfer.TransferRepository;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
@@ -7,6 +8,7 @@ import com.cryptoswap.custody.infrastructure.db.transfer.mapper.TransferEntityMa
 import lombok.RequiredArgsConstructor;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
 public class TransferRepositoryAdapter implements TransferRepository {
 
   static final String REFERENCE_CONSTRAINT = "uq_transfer_reference";
+  static final String RETURNED_DEPOSIT_CONSTRAINT = "uq_transfer_returned_deposit";
 
   private final TransferJpaRepository transfers;
   private final TransferEntityMapper mapper;
@@ -40,9 +43,10 @@ public class TransferRepositoryAdapter implements TransferRepository {
       .toList();
   }
 
-  // Only the reference's constraint is translated: a second delivery of the same request recorded
-  // its transfer first, and the retry will find it. Under JPA a duplicate key arrives as a plain
-  // DataIntegrityViolationException (learnings, #19).
+  // Two constraints are translated: the reference's, when a second delivery of the same request
+  // recorded its transfer first, and the returned deposit's, when another return holds the
+  // deposit. Under JPA a duplicate key arrives as a plain DataIntegrityViolationException
+  // (learnings, #19).
   @Override
   public Transfer save(Transfer transfer) {
     try {
@@ -50,6 +54,10 @@ public class TransferRepositoryAdapter implements TransferRepository {
     } catch (DataIntegrityViolationException e) {
       if (violates(e, REFERENCE_CONSTRAINT)) {
         throw TransferRaceException.referenceTaken(transfer.idempotencyReference(), e);
+      }
+      if (violates(e, RETURNED_DEPOSIT_CONSTRAINT)) {
+        throw DepositReturnedException.of(Objects.requireNonNull(transfer.depositTransferId(), "depositTransferId"),
+          Objects.requireNonNull(transfer.depositAddress(), "depositAddress"), e);
       }
       throw e;
     }

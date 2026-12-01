@@ -26,7 +26,9 @@ import org.jspecify.annotations.Nullable;
 // before the custody vendor is asked. SEND_TRIGGERED while it is in flight; SEND_COMPLETED once
 // the vendor accepted the send, or SEND_FAILED when nothing was sent, each publishing the result.
 // A delivery that asks the vendor holds a claim on it until claimedUntil, so two deliveries never
-// ask at once. The publicId is the dedupe key the vendor is given on every attempt.
+// ask at once. The publicId is the dedupe key the vendor is given on every attempt. A return holds
+// its deposit (returnedDepositTransferId) from just before it is sent until it fails, and the
+// database lets one return at a time hold a deposit.
 @Builder(toBuilder = true, access = PACKAGE)
 public record Transfer(
   UUID id,
@@ -39,6 +41,7 @@ public record Transfer(
   @Nullable String destinationAddress,
   @Nullable String depositTransferId,
   @Nullable String depositAddress,
+  @Nullable String returnedDepositTransferId,
   Instant requestedAt,
   @Nullable Instant claimedUntil,
   @Nullable String vendorTransferId,
@@ -159,6 +162,15 @@ public record Transfer(
     return toBuilder().claimedUntil(null).build();
   }
 
+  // Taken by a return before it is sent, so no other return of the deposit is sent.
+  public Transfer holdDeposit() {
+    refuseUnlessInFlight();
+    if (!purpose.returnsDeposit()) {
+      throw new IllegalStateException("Transfer %s returns no deposit".formatted(publicId));
+    }
+    return toBuilder().returnedDepositTransferId(depositTransferId).build();
+  }
+
   public TransferOrder order() {
     return new TransferOrder(publicId.toString(), amount, purpose.source(), destinationAddress);
   }
@@ -175,10 +187,11 @@ public record Transfer(
       .changeState(Status.SEND_COMPLETED, clock, null);
   }
 
-  // Nothing was sent, for the reason given.
+  // Nothing was sent, for the reason given. A return lets go of its deposit.
   public TransferChangeResult fail(String reason, Clock clock) {
     return toBuilder()
       .failureReason(reason)
+      .returnedDepositTransferId(null)
       .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .claimedUntil(null)
       .build()

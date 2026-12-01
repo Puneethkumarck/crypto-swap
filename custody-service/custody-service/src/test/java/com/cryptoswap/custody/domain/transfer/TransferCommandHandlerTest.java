@@ -1,6 +1,8 @@
 package com.cryptoswap.custody.domain.transfer;
 
 import static com.cryptoswap.custody.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_DURATION;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_ENDED_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.REQUEST_CLOCK;
@@ -9,15 +11,18 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CLAIM;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTransferBuilder;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.custody.domain.EventPublisher;
+import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import com.cryptoswap.custody.domain.exceptions.TransferRaceException;
 import com.cryptoswap.custody.domain.transfer.TransferCommandHandler.RecordedTransfer;
@@ -168,6 +173,45 @@ class TransferCommandHandlerTest {
 
     // when / then
     assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).complete(unknown, SOME_SENT))
+      .isInstanceOf(IllegalStateException.class)
+      .hasMessage("No transfer " + unknown);
+  }
+
+  @Test
+  void shouldHoldTheDepositOfAReturnInFlight() {
+    // given
+    var inFlight = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS));
+    given(repository.findByPublicId(inFlight.publicId())).willReturn(Optional.of(inFlight));
+    given(repository.save(inFlight.holdDeposit())).willReturn(inFlight.holdDeposit());
+
+    // when
+    handlerAt(SETTLE_CLOCK).holdDeposit(inFlight.publicId());
+
+    // then
+    then(repository).should().save(inFlight.holdDeposit());
+  }
+
+  @Test
+  void shouldLetTheRefusalOfASecondHoldThrough() {
+    // given
+    var inFlight = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS));
+    var refusal = DepositReturnedException.of(SOME_TRANSFER_ID, SOME_ETH_ADDRESS, new RuntimeException());
+    given(repository.findByPublicId(inFlight.publicId())).willReturn(Optional.of(inFlight));
+    given(repository.save(inFlight.holdDeposit())).willThrow(refusal);
+
+    // when / then
+    assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).holdDeposit(inFlight.publicId()))
+      .isSameAs(refusal);
+  }
+
+  @Test
+  void shouldRefuseToHoldTheDepositOfAnUnknownTransfer() {
+    // given
+    var unknown = newTransfer(SWEEP_REQUEST).publicId();
+    given(repository.findByPublicId(unknown)).willReturn(Optional.empty());
+
+    // when / then
+    assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).holdDeposit(unknown))
       .isInstanceOf(IllegalStateException.class)
       .hasMessage("No transfer " + unknown);
   }

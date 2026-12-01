@@ -91,7 +91,7 @@ A request to return one deposit SHALL name the deposit by the vendor's transfer 
 - **THEN** a failed result is published and the vendor is not asked to send
 
 #### Scenario: Deposit returned already
-- **WHEN** a return, under a new reference, names a deposit that another return has sent or is sending
+- **WHEN** a return, under a new reference, names a deposit that another return has sent or is sending, including one checked at the same moment (a unique index lets one return at a time hold a deposit)
 - **THEN** a failed result is published and the vendor is not asked to send
 
 ### Requirement: Results go through the outbox, keyed by the Exchange

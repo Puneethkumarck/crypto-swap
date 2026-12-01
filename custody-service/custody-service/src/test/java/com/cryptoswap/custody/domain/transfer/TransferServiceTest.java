@@ -17,6 +17,7 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnReques
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
@@ -27,6 +28,7 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.deposit.DepositRepository;
 import com.cryptoswap.custody.domain.deposit.model.core.Deposit;
+import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.transfer.TransferCommandHandler.RecordedTransfer;
@@ -265,7 +267,50 @@ class TransferServiceTest {
       service.handle(request);
 
       // then
-      then(commandHandler).should().complete(transfer.publicId(), SOME_SENT);
+      var order = inOrder(commandHandler, wallet);
+      order.verify(commandHandler).holdDeposit(transfer.publicId());
+      order.verify(wallet).send(transfer.order());
+      order.verify(commandHandler).complete(transfer.publicId(), SOME_SENT);
+    }
+
+    @Test
+    void shouldFailWithoutSendingWhenAnotherReturnHeldTheDepositFirst() {
+      // given
+      var transfer = recordedNew(request);
+      givenValid(transfer);
+      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
+        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      var winner = newTransfer(request);
+      given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(transfer),
+        List.of(winner, transfer));
+      willThrow(DepositReturnedException.of(SOME_TRANSFER_ID, SOME_ETH_ADDRESS, new RuntimeException()))
+        .given(commandHandler).holdDeposit(transfer.publicId());
+
+      // when
+      service.handle(request);
+
+      // then
+      then(commandHandler).should().fail(transfer.publicId(),
+        "The deposit is returned by transfer " + winner.publicId());
+      then(commandHandler).should(never()).unclaim(transfer.publicId());
+      then(wallet).should(never()).send(transfer.order());
+    }
+
+    @Test
+    void shouldLeaveTheReturnInFlightWhenTheReturnHoldingTheDepositIsNotFound() {
+      // given
+      var transfer = recordedNew(request);
+      givenValid(transfer);
+      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
+        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(transfer));
+      var refusal = DepositReturnedException.of(SOME_TRANSFER_ID, SOME_ETH_ADDRESS, new RuntimeException());
+      willThrow(refusal).given(commandHandler).holdDeposit(transfer.publicId());
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(request)).isSameAs(refusal);
+      then(commandHandler).should().unclaim(transfer.publicId());
+      then(wallet).should(never()).send(transfer.order());
     }
 
     @Test

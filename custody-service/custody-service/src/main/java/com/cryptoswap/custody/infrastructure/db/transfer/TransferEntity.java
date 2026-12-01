@@ -70,6 +70,9 @@ public class TransferEntity {
   @Column(name = "deposit_address", length = 128)
   private @Nullable String depositAddress;
 
+  @Column(name = "returned_deposit_transfer_id", length = 128)
+  private @Nullable String returnedDepositTransferId;
+
   // The last entry of the history, kept in its own column for queries by status.
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 16)

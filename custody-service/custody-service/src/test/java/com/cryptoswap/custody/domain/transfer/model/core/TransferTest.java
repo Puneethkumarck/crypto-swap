@@ -226,6 +226,64 @@ class TransferTest {
   }
 
   @Test
+  void shouldHoldTheDepositItReturns() {
+    // given
+    var transfer = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS));
+    var expected = transfer.toBuilder().returnedDepositTransferId(transfer.depositTransferId()).build();
+
+    // when
+    var actual = transfer.holdDeposit();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldKeepTheDepositHeldWhenTheReturnIsSent() {
+    // given
+    var held = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit();
+
+    // when
+    var sent = held.complete(SOME_SENT, SETTLE_CLOCK).transfer();
+
+    // then
+    assertThat(sent.returnedDepositTransferId()).isEqualTo(held.depositTransferId());
+  }
+
+  @Test
+  void shouldReleaseTheDepositWhenTheReturnFails() {
+    // given
+    var held = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit();
+
+    // when
+    var failed = held.fail(SOME_REFUSAL, SETTLE_CLOCK).transfer();
+
+    // then
+    assertThat(failed.returnedDepositTransferId()).isNull();
+  }
+
+  @Test
+  void shouldRefuseToHoldADepositForATransferThatReturnsNone() {
+    // given
+    var transfer = newTransfer(SWEEP_REQUEST);
+
+    // when / then
+    assertThatThrownBy(transfer::holdDeposit)
+      .isInstanceOf(IllegalStateException.class)
+      .hasMessage("Transfer %s returns no deposit".formatted(transfer.publicId()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("settledTransfers")
+  void shouldRefuseToHoldADepositForASettledTransfer(Transfer settled) {
+    // when / then
+    assertThatThrownBy(settled::holdDeposit)
+      .isInstanceOf(TransferStateMachineException.class)
+      .hasMessage("Transfer %s cannot move from %s to SEND_TRIGGERED".formatted(settled.publicId(),
+        settled.getCurrentState()));
+  }
+
+  @Test
   void shouldOrderTheSendFromItsPurposesWalletUnderItsPublicId() {
     // given
     var transfer = newTransfer(requestTransferBuilder().purpose(TransferPurpose.REFUND_FROM_HOLDING).build());

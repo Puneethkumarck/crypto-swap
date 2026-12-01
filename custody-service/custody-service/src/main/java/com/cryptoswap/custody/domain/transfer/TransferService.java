@@ -3,6 +3,7 @@ package com.cryptoswap.custody.domain.transfer;
 import com.cryptoswap.custody.domain.EventHandler;
 import com.cryptoswap.custody.domain.address.AddressValidator;
 import com.cryptoswap.custody.domain.deposit.DepositRepository;
+import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
@@ -56,6 +57,9 @@ public class TransferService implements EventHandler<RequestTransfer> {
         }
       }
       var refusal = refusalOf(transfer);
+      if (refusal.isEmpty() && transfer.purpose().returnsDeposit()) {
+        refusal = holdDeposit(transfer);
+      }
       if (refusal.isPresent()) {
         commandHandler.fail(transfer.publicId(), refusal.get());
         return;
@@ -115,7 +119,29 @@ public class TransferService implements EventHandler<RequestTransfer> {
       return Optional.of(MORE_THAN_THE_DEPOSIT.formatted(transfer.amount().value().toPlainString(),
         deposit.amount().value().toPlainString()));
     }
-    // Requests about one deposit share its Kafka key, so they are checked one at a time.
+    // Requests about one deposit share its Kafka key, so they are checked one at a time. Should two
+    // pass at once, holdDeposit lets only one be sent.
+    return returnedAlready(transfer);
+  }
+
+  // The database lets one return at a time hold a deposit. A return refused the hold fails with
+  // the return that holds it; when that one is not found (it failed since), the request is tried
+  // again.
+  private Optional<String> holdDeposit(Transfer transfer) {
+    try {
+      commandHandler.holdDeposit(transfer.publicId());
+      return Optional.empty();
+    } catch (DepositReturnedException e) {
+      log.warn("Deposit held by another return transferId={} reference={}", transfer.publicId(),
+        transfer.idempotencyReference());
+      return Optional.of(returnedAlready(transfer).orElseThrow(() -> e));
+    }
+  }
+
+  // Why the deposit must not be returned again, if another return of it was sent or is in flight.
+  private Optional<String> returnedAlready(Transfer transfer) {
+    var transferId = Objects.requireNonNull(transfer.depositTransferId(), "a return names its deposit");
+    var address = Objects.requireNonNull(transfer.depositAddress(), "a return names its deposit");
     return transfers.findReturnsOf(transferId, address).stream()
       .filter(other -> !other.publicId().equals(transfer.publicId()))
       .filter(other -> other.getCurrentState() != Transfer.Status.SEND_FAILED)

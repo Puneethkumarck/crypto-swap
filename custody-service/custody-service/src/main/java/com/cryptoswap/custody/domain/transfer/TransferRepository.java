@@ -14,6 +14,7 @@ public interface TransferRepository {
   // Every return of the deposit, in any state.
   List<Transfer> findReturnsOf(String depositTransferId, String depositAddress);
 
-  // Throws TransferRaceException when another delivery recorded the same reference first.
+  // Throws TransferRaceException when another delivery recorded the same reference first, and
+  // DepositReturnedException when another return holds the deposit this one holds.
   Transfer save(Transfer transfer);
 }

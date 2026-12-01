@@ -2,6 +2,10 @@
 -- before the custody vendor is asked. public_id is the dedupe key the vendor is given. status is
 -- the last entry of the history, copied here. claimed_until: the delivery asking the vendor holds
 -- it until then. The network fee is in network_fee_asset, ETH for an ERC-20 transfer.
+-- returned_deposit_transfer_id: the deposit transfer ID a return holds from just before it is sent,
+-- cleared when it fails. Its unique index with deposit_address (a deposit's key, V2) lets one return
+-- of a deposit be sent, even when two pass the in-code check at once. It is NULL on every other row,
+-- and MySQL does not compare NULLs in a unique index, so those rows are not constrained.
 CREATE TABLE transfer (
   id                    CHAR(36)        NOT NULL,
   public_id             CHAR(36)        NOT NULL,
@@ -13,6 +17,7 @@ CREATE TABLE transfer (
   destination_address   VARCHAR(128)    NULL,
   deposit_transfer_id   VARCHAR(128)    NULL,
   deposit_address       VARCHAR(128)    NULL,
+  returned_deposit_transfer_id VARCHAR(128) NULL,
   status                VARCHAR(16)     NOT NULL,
   requested_at          TIMESTAMP(6)    NOT NULL,
   claimed_until         TIMESTAMP(6)    NULL,
@@ -26,6 +31,7 @@ CREATE TABLE transfer (
   PRIMARY KEY (id),
   CONSTRAINT uq_transfer_reference UNIQUE (idempotency_reference),
   CONSTRAINT uq_transfer_public_id UNIQUE (public_id),
+  CONSTRAINT uq_transfer_returned_deposit UNIQUE (returned_deposit_transfer_id, deposit_address),
   INDEX ix_transfer_exchange_id (exchange_id),
   INDEX ix_transfer_deposit (deposit_transfer_id, deposit_address)
 );
