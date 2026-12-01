@@ -6,7 +6,15 @@ apply from: "${rootDir}/gradle/scripts/publish-lib.gradle"
 
 dependencies {
   api project(":exchange-service-api")
+  api "org.springframework.cloud:spring-cloud-starter-openfeign"
+  // The JDK HTTP client: the default HttpURLConnection client drops the body of a 401 answer.
+  implementation "io.github.openfeign:feign-java11"
+  implementation "tools.jackson.core:jackson-databind"
 
   testFixturesApi testFixtures(project(":exchange-service-api"))
   testImplementation "org.wiremock:wiremock-standalone:$wiremockVersion"
+  // A consumer of the client is a Spring MVC service: its message converters decode the answers.
+  testImplementation "org.springframework.boot:spring-boot-starter-webmvc"
+  // Gradle runs JUnit through the platform launcher; only the Spring Boot plugin adds it by itself.
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }

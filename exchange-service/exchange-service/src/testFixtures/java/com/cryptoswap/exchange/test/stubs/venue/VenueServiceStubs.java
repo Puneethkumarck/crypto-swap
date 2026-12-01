@@ -1,0 +1,54 @@
+package com.cryptoswap.exchange.test.stubs.venue;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+
+import com.cryptoswap.venue.api.model.ApiError;
+import com.cryptoswap.venue.api.model.VenueQuoteResponse;
+import com.cryptoswap.venue.api.model.VenueRoutes;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
+import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
+
+// venue-service as exchange-service sees it: the quote route of venue-service-api, answered from
+// venue-service's own contract types.
+public class VenueServiceStubs {
+
+  private final WireMockServer server;
+  private final QuoteStubDefinition quote;
+
+  public VenueServiceStubs(ObjectMapper objectMapper, WireMockServer server) {
+    this.server = server;
+    this.quote = new QuoteStubDefinition(objectMapper, server);
+  }
+
+  public void stubQuote(VenueQuoteResponse response) {
+    quote.respondsWith(QuoteQuery.of(response), response);
+  }
+
+  public void stubQuoteLate(VenueQuoteResponse response, Duration delay) {
+    quote.respondsLate(QuoteQuery.of(response), response, delay);
+  }
+
+  public void stubError(QuoteQuery query, int status, ApiError error) {
+    quote.respondsWithError(query, status, error);
+  }
+
+  public void stubBody(QuoteQuery query, int status, String body) {
+    quote.respondsWithBody(query, status, body);
+  }
+
+  public void stubConnectionReset(QuoteQuery query) {
+    quote.respondsWithFault(query, Fault.CONNECTION_RESET_BY_PEER);
+  }
+
+  // Every quote query, whatever the pair.
+  public int quoteQueries() {
+    return server.findAll(getRequestedFor(urlPathEqualTo(VenueRoutes.QUOTES))).size();
+  }
+
+  public int quoteQueries(QuoteQuery query) {
+    return quote.calls(query);
+  }
+}

@@ -55,10 +55,15 @@ dependencies {
   implementation "org.springframework.boot:spring-boot-starter-webmvc"
   implementation "org.springframework.boot:spring-boot-starter-validation"
   implementation "org.springframework.boot:spring-boot-starter-actuator"
+  // Guest routes public, every other path refused (ADR-0012, ADR-0017)
+  implementation "org.springframework.boot:spring-boot-starter-security"
   runtimeOnly "io.micrometer:micrometer-registry-prometheus"
 
   // Messaging: Kafka (ADR-0014)
   implementation "org.springframework.boot:spring-boot-starter-kafka"
+
+  // Called services; the root composite build supplies their clients
+  implementation "com.cryptoswap.venue:venue-service-client"
 
   // Persistence: MySQL, JPA, Flyway
   implementation "org.springframework.boot:spring-boot-starter-data-jpa"
@@ -68,6 +73,7 @@ dependencies {
 
   // Test fixtures: own api, Testcontainers, WireMock
   testFixturesApi testFixtures(project(":exchange-service-api"))
+  testFixturesApi testFixtures("com.cryptoswap.venue:venue-service-api")
   testFixturesApi "org.springframework.boot:spring-boot-starter-test"
   testFixturesApi "org.springframework.boot:spring-boot-starter-webmvc-test"
   testFixturesApi "org.springframework.boot:spring-boot-starter-data-jpa-test"
@@ -81,6 +87,8 @@ dependencies {
   integrationTestImplementation "com.tngtech.archunit:archunit-junit5:$archunitVersion"
   // The crypto-swap rules; the root composite build supplies them from platform/architecture-rules.
   integrationTestImplementation "com.cryptoswap.platform:architecture-rules"
+  // Generates the OpenAPI document for the drift check; never on the production classpath.
+  integrationTestImplementation "org.springdoc:springdoc-openapi-starter-webmvc-api:$springdocVersion"
 
   businessTestImplementation project(":exchange-service-client")
 
@@ -134,6 +142,11 @@ tasks.named('integrationTest') {
   filter {
     excludeTestsMatching '*ArchitectureTest'
   }
+  // OpenApiDriftIntegrationTest compares the generated OpenAPI document with the committed one, so
+  // an edit to the committed file runs it again instead of reusing a cached pass.
+  inputs.files(layout.projectDirectory.file('../openapi/guest-api.json'))
+    .withPropertyName('committedOpenApiDocument')
+    .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 tasks.named('fast') {
