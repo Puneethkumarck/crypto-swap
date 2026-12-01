@@ -62,10 +62,8 @@ class DepositScreeningRequestTest {
       Arguments.of(request().amount(null).build(), "amount", "must not be null"),
       Arguments.of(request().amount(BigDecimal.ZERO).build(), "amount", "must be greater than 0"),
       Arguments.of(request().amount(new BigDecimal("-1")).build(), "amount", "must be greater than 0"),
-      Arguments.of(request().amount(new BigDecimal("1e20")).build(), "amount",
-        "numeric value out of bounds (<20 digits>.<18 digits> expected)"),
-      Arguments.of(request().amount(new BigDecimal("1e999999999")).build(), "amount",
-        "numeric value out of bounds (<20 digits>.<18 digits> expected)"),
+      Arguments.of(request().amount(new BigDecimal("1E+2147483647")).build(), "amount",
+        "must be less than or equal to 99999999999999999999.999999999999999999"),
       Arguments.of(request().amount(new BigDecimal("0.0000000000000000001")).build(), "amount",
         "numeric value out of bounds (<20 digits>.<18 digits> expected)"));
   }
@@ -90,6 +88,19 @@ class DepositScreeningRequestTest {
 
     // then
     assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldRefuseAnAmountOfMoreThanTwentyWholeDigits() {
+    // given
+    var request = request().amount(new BigDecimal("1e20")).build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).containsOnlyKeys("amount");
+    assertThat(actual.get("amount")).contains("numeric value out of bounds (<20 digits>.<18 digits> expected)");
   }
 
   @Test

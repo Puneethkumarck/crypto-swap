@@ -57,7 +57,7 @@ class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
       return depositMapper.toDomain(depositRepository.saveAndFlush(depositMapper.toEntity(screening)));
     } catch (DataIntegrityViolationException e) {
       if (String.valueOf(e.getMostSpecificCause().getMessage()).contains(REFERENCE_KEY)) {
-        throw new DuplicateScreeningReferenceException(screening.reference(), e);
+        throw DuplicateScreeningReferenceException.onRecord(screening.reference(), e);
       }
       throw e;
     }

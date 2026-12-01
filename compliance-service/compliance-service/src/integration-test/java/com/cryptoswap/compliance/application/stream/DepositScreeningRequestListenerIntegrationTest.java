@@ -204,6 +204,25 @@ class DepositScreeningRequestListenerIntegrationTest extends FullContextIntegrat
   }
 
   @Test
+  void shouldDeadLetterAReferenceReusedForAnotherDeposit() {
+    // given
+    var request = newRequest();
+    var reused = request.toBuilder().transactionHash("0x" + "b".repeat(64)).build();
+    given(screeningProvider.screenDeposit(request.exchangeId(), transactionOf(request)))
+      .willReturn(ScreeningResult.CLEAR);
+    send(request);
+    results.await(keyOf(request), 1, PATIENCE);
+
+    // when
+    send(reused);
+
+    // then
+    assertThat(deadLetters.await(keyOf(request), 1, PATIENCE)).hasSize(1);
+    then(screeningProvider).should(times(0)).screenDeposit(reused.exchangeId(), transactionOf(reused));
+    assertThat(results.readFor(keyOf(request), Duration.ofSeconds(1))).hasSize(1);
+  }
+
+  @Test
   void shouldDeadLetterAnInvalidRequestWithoutCallingTheVendor() {
     // given
     var request = newRequest().toBuilder().transactionHash(" ").build();

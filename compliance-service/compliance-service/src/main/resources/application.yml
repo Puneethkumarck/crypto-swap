@@ -34,6 +34,11 @@ spring:
       max-poll-records: 10
     producer:
       acks: all
+      # The outbox handler waits 10 s for an acknowledgement and lets the outbox retry after that; the producer
+      # gives up before then, so a late acknowledgement never lands beside the retry's.
+      properties:
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
   cloud:
     openfeign:
       client:

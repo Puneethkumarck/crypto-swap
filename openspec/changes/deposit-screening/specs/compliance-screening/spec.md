@@ -73,7 +73,11 @@ The Didit adapter SHALL submit a deposit to Didit's transaction API as an inboun
 
 #### Scenario: Several transaction screenings
 - **WHEN** Didit answers with more than one transaction screening result
-- **THEN** every one of them must have completed with a listed severity, and the worst of them decides
+- **THEN** a flag from any completed one decides; otherwise every one of them must have completed with a listed severity
+
+#### Scenario: Flag known before screening finishes
+- **WHEN** Didit declines the transaction, or one completed screening has a flagged severity, while another screening is still pending
+- **THEN** the adapter returns flagged
 
 #### Scenario: Screening not finished
 - **WHEN** Didit answers with no transaction status, no transaction screening result, or one whose status is not COMPLETED (such as PENDING, ERROR or FAILED), or with a severity it does not list

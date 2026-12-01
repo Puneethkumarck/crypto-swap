@@ -6,7 +6,12 @@ public final class DuplicateScreeningReferenceException extends RuntimeException
 
   private static final long serialVersionUID = 1L;
 
-  public DuplicateScreeningReferenceException(String reference, Throwable cause) {
-    super("A screening is already on record under reference %s".formatted(reference), cause);
+  private DuplicateScreeningReferenceException(String message, Throwable cause) {
+    super(message, cause);
+  }
+
+  public static DuplicateScreeningReferenceException onRecord(String reference, Throwable cause) {
+    return new DuplicateScreeningReferenceException(
+      "A screening is already on record under reference %s".formatted(reference), cause);
   }
 }

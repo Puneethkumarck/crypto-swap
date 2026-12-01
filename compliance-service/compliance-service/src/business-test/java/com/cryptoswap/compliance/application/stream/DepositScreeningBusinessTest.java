@@ -34,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatus;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 
@@ -124,6 +125,29 @@ class DepositScreeningBusinessTest extends BusinessTest {
     assertThat(results.readFor(record -> decisionOf(record).reference().equals(request.reference()),
       Duration.ofSeconds(1))).hasSize(1);
     diditStubs.verifyTransactionScreeningCalls(2, diditRequestOf(request));
+  }
+
+  // ADR-0019: Didit refusing our API key is no screening result; the request is dead-lettered, which alerts.
+  @Test
+  void shouldDeadLetterARequestDiditRefusesAndRecordNothing() {
+    // given
+    var request = newRequest();
+    diditStubs.stubTransactionScreening(diditRequestOf(request), HttpStatus.UNAUTHORIZED);
+
+    try (var deadLetters = new KafkaTestTopic(kafkaAdmin.getConfigurationProperties(),
+      routing.inputFor("deposit-screening-request") + EventRouting.DEAD_LETTER_SUFFIX)) {
+
+      // when
+      send(request);
+
+      // then
+      assertThat(deadLetters.await(record -> request.exchangeId().toString().equals(record.key()), 1, PATIENCE))
+        .hasSize(1);
+      diditStubs.verifyTransactionScreeningCalls(1, diditRequestOf(request));
+      assertThat(client.getComplianceRecord(request.exchangeId()).depositScreenings()).isEmpty();
+      assertThat(results.readFor(record -> request.exchangeId().toString().equals(record.key()),
+        Duration.ofSeconds(1))).isEmpty();
+    }
   }
 
   @Test

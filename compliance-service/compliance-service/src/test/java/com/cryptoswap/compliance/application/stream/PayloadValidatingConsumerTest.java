@@ -23,6 +23,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 
 class PayloadValidatingConsumerTest {
 
@@ -88,7 +89,10 @@ class PayloadValidatingConsumerTest {
     return Stream.of(new RetryableFailure(), new OptimisticLockingFailureException("lost"),
       new QueryTimeoutException("slow"), new RecoverableDataAccessException("reconnect"),
       new DataAccessResourceFailureException("connection lost"),
-      new CannotCreateTransactionException("no connection"));
+      new CannotCreateTransactionException("no connection"),
+      new TransactionSystemException("commit failed", new java.sql.SQLRecoverableException("connection lost")),
+      new org.springframework.orm.jpa.JpaSystemException(
+        new RuntimeException("flush", new java.sql.SQLTransientConnectionException("pool exhausted"))));
   }
 
   @ParameterizedTest

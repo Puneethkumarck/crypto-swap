@@ -122,7 +122,7 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
 
   // No screening result at all, whatever the transaction's status: not a verdict.
   @ParameterizedTest
-  @ValueSource(strings = {"APPROVED", "IN_REVIEW", "DECLINED"})
+  @ValueSource(strings = {"APPROVED", "IN_REVIEW", "AWAITING_USER"})
   void shouldBeUnavailableWhenDiditReturnsNoProviderResult(String status) {
     // given
     diditStubs.stubTransactionScreening(USDT_REQUEST, TransactionScreeningAnswer.answer(status, List.of()));
@@ -132,6 +132,20 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
 
     // then
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
+  }
+
+  // Didit declined the transaction: a flag, whether or not its screening has finished.
+  @Test
+  void shouldFlagADeclinedTransactionWithoutAScreeningResult() {
+    // given
+    diditStubs.stubTransactionScreening(USDT_REQUEST, TransactionScreeningAnswer.answer("DECLINED", List.of(
+      ProviderResult.transactionScreening("PENDING", null))));
+
+    // when
+    var actual = adapter.screenDeposit(SOME_EXCHANGE_ID, USDT_DEPOSIT);
+
+    // then
+    assertThat(actual).isEqualTo(ScreeningResult.FLAGGED);
   }
 
   @Test
@@ -147,13 +161,15 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // Two transaction screenings: the worse counts, and both must have completed.
+  // Two transaction screenings: a flag from either counts; otherwise both must have completed.
   @ParameterizedTest
   @CsvSource({
     "COMPLETED, LOW, COMPLETED, CRITICAL, FLAGGED",
     "COMPLETED, CRITICAL, COMPLETED, LOW, FLAGGED",
     "COMPLETED, LOW, COMPLETED, MEDIUM, CLEAR",
     "COMPLETED, LOW, PENDING, LOW, UNAVAILABLE",
+    "PENDING, LOW, COMPLETED, CRITICAL, FLAGGED",
+    "COMPLETED, HIGH, COMPLETED, SEVERE, FLAGGED",
     "COMPLETED, LOW, COMPLETED, SEVERE, UNAVAILABLE"})
   void shouldTakeTheWorstOfSeveralTransactionScreenings(String firstStatus, String firstSeverity,
     String secondStatus, String secondSeverity, ScreeningResult expected) {

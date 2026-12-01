@@ -99,7 +99,7 @@ class DepositScreeningCommandHandlerTest {
   @Test
   void shouldPublishNothingWhenTheReferenceIsAlreadyOnRecord() {
     // given
-    var duplicate = new DuplicateScreeningReferenceException(DepositScreeningFixtures.SOME_REFERENCE,
+    var duplicate = DuplicateScreeningReferenceException.onRecord(DepositScreeningFixtures.SOME_REFERENCE,
       new IllegalStateException("duplicate key"));
     var expected = depositScreeningBuilder().result(ScreeningResult.CLEAR).decision(Decision.PROCEED).build();
     given(complianceRecordRepository.saveDeposit(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId")))

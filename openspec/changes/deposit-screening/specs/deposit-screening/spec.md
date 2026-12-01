@@ -28,6 +28,10 @@ A deposit screening request whose idempotent reference is already in the complia
 - **WHEN** the same deposit screening request is delivered twice
 - **THEN** the vendor is called once, the compliance record holds one deposit screening for the reference, and one result is published
 
+#### Scenario: Reference reused for another deposit
+- **WHEN** a request names a reference already on record for another Exchange ID, Deposit Address, transaction hash or amount
+- **THEN** it is not screened, nothing is recorded or published for it, and it is sent to the dead-letter topic
+
 #### Scenario: Redelivery after an unavailable result
 - **WHEN** a request was answered hold because the vendor was unavailable and the same request is delivered again
 - **THEN** it is not screened again and no second result is published
@@ -44,7 +48,7 @@ The deposit screening record and its result SHALL be committed together: the res
 - **THEN** no result is published for it
 
 ### Requirement: Failed requests end in a dead-letter topic that raises an alert
-A request that fails SHALL be sent to the request topic's dead-letter topic: at once when it is unreadable, invalid or refused by the vendor for our configuration, and after at most three attempts in all when the failure is retryable. Each record sent there SHALL be logged at ERROR and counted on the `messaging.dlq.messages` metric, tagged with the dead-letter topic, on which an alert fires.
+A request that fails SHALL be sent to the request topic's dead-letter topic: at once when it is unreadable, invalid, reuses a reference for another deposit, or is refused by the vendor for our configuration, and after at most three attempts in all when the failure is retryable. Each record sent there SHALL be logged at ERROR and counted on the `messaging.dlq.messages` metric, tagged with the dead-letter topic, on which an alert fires.
 
 #### Scenario: Unreadable request
 - **WHEN** a record on the request topic is not a readable deposit screening request

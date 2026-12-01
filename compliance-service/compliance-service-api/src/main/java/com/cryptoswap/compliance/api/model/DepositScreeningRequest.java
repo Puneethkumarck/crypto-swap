@@ -3,6 +3,7 @@ package com.cryptoswap.compliance.api.model;
 import lombok.Builder;
 import java.math.BigDecimal;
 import java.util.UUID;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -21,8 +22,10 @@ public record DepositScreeningRequest(
   @NotNull Asset asset,
   @NotBlank @Size(max = 128) @Pattern(regexp = TRIMMED, message = TRIMMED_MESSAGE) String depositAddress,
   @NotBlank @Size(max = 128) @Pattern(regexp = TRIMMED, message = TRIMMED_MESSAGE) String transactionHash,
-  @NotNull @Positive @Digits(integer = 20, fraction = 18) BigDecimal amount) {
+  @NotNull @Positive @DecimalMax(MAX_AMOUNT) @Digits(integer = 20, fraction = 18) BigDecimal amount) {
 
   static final String TRIMMED = "\\S(?:.*\\S)?";
   static final String TRIMMED_MESSAGE = "must not start or end with a space";
+  // @Digits alone lets an exponent that overflows its digit count through, such as 1E+2147483647.
+  static final String MAX_AMOUNT = "99999999999999999999.999999999999999999";
 }

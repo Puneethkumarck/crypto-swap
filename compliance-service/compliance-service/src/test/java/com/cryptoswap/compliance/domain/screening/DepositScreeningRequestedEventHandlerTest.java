@@ -5,6 +5,7 @@ import static com.cryptoswap.compliance.test.fixtures.DepositScreeningRecordFixt
 import static com.cryptoswap.compliance.test.fixtures.DepositScreeningRecordFixtures.SOME_DEPOSIT_TRANSACTION;
 import static com.cryptoswap.compliance.test.fixtures.DepositScreeningRecordFixtures.depositScreeningBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -13,8 +14,10 @@ import com.cryptoswap.compliance.api.model.DepositScreeningFixtures;
 import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.common.model.CryptoAmount;
 import com.cryptoswap.compliance.domain.exceptions.DuplicateScreeningReferenceException;
+import com.cryptoswap.compliance.domain.exceptions.ReusedScreeningReferenceException;
 import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
+import com.cryptoswap.compliance.domain.screening.model.core.DepositScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.DepositTransaction;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import java.math.BigDecimal;
@@ -29,10 +32,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
+@ExtendWith(MockitoExtension.class)
 class DepositScreeningRequestedEventHandlerTest {
 
   private static final String REFERENCE = DepositScreeningFixtures.SOME_REFERENCE;
@@ -80,63 +81,39 @@ class DepositScreeningRequestedEventHandlerTest {
     then(commandHandler).shouldHaveNoInteractions();
   }
 
-  @Test
-  void shouldChangeNothingWhenAReferenceOnRecordBelongsToAnotherExchange() {
+  // Another deposit under a known reference means the caller reused it: refused, so it is dead-lettered.
+  @ParameterizedTest
+  @MethodSource("otherDeposits")
+  void shouldRefuseAReferenceOnRecordForAnotherDeposit(DepositScreening onRecord) {
     // given
-    given(queryHandler.findDepositByReference(REFERENCE))
-      .willReturn(Optional.of(depositScreeningBuilder().exchangeId(UUID.randomUUID()).build()));
+    given(queryHandler.findDepositByReference(REFERENCE)).willReturn(Optional.of(onRecord));
 
-    // when
-    service.handle(SOME_DEPOSIT_SCREENING_REQUESTED);
-
-    // then
+    // when / then
+    assertThatThrownBy(() -> service.handle(SOME_DEPOSIT_SCREENING_REQUESTED))
+      .isInstanceOf(ReusedScreeningReferenceException.class)
+      .hasMessageStartingWith("Reference " + REFERENCE + " is on record for Exchange " + onRecord.exchangeId());
     then(screeningProvider).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
   }
 
-  // Another deposit under a known reference means the caller reused it; it is dropped with a warning.
-  @ParameterizedTest
-  @MethodSource("otherDeposits")
-  void shouldWarnWhenAReferenceOnRecordWasForAnotherDeposit(DepositTransaction onRecord, CapturedOutput output) {
-    // given
-    given(queryHandler.findDepositByReference(REFERENCE))
-      .willReturn(Optional.of(depositScreeningBuilder().transaction(onRecord).build()));
-
-    // when
-    service.handle(SOME_DEPOSIT_SCREENING_REQUESTED);
-
-    // then
-    then(screeningProvider).shouldHaveNoInteractions();
-    assertThat(output.getOut()).contains("WARN").contains("is dropped");
-  }
-
-  static Stream<DepositTransaction> otherDeposits() {
+  static Stream<DepositScreening> otherDeposits() {
     var deposit = SOME_DEPOSIT_TRANSACTION;
     return Stream.of(
-      new DepositTransaction("0xother", deposit.transactionHash(), deposit.amount()),
-      new DepositTransaction(deposit.depositAddress(), "0xother", deposit.amount()),
-      new DepositTransaction(deposit.depositAddress(), deposit.transactionHash(),
-        new CryptoAmount(new BigDecimal("250.126"), deposit.asset())),
-      new DepositTransaction(deposit.depositAddress(), deposit.transactionHash(),
-        new CryptoAmount(deposit.amount().value(), Asset.USDC)));
+      depositScreeningBuilder().exchangeId(UUID.randomUUID()).build(),
+      depositScreeningBuilder()
+        .transaction(new DepositTransaction("0xother", deposit.transactionHash(), deposit.amount())).build(),
+      depositScreeningBuilder()
+        .transaction(new DepositTransaction(deposit.depositAddress(), "0xother", deposit.amount())).build(),
+      depositScreeningBuilder().transaction(new DepositTransaction(deposit.depositAddress(),
+        deposit.transactionHash(), new CryptoAmount(new BigDecimal("250.126"), deposit.asset()))).build(),
+      depositScreeningBuilder().transaction(new DepositTransaction(deposit.depositAddress(),
+        deposit.transactionHash(), new CryptoAmount(deposit.amount().value(), Asset.USDC)))
+        .build());
   }
 
+  // The same deposit delivered again, its amount written with another scale: nothing changes, nothing is refused.
   @Test
-  void shouldWarnWhenAReferenceOnRecordBelongsToAnotherExchange(CapturedOutput output) {
-    // given
-    given(queryHandler.findDepositByReference(REFERENCE))
-      .willReturn(Optional.of(depositScreeningBuilder().exchangeId(UUID.randomUUID()).build()));
-
-    // when
-    service.handle(SOME_DEPOSIT_SCREENING_REQUESTED);
-
-    // then
-    assertThat(output.getOut()).contains("WARN").contains("is dropped");
-  }
-
-  // The same deposit delivered again, its amount written with another scale: no warning.
-  @Test
-  void shouldNotWarnWhenTheSameDepositIsDeliveredAgain(CapturedOutput output) {
+  void shouldChangeNothingWhenTheSameDepositIsDeliveredAgain() {
     // given
     var deposit = SOME_DEPOSIT_TRANSACTION;
     var sameDeposit = new DepositTransaction(deposit.depositAddress(), deposit.transactionHash(),
@@ -148,23 +125,42 @@ class DepositScreeningRequestedEventHandlerTest {
     service.handle(SOME_DEPOSIT_SCREENING_REQUESTED);
 
     // then
-    assertThat(output.getOut()).contains("already on record").doesNotContain("is dropped");
+    then(screeningProvider).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
   }
 
   @Test
-  void shouldSwallowTheDuplicateOfAnotherDeliveryThatRecordedFirst() {
+  void shouldChangeNothingWhenAnotherDeliveryOfTheSameDepositRecordedFirst() {
     // given
-    given(queryHandler.findDepositByReference(REFERENCE)).willReturn(Optional.empty());
+    given(queryHandler.findDepositByReference(REFERENCE))
+      .willReturn(Optional.empty())
+      .willReturn(Optional.of(depositScreeningBuilder().build()));
     given(screeningProvider.screenDeposit(SOME_EXCHANGE_ID, SOME_DEPOSIT_TRANSACTION))
       .willReturn(ScreeningResult.CLEAR);
     given(commandHandler.record(SOME_DEPOSIT_SCREENING_REQUESTED, ScreeningResult.CLEAR))
-      .willThrow(new DuplicateScreeningReferenceException(REFERENCE, new IllegalStateException("duplicate key")));
+      .willThrow(DuplicateScreeningReferenceException.onRecord(REFERENCE, new IllegalStateException("duplicate key")));
 
     // when
-    var thrown = catchThrowable(() -> service.handle(SOME_DEPOSIT_SCREENING_REQUESTED));
+    service.handle(SOME_DEPOSIT_SCREENING_REQUESTED);
 
     // then
-    assertThat(thrown).isNull();
+    then(commandHandler).should().record(SOME_DEPOSIT_SCREENING_REQUESTED, ScreeningResult.CLEAR);
+  }
+
+  @Test
+  void shouldRefuseTheRequestWhenAnotherDepositWonTheReference() {
+    // given
+    given(queryHandler.findDepositByReference(REFERENCE))
+      .willReturn(Optional.empty())
+      .willReturn(Optional.of(depositScreeningBuilder().exchangeId(UUID.randomUUID()).build()));
+    given(screeningProvider.screenDeposit(SOME_EXCHANGE_ID, SOME_DEPOSIT_TRANSACTION))
+      .willReturn(ScreeningResult.CLEAR);
+    given(commandHandler.record(SOME_DEPOSIT_SCREENING_REQUESTED, ScreeningResult.CLEAR))
+      .willThrow(DuplicateScreeningReferenceException.onRecord(REFERENCE, new IllegalStateException("duplicate key")));
+
+    // when / then
+    assertThatThrownBy(() -> service.handle(SOME_DEPOSIT_SCREENING_REQUESTED))
+      .isInstanceOf(ReusedScreeningReferenceException.class);
   }
 
   @Test

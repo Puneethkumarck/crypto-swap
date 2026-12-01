@@ -30,6 +30,7 @@ class DiditScreeningAdapter implements ScreeningProvider {
   private static final String TRANSACTION_SCREENING = "TRANSACTION_SCREENING";
   private static final String COMPLETED = "COMPLETED";
   private static final String APPROVED = "APPROVED";
+  private static final String DECLINED = "DECLINED";
   private static final int TOO_MANY_REQUESTS = 429;
   private static final int BANNED = 418;
   private static final List<String> SEVERITY_NAMES = List.of("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL");
@@ -127,32 +128,40 @@ class DiditScreeningAdapter implements ScreeningProvider {
     return ScreeningResult.CLEAR;
   }
 
-  // Only completed transaction screenings with severities Didit lists are a verdict, and the worst of them counts.
-  // A transaction Didit has not left APPROVED (declined, held for review, waiting on the user) is flagged.
-  // Anything else, a pending screening or a missing transaction status included, is unavailable.
+  // A flag Didit has given counts first: a completed screening with a flagged severity, or a declined transaction,
+  // is flagged whatever else is pending. Otherwise only completed screenings with severities Didit lists, under a
+  // transaction status, are a verdict: clear when the transaction is APPROVED, flagged when Didit holds it (in
+  // review, waiting on the user). Anything else, a pending screening included, is unavailable.
   private ScreeningResult resultOf(@Nullable DiditTransactionResponse response) {
-    var providerResults = response == null ? null : response.providerResults();
+    if (response == null) {
+      log.warn("Didit answered the transaction screening with no body");
+      return ScreeningResult.UNAVAILABLE;
+    }
+    var providerResults = response.providerResults();
     var screenings = providerResults == null
       ? List.<DiditTransactionResponse.ProviderResult>of()
       : providerResults.stream()
         .filter(result -> result != null && TRANSACTION_SCREENING.equals(result.resultType()))
         .toList();
-    if (response == null || response.status() == null || screenings.isEmpty()
-      || !screenings.stream().allMatch(screening -> COMPLETED.equals(screening.status()))) {
-      log.warn("Didit did not complete the transaction screening: transaction {}, screenings {}",
-        response == null ? null : response.status(), screenings);
-      return ScreeningResult.UNAVAILABLE;
-    }
-    // Set.copyOf refuses to look up null, so a missing severity is tested first.
-    if (!screenings.stream()
-      .allMatch(screening -> screening.severity() != null && SEVERITIES.contains(screening.severity()))) {
-      log.warn("Didit completed the transaction screening without a usable severity: {}", screenings);
-      return ScreeningResult.UNAVAILABLE;
-    }
-    var flagged = screenings.stream().anyMatch(screening -> flaggedSeverities.contains(screening.severity()));
-    if (flagged || !APPROVED.equals(response.status())) {
+    if (DECLINED.equals(response.status()) || screenings.stream().anyMatch(this::flags)) {
       return ScreeningResult.FLAGGED;
     }
-    return ScreeningResult.CLEAR;
+    if (response.status() == null || screenings.isEmpty()
+      || !screenings.stream().allMatch(DiditScreeningAdapter::isVerdict)) {
+      log.warn("Didit did not complete the transaction screening: transaction {}, screenings {}", response.status(),
+        screenings);
+      return ScreeningResult.UNAVAILABLE;
+    }
+    return APPROVED.equals(response.status()) ? ScreeningResult.CLEAR : ScreeningResult.FLAGGED;
+  }
+
+  private boolean flags(DiditTransactionResponse.ProviderResult screening) {
+    return isVerdict(screening) && flaggedSeverities.contains(screening.severity());
+  }
+
+  // Set.copyOf refuses to look up null, so a missing severity is tested first.
+  private static boolean isVerdict(DiditTransactionResponse.ProviderResult screening) {
+    var severity = screening.severity();
+    return COMPLETED.equals(screening.status()) && severity != null && SEVERITIES.contains(severity);
   }
 }

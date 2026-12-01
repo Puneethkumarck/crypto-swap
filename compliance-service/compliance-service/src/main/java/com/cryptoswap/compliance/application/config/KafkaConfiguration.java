@@ -38,10 +38,11 @@ public class KafkaConfiguration {
   // the dead-letter topic needs no particular partition count. A NonRetryableMessageException, and a record that
   // cannot be read, go there without a retry.
   @Bean
-  CommonErrorHandler kafkaErrorHandler(KafkaOperations<?, ?> kafkaOperations, MeterRegistry meterRegistry) {
+  CommonErrorHandler kafkaErrorHandler(KafkaOperations<?, ?> kafkaOperations, MeterRegistry meterRegistry,
+    EventRouting routing) {
     var recoverer = new DeadLetterAlertingRecoverer(new DeadLetterPublishingRecoverer(kafkaOperations,
       (record, exception) -> new TopicPartition(record.topic() + EventRouting.DEAD_LETTER_SUFFIX, -1)),
-      meterRegistry);
+      meterRegistry, routing.inbound().values());
     var handler = new DefaultErrorHandler(recoverer, new FixedBackOff(RETRY_INTERVAL_MILLIS, RETRIES));
     handler.addNotRetryableExceptions(NonRetryableMessageException.class);
     return handler;
