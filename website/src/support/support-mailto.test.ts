@@ -37,4 +37,18 @@ describe("supportMailto", () => {
 
     expect(link).toBe("mailto:help@example.org?subject=Support%20request&body=one%0D%0Atwo%0D%0Athree");
   });
+
+  it("replaces a lone surrogate, such as half an emoji from a cut paste, rather than failing to encode it", () => {
+    const link = supportMailto("help@example.org", { message: "hi \uD83D", exchangeId: "\uDE00" });
+
+    expect(link).toBe(
+      "mailto:help@example.org?subject=Exchange%20%EF%BF%BD&body=hi%20%EF%BF%BD%0D%0A%0D%0AExchange%20ID%3A%20%EF%BF%BD",
+    );
+  });
+
+  it("keeps a whole emoji", () => {
+    const link = supportMailto("help@example.org", { message: "thanks 😀", exchangeId: "" });
+
+    expect(link).toBe("mailto:help@example.org?subject=Support%20request&body=thanks%20%F0%9F%98%80");
+  });
 });
