@@ -126,10 +126,14 @@ A pair with the same Asset on both sides and an Asset outside the four SHALL eac
 - **THEN** the query answers 400 with the invalid-request code
 
 ### Requirement: An unavailable Venue is reported as such
-When venue-service reports the Venue unavailable, the limits and Estimate queries SHALL answer 503 with a `CSW-EXC-NNNN` code the Guest may retry later, with no amount (ADR-0019). When venue-service cannot be reached, answers 5xx or answers something that is not a quote, they SHALL answer a sanitised 500; when it refuses the query with a 4xx, they SHALL answer 400 with its own `CSW-EXC-NNNN` code (Architecture standard, error translation). Neither body SHALL name the Venue or carry venue-service's text.
+When venue-service reports the Venue unavailable, the limits and Estimate queries SHALL answer 503 with a `CSW-EXC-NNNN` code the Guest may retry later, with no amount (ADR-0019). When venue-service cannot be reached, answers 5xx or answers something that is not a quote, they SHALL answer a sanitised 500. A 4xx from venue-service SHALL answer a sanitised 500, logged at ERROR, never a 400 (ADR-0019). No body SHALL name the Venue or venue-service, or carry its text.
 
 #### Scenario: Venue unavailable
 - **WHEN** a Guest asks for an Estimate while venue-service answers 503 with its Venue-unavailable code
+- **THEN** the query answers 503 with the exchange-service Venue-unavailable code and no amount
+
+#### Scenario: Venue unavailable for the limits
+- **WHEN** a Guest asks for a pair's limits while venue-service answers 503 with its Venue-unavailable code
 - **THEN** the query answers 503 with the exchange-service Venue-unavailable code and no amount
 
 #### Scenario: venue-service fails
@@ -137,8 +141,20 @@ When venue-service reports the Venue unavailable, the limits and Estimate querie
 - **THEN** the query answers 500 with the internal-error code and the reason phrase as its message
 
 #### Scenario: venue-service refuses the query
-- **WHEN** a Guest asks for an Estimate while venue-service answers the quote query with a 4xx
-- **THEN** the query answers 400 with the quote-refused code and a message that carries none of venue-service's text
+- **WHEN** a Guest asks for an Estimate while venue-service answers the quote query with a 400 or a 422 carrying its own error code and message
+- **THEN** the query answers 500 with the internal-error code and the reason phrase as its message, and the body names no service and carries none of venue-service's code or message
+
+#### Scenario: venue-service refuses the limits query
+- **WHEN** a Guest asks for a pair's limits while venue-service answers the quote query with a 400 or a 422
+- **THEN** the query answers 500 with the internal-error code and the reason phrase as its message
+
+#### Scenario: A refusal is logged at ERROR
+- **WHEN** venue-service refuses the quote query with a 4xx carrying its own error code and message
+- **THEN** exchange-service logs at ERROR a line with venue-service's status, error code and message
+
+#### Scenario: The quote-refused code is retired
+- **WHEN** any guest route answers an error
+- **THEN** its code is never `CSW-EXC-0014`, and the committed OpenAPI document lists 400 on a guest route only for the Guest's own mistakes, with venue-service's failures under 500 and 503
 
 ### Requirement: Only the guest routes are public
 exchange-service SHALL admit without a credential only `/v1/guest/**` (ADR-0012) and `/internal/v1/**` (ADR-0017), serve no route under `/internal/v1/` yet, and refuse every other path on its application port with 401 and the not-admitted code, the actuator and `/webhooks/**` included. The actuator SHALL answer only on the management port (ADR-0018). A test SHALL pin the mapped routes.
@@ -188,6 +204,10 @@ exchange-service SHALL have a business-test suite that starts it on a random por
 #### Scenario: Unavailable Venue through the client
 - **WHEN** a caller asks through the client while exchange-service answers 503 with its Venue-unavailable code
 - **THEN** the client raises its own Venue-unavailable exception, which the caller may retry and which is not the exception for other failures, and keeps the code as its own constant (ADR-0019)
+
+#### Scenario: venue-service refusal through the client
+- **WHEN** a business test asks through the client for the limits or an Estimate while the venue-service stub answers the quote query with a 400 or a 422
+- **THEN** the client raises the exception for other failures with status 500 and the internal-error code, not the Venue-unavailable exception
 
 #### Scenario: Error for a caller that accepts no JSON
 - **WHEN** a caller calls a guest route accepting only a type other than JSON

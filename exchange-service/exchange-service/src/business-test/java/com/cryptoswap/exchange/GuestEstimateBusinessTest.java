@@ -17,11 +17,14 @@ import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
 import com.cryptoswap.exchange.client.VenueUnavailableException;
+import com.cryptoswap.exchange.test.fixtures.VenueServiceRefusalProvider;
 import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
@@ -30,6 +33,10 @@ import org.springframework.http.HttpStatus;
 // a stub quoting the guest-estimate spec's worked example and the test profile's Margin of 0.005.
 // venue-service-client keeps the timeouts it ships.
 class GuestEstimateBusinessTest extends BusinessTest {
+
+  // The sanitised 500: the reason phrase and nothing of venue-service's answer.
+  private static final Refusal SANITISED_ERROR = new Refusal(500, Optional.of(apiError(
+    HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error")));
 
   // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
@@ -145,6 +152,38 @@ class GuestEstimateBusinessTest extends BusinessTest {
     assertThat(VenueUnavailableException.CODE).isEqualTo(ErrorCodes.VENUE_UNAVAILABLE);
   }
 
+  // ADR-0019: venue-service refusing the query is our bug, so the Guest gets the sanitised 500 with
+  // nothing of venue-service's answer, never a 400 and never the retryable Venue-unavailable error.
+  @ParameterizedTest
+  @ArgumentsSource(VenueServiceRefusalProvider.class)
+  void shouldAnswerASanitisedErrorWhenVenueServiceRefusesTheEstimateQuery(int status,
+    com.cryptoswap.venue.api.model.ApiError error) {
+    // given
+    venueService.stubError(QuoteQuery.BTC_ETH, status, error);
+
+    // when
+    var actual = catchThrowableOfType(ExchangeServiceException.class,
+      () -> exchangeServiceClient.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
+
+    // then
+    assertThat(Refusal.of(actual)).isEqualTo(SANITISED_ERROR);
+  }
+
+  @ParameterizedTest
+  @ArgumentsSource(VenueServiceRefusalProvider.class)
+  void shouldAnswerASanitisedErrorWhenVenueServiceRefusesTheLimitsQuery(int status,
+    com.cryptoswap.venue.api.model.ApiError error) {
+    // given
+    venueService.stubError(QuoteQuery.BTC_ETH, status, error);
+
+    // when
+    var actual = catchThrowableOfType(ExchangeServiceException.class,
+      () -> exchangeServiceClient.limits(Asset.BTC, Asset.ETH));
+
+    // then
+    assertThat(Refusal.of(actual)).isEqualTo(SANITISED_ERROR);
+  }
+
   // venue-service slower than venue-service-client reads (13 s): exchange-service answers its 500
   // before exchange-service-client stops reading, so the caller learns what happened rather than
   // timing out. Neither client's timeouts are shortened here.
@@ -152,14 +191,12 @@ class GuestEstimateBusinessTest extends BusinessTest {
   void shouldAnswerASlowVenueServiceBeforeTheClientTimesOut() {
     // given
     venueService.stubQuoteLate(BTC_ETH_QUOTE, Duration.ofSeconds(14));
-    var expected = new Refusal(500, Optional.of(apiError(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR,
-      "Internal Server Error")));
 
     // when
     var actual = catchThrowableOfType(ExchangeServiceException.class,
       () -> exchangeServiceClient.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
 
     // then
-    assertThat(Refusal.of(actual)).isEqualTo(expected);
+    assertThat(Refusal.of(actual)).isEqualTo(SANITISED_ERROR);
   }
 }

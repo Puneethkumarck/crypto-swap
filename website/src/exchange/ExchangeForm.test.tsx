@@ -282,7 +282,7 @@ describe("ExchangeForm", () => {
     });
 
     it("says the Estimate could not be worked out on any other failure", async () => {
-      service.on("/v1/guest/estimates", () => apiError(400, "CSW-EXC-0014", "The quote was refused"));
+      service.on("/v1/guest/estimates", () => apiError(400, "CSW-EXC-0007", "The pair is not supported"));
       await openForm();
 
       type(sendAmount(), "0.5");

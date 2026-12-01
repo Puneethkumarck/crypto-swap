@@ -127,3 +127,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### An npm library with a TypeScript peer below 6 breaks `npm ci` on the website
 
 #9, 2026-12-01. The website pins TypeScript 6.0, so a library declaring `typescript: ^5.x` as a peer (`openapi-typescript` 7) fails `npm ci` with ERESOLVE. Check `npm view <pkg> peerDependencies` before choosing one; the generated client uses `@hey-api/openapi-ts`, whose peer range includes 6.
+
+### The OpenAPI document lists an error status per route, not per cause
+
+#75, 2026-12-01. springdoc adds one response for each `@ResponseStatus` on a `@RestControllerAdvice` handler to every route, with only the reason phrase as its description, so `exchange-service/openapi/guest-api.json` never says which failure a 400 or 500 stands for. Moving one cause from 400 to 500 leaves the document unchanged while another handler still answers 400; run `OpenApiDriftIntegrationTest` to prove it rather than editing the file. Prove which cause gets which status with controller and business tests instead.
