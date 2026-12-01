@@ -61,4 +61,16 @@ class WalletExceptionsTest {
       .isNotInstanceOf(RetryableException.class)
       .isInstanceOf(InternalException.class);
   }
+
+  @Test
+  void shouldNameTheRequestWhoseAnswerCouldNotBeRead() {
+    // when
+    var exception = WalletResponseException.unreadableAnswer("an issue for BTC", CAUSE);
+
+    // then
+    assertThat(exception)
+      .hasMessage("The custody vendor sent an unexpected response: an unreadable answer to an issue for BTC")
+      .hasCause(CAUSE)
+      .isInstanceOf(InternalException.class);
+  }
 }

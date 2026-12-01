@@ -8,6 +8,7 @@ import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Assig
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Claimed;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.InProgress;
 import com.cryptoswap.custody.domain.depositaddress.model.core.ReservationTimings;
+import com.cryptoswap.custody.domain.depositaddress.model.events.AssignDepositAddressCommand;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class AssignDepositAddressHandler {
+public class DepositAddressCommandHandler {
 
   private final DepositAddressRepository repository;
   private final PoolCapacities capacities;
@@ -37,7 +38,9 @@ public class AssignDepositAddressHandler {
   private final Clock clock;
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public Reservation reserve(UUID exchangeId, Asset asset) {
+  public Reservation reserve(AssignDepositAddressCommand command) {
+    var exchangeId = command.exchangeId();
+    var asset = command.asset();
     var held = repository.findByExchangeId(exchangeId);
     if (held.isPresent() && (held.get().asset() != asset || held.get().isFilled())) {
       return resume(held.get(), exchangeId, asset);

@@ -5,6 +5,7 @@ import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_LEGACY_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_SCRIPT_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.CLAIM;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.abandonedSlot;
@@ -23,8 +24,10 @@ import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -80,46 +83,76 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
     bitGo.stubCreateAddress(ETH_ADDRESS_CALL, SOME_ETH_ADDRESS);
     var before = Instant.now();
 
+    var expected = DepositAddress.reserveFor(Asset.ETH, SOME_EXCHANGE_ID, fixedAt(before), CLAIM)
+      .fillIn(SOME_ETH_ADDRESS, fixedAt(before));
+
     // when
     service.assign(SOME_EXCHANGE_ID, Asset.ETH);
 
     // then
     assertThat(storedRows()).containsExactly(new StoredRow("ETH", SOME_ETH_ADDRESS, SOME_EXCHANGE_ID.toString()));
-    var assigned = repository.findByExchangeId(SOME_EXCHANGE_ID).orElseThrow();
-    assertThat(assigned.assignedAt()).isBetween(before.minusSeconds(1), Instant.now());
-    assertThat(assigned.claimedUntil()).isNull();
+    assertThat(repository.findByExchangeId(SOME_EXCHANGE_ID).orElseThrow())
+      .usingRecursiveComparison()
+      .withEqualsForFields(DepositAddressServiceIntegrationTest::writtenDuringTheTest, "issuedAt", "assignedAt")
+      .ignoringFields("id", "version")
+      .isEqualTo(expected);
   }
 
   @Test
   void shouldAssignAFreeAddressWithoutAskingTheVendor() {
     // given
-    repository.save(freeAddress(Asset.ETH, OTHER_ETH_ADDRESS));
+    var free = repository.save(freeAddress(Asset.ETH, OTHER_ETH_ADDRESS));
+    var expected = free.assignTo(SOME_EXCHANGE_ID, fixedAt(Instant.now()));
 
     // when
     var assigned = service.assign(SOME_EXCHANGE_ID, Asset.ETH);
 
     // then
-    assertThat(assigned.address()).isEqualTo(OTHER_ETH_ADDRESS);
+    assertThat(assigned)
+      .usingRecursiveComparison()
+      .withEqualsForFields(DepositAddressServiceIntegrationTest::writtenDuringTheTest, "assignedAt")
+      .ignoringFields("version")
+      .isEqualTo(expected);
     assertThat(bitGo.createAddressRequests(ETH_ADDRESS_CALL)).isZero();
     assertThat(storedRows()).containsExactly(new StoredRow("ETH", OTHER_ETH_ADDRESS, SOME_EXCHANGE_ID.toString()));
   }
 
-  // The fill rolls back; its slot is released, and the Exchange's next request reuses the room.
+  // The fill rolls back and its slot is released.
   @Test
   void shouldNotRecordAnAddressTwiceAcrossAssetsAndReleaseItsSlot() {
     // given
-    bitGo.stubCreateAddresses(ETH_ADDRESS_CALL, List.of(SOME_ETH_ADDRESS, SOME_ETH_ADDRESS, OTHER_ETH_ADDRESS));
+    bitGo.stubCreateAddresses(ETH_ADDRESS_CALL, List.of(SOME_ETH_ADDRESS, SOME_ETH_ADDRESS));
     service.assign(SOME_EXCHANGE_ID, Asset.ETH);
 
     // when
     var failure = catchFailure(() -> service.assign(OTHER_EXCHANGE_ID, Asset.USDT_ERC20));
-    var rowsAfterFailure = storedRows();
-    var retried = service.assign(OTHER_EXCHANGE_ID, Asset.USDT_ERC20);
 
     // then
     assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-    assertThat(rowsAfterFailure).containsExactly(new StoredRow("ETH", SOME_ETH_ADDRESS, SOME_EXCHANGE_ID.toString()));
-    assertThat(retried.address()).isEqualTo(OTHER_ETH_ADDRESS);
+    assertThat(storedRows()).containsExactly(new StoredRow("ETH", SOME_ETH_ADDRESS, SOME_EXCHANGE_ID.toString()));
+    assertThat(repository.countSlots(Asset.USDT_ERC20)).isZero();
+  }
+
+  // After a fill that rolled back, the Exchange's next request reuses the room.
+  @Test
+  void shouldAssignTheExchangeAnAddressAfterAFillThatRolledBack() {
+    // given
+    bitGo.stubCreateAddresses(ETH_ADDRESS_CALL, List.of(SOME_ETH_ADDRESS, SOME_ETH_ADDRESS, OTHER_ETH_ADDRESS));
+    service.assign(SOME_EXCHANGE_ID, Asset.ETH);
+    catchFailure(() -> service.assign(OTHER_EXCHANGE_ID, Asset.USDT_ERC20));
+    var before = Instant.now();
+    var expected = DepositAddress.reserveFor(Asset.USDT_ERC20, OTHER_EXCHANGE_ID, fixedAt(before), CLAIM)
+      .fillIn(OTHER_ETH_ADDRESS, fixedAt(before));
+
+    // when
+    var retried = service.assign(OTHER_EXCHANGE_ID, Asset.USDT_ERC20);
+
+    // then
+    assertThat(retried)
+      .usingRecursiveComparison()
+      .withEqualsForFields(DepositAddressServiceIntegrationTest::writtenDuringTheTest, "issuedAt", "assignedAt")
+      .ignoringFields("id", "version")
+      .isEqualTo(expected);
     assertThat(repository.countSlots(Asset.USDT_ERC20)).isEqualTo(1);
   }
 
@@ -128,17 +161,24 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
     // given
     bitGo.stubCreateAddressFailingThen(BTC_ADDRESS_CALL, 3, HttpStatus.SERVICE_UNAVAILABLE, SOME_BTC_BECH32_ADDRESS);
     var failures = new ArrayList<Throwable>();
-
-    // when
     for (int i = 0; i < 3; i++) {
       failures.add(catchFailure(() -> service.assign(UUID.randomUUID(), Asset.BTC)));
     }
+    var before = Instant.now();
+    var expected = DepositAddress.reserveFor(Asset.BTC, SOME_EXCHANGE_ID, fixedAt(before), CLAIM)
+      .fillIn(SOME_BTC_BECH32_ADDRESS, fixedAt(before));
+
+    // when
     var assigned = service.assign(SOME_EXCHANGE_ID, Asset.BTC);
 
     // then
     assertThat(failures).hasSize(3)
       .allSatisfy(failure -> assertThat(failure).isInstanceOf(WalletServerException.class));
-    assertThat(assigned.address()).isEqualTo(SOME_BTC_BECH32_ADDRESS);
+    assertThat(assigned)
+      .usingRecursiveComparison()
+      .withEqualsForFields(DepositAddressServiceIntegrationTest::writtenDuringTheTest, "issuedAt", "assignedAt")
+      .ignoringFields("id", "version")
+      .isEqualTo(expected);
     assertThat(repository.countSlots(Asset.BTC)).isEqualTo(1);
     assertThat(bitGo.createAddressRequests(BTC_ADDRESS_CALL)).isEqualTo(4);
   }
@@ -206,13 +246,18 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
     // given
     var abandoned = repository.save(abandonedSlot(Asset.ETH, SOME_EXCHANGE_ID));
     bitGo.stubCreateAddress(ETH_ADDRESS_CALL, SOME_ETH_ADDRESS);
+    var now = fixedAt(Instant.now());
+    var expected = abandoned.claimFor(SOME_EXCHANGE_ID, now, CLAIM).fillIn(SOME_ETH_ADDRESS, now);
 
     // when
     var assigned = service.assign(SOME_EXCHANGE_ID, Asset.ETH);
 
     // then
-    assertThat(assigned.id()).isEqualTo(abandoned.id());
-    assertThat(assigned.address()).isEqualTo(SOME_ETH_ADDRESS);
+    assertThat(assigned)
+      .usingRecursiveComparison()
+      .withEqualsForFields(DepositAddressServiceIntegrationTest::writtenDuringTheTest, "issuedAt", "assignedAt")
+      .ignoringFields("version")
+      .isEqualTo(expected);
     assertThat(repository.countSlots(Asset.ETH)).isEqualTo(1);
   }
 
@@ -222,15 +267,32 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
     repository.save(heldAddress(Asset.BTC, SOME_BTC_LEGACY_ADDRESS, UUID.randomUUID()));
     var abandoned = repository.save(abandonedSlot(Asset.BTC, OTHER_EXCHANGE_ID));
     bitGo.stubCreateAddress(BTC_ADDRESS_CALL, SOME_BTC_BECH32_ADDRESS);
+    var now = fixedAt(Instant.now());
+    var expected = abandoned.claimFor(SOME_EXCHANGE_ID, now, CLAIM).fillIn(SOME_BTC_BECH32_ADDRESS, now);
 
     // when
     var assigned = service.assign(SOME_EXCHANGE_ID, Asset.BTC);
 
     // then
-    assertThat(assigned.id()).isEqualTo(abandoned.id());
-    assertThat(assigned.exchangeId()).isEqualTo(SOME_EXCHANGE_ID);
+    assertThat(assigned)
+      .usingRecursiveComparison()
+      .withEqualsForFields(DepositAddressServiceIntegrationTest::writtenDuringTheTest, "issuedAt", "assignedAt")
+      .ignoringFields("version")
+      .isEqualTo(expected);
     assertThat(repository.findByExchangeId(OTHER_EXCHANGE_ID)).isEmpty();
     assertThat(repository.countSlots(Asset.BTC)).isEqualTo(2);
+  }
+
+  // The service reads the system clock; the expected object holds the time the test started.
+  // MySQL may round a stored instant, hence the second either side. Takes Objects to fit the
+  // comparison's BiPredicate<?, ?>.
+  private static boolean writtenDuringTheTest(Object actual, Object testStart) {
+    return actual instanceof Instant written && testStart instanceof Instant start
+      && !written.isBefore(start.minusSeconds(1)) && !written.isAfter(Instant.now().plusSeconds(1));
+  }
+
+  private static Clock fixedAt(Instant instant) {
+    return Clock.fixed(instant, ZoneOffset.UTC);
   }
 
   private static Throwable catchFailure(Runnable call) {

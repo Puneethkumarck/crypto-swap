@@ -87,6 +87,10 @@ Every call custody-service makes to the custody vendor SHALL go through its own 
 - **WHEN** BitGo times out, cannot be reached or answers 5xx
 - **THEN** the call fails with 503 and error code `CSW-CUS-0006`, a message that names no vendor and carries no vendor text, and the caller may retry (ADR-0019)
 
+#### Scenario: BitGo sends a broken answer
+- **WHEN** BitGo answers 2xx with a body that cannot be read or lacks the field asked for, or answers 3xx
+- **THEN** the call fails with a sanitised 500 and error code `CSW-CUS-0004`, not a 503, and the failure is logged at ERROR (ADR-0019)
+
 #### Scenario: BitGo refuses our configuration
 - **WHEN** BitGo answers 4xx to a request built from our configuration (token, wallet ID, coin)
 - **THEN** the call fails with a sanitised 500 and error code `CSW-CUS-0004`, never a 400, and BitGo's answer is logged at ERROR without the token (ADR-0019)

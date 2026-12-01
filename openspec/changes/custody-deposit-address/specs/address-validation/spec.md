@@ -22,11 +22,19 @@ custody-service SHALL answer, on an internal route, whether an address is valid 
 - **THEN** the answer is refused with reason `NOT_VALID_ON_NETWORK` and a message saying the address is not a valid address on that network
 
 ### Requirement: Format checks come before the vendor
-custody-service SHALL check an address's format for the Asset's network itself and ask the custody vendor, through the Wallet interface, only about addresses that pass.
+custody-service SHALL check an address's format for the Asset's network itself, and any checksum the custody vendor does not check (EIP-55 on Ethereum), and ask the custody vendor, through the Wallet interface, only about addresses that pass.
 
 #### Scenario: Format accepted
 - **WHEN** a lower-case bech32 Bitcoin address is checked for BTC
 - **THEN** the custody vendor is asked to verify it for BTC
+
+#### Scenario: Broken Ethereum checksum
+- **WHEN** a mixed-case Ethereum address whose EIP-55 checksum fails (one letter's case flipped, or one hex character replaced) is checked for ETH, USDT on ERC-20 or USDC on ERC-20
+- **THEN** the answer is refused with reason `NOT_VALID_ON_NETWORK`, and the custody vendor is not asked, since BitGo checks an Ethereum address's shape only
+
+#### Scenario: Ethereum address in one case
+- **WHEN** an Ethereum address written all in lower or all in upper case, which carries no checksum, is checked for ETH
+- **THEN** its format is accepted and the custody vendor is asked to verify it
 
 #### Scenario: Upper-case bech32
 - **WHEN** a bech32 Bitcoin address written all in upper case, as BIP-173 allows, is checked for BTC

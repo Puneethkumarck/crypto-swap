@@ -3,6 +3,7 @@ package com.cryptoswap.custody.domain.depositaddress.model.core;
 import static lombok.AccessLevel.PACKAGE;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.exceptions.DepositAddressTransitionException;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
 import java.time.Clock;
@@ -54,8 +55,7 @@ public record DepositAddress(
 
   public DepositAddress assignTo(UUID exchangeId, Clock clock) {
     if (isHeld()) {
-      throw new IllegalStateException(
-        "Deposit Address %s is already held by Exchange %s".formatted(id, this.exchangeId));
+      throw DepositAddressTransitionException.alreadyHeld(id, this.exchangeId);
     }
     return toBuilder().exchangeId(exchangeId).assignedAt(clock.instant()).build();
   }
@@ -65,8 +65,7 @@ public record DepositAddress(
     refuseIfFilled();
     var now = clock.instant();
     if (isClaimedAt(now)) {
-      throw new IllegalStateException(
-        "Deposit Address slot %s is still claimed by Exchange %s".formatted(id, this.exchangeId));
+      throw DepositAddressTransitionException.stillClaimed(id, this.exchangeId);
     }
     return toBuilder().exchangeId(exchangeId).claimedUntil(now.plus(claim)).build();
   }
@@ -79,7 +78,7 @@ public record DepositAddress(
 
   private void refuseIfFilled() {
     if (isFilled()) {
-      throw new IllegalStateException("Deposit Address slot %s already has an address".formatted(id));
+      throw DepositAddressTransitionException.alreadyFilled(id);
     }
   }
 }

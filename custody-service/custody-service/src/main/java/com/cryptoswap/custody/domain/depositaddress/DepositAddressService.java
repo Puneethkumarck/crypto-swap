@@ -6,6 +6,8 @@ import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Assig
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Claimed;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.InProgress;
 import com.cryptoswap.custody.domain.depositaddress.model.core.ReservationTimings;
+import com.cryptoswap.custody.domain.depositaddress.model.events.AssignDepositAddressCommand;
+import com.cryptoswap.custody.domain.exceptions.DepositAddressWaitException;
 import com.cryptoswap.custody.domain.exceptions.ExchangeHoldsDepositAddressException;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import lombok.RequiredArgsConstructor;
@@ -25,17 +27,18 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class DepositAddressService {
 
-  private final AssignDepositAddressHandler handler;
+  private final DepositAddressCommandHandler handler;
   private final Wallet wallet;
   private final Pause pause;
   private final ReservationTimings timings;
   private final Clock clock;
 
   public DepositAddress assign(UUID exchangeId, Asset asset) {
+    var command = new AssignDepositAddressCommand(exchangeId, asset);
     var giveUpAt = clock.instant().plus(timings.longestWait());
     while (true) {
       try {
-        switch (handler.reserve(exchangeId, asset)) {
+        switch (handler.reserve(command)) {
           case Assigned(var depositAddress) -> {
             return depositAddress;
           }
@@ -47,8 +50,7 @@ public class DepositAddressService {
           }
           case InProgress(var claimedUntil) -> {
             if (clock.instant().isAfter(giveUpAt)) {
-              throw new IllegalStateException("Gave up waiting for the %s Deposit Address of Exchange %s after %s"
-                .formatted(asset, exchangeId, timings.longestWait()));
+              throw DepositAddressWaitException.gaveUp(exchangeId, asset, timings.longestWait());
             }
             log.debug("Waiting for a concurrent assignment exchangeId={} asset={} claimedUntil={}", exchangeId, asset,
               claimedUntil);
@@ -61,29 +63,39 @@ public class DepositAddressService {
     }
   }
 
+  // Asks the vendor for an address and fills it into the slot. If either step fails, closing the
+  // reservation releases the slot; a release that fails too is kept as a suppressed exception of
+  // the first failure, and the slot's claim ends instead.
   private Optional<DepositAddress> issueInto(DepositAddress slot) {
-    String issuedAddress;
-    try {
-      issuedAddress = wallet.issueDepositAddress(slot.asset());
-    } catch (RuntimeException e) {
-      releaseAfter(slot, e);
-      throw e;
-    }
-    try {
-      return handler.fillIn(slot, issuedAddress);
-    } catch (RuntimeException e) {
-      releaseAfter(slot, e);
-      throw e;
+    try (var reservation = new HeldReservation(slot)) {
+      var issuedAddress = wallet.issueDepositAddress(slot.asset());
+      var filled = handler.fillIn(slot, issuedAddress);
+      reservation.keep();
+      return filled;
     }
   }
 
-  private void releaseAfter(DepositAddress slot, RuntimeException failure) {
-    try {
-      handler.release(slot);
-    } catch (RuntimeException releaseFailure) {
-      log.error("Deposit Address reservation not released; its claim will end instead depositAddressId={}",
-        slot.id(), releaseFailure);
-      failure.addSuppressed(releaseFailure);
+  // Releases the slot on close unless the assignment kept it.
+  private final class HeldReservation implements AutoCloseable {
+
+    private final DepositAddress slot;
+    private boolean kept;
+
+    private HeldReservation(DepositAddress slot) {
+      this.slot = slot;
+    }
+
+    private void keep() {
+      kept = true;
+    }
+
+    @Override
+    public void close() {
+      if (!kept) {
+        log.warn("Releasing the Deposit Address reservation after a failed vendor call or fill "
+          + "depositAddressId={} exchangeId={}", slot.id(), slot.exchangeId());
+        handler.release(slot);
+      }
     }
   }
 }

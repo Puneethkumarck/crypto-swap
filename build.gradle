@@ -194,8 +194,10 @@ tasks.register('verifyNoFixedTestPorts') {
       }
     }
     // Spotless keeps copies of the sources under build/spotless-clean/, rewritten while this task
-    // may run, so build outputs are left out too.
-    exclude '**/build/**', '**/.gradle/**', '**/node_modules/**'
+    // may run, so the build output directories are left out too: the root's, a build's and a
+    // module's (`<build>/<module>/build/`). Only those, so a test package named `build` is still
+    // scanned.
+    exclude 'build/**', '*/build/**', '*/*/build/**', '**/.gradle/**', '**/node_modules/**'
   }
 
   doLast {

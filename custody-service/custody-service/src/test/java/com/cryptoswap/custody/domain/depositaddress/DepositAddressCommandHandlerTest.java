@@ -17,37 +17,42 @@ import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.heldAd
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.reservedSlot;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Assigned;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Claimed;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.InProgress;
+import com.cryptoswap.custody.domain.depositaddress.model.events.AssignDepositAddressCommand;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class AssignDepositAddressHandlerTest {
+class DepositAddressCommandHandlerTest {
 
   @Mock
   private DepositAddressRepository repository;
 
-  private AssignDepositAddressHandler handler;
+  private DepositAddressCommandHandler handler;
 
   @BeforeEach
   void setUp() {
-    handler = new AssignDepositAddressHandler(repository, SOME_CAPACITIES, SOME_TIMINGS, ASSIGN_CLOCK);
+    handler = new DepositAddressCommandHandler(repository, SOME_CAPACITIES, SOME_TIMINGS, ASSIGN_CLOCK);
   }
 
   // reserve
@@ -59,11 +64,12 @@ class AssignDepositAddressHandlerTest {
     given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
 
     // when
-    var actual = handler.reserve(SOME_EXCHANGE_ID, Asset.ETH);
+    var actual = handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.ETH));
 
     // then
     assertThat(actual).isEqualTo(new Assigned(held));
-    then(repository).should(never()).lockPool(any());
+    then(repository).should().findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -73,11 +79,12 @@ class AssignDepositAddressHandlerTest {
     given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
 
     // when / then
-    assertThatThrownBy(() -> handler.reserve(SOME_EXCHANGE_ID, Asset.BTC))
+    assertThatThrownBy(() -> handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.BTC)))
       .isInstanceOf(IdempotencyException.class)
       .hasMessage("Exchange %s already holds a Deposit Address for ETH; it cannot be given one for BTC"
         .formatted(SOME_EXCHANGE_ID));
-    then(repository).should(never()).lockPool(any());
+    then(repository).should().findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -87,9 +94,10 @@ class AssignDepositAddressHandlerTest {
     given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.of(reserved));
 
     // when / then
-    assertThatThrownBy(() -> handler.reserve(SOME_EXCHANGE_ID, Asset.BTC))
+    assertThatThrownBy(() -> handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.BTC)))
       .isInstanceOf(IdempotencyException.class);
-    then(repository).should(never()).save(any());
+    then(repository).should().findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -99,7 +107,7 @@ class AssignDepositAddressHandlerTest {
     given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.empty(), Optional.of(held));
 
     // when
-    var actual = handler.reserve(SOME_EXCHANGE_ID, Asset.ETH);
+    var actual = handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.ETH));
 
     // then
     assertThat(actual).isEqualTo(new Assigned(held));
@@ -114,9 +122,11 @@ class AssignDepositAddressHandlerTest {
     given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.empty(), Optional.of(held));
 
     // when / then
-    assertThatThrownBy(() -> handler.reserve(SOME_EXCHANGE_ID, Asset.USDT_ERC20))
+    assertThatThrownBy(() -> handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.USDT_ERC20)))
       .isInstanceOf(IdempotencyException.class);
-    then(repository).should(never()).save(any());
+    then(repository).should(times(2)).findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).should().lockPool(Asset.USDT_ERC20);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -126,14 +136,14 @@ class AssignDepositAddressHandlerTest {
     given(repository.findByExchangeId(SOME_EXCHANGE_ID)).willReturn(Optional.of(reserved));
 
     // when
-    var actual = handler.reserve(SOME_EXCHANGE_ID, Asset.ETH);
+    var actual = handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.ETH));
 
     // then
     assertThat(actual).isEqualTo(new InProgress(ASSIGNED_AT.plus(CLAIM)));
     var order = inOrder(repository);
     then(repository).should(order).lockPool(Asset.ETH);
     then(repository).should(order).findByExchangeId(SOME_EXCHANGE_ID);
-    then(repository).should(never()).save(any());
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -145,7 +155,7 @@ class AssignDepositAddressHandlerTest {
     given(repository.save(expected)).willReturn(expected);
 
     // when
-    var actual = handler.reserve(SOME_EXCHANGE_ID, Asset.ETH);
+    var actual = handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.ETH));
 
     // then
     assertThat(actual).isEqualTo(new Claimed(expected));
@@ -164,7 +174,7 @@ class AssignDepositAddressHandlerTest {
     given(repository.save(expected)).willReturn(expected);
 
     // when
-    var actual = handler.reserve(SOME_EXCHANGE_ID, Asset.ETH);
+    var actual = handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.ETH));
 
     // then
     assertThat(actual).isEqualTo(new Assigned(expected));
@@ -172,7 +182,9 @@ class AssignDepositAddressHandlerTest {
     var order = inOrder(repository);
     then(repository).should(order).lockPool(Asset.ETH);
     then(repository).should(order).save(expected);
-    then(repository).should(never()).findAbandoned(any(), any());
+    then(repository).should(times(2)).findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).should().findFree(Asset.ETH);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -186,11 +198,16 @@ class AssignDepositAddressHandlerTest {
     given(repository.save(expected)).willReturn(expected);
 
     // when
-    var actual = handler.reserve(SOME_EXCHANGE_ID, Asset.ETH);
+    var actual = handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.ETH));
 
     // then
     assertThat(actual).isEqualTo(new Claimed(expected));
-    then(repository).should(never()).countSlots(any());
+    then(repository).should(times(2)).findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).should().lockPool(Asset.ETH);
+    then(repository).should().findFree(Asset.ETH);
+    then(repository).should().findAbandoned(Asset.ETH, ASSIGNED_AT);
+    then(repository).should().save(expected);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test
@@ -205,7 +222,7 @@ class AssignDepositAddressHandlerTest {
       .willAnswer(invocation -> invocation.getArgument(0));
 
     // when
-    var actual = handler.reserve(SOME_EXCHANGE_ID, Asset.BTC);
+    var actual = handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.BTC));
 
     // then
     assertThat(actual).isInstanceOfSatisfying(Claimed.class, claimed -> assertThat(claimed.slot())
@@ -221,10 +238,15 @@ class AssignDepositAddressHandlerTest {
     given(repository.countSlots(Asset.BTC)).willReturn(2L);
 
     // when / then
-    assertThatThrownBy(() -> handler.reserve(SOME_EXCHANGE_ID, Asset.BTC))
+    assertThatThrownBy(() -> handler.reserve(new AssignDepositAddressCommand(SOME_EXCHANGE_ID, Asset.BTC)))
       .isInstanceOf(DepositAddressPoolEmptyException.class)
       .hasMessage("The BTC Deposit Address pool is empty");
-    then(repository).should(never()).save(any());
+    then(repository).should(times(2)).findByExchangeId(SOME_EXCHANGE_ID);
+    then(repository).should().lockPool(Asset.BTC);
+    then(repository).should().findFree(Asset.BTC);
+    then(repository).should().findAbandoned(Asset.BTC, ASSIGNED_AT);
+    then(repository).should().countSlots(Asset.BTC);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   // fillIn
@@ -293,7 +315,10 @@ class AssignDepositAddressHandlerTest {
 
     // then
     assertThat(actual).isEmpty();
-    then(repository).should(never()).save(any());
+    then(repository).should().lockPool(Asset.BTC);
+    then(repository).should().findById(reserved.id());
+    then(repository).should().countSlots(Asset.BTC);
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   // release
@@ -311,21 +336,28 @@ class AssignDepositAddressHandlerTest {
     then(repository).should().delete(reserved);
   }
 
-  @Test
-  void shouldNotReleaseASlotThatWasHandedOnOrFilled() {
+  @ParameterizedTest
+  @MethodSource("slotsNoLongerReserved")
+  void shouldNotReleaseASlotThatIsNoLongerTheExchangesReservation(Optional<DepositAddress> current) {
     // given
     var reserved = reservedSlot(Asset.ETH, SOME_EXCHANGE_ID);
-    var handedOn = abandonedSlot(Asset.ETH, SOME_EXCHANGE_ID).claimFor(OTHER_EXCHANGE_ID, ASSIGN_CLOCK, CLAIM);
-    var filled = reserved.fillIn(SOME_ETH_ADDRESS, ASSIGN_CLOCK);
-    given(repository.findById(reserved.id())).willReturn(Optional.of(handedOn), Optional.of(filled),
-      Optional.empty());
+    given(repository.findById(reserved.id())).willReturn(current);
 
     // when
     handler.release(reserved);
-    handler.release(reserved);
-    handler.release(reserved);
 
     // then
-    then(repository).should(never()).delete(any());
+    then(repository).should().findById(reserved.id());
+    then(repository).shouldHaveNoMoreInteractions();
+  }
+
+  // Handed on to another Exchange, filled meanwhile, or already gone.
+  private static Stream<Arguments> slotsNoLongerReserved() {
+    var reserved = reservedSlot(Asset.ETH, SOME_EXCHANGE_ID);
+    var handedOn = abandonedSlot(Asset.ETH, SOME_EXCHANGE_ID).claimFor(OTHER_EXCHANGE_ID, ASSIGN_CLOCK, CLAIM);
+    return Stream.of(
+      Arguments.of(Optional.of(handedOn)),
+      Arguments.of(Optional.of(reserved.fillIn(SOME_ETH_ADDRESS, ASSIGN_CLOCK))),
+      Arguments.of(Optional.empty()));
   }
 }

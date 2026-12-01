@@ -1,4 +1,4 @@
-package com.cryptoswap.custody;
+package com.cryptoswap.custody.application.controller.address;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH32_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_LEGACY_ADDRESS;
@@ -7,6 +7,7 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.custody.BusinessTest;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;

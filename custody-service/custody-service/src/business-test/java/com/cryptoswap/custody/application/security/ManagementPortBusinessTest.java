@@ -1,7 +1,8 @@
-package com.cryptoswap.custody;
+package com.cryptoswap.custody.application.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.custody.BusinessTest;
 import tools.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.HttpClient;

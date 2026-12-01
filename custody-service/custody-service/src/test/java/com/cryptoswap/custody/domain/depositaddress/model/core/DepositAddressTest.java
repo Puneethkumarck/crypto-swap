@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.exceptions.DepositAddressTransitionException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -71,7 +72,7 @@ class DepositAddressTest {
 
     // when / then
     assertThatThrownBy(() -> held.assignTo(OTHER_EXCHANGE_ID, ASSIGN_CLOCK))
-      .isInstanceOf(IllegalStateException.class)
+      .isInstanceOf(DepositAddressTransitionException.class)
       .hasMessage("Deposit Address %s is already held by Exchange %s".formatted(held.id(), SOME_EXCHANGE_ID));
   }
 
@@ -130,7 +131,7 @@ class DepositAddressTest {
 
     // when / then
     assertThatThrownBy(() -> reserved.claimFor(OTHER_EXCHANGE_ID, ASSIGN_CLOCK, CLAIM))
-      .isInstanceOf(IllegalStateException.class)
+      .isInstanceOf(DepositAddressTransitionException.class)
       .hasMessage("Deposit Address slot %s is still claimed by Exchange %s".formatted(reserved.id(),
         SOME_EXCHANGE_ID));
   }
@@ -142,7 +143,7 @@ class DepositAddressTest {
 
     // when / then
     assertThatThrownBy(() -> free.claimFor(OTHER_EXCHANGE_ID, ASSIGN_CLOCK, CLAIM))
-      .isInstanceOf(IllegalStateException.class)
+      .isInstanceOf(DepositAddressTransitionException.class)
       .hasMessage("Deposit Address slot %s already has an address".formatted(free.id()));
   }
 
@@ -172,7 +173,7 @@ class DepositAddressTest {
 
     // when / then
     assertThatThrownBy(() -> filled.fillIn(OTHER_ETH_ADDRESS, ASSIGN_CLOCK))
-      .isInstanceOf(IllegalStateException.class)
+      .isInstanceOf(DepositAddressTransitionException.class)
       .hasMessage("Deposit Address slot %s already has an address".formatted(filled.id()));
   }
 }

@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component;
 
 // Translates between our Wallet interface and BitGo Express; nothing else (ADR-0004).
 // Every failure is logged at ERROR (ADR-0019): a 4xx refuses our own configuration and is
-// logged with BitGo's answer; a 5xx, a timeout or an unreachable BitGo means it is unavailable;
-// an answer that cannot be read means it is broken. No log names the access token.
+// logged with BitGo's answer; a 5xx, a timeout or an unreachable BitGo means it is unavailable,
+// and an answer that cannot be read means it is broken. No log names the access token.
 @Slf4j
 @Component
 @RequiredArgsConstructor

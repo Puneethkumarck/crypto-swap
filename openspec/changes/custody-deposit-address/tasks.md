@@ -28,7 +28,7 @@
 ## 6. Deposit Address pool
 
 - [x] 6.1 Test-first `DepositAddress` (`createNew`, `assignTo` with the injected `Clock`), `PoolCapacities`, `DepositAddressPool`, the pool exceptions and the `DepositAddressRepository` port; verify unit tests
-- [x] 6.2 Test-first `AssignDepositAddressHandler` (transactional steps, no Wallet) and `DepositAddressService` (calls the Wallet between them): replay returns the same address, other Asset refused, free address reused, Wallet asked only below capacity and with no transaction open, empty pool refused without a Wallet call, a concurrent assignment for the same Exchange replayed; and `DepositAddressPoolQueryHandler` (capacity, remaining); verify unit tests cover each scenario of `specs/deposit-address-pool`
+- [x] 6.2 Test-first `DepositAddressCommandHandler` (transactional steps, no Wallet) and `DepositAddressService` (calls the Wallet between them): replay returns the same address, other Asset refused, free address reused, Wallet asked only below capacity and with no transaction open, empty pool refused without a Wallet call, a concurrent assignment for the same Exchange replayed; and `DepositAddressPoolQueryHandler` (capacity, remaining); verify unit tests cover each scenario of `specs/deposit-address-pool`
 - [x] 6.3 Add the Flyway migration, JPA entities, Spring Data repositories with the pool row lock, the MapStruct entity mapper and `DepositAddressRepositoryAdapter`; verify integration tests on MySQL: holder and assignment time recorded, address unique across Assets, same Exchange ID in parallel gives one address, two Exchange IDs racing for the last slot give one address and one pool-empty refusal, one Exchange ID with two Assets in parallel gives one address and one 422; the adapter tests roll back, the concurrency tests do not
 
 ## 7. BitGo adapter
@@ -51,9 +51,17 @@
 
 - [x] 10.1 Test-first the management port (ADR-0018): `management.server.port: ${MANAGEMENT_PORT:8081}` in the base `application.yml` and `0` in both test profiles, probes enabled, `health`, `info`, `prometheus` exposed; `SecurityConfig` admits `EndpointRequest.toAnyEndpoint()` only for a request whose local port is `local.management.port`; verify a business test reading `@LocalManagementPort` shows the probes, `info` and the scrape answering 200 on the management port and 403 on the application port, and the route-pinning and MockMvc tests still pin both lists and refuse `/actuator/**`
 - [x] 10.2 Test-first ADR-0019: `WalletServerException` no longer an `InternalException`, answered 503 with `CSW-CUS-0006` and a message naming no vendor; a BitGo 4xx logged at ERROR with its answer and still a sanitised 500 (`CSW-CUS-0004`); `CustodyServiceUnavailableException` and `CustodyServiceErrorCodes` in the client; verify the controller, adapter and client integration tests and a business test where BitGo is down
-- [x] 10.3 Test-first the reservation in the domain: `DepositAddress` slot transitions (`reserveFor`, `claimFor`, `fillIn`, `assignTo`), `Reservation`, `ReservationTimings`, the `Pause` port, `AssignDepositAddressHandler.reserve`/`fillIn`/`release` and the `DepositAddressService` loop; verify unit tests cover each branch listed in design.md and PIT stays above its threshold
+- [x] 10.3 Test-first the reservation in the domain: `DepositAddress` slot transitions (`reserveFor`, `claimFor`, `fillIn`, `assignTo`), `Reservation`, `ReservationTimings`, the `Pause` port, `DepositAddressCommandHandler.reserve`/`fillIn`/`release` and the `DepositAddressService` loop; verify unit tests cover each branch listed in design.md and PIT stays above its threshold
 - [x] 10.4 Change the migration (nullable `address`, `issued_at`, new `claimed_until`), the entity, the Spring Data queries (free = filled with no Exchange; abandoned = unfilled with a lapsed claim; slots counted) and the adapter (`delete`, `findById`); verify integration tests on MySQL counting BitGo requests: same Exchange in parallel with a slow vendor asks once, last-slot race asks once, two Assets in parallel ask once, vendor failures beyond the capacity then a success assign, a duplicate address releases its slot and the Exchange's retry succeeds, abandoned reservations of the same and of another Exchange are reused
 - [x] 10.5 Verify `make check` exits 0 on the committed clean tree
+
+## 11. Final review round
+
+- [x] 11.1 Test-first: a 2xx body BitGo sends that cannot be decoded, or a 3xx, becomes `WalletResponseException` (sanitised 500), not 503; a BitGo timeout becomes `WalletServerException`; verify the adapter integration tests
+- [x] 11.2 Test-first the EIP-55 checksum for mixed-case Ethereum addresses (`Keccak256`, `AddressFormat.checksumHolds`, `AddressValidator`); verify the unit tests against EIP-55's examples and published Keccak-256 digests
+- [x] 11.3 Rename `AssignDepositAddressHandler` to `DepositAddressCommandHandler` with an `AssignDepositAddressCommand`; replace bare `RuntimeException` catches and `IllegalStateException` throws with typed exceptions; remove generic matchers, keep one call under `// when`, compare whole objects recursively; move the business tests under `application/`
+- [x] 11.4 Narrow `verifyNoFixedTestPorts`'s exclusion to the build output directories; verify a test package named `build` is still scanned
+- [x] 11.5 Verify `make check` exits 0 on the committed clean tree
 
 ## Workflow follow-up
 

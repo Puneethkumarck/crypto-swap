@@ -30,6 +30,7 @@ None.
 ## Impact
 
 - New directory `custody-service/`; one `includeBuild` line in `settings.gradle`; new properties in `gradle.properties` (`springCloudVersion`, `uuidCreatorVersion`, `custodyServiceApiBaselineVersion`); one row in the layout table of `docs/agents/harness.md`.
+- The root `build.gradle`'s `verifyNoFixedTestPorts` leaves out the build output directories (`build/`, `<build>/build/`, `<build>/<module>/build/`): Spotless rewrites copies of the test sources under `build/spotless-clean/` while the scan may run, which failed `make check` with a `FileNotFoundException`. A test package named `build` is still scanned. `docs/agents/harness.md` says so in the check's row.
 - New internal HTTP API consumed later by exchange-service (#8 and the creation ticket) through `custody-service-client`.
 - New external dependency at run time: BitGo (through BitGo Express), configured by environment variables.
 - Nothing changes in exchange-service or the website.

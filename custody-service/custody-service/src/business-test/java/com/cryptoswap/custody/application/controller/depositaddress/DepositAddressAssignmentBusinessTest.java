@@ -1,4 +1,4 @@
-package com.cryptoswap.custody;
+package com.cryptoswap.custody.application.controller.depositaddress;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH32_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_LEGACY_ADDRESS;
@@ -9,6 +9,7 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_ADDRESS_CAL
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.cryptoswap.custody.BusinessTest;
 import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
@@ -20,50 +21,80 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class DepositAddressAssignmentBusinessTest extends BusinessTest {
 
   private static final String ERROR_DOCS = "https://docs.crypto-swap.invalid/errors/";
   private static final AssignDepositAddressRequest BTC = new AssignDepositAddressRequest(AssetCode.BTC);
 
+  private final JdbcTemplate jdbcTemplate;
+
   @Autowired
   DepositAddressAssignmentBusinessTest(@LocalServerPort int port, ApplicationContext context,
-    ObjectMapper objectMapper) {
+    ObjectMapper objectMapper, JdbcTemplate jdbcTemplate) {
     super(port, context, objectMapper);
+    this.jdbcTemplate = jdbcTemplate;
+  }
+
+  @BeforeEach
+  void emptyThePools() {
+    jdbcTemplate.update("DELETE FROM deposit_address");
   }
 
   @Test
-  void shouldAssignFromTheBoundedPoolUntilItIsEmpty() {
+  void shouldAssignAnAddressAndCountItAgainstThePool() {
+    // given
+    bitGo.stubCreateAddress(BTC_ADDRESS_CALL, SOME_BTC_LEGACY_ADDRESS);
+    var exchangeId = UUID.randomUUID();
+
+    // when
+    var address = custodyService.assignDepositAddress(exchangeId, BTC);
+
+    // then
+    assertThat(address).isEqualTo(new DepositAddressResponse(exchangeId, AssetCode.BTC, SOME_BTC_LEGACY_ADDRESS));
+    assertThat(custodyService.depositAddressPool(AssetCode.BTC))
+      .isEqualTo(new DepositAddressPoolResponse(AssetCode.BTC, 2, 1));
+  }
+
+  @Test
+  void shouldAnswerAReplayedAssignmentWithTheSameAddress() {
+    // given
+    bitGo.stubCreateAddresses(BTC_ADDRESS_CALL, List.of(SOME_BTC_LEGACY_ADDRESS, SOME_BTC_BECH32_ADDRESS));
+    var exchangeId = UUID.randomUUID();
+    custodyService.assignDepositAddress(exchangeId, BTC);
+
+    // when
+    var replayed = custodyService.assignDepositAddress(exchangeId, BTC);
+
+    // then
+    assertThat(replayed).isEqualTo(new DepositAddressResponse(exchangeId, AssetCode.BTC, SOME_BTC_LEGACY_ADDRESS));
+    assertThat(bitGo.createAddressRequests(BTC_ADDRESS_CALL)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRefuseAnAssignmentOnceThePoolIsEmpty() {
     // given
     bitGo.stubCreateAddresses(BTC_ADDRESS_CALL,
       List.of(SOME_BTC_LEGACY_ADDRESS, SOME_BTC_BECH32_ADDRESS, SOME_BTC_SCRIPT_ADDRESS));
-    var first = UUID.randomUUID();
-    var second = UUID.randomUUID();
-    var initialPool = custodyService.depositAddressPool(AssetCode.BTC);
+    custodyService.assignDepositAddress(UUID.randomUUID(), BTC);
+    custodyService.assignDepositAddress(UUID.randomUUID(), BTC);
 
     // when
-    var firstAddress = custodyService.assignDepositAddress(first, BTC);
-    var replayedAddress = custodyService.assignDepositAddress(first, BTC);
-    var secondAddress = custodyService.assignDepositAddress(second, BTC);
     var refusal = catchThrowableOfType(FeignException.Conflict.class,
       () -> custodyService.assignDepositAddress(UUID.randomUUID(), BTC));
-    var emptyPool = custodyService.depositAddressPool(AssetCode.BTC);
 
     // then
-    assertThat(List.of(firstAddress, replayedAddress, secondAddress)).containsExactly(
-      new DepositAddressResponse(first, AssetCode.BTC, SOME_BTC_LEGACY_ADDRESS),
-      new DepositAddressResponse(first, AssetCode.BTC, SOME_BTC_LEGACY_ADDRESS),
-      new DepositAddressResponse(second, AssetCode.BTC, SOME_BTC_BECH32_ADDRESS));
-    assertThat(List.of(initialPool, emptyPool)).containsExactly(
-      new DepositAddressPoolResponse(AssetCode.BTC, 2, 2),
-      new DepositAddressPoolResponse(AssetCode.BTC, 2, 0));
     assertThat(apiErrorOf(refusal)).isEqualTo(new ApiError("CSW-CUS-0002", "Conflict",
       "The BTC Deposit Address pool is empty", new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0002", Map.of())));
+    assertThat(custodyService.depositAddressPool(AssetCode.BTC))
+      .isEqualTo(new DepositAddressPoolResponse(AssetCode.BTC, 2, 0));
     assertThat(bitGo.createAddressRequests(BTC_ADDRESS_CALL)).isEqualTo(2);
   }
 
