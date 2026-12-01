@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-form Specification
 
 ## Purpose
 
 The Guest's exchange form on the website's home page: picking the pair, entering an amount on either side and seeing the Estimate with the pair's minimum and maximum, before giving any details.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Assets are shown with their network
 The form SHALL offer the Assets exchange-service lists, each labelled with its coin and its network: a coin native to its network names the network (BTC on Bitcoin, ETH on Ethereum), and a token on Ethereum names ERC-20 (USDT on ERC-20, USDC on ERC-20).
