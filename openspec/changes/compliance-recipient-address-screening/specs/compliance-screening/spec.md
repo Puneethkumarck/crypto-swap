@@ -60,7 +60,7 @@ compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017
 
 #### Scenario: Vendor refuses our configuration
 - **WHEN** a caller screens a Recipient Address and the vendor answers a 4xx other than 429 or 418, such as 401 or 403 for our API key (ADR-0019)
-- **THEN** the answer is 500 with error code `CSW-CMP-0007` and the message "Internal Server Error", naming no vendor and carrying no vendor text; nothing is recorded; and the vendor's status and body are logged at ERROR without the API key
+- **THEN** the answer is 500 with error code `CSW-CMP-0007` and the message "Internal Server Error", naming no vendor and carrying no vendor text; nothing is recorded; and the vendor's status, with its body when the HTTP client gives one, is logged at ERROR without the API key
 
 #### Scenario: Invalid request
 - **WHEN** a caller sends no Exchange ID, an unknown Asset or a blank address
@@ -148,7 +148,7 @@ Every screening that returns a result SHALL be recorded in compliance-service's 
 - **THEN** the compliance record holds, under that Exchange ID, the Asset, the address, the screening result, the decision and the time of the screening
 
 ### Requirement: The Didit adapter is thin
-The Didit adapter SHALL send the address and the Asset's network to Didit's wallet screening API with the API key from configuration, and SHALL map Didit's answer to clear, flagged or unavailable without any other decision. It SHALL be tested against a WireMock stub.
+The Didit adapter SHALL send the address and the Asset's network to Didit's wallet screening API with the API key from configuration, and SHALL map Didit's answer to clear, flagged or unavailable without any other decision, or raise an error for a 4xx caused by our configuration (ADR-0019). It SHALL be tested against a WireMock stub.
 
 #### Scenario: Sanctions hit
 - **WHEN** Didit reports a screened address with a sanctions hit
@@ -168,7 +168,7 @@ The Didit adapter SHALL send the address and the Asset's network to Didit's wall
 
 #### Scenario: Didit refuses our request
 - **WHEN** Didit answers 400, 401, 403, 404, 409 or 422
-- **THEN** the adapter raises an error, logs Didit's status and body at ERROR without the API key, and returns no result
+- **THEN** the adapter raises an error, logs Didit's status, with its body when the HTTP client gives one, at ERROR without the API key, and returns no result
 
 #### Scenario: Screened answer without a usable verdict
 - **WHEN** Didit answers SCREENED without `sanctions_hit`, without a severity, or with a severity it does not list (such as `SEVERE` or `low`)

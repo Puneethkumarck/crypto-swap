@@ -18,6 +18,7 @@ import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.RestControllerAbstractTest;
+import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import tools.jackson.databind.ObjectMapper;
@@ -26,16 +27,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+@ExtendWith(OutputCaptureExtension.class)
 class InternalScreeningControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final String PATH = "/internal/v1/screenings/recipient-address";
@@ -135,8 +140,8 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
   // ADR-0019: a vendor 4xx caused by our configuration is a sanitised 500 and never a recorded decision.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"UNAUTHORIZED", "FORBIDDEN", "BAD_REQUEST"})
-  void shouldAnswerASanitisedServerErrorAndRecordNothingWhenDiditRefusesOurRequest(HttpStatus status)
-    throws Exception {
+  void shouldAnswerASanitisedServerErrorAndRecordNothingWhenDiditRefusesOurRequest(HttpStatus status,
+    CapturedOutput output) throws Exception {
     // given
     var exchangeId = UUID.randomUUID();
     var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
@@ -151,6 +156,10 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
       "Internal Server Error");
     assertThat(complianceRecord.findByExchangeId(exchangeId)).isEmpty();
     diditStubs.verifyWalletScreeningCalls(1, didit);
+    assertThat(output.getOut())
+      .contains("ERROR")
+      .contains("Screening provider refused our request")
+      .doesNotContain(DiditStubs.API_KEY);
   }
 
   @ParameterizedTest
