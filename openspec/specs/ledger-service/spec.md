@@ -1,4 +1,10 @@
-## ADDED Requirements
+# ledger-service Specification
+
+## Purpose
+
+TBD - created by archiving change ledger-postings-and-balances. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: ledger-service joins the root build
 The root build SHALL include ledger-service as its own build, with an application module `ledger-service`, a contracts module `ledger-service-api` and a client module `ledger-service-client`, under group `com.cryptoswap.ledger`. It SHALL be checked by the standard's `ArchitectureTest`, copied verbatim, and by the crypto-swap architecture rules.

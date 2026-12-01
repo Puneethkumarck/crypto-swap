@@ -1,4 +1,10 @@
-## ADDED Requirements
+# ledger-postings Specification
+
+## Purpose
+
+TBD - created by archiving change ledger-postings-and-balances. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: The Ledger has seven accounts
 The Ledger SHALL hold exactly these accounts, each with a normal side:
