@@ -137,7 +137,7 @@ class TransferBusinessTest extends BusinessTest {
     var result = theOneResultFor(command);
     assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt").isEqualTo(
       completed(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
-    assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(result.transferId().toString());
   }
 
   @Test
@@ -153,8 +153,10 @@ class TransferBusinessTest extends BusinessTest {
     publish(command);
 
     // then
-    assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+    var result = theOneResultFor(command);
+    assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
       .isEqualTo(completed(command, AssetCode.BTC, SOME_BTC_BECH32_ADDRESS, new BigDecimal("0.00005")));
+    assertThat(bitGo.sequenceIdsSent(BTC_COIN, BTC_WALLET_ID)).containsExactly(result.transferId().toString());
   }
 
   @Test
@@ -187,6 +189,9 @@ class TransferBusinessTest extends BusinessTest {
           "move-transfer"),
         withVendorTransfer(completed(refund, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.0015")),
           "refund-transfer"));
+    assertThat(List.of(bitGo.sequenceIdsSent(USDT_COIN, ETH_WALLET_ID),
+      bitGo.sequenceIdsSent(USDT_COIN, ETH_HOLDING.walletId()))).containsExactly(
+        List.of(moved.transferId().toString()), List.of(refunded.transferId().toString()));
   }
 
   @Test
@@ -226,8 +231,10 @@ class TransferBusinessTest extends BusinessTest {
     // then
     var records = results.read(1, WAIT);
     assertThat(records).extracting(ConsumerRecord::key).containsExactly(SOME_ETH_ADDRESS);
-    assertThat(resultsIn(records).getFirst()).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+    var result = resultsIn(records).getFirst();
+    assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
       .isEqualTo(completed(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.000000000000000001")));
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(result.transferId().toString());
   }
 
   @Test
@@ -378,7 +385,9 @@ class TransferBusinessTest extends BusinessTest {
     }
 
     // then
-    assertThat(failures).containsExactlyInAnyOrder(Optional.empty(), Optional.of(TransferRaceException.class));
+    // The later delivery meets the earlier one's claim, or, scheduled after it settled, finds it settled.
+    assertThat(failures).containsAnyOf(Optional.empty())
+      .allMatch(failure -> failure.isEmpty() || failure.get() == TransferRaceException.class);
     assertThat(results.readFor(QUIET)).hasSize(1);
     assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
   }

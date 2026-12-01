@@ -45,7 +45,8 @@ spring:
         # makes the next attempts meet it (TransferRaceException), so the last one comes after it
         # ended and asks BitGo for the send under its sequenceId rather than dead-lettering a request
         # whose coins may have left. Five attempts of at most about 21 s of BitGo calls each, plus
-        # the 40 s of waits, stay well under the consumer's 5 min max.poll.interval.ms. One that can
+        # the 40 s of waits, stay well under the consumer's 5 min max.poll.interval.ms, with one
+        # record per poll (below). TransferRetryBudgetTest checks these figures. One that can
         # never succeed is dead-lettered at once (ADR-0014).
         requestTransfer-in-0:
           destination: ${application.event-routing.inbound.RequestTransferCommand}
@@ -79,6 +80,10 @@ spring:
         bindings:
           requestTransfer-in-0:
             consumer:
+              # One record per poll: the retries of one record may take about 145 s, so the
+              # 5 min max.poll.interval.ms bounds one record, not a batch of them.
+              configuration:
+                max.poll.records: 1
               enable-dlq: true
               dlq-name: ${application.event-routing.inbound.RequestTransferCommand}-dlq
           releaseDepositAddress-in-0:

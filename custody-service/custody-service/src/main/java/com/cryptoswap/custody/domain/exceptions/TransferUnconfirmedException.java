@@ -1,8 +1,11 @@
 package com.cryptoswap.custody.domain.exceptions;
 
-// The custody vendor took a send but did not confirm it with a transaction hash (a pending
-// approval, a transfer still being signed). The send may happen, so the transfer stays in flight
-// and the request is tried again, which asks the vendor about it before sending anything.
+// Whether coins left custody is not known: the vendor took a send without confirming it with a
+// transaction hash (a pending approval, a transfer still being signed), reports it replaced,
+// answered a 4xx that does not say it was not sent, or refused a send after an earlier attempt;
+// or a check here refuses a transfer whose send was attempted. The transfer stays in flight and
+// the request is tried again, which asks the vendor about it before sending anything, and is at
+// last dead-lettered for an operator.
 public class TransferUnconfirmedException extends RuntimeException implements RetryableException {
 
   private TransferUnconfirmedException(String message) {
