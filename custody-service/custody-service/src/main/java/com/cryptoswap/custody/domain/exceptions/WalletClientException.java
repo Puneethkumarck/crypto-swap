@@ -14,6 +14,10 @@ public class WalletClientException extends InternalException {
     return new WalletClientException("The custody vendor refused to issue an address for %s".formatted(asset), cause);
   }
 
+  public static WalletClientException whileFetchingTransfer(Asset asset, Throwable cause) {
+    return new WalletClientException("The custody vendor refused to report a transfer for %s".formatted(asset), cause);
+  }
+
   public static WalletClientException whileVerifyingAddress(Asset asset, Throwable cause) {
     return new WalletClientException("The custody vendor refused to verify an address for %s".formatted(asset),
       cause);

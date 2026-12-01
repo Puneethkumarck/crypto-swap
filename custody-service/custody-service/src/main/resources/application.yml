@@ -25,6 +25,8 @@ spring:
   jackson:
     generator:
       write-bigdecimal-as-plain: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
   cloud:
     openfeign:
       client:
@@ -32,10 +34,46 @@ spring:
           bitgo:
             connect-timeout: 2000
             read-timeout: 5000
+    stream:
+      kafka:
+        binder:
+          # The outbox handler sets the record key (the Exchange ID or the Deposit Address) as a String.
+          producer-properties:
+            key.serializer: org.apache.kafka.common.serialization.StringSerializer
+
+# Architecture standard, "Transactional outbox with Namastack".
+namastack:
+  outbox:
+    polling:
+      trigger: fixed
+      batch-size: 20
+      fixed:
+        interval: 2s
+    retry:
+      policy: exponential
+      max-retries: 5
+      jitter: 200ms
+      exponential:
+        initial-delay: 1s
+        max-delay: 1m
+        multiplier: 2.0
+    processing:
+      stop-on-first-failure: true
+    jdbc:
+      table-prefix: "custody_"
+      schema-initialization:
+        enabled: false
 
 application:
   api:
     error-docs-url: ${API_ERROR_DOCS_URL:https://docs.crypto-swap.invalid/errors}
+  # {env}-cswap-, the prefix of every topic this service publishes to.
+  resource-name-prefix: ${RESOURCE_NAME_PREFIX}
+  event-routing:
+    outbound:
+      DepositNotification:
+        channel: KAFKA
+        destination: ${application.resource-name-prefix}custody.deposit-notifications.v1
   # Each Asset's pool holds at most this many slots, reserved, free and held together.
   deposit-address-pool:
     capacity:
@@ -52,6 +90,8 @@ application:
     bitgo:
       url: ${BITGO_EXPRESS_URL}
       access-token: ${BITGO_ACCESS_TOKEN}
+      # The secret BitGo signs its webhooks with (X-Signature-SHA256, ADR-0012).
+      webhook-secret: ${BITGO_WEBHOOK_SECRET}
       wallets:
         BTC:
           coin: ${BITGO_BTC_COIN:btc}
@@ -59,18 +99,22 @@ application:
         ETH:
           coin: ${BITGO_ETH_COIN:eth}
           wallet-id: ${BITGO_ETH_WALLET_ID}
-        # ERC-20 tokens arrive at forwarder addresses of the Ethereum wallet.
+        # ERC-20 tokens arrive at forwarder addresses of the Ethereum wallet, and BitGo names
+        # their transfers by the token.
         USDT_ERC20:
           coin: ${BITGO_ETH_COIN:eth}
+          transfer-coin: ${BITGO_USDT_ERC20_COIN:usdt}
           wallet-id: ${BITGO_ETH_WALLET_ID}
         USDC_ERC20:
           coin: ${BITGO_ETH_COIN:eth}
+          transfer-coin: ${BITGO_USDC_ERC20_COIN:usdc}
           wallet-id: ${BITGO_ETH_WALLET_ID}
 
 logging:
   level:
     com.cryptoswap.custody: INFO
     org.hibernate: WARN
+    org.apache.kafka: WARN
 
 # ADR-0018: the actuator answers on its own port, never on server.port.
 management:

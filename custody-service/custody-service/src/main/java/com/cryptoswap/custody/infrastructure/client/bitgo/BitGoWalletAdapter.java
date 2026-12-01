@@ -3,6 +3,10 @@ package com.cryptoswap.custody.infrastructure.client.bitgo;
 import com.cryptoswap.custody.application.config.BitGoProperties;
 import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.common.model.CryptoAmount;
+import com.cryptoswap.custody.domain.deposit.model.core.Credit;
+import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
+import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
@@ -11,6 +15,13 @@ import feign.FeignException;
 import feign.RetryableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 // Translates between our Wallet interface and BitGo Express; nothing else (ADR-0004).
@@ -23,9 +34,13 @@ import org.springframework.stereotype.Component;
 public class BitGoWalletAdapter implements Wallet {
 
   static final String ADDRESS_LABEL = "crypto-swap deposit address";
+  static final String RECEIVE = "receive";
+  // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
+  static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
 
   private final BitGoFeignClient client;
   private final BitGoProperties properties;
+  private final BitGoWebhookReader webhookReader;
 
   @Override
   public String issueDepositAddress(Asset asset) {
@@ -79,6 +94,116 @@ public class BitGoWalletAdapter implements Wallet {
       throw WalletResponseException.unexpectedResponse("no isValid for " + asset);
     }
     return valid;
+  }
+
+  @Override
+  public Optional<TransferNotice> readTransferNotice(byte[] body, @Nullable String signature) {
+    return webhookReader.read(body, signature);
+  }
+
+  // The fetch is built from our configuration for the notice's Asset and its validated transfer
+  // ID. The credits are the entries for addresses of that wallet that gain value, in the Asset
+  // whose BitGo coin the transfer is in: USDC sent to an address handed out for USDT is USDC.
+  @Override
+  public IncomingTransfer fetchTransfer(TransferNotice notice) {
+    var asset = notice.asset();
+    var wallet = walletOf(asset);
+    var coin = wallet.transferCoinOrCoin();
+    BitGoTransferResponse response;
+    try {
+      response = client.getTransfer(coin, wallet.walletId(), notice.transferId());
+    } catch (FeignException.FeignClientException e) {
+      log.error("BitGo refused to report a transfer asset={} coin={} transferId={} status={} answer={}", asset, coin,
+        notice.transferId(), e.status(), e.contentUTF8());
+      throw WalletClientException.whileFetchingTransfer(asset, e);
+    } catch (FeignException e) {
+      if (isUnavailable(e)) {
+        log.error("BitGo failed to report a transfer asset={} coin={} transferId={} status={}", asset, coin,
+          notice.transferId(), e.status());
+        throw WalletServerException.whileFetchingTransfer(asset, e);
+      }
+      log.error("BitGo sent an unreadable answer to a transfer request asset={} coin={} transferId={} status={}",
+        asset, coin, notice.transferId(), e.status());
+      throw WalletResponseException.unreadableAnswer("a transfer of " + asset, e);
+    }
+    if (response == null) {
+      throw broken(notice, "no transfer");
+    }
+    return toIncomingTransfer(notice, wallet, response);
+  }
+
+  private IncomingTransfer toIncomingTransfer(TransferNotice notice, BitGoWallet wallet,
+    BitGoTransferResponse response) {
+    var transferId = notice.transferId();
+    if (!transferId.equals(response.id())) {
+      throw broken(notice, "another transfer's ID");
+    }
+    var txid = response.txid();
+    if (txid == null || txid.isBlank()) {
+      throw broken(notice, "no transaction hash");
+    }
+    var confirmations = response.confirmations();
+    if (confirmations == null || confirmations < 0) {
+      throw broken(notice, "no confirmations");
+    }
+    var incoming = RECEIVE.equals(response.type());
+    var live = response.state() != null && LIVE_STATES.contains(response.state());
+    var received = assetOfTransferCoin(wallet.walletId(), response.coin());
+    if (received.isEmpty()) {
+      log.error("BitGo reported a transfer in a coin no Asset uses; nothing is published transferId={} coin={} "
+        + "walletId={}", transferId, response.coin(), wallet.walletId());
+      return new IncomingTransfer(transferId, txid, confirmations, incoming, live, List.of());
+    }
+    return new IncomingTransfer(transferId, txid, confirmations, incoming, live,
+      creditsOf(notice, wallet.walletId(), received.get(), response.entries()));
+  }
+
+  private List<Credit> creditsOf(TransferNotice notice, String walletId, Asset asset,
+    @Nullable List<BitGoTransferResponse.Entry> entries) {
+    var credits = new ArrayList<Credit>();
+    for (var entry : entries == null ? List.<BitGoTransferResponse.Entry>of() : entries) {
+      if (!walletId.equals(entry.wallet())) {
+        continue;
+      }
+      var address = entry.address();
+      var value = baseUnits(notice, entry.valueString());
+      if (address == null || address.isBlank()) {
+        throw broken(notice, "an entry without an address");
+      }
+      if (value.signum() > 0) {
+        credits.add(new Credit(address, new CryptoAmount(value.movePointLeft(asset.decimals()), asset)));
+      }
+    }
+    return credits;
+  }
+
+  private BigDecimal baseUnits(TransferNotice notice, @Nullable String valueString) {
+    if (valueString == null) {
+      throw broken(notice, "an entry without a value");
+    }
+    try {
+      var value = new BigDecimal(valueString);
+      if (value.scale() > 0 && value.stripTrailingZeros().scale() > 0) {
+        throw broken(notice, "an entry whose value is not in base units");
+      }
+      return value;
+    } catch (NumberFormatException e) {
+      throw broken(notice, "an entry whose value is not a number");
+    }
+  }
+
+  private Optional<Asset> assetOfTransferCoin(String walletId, @Nullable String coin) {
+    return properties.wallets().entrySet().stream()
+      .filter(entry -> entry.getValue().walletId().equals(walletId)
+        && entry.getValue().transferCoinOrCoin().equals(coin))
+      .map(Map.Entry::getKey)
+      .findFirst();
+  }
+
+  private static WalletResponseException broken(TransferNotice notice, String reason) {
+    log.error("BitGo answered a transfer request with {} asset={} transferId={}", reason, notice.asset(),
+      notice.transferId());
+    return WalletResponseException.unexpectedResponse(reason + " for transfer " + notice.transferId());
   }
 
   // ADR-0019: BitGo is unavailable when it timed out or could not be reached (Feign's

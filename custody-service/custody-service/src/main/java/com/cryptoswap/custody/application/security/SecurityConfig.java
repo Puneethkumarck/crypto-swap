@@ -15,13 +15,14 @@ import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 // ADR-0017: other services reach /internal/v1/** through the private network with no
-// credential. custody-service serves no public route yet (its vendor webhook comes later).
+// credential. ADR-0012: the custody vendor reaches its webhook route with no credential; the
+// route itself refuses a notification without the vendor's signature.
 // ADR-0018: the actuator listens on its own management port and is admitted only for a request
 // that arrived there; on the application port /actuator/** is refused like every other route.
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
-  public static final List<String> PUBLIC_ROUTES = List.of();
+  public static final List<String> PUBLIC_ROUTES = List.of("/webhooks/bitgo/**");
   public static final List<String> INTERNAL_ROUTES = List.of("/internal/v1/**");
 
   // Set by Spring Boot once the management server has started, also when its port is 0.

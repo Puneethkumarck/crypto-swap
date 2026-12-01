@@ -15,11 +15,11 @@ class ErrorCodesTest {
     // when
     var codes = List.of(ErrorCodes.INVALID_REQUEST, ErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY,
       ErrorCodes.EXCHANGE_HOLDS_ANOTHER_ASSET, ErrorCodes.INTERNAL_ERROR, ErrorCodes.ROUTE_NOT_SUPPORTED,
-      ErrorCodes.CUSTODY_VENDOR_UNAVAILABLE);
+      ErrorCodes.CUSTODY_VENDOR_UNAVAILABLE, ErrorCodes.WEBHOOK_SIGNATURE_INVALID);
 
     // then
     assertThat(codes).containsExactly("CSW-CUS-0001", "CSW-CUS-0002", "CSW-CUS-0003", "CSW-CUS-0004",
-      "CSW-CUS-0005", "CSW-CUS-0006");
+      "CSW-CUS-0005", "CSW-CUS-0006", "CSW-CUS-0007");
   }
 
   @Test
