@@ -1,0 +1,9 @@
+{
+  "properties": [
+    {
+      "name": "application.clients.ledger.url",
+      "type": "java.lang.String",
+      "description": "Base URL of ledger-service on the private network. Its internal routes take no credential (ADR-0017)."
+    }
+  ]
+}

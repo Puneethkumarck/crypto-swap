@@ -1,0 +1,33 @@
+package com.cryptoswap.ledger.api.model;
+
+import static lombok.AccessLevel.PRIVATE;
+
+import lombok.NoArgsConstructor;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+@NoArgsConstructor(access = PRIVATE)
+public final class PostingFixtures {
+
+  public static final UUID SOME_EXCHANGE_ID = UUID.fromString("0b6f2d1e-5a7c-4e3b-9f10-7c2a4d8e6b31");
+
+  public static PostingEntry debit(Account account, Asset asset, String amount) {
+    return new PostingEntry(account, Side.DEBIT, asset, new BigDecimal(amount));
+  }
+
+  public static PostingEntry credit(Account account, Asset asset, String amount) {
+    return new PostingEntry(account, Side.CREDIT, asset, new BigDecimal(amount));
+  }
+
+  // A deposit of 0.5 BTC received at custody and owed to the Guest; a test changes only what matters to it.
+  public static PostingRequestedEvent.PostingRequestedEventBuilder postingRequestedEventBuilder() {
+    return PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference("deposit-received:" + SOME_EXCHANGE_ID)
+      .description("Deposit received")
+      .entries(List.of(
+        debit(Account.CUSTODY, Asset.BTC, "0.5"),
+        credit(Account.OWED_TO_GUESTS, Asset.BTC, "0.5")));
+  }
+}

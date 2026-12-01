@@ -1,0 +1,117 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: ledger-service
+  autoconfigure:
+    # No user signs in to this service (ADR-0017); skip the generated in-memory user.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  datasource:
+    url: jdbc:mysql://${DATABASE_HOST}:${DATABASE_PORT:3306}/${DATABASE_NAME}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+  cloud:
+    function:
+      definition: postingRequested;postingRequestsDeadLetters
+    stream:
+      default-binder: kafka
+      bindings:
+        postingRequested-in-0:
+          destination: ${application.event-routing.inbound.PostingRequestedEvent}
+          group: ledger-service
+          consumer:
+            # Bounded retries (ADR-0014): a retryable fault is tried three times, then dead-lettered.
+            max-attempts: 3
+            back-off-initial-interval: 1000
+            back-off-max-interval: 10000
+            back-off-multiplier: 2.0
+            # Faults that can never succeed go to the dead-letter topic at once.
+            retryable-exceptions:
+              com.cryptoswap.ledger.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+        postingRequestsDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.PostingRequestedEvent}-dlq
+          group: ledger-service-dead-letters
+      kafka:
+        binder:
+          # Every record key is the Exchange ID as text (ADR-0014).
+          producer-properties:
+            key.serializer: org.apache.kafka.common.serialization.StringSerializer
+          consumer-properties:
+            key.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        bindings:
+          postingRequested-in-0:
+            consumer:
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.PostingRequestedEvent}-dlq
+
+# The transactional outbox (Architecture standard). Records are ordered by key, the Exchange ID, so a later result
+# never overtakes a failed earlier one.
+namastack:
+  outbox:
+    polling:
+      trigger: fixed
+      batch-size: 20
+      fixed:
+        interval: 2s
+    retry:
+      policy: exponential
+      max-retries: 5
+      jitter: 200ms
+      exponential:
+        initial-delay: 1s
+        max-delay: 1m
+        multiplier: 2.0
+    processing:
+      stop-on-first-failure: true
+    jdbc:
+      table-prefix: "ledger_service_"
+      schema-initialization:
+        enabled: false
+
+application:
+  # Put in front of every topic name, per environment.
+  resource-name-prefix: ${RESOURCE_NAME_PREFIX:}
+  api:
+    error-docs-url: ${API_ERROR_DOCS_URL}
+  event-routing:
+    inbound:
+      PostingRequestedEvent: ${application.resource-name-prefix}ledger-posting-requests
+    outbound:
+      PostingProcessedEvent:
+        channel: KAFKA
+        destination: ${application.resource-name-prefix}ledger-posting-results
+
+logging:
+  level:
+    com.cryptoswap.ledger: INFO
+    org.apache.kafka: WARN
+    org.hibernate: WARN
+
+# The actuator answers on its own port, never on server.port (ADR-0018).
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
