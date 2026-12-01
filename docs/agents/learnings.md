@@ -58,7 +58,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### In a worktree, run multi-line edits as script files, not heredocs
 
-#10, 2026-12-01. The worktree guard refused several `cd ... && python3 - <<'EOF'` and `cat >> ... <<'EOF'` commands as "too complex to verify" (others of the same shape ran, so the rule is not predictable), while the same edits ran as `python3 -I <scratchpad>/script.py`. Write the script with the Write tool into the scratchpad and run it by absolute path; keep each git command in its own call. Parallel agents can share one scratchpad directory, so give each script a name that carries the issue number (`i17_edit.py`), or another agent's run may overwrite it between your Write and your run.
+#10, 2026-12-01. The worktree guard refused several `cd ... && python3 - <<'EOF'` and `cat >> ... <<'EOF'` commands as "too complex to verify" (others of the same shape ran, so the rule is not predictable), while the same edits ran as `python3 -I <scratchpad>/script.py`. Write the script with the Write tool into the scratchpad and run it by absolute path; keep each git command in its own call. A command that names a path with `../`, or `cd`s into a subdirectory and runs a heredoc, is refused the same way; the Write and Edit tools never are.
 
 ### `BigDecimal` equality counts the scale, so build amounts from base units with `CryptoAmount.ofBaseUnits`
 
@@ -107,3 +107,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Write tests to the Testing standard's letter from the start; reviewers check it line by line
 
 #8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when`, whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists.
+
+### Spring Cloud Stream's Kafka binder: list exception classes as plain keys, and send record keys as bytes
+
+#23, 2026-12-01. Under Boot 4, `retryable-exceptions` keys in bracket form (`"[com.x.FooException]": false`) fail binding with "Configuration property name ... is not valid"; write them as plain YAML keys (`com.x.FooException: false`). The binder dead-letters with its own `ByteArraySerializer`, so a binder-wide `key.serializer: StringSerializer` makes every dead letter fail with a `ClassCastException`; leave the serializer alone and set `KafkaHeaders.KEY` to the key's UTF-8 bytes (`VenueOutboxHandler`). A body that is not JSON fails with Jackson's `JacksonException` wrapped by the binder, so list `tools.jackson.core.JacksonException` as not retryable too, or it is tried three times.
+
+### A record that publishes an event is a standard aggregate from its first change
+
+#23, 2026-12-01. ADR-0020 exempts only custody-service's pool slot from the Architecture standard's aggregate (public ID, `ChangeResult`, static `StateMachine` table with its exception, `statusHistory`, status map) and says "Nowhere else". A new record whose change publishes an event, such as venue-service's deposit watch, needs all of it in the proposal; a code reviewer flags a hand-rolled record with guarded methods. Plan it in `design.md` and `tasks.md` before applying. venue-service's `domain.statemachine` and `DepositWatch` are the first full one to copy. Where the standard's sample does not fit here: `StatusHistory.newStatus` takes the `Clock` (ADR-0011), the outbox key stays the Exchange ID (ADR-0014), an internal id a job pages by stays `getTimeOrderedEpoch`, and a query by status needs the current status copied to a column beside the history table.
+
+### The standard's scheduled-job attempt rule needs an ADR before a job may depart from it
+
+#23, 2026-12-01. Architecture › Scheduled jobs counts attempts per item and fails the item at `max-attempts`. A job that polls a vendor until something happens (a credit, a confirmation) cannot count every poll, and ADR-0010 requires an ADR for any departure, which is the user's to accept. Raise it at the proposal step, not after review. A poll that stops at the first vendor-wide failure stalls for good on any per-item fault classed as vendor-wide (a field missing from one answer, a 4xx one item's parameters cause): return those as a result about the item, validate item parameters at the consumer, and move the poll's cursor only past items the vendor answered about (`DepositCreditService`).

@@ -1,6 +1,7 @@
 package com.cryptoswap.venue.client;
 
 import com.cryptoswap.venue.api.model.Asset;
+import com.cryptoswap.venue.api.model.FundingAddressResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import com.cryptoswap.venue.api.model.VenueRoutes;
 import org.jspecify.annotations.Nullable;
@@ -14,4 +15,8 @@ interface VenueServiceFeignClient {
   @GetMapping(VenueRoutes.QUOTES)
   @Nullable
   VenueQuoteResponse quote(@RequestParam("send") Asset send, @RequestParam("receive") Asset receive);
+
+  @GetMapping(VenueRoutes.FUNDING_ADDRESSES)
+  @Nullable
+  FundingAddressResponse fundingAddress(@RequestParam("asset") Asset asset);
 }

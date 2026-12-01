@@ -49,4 +49,20 @@ public final class BinanceResponses {
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record NetworkConfig(@Nullable String network, @Nullable BigDecimal withdrawFee) {
   }
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record DepositAddress(@Nullable String address, @Nullable String coin, @Nullable String tag) {
+  }
+
+  // One entry of the deposit history. Status 1 (success) and 6 (credited, not yet withdrawable)
+  // mean the Venue has credited the deposit; 0 (pending), 2 (rejected), 7 (wrong deposit) and 8
+  // (waiting for user confirmation) do not.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record DepositRecord(
+    @Nullable String coin,
+    @Nullable String network,
+    @Nullable String txId,
+    @Nullable Integer status,
+    @Nullable BigDecimal amount) {
+  }
 }

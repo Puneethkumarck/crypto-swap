@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.NONE;
 
 import com.cryptoswap.venue.api.model.Asset;
+import com.cryptoswap.venue.api.model.FundingAddressResponse;
 import com.cryptoswap.venue.client.test.WireMockHolder;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -40,6 +41,8 @@ class VenueServiceClientTest {
 
   private static final String BASE_PATH = "/venue";
   private static final String QUOTES = BASE_PATH + "/internal/v1/quotes";
+  private static final String FUNDING_ADDRESSES = BASE_PATH + "/internal/v1/funding-addresses";
+  private static final String ETH_ADDRESS = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984";
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final WireMockServer server = WireMockHolder.server();
@@ -258,5 +261,58 @@ class VenueServiceClientTest {
   }
 
   private record Failure(int status, Optional<?> error) {
+  }
+
+  @Test
+  void shouldReturnTheFundingAddressAskedWithoutACredential() {
+    // given
+    var expected = new FundingAddressResponse(Asset.USDT, ETH_ADDRESS);
+    server.stubFor(get(urlPathEqualTo(FUNDING_ADDRESSES)).willReturn(okJson(JSON.writeValueAsString(expected))));
+
+    // when
+    var actual = client.fundingAddress(Asset.USDT);
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+    server.verify(getRequestedFor(urlPathEqualTo(FUNDING_ADDRESSES))
+      .withQueryParam("asset", equalTo("USDT"))
+      .withHeader("Authorization", absent()));
+  }
+
+  @Test
+  void shouldRaiseAnUnavailableVenueForAFundingAddress() {
+    // given
+    server.stubFor(get(urlPathEqualTo(FUNDING_ADDRESSES))
+      .willReturn(jsonResponse(JSON.writeValueAsString(VENUE_UNAVAILABLE_ERROR), 503)));
+
+    // when / then
+    assertThatThrownBy(() -> client.fundingAddress(Asset.ETH))
+      .isInstanceOf(VenueUnavailableException.class)
+      .isNotInstanceOf(VenueServiceException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{}", "{\"asset\": \"ETH\"}", "{\"address\": \"0xabc\"}",
+    "{\"asset\": \"ETH\", \"address\": \" \"}"})
+  void shouldRaiseASuccessfulAnswerWithoutAFundingAddress(String body) {
+    // given
+    server.stubFor(get(urlPathEqualTo(FUNDING_ADDRESSES)).willReturn(okJson(body)));
+
+    // when / then
+    assertThatThrownBy(() -> client.fundingAddress(Asset.ETH))
+      .isInstanceOf(VenueServiceException.class)
+      .hasMessage("venue-service answered 200 without a funding address");
+  }
+
+  @Test
+  void shouldRaiseAFundingAddressAnswerThatIsNotJson() {
+    // given
+    server.stubFor(get(urlPathEqualTo(FUNDING_ADDRESSES)).willReturn(aResponse().withStatus(200)
+      .withHeader("Content-Type", "text/html").withBody("<html>proxy</html>")));
+
+    // when / then
+    assertThatThrownBy(() -> client.fundingAddress(Asset.ETH))
+      .isInstanceOf(VenueServiceException.class)
+      .hasMessage("venue-service answered 200 without a funding address");
   }
 }

@@ -50,7 +50,7 @@ class GlobalExceptionHandler {
   // there is no quote, and nothing of the vendor.
   @ExceptionHandler(VenueUnavailableException.class)
   ResponseEntity<ApiError> handleVenueUnavailable(VenueUnavailableException exception) {
-    log.error("No quote, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
+    log.error("No answer, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
     return error(HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE,
       HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase());
   }
@@ -59,7 +59,7 @@ class GlobalExceptionHandler {
   // caller's, so a sanitised 500; the Venue's answer is the logged cause.
   @ExceptionHandler(VenueRefusedException.class)
   ResponseEntity<ApiError> handleVenueRefused(VenueRefusedException exception) {
-    log.error("No quote, the Venue refused our request code={}", ErrorCodes.INTERNAL_ERROR, exception);
+    log.error("No answer, the Venue refused our request code={}", ErrorCodes.INTERNAL_ERROR, exception);
     return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR,
       HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
   }

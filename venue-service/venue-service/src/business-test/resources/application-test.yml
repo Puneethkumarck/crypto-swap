@@ -14,20 +14,36 @@ spring:
     exclude:
       - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
       - com.cryptoswap.venue.client.VenueServiceClientAutoConfiguration
+  kafka:
+    bootstrap-servers: supplied-by-the-container:9092
   datasource:
     url: jdbc:mysql://supplied-by-the-container/test
     username: test
     password: test
 
 application:
+  resource-name-prefix: test-
   api:
     error-docs-url: https://errors.test/venue
   # Shorter than the base file's, so a slow Venue reaches it within a test.
   quote:
     timeout: 2s
+  funding-address:
+    timeout: 2s
+  # Polls often, so a credit a few polls late arrives within a test.
+  schedule:
+    deposit-credit-poll:
+      fixed-delay: PT0.5S
+      initial-delay: PT0.5S
   binance:
     api-key: test-api-key
     secret-key: test-secret-key
+
+namastack:
+  outbox:
+    polling:
+      fixed:
+        interval: 200ms
 
 logging:
   level:
