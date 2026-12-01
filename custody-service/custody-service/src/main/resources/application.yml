@@ -68,8 +68,15 @@ logging:
     com.cryptoswap.custody: INFO
     org.hibernate: WARN
 
+# ADR-0018: the actuator answers on its own port, never on server.port.
 management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
         include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
