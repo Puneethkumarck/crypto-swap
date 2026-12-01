@@ -6,6 +6,9 @@ import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferOrder;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
+import com.cryptoswap.custody.domain.wallet.model.core.TransferWebhook;
+import com.cryptoswap.custody.domain.wallet.model.core.WalletAccount;
+import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -28,19 +31,36 @@ public interface Wallet {
   // The transfer as the vendor's API reports it.
   IncomingTransfer fetchTransfer(TransferNotice notice);
 
-  // Asks the vendor to send the order under its dedupe key. Sent when it accepted the send with a
-  // transaction hash; Refused when it refused the request itself (400, 422 such as insufficient
-  // funds), with its status and error code, or reports the send as one that moved no coins. Throws
-  // WalletServerException when it is unavailable, and TransferUnconfirmedException when it took the
-  // send without a hash, replaced it, or answered another 4xx (our configuration, a timeout, a
-  // conflict): in each the send may still happen, or needs an operator.
+  // Asks the vendor to send the order under its dedupe key, and answers one VendorSend per kind of
+  // answer: Sent with a transaction hash; Refused or RefusedUnderItsKey when it refused the request
+  // itself (400, 422), by whether its error code may be about the dedupe key; MovedNoCoins when it
+  // reports the send as one that moved no coins; AwaitingApproval when it holds the send for an
+  // approval. Throws SendNotTakenException when it never took the send (no connection, 429, 418),
+  // WalletServerException when it is otherwise unavailable, and TransferUnconfirmedException when
+  // it took the send without a hash, replaced it, or answered another 4xx: in each the send may
+  // still happen, or needs an operator.
   VendorSend send(TransferOrder order);
 
-  // The vendor's send under the order's dedupe key: empty when it has none, Refused when it
-  // reports that send rejected, failed or removed, so no coins moved. Throws as send does.
+  // The vendor's send under the order's dedupe key: empty when it has none, MovedNoCoins when it
+  // reports that send rejected, failed or removed. Throws as send does.
   Optional<VendorSend> findSent(TransferOrder order);
 
   // The vendor's current network fee for one transfer of the Asset, in the Asset the fee is paid
   // in (Asset.feeAsset).
   CryptoAmount estimateNetworkFee(Asset asset);
+
+  // The vendor wallet that holds the Asset's Deposit Addresses. Calls nothing.
+  WalletAccount accountOf(Asset asset);
+
+  // The wallet's transfer webhooks that call our webhook route; webhooks of another type or URL
+  // are not ours and are left out. For a wallet that holds a token Asset, the listing includes
+  // the webhooks of its tokens.
+  List<TransferWebhook> transferWebhooks(WalletAccount account);
+
+  // Registers a transfer webhook on the wallet that calls our webhook route once a transfer
+  // reaches the confirmations, for every Asset the wallet holds.
+  void addTransferWebhook(WalletAccount account, int confirmations);
+
+  // Removes one of our transfer webhooks from the wallet, by the vendor's id for it.
+  void removeTransferWebhook(WalletAccount account, TransferWebhook webhook);
 }

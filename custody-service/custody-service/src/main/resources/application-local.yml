@@ -1,6 +1,7 @@
 # Running on a laptop: local MySQL on port 3307, Kafka and BitGo Express on their default ports.
 # The database password, the BitGo access token, webhook secret and wallet IDs still come from
-# the environment.
+# the environment. The transfer webhook reconciliation is off, so nothing is registered at BitGo,
+# and the webhook base URL defaults to this service.
 server:
   port: 8071
 
@@ -12,9 +13,14 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
 application:
+  # A laptop run registers no webhooks at BitGo.
+  schedule:
+    transfer-webhook-reconciliation:
+      enabled: false
   clients:
     bitgo:
       url: ${BITGO_EXPRESS_URL:http://localhost:3080}
+      webhook-base-url: ${BITGO_WEBHOOK_BASE_URL:http://localhost:8071}
 
 logging:
   level:

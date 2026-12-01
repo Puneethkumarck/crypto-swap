@@ -1,5 +1,6 @@
 package com.cryptoswap.custody.application.controller.webhook;
 
+import com.cryptoswap.custody.application.config.BitGoProperties;
 import com.cryptoswap.custody.domain.deposit.DepositNotificationService;
 import com.cryptoswap.custody.domain.exceptions.InvalidWebhookException;
 import lombok.RequiredArgsConstructor;
@@ -10,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 // The custody vendor's public webhook route (ADR-0012). It is admitted without a credential, so
@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.RestController;
 // bytes so its signature is checked over exactly what arrived. 200 tells BitGo the notification
 // is handled (or ignored); any other answer makes it deliver again.
 @RestController
-@RequestMapping("/webhooks/bitgo")
 @RequiredArgsConstructor
 public class BitGoWebhookController {
 
@@ -28,7 +27,7 @@ public class BitGoWebhookController {
 
   private final DepositNotificationService depositNotificationService;
 
-  @PostMapping("/transfers")
+  @PostMapping(BitGoProperties.TRANSFER_WEBHOOK_PATH)
   public ResponseEntity<Void> transfer(HttpServletRequest request,
     @RequestHeader(name = SIGNATURE_HEADER, required = false) @Nullable String signature) throws IOException {
     depositNotificationService.receive(boundedBody(request.getInputStream()), signature);

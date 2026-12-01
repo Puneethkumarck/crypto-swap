@@ -143,3 +143,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### The domain cannot catch Spring's data exceptions: give up a claim with try-with-resources
 
 #22, 2026-12-01. `ArchitectureTest` forbids `org.springframework.dao` in `domain..` and the Coding standard forbids catching bare `RuntimeException`, so a domain service cannot catch the failure of its own clean-up call. An `AutoCloseable` that gives the claim up in `close()` unless the work settled (`TransferService.HeldClaim`) runs on every exception without catching any, and a failure in `close()` is added to the exception in flight as a suppressed one instead of masking it.
+
+### A scheduled job runs against the WireMock server every test shares, so switch it off in the test profiles
+
+#77, 2026-12-01. A `@Scheduled` job in a cached integration or business context keeps calling the per-JVM WireMock server while other test classes stub it, and its first run can come before `BusinessTest.resetStubs()` or after it. custody-service's `TransferWebhookReconciliationJob` is a bean only when `application.schedule.transfer-webhook-reconciliation.enabled` is not false, and both `application-test.yml` files set it false. Its business tests switch it on with `@TestPropertySource` and 200 ms delays, stub BitGo in a static `@BeforeAll` (before the context starts), make the stubs answer as BitGo would after each change (WireMock scenarios, so a later run does not add again), and wait for the outcome itself rather than for a gauge that also reads 0 before the first run.
+
+### A 1 s test read timeout fails under load from parallel checks
+
+#77, 2026-12-01. With several worktrees running `make check` at once, a WireMock answer in custody-service's integration tests took over the test profile's 1 s BitGo read timeout, so a 401 stub came back as a 503 ("Read timed out" in the test's XML report under `build/test-results/`). Read the report before debugging; rerun the task once when the cause is a timeout.
+
+### `withSystemProperties("X=")` removes X rather than setting it empty
+
+#77, 2026-12-01. Spring Boot's `TestPropertyValues` (behind `ApplicationContextRunner.withSystemProperties` and `withPropertyValues`) treats an empty value as "clear the property", so a test of an empty environment variable runs with `application.yml`'s default instead. Add a `SystemEnvironmentPropertySource` with the empty value through `withInitializer` instead, as `custody-service/.../application/config/DepositConfirmationsPropertiesTest` does.
