@@ -2,9 +2,12 @@ package com.cryptoswap.custody.test.fixtures;
 
 import static lombok.AccessLevel.PRIVATE;
 
+import com.cryptoswap.custody.application.config.BitGoProperties;
+import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
-import com.cryptoswap.custody.domain.wallet.TransferWebhook;
-import com.cryptoswap.custody.domain.wallet.WalletAccount;
+import com.cryptoswap.custody.domain.wallet.model.core.TransferWebhook;
+import com.cryptoswap.custody.domain.wallet.model.core.TransferWebhook.Condition;
+import com.cryptoswap.custody.domain.wallet.model.core.WalletAccount;
 import com.cryptoswap.custody.domain.webhook.model.core.ConfirmationThresholds;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import lombok.NoArgsConstructor;
@@ -23,11 +26,37 @@ public final class WebhookFixtures {
     BTC_CONFIRMATIONS, Asset.ETH, ETH_CONFIRMATIONS, Asset.USDT_ERC20, ETH_CONFIRMATIONS, Asset.USDC_ERC20,
     ETH_CONFIRMATIONS));
 
-  public static TransferWebhook usableWebhook(int confirmations) {
-    return new TransferWebhook(confirmations, true);
+  // The BitGo wallets of the test profiles: Bitcoin, and one Ethereum wallet for ETH and its tokens.
+  public static final Map<Asset, BitGoWallet> TEST_WALLETS = Map.of(
+    Asset.BTC, new BitGoWallet(BitGoStubs.BTC_COIN, null, BitGoStubs.BTC_WALLET_ID),
+    Asset.ETH, new BitGoWallet(BitGoStubs.ETH_COIN, null, BitGoStubs.ETH_WALLET_ID),
+    Asset.USDT_ERC20, new BitGoWallet(BitGoStubs.ETH_COIN, BitGoStubs.USDT_COIN, BitGoStubs.ETH_WALLET_ID),
+    Asset.USDC_ERC20, new BitGoWallet(BitGoStubs.ETH_COIN, BitGoStubs.USDC_COIN, BitGoStubs.ETH_WALLET_ID));
+
+  public static BitGoProperties bitGoProperties(String webhookBaseUrl) {
+    return bitGoProperties(webhookBaseUrl, TEST_WALLETS);
   }
 
-  public static TransferWebhook unusableWebhook(int confirmations) {
-    return new TransferWebhook(confirmations, false);
+  public static BitGoProperties bitGoProperties(String webhookBaseUrl, Map<Asset, BitGoWallet> wallets) {
+    return new BitGoProperties("https://bitgo-express.example.invalid", BitGoStubs.ACCESS_TOKEN,
+      "test-bitgo-webhook-secret", webhookBaseUrl, wallets);
+  }
+
+  // Our webhook at the confirmations, as BitGoStubs.ourWebhook lists it.
+  public static TransferWebhook usableWebhook(int confirmations) {
+    return webhookIn(confirmations, Condition.USABLE);
+  }
+
+  public static TransferWebhook suspendedWebhook(int confirmations) {
+    return webhookIn(confirmations, Condition.SUSPENDED);
+  }
+
+  public static TransferWebhook webhookMissingTokens(int confirmations) {
+    return webhookIn(confirmations, Condition.MISSING_TOKENS);
+  }
+
+  public static TransferWebhook webhookIn(int confirmations, Condition condition) {
+    return new TransferWebhook(BitGoStubs.webhookId(confirmations), BitGoStubs.OUR_WEBHOOK_URL, confirmations,
+      condition);
   }
 }

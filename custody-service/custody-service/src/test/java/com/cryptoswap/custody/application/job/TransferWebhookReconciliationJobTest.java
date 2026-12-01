@@ -2,7 +2,9 @@ package com.cryptoswap.custody.application.job;
 
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.BTC_ACCOUNT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
 
@@ -12,6 +14,7 @@ import com.cryptoswap.custody.domain.webhook.TransferWebhookService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +27,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class TransferWebhookReconciliationJobTest {
 
   private static final TransferWebhookReconciliationException WALLET_FAILED = TransferWebhookReconciliationException
-    .walletsFailed(List.of(WalletServerException.whileListingWebhooks(BTC_ACCOUNT.walletId(),
+    .callsFailed(List.of(WalletServerException.whileListingWebhooks(BTC_ACCOUNT.walletId(),
       new IOException("connection refused"))));
 
   @Mock
@@ -74,15 +77,33 @@ class TransferWebhookReconciliationJobTest {
   }
 
   @Test
-  void shouldRaiseTheAlertWhenAWalletIsNotConfigured() {
+  void shouldLeaveTheAlertRaisedWhenARunFailsUnexpectedly() {
     // given
-    willThrow(new IllegalStateException("No BitGo wallet is configured for BTC")).given(service).reconcile();
+    var unexpected = new IllegalStateException("database gone");
+    willThrow(unexpected).given(service).reconcile();
+
+    // when
+    var thrown = catchThrowable(() -> job.reconcile());
+
+    // then
+    assertThat(thrown).isSameAs(unexpected);
+    assertThat(failedGauge()).isEqualTo(1.0);
+  }
+
+  @Test
+  void shouldRaiseTheAlertWhileARunIsInProgress() {
+    // given
+    var duringTheRun = new AtomicReference<Double>();
+    willAnswer(invocation -> {
+      duringTheRun.set(failedGauge());
+      return null;
+    }).given(service).reconcile();
 
     // when
     job.reconcile();
 
     // then
-    assertThat(failedGauge()).isEqualTo(1.0);
+    assertThat(duringTheRun.get()).isEqualTo(1.0);
   }
 
   @Test

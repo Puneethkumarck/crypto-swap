@@ -32,4 +32,10 @@ public class WalletClientException extends InternalException {
     return new WalletClientException("The custody vendor refused to add a webhook to wallet %s".formatted(walletId),
       cause);
   }
+
+  public static WalletClientException whileRemovingWebhook(String walletId, Throwable cause) {
+    return new WalletClientException(
+      "The custody vendor refused to remove a webhook from wallet %s".formatted(walletId),
+      cause);
+  }
 }

@@ -1,6 +1,7 @@
 package com.cryptoswap.custody.application.config;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import java.util.Arrays;
 import java.util.Map;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -21,6 +22,17 @@ public record BitGoProperties(
   @NotBlank String webhookSecret,
   @NotBlank String webhookBaseUrl,
   @NotEmpty Map<Asset, @Valid BitGoWallet> wallets) {
+
+  // Every Asset needs its wallet, so the service does not start without one rather than fail
+  // each time it reaches the missing Asset.
+  public BitGoProperties {
+    if (wallets != null) {
+      var missing = Arrays.stream(Asset.values()).filter(asset -> !wallets.containsKey(asset)).toList();
+      if (!missing.isEmpty()) {
+        throw new IllegalArgumentException("No BitGo wallet is configured for " + missing);
+      }
+    }
+  }
 
   // coin: the wallet's coin, which issues its addresses. transferCoin: the name BitGo gives the
   // Asset's transfers and webhooks; an ERC-20 token's (usdt) differs from its wallet's (eth).

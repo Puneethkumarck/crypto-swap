@@ -7,7 +7,7 @@ import com.cryptoswap.custody.domain.webhook.model.core.ConfirmationThresholds;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -50,12 +50,14 @@ class DepositConfirmationsPropertiesTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "-1"})
-  void shouldRefuseToStartWithAnEmptyOrNegativeCount(String count) {
+  @CsvSource(delimiter = '|', value = {
+    "''  | No required confirmations for [ETH]",
+    "-1  | The required confirmations of ETH are negative: -1"})
+  void shouldRefuseToStartWithAnEmptyOrNegativeCount(String count, String reason) {
     // when / then
     withEnvironment("DEPOSIT_CONFIRMATIONS_ETH", count)
       .run(context -> assertThat(context).hasFailed().getFailure().rootCause()
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("ETH"));
+        .hasMessage(reason));
   }
 }

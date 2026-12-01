@@ -1,8 +1,9 @@
 package com.cryptoswap.custody.test.stubs.bitgo;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoWebhooksResponse;
 import com.cryptoswap.custody.test.stubs.StubDefinition;
@@ -18,7 +19,8 @@ public class ListWebhooksStubDefinition extends StubDefinition<WebhooksCall, Bit
 
   @Override
   protected MappingBuilder requestMatcher(WebhooksCall call) {
-    return get(urlEqualTo(path(call)))
+    return get(urlPathEqualTo(path(call)))
+      .withQueryParam("allTokens", call.allTokens() ? equalTo("true") : absent())
       .withHeader("Authorization", equalTo("Bearer " + BitGoStubs.ACCESS_TOKEN));
   }
 

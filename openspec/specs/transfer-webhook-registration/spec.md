@@ -37,8 +37,12 @@ Soon after start-up, and periodically after that, custody-service SHALL ensure t
 - **WHEN** an Asset's required confirmation count is configured empty, or negative
 - **THEN** the service refuses to start
 
+#### Scenario: An Asset without a wallet
+- **WHEN** no custody vendor wallet is configured for one of the Assets
+- **THEN** the service refuses to start
+
 ### Requirement: Reconciliation is idempotent
-custody-service SHALL leave alone an existing active transfer webhook that calls our route with a needed threshold (and covers tokens where the wallet holds one), and SHALL add nothing when every needed webhook already exists.
+custody-service SHALL leave alone an existing active transfer webhook of ours with a needed threshold (and covering tokens where the wallet holds one), and SHALL add nothing when every needed webhook already exists. A webhook is ours when it is a transfer webhook whose URL is our route's as an address: surrounding blanks, the letter case of the scheme and host, and the scheme's default port make no difference. For a wallet that holds a token Asset the vendor's listing SHALL be asked for its tokens' webhooks too (`allTokens=true`). An empty entry in the listing, or a webhook of ours without an id, SHALL be skipped and logged at WARN.
 
 #### Scenario: Matching webhooks exist
 - **WHEN** the wallet already lists active transfer webhooks calling our route at every needed threshold
@@ -48,12 +52,20 @@ custody-service SHALL leave alone an existing active transfer webhook that calls
 - **WHEN** the reconciliation runs once against a wallet with no webhooks, and then again after the vendor lists the webhooks it added
 - **THEN** the second run adds nothing
 
+#### Scenario: Our route spelled another way
+- **WHEN** the wallet lists a transfer webhook at `HTTPS://Custody.Example.INVALID:443/webhooks/bitgo/transfers` and our base URL is `https://custody.example.invalid`
+- **THEN** it counts as ours
+
 #### Scenario: Webhooks that are not ours
 - **WHEN** the wallet lists a transfer webhook calling another URL, or a webhook of another type calling our route, at a needed threshold
 - **THEN** it does not count as ours: the threshold's webhook is still added, and the other webhook is neither reported nor removed
 
-### Requirement: Drift is reported, not removed
-custody-service SHALL report at WARN, with the wallet and threshold, a transfer webhook calling our route whose threshold is no longer needed, or one at a needed threshold that cannot deliver (suspended by the vendor, or not covering a token wallet's tokens), and SHALL never remove a webhook. A needed threshold with no usable webhook SHALL get a new one.
+#### Scenario: An unreadable entry
+- **WHEN** the vendor's listing holds an empty entry, or a webhook of ours without an id
+- **THEN** it is skipped and logged at WARN, and the rest of the listing is reconciled
+
+### Requirement: Drift is reported; only a suspended webhook of ours is replaced and removed
+custody-service SHALL report at WARN, with the wallet and threshold, a transfer webhook of ours whose threshold is no longer needed, and SHALL never remove it. A webhook of ours at a needed threshold that is active but does not cover a token wallet's tokens SHALL be reported at WARN and left in place. A webhook of ours at a needed threshold that the vendor suspended SHALL be reported at WARN and, once a usable webhook at that threshold is in place (found or added), removed: the vendor cannot resume a suspended webhook, and a wallet holds at most ten webhooks of a type. A needed threshold with no usable webhook SHALL get a new one.
 
 #### Scenario: Threshold no longer configured
 - **WHEN** the wallet lists a transfer webhook calling our route at 6 confirmations and the wallet's thresholds are 0 and 2
@@ -61,14 +73,22 @@ custody-service SHALL report at WARN, with the wallet and threshold, a transfer 
 
 #### Scenario: Suspended webhook
 - **WHEN** the wallet's only webhook at a needed threshold calling our route is suspended
-- **THEN** it is logged at WARN and a new webhook at that threshold is added
+- **THEN** it is logged at WARN, a new webhook at that threshold is added, and then the suspended one is removed
 
 #### Scenario: Suspended webhook beside a usable one
 - **WHEN** the wallet lists a suspended webhook calling our route at a needed threshold and an active one at the same threshold
-- **THEN** the suspended one is logged at WARN as having a usable webhook beside it, and no webhook is added
+- **THEN** the suspended one is logged at WARN and removed, and no webhook is added
+
+#### Scenario: A suspended webhook whose replacement cannot be added
+- **WHEN** adding the replacement of a suspended webhook fails
+- **THEN** the suspended webhook is not removed in that run
+
+#### Scenario: Webhook missing a token wallet's tokens
+- **WHEN** the token wallet's only webhook at a needed threshold calling our route does not cover its tokens
+- **THEN** it is logged at WARN and left in place, and a new webhook at that threshold is added
 
 ### Requirement: Reconciliation runs as a scheduled job
-custody-service SHALL run the reconciliation as a scheduled job, off the start-up path, soon after start-up and then at a fixed delay (`application.schedule.transfer-webhook-reconciliation`), on one replica at a time (a ShedLock lock), so it starts and serves requests whatever the vendor answers. Each run SHALL list each wallet's webhooks again before adding anything. Each wallet SHALL be reconciled whatever happens to the others. Production always runs the job; only the test profiles and the local profile switch it off.
+custody-service SHALL run the reconciliation as a scheduled job, off the start-up path, soon after start-up and then at a fixed delay (`application.schedule.transfer-webhook-reconciliation`), on one replica at a time (a ShedLock lock), so it starts and serves requests whatever the vendor answers. Each run SHALL list each wallet's webhooks again before adding anything. Each wallet, and each threshold of a wallet, SHALL be reconciled whatever happens to the others. Production always runs the job; only the test profiles and the local profile switch it off.
 
 #### Scenario: Vendor unavailable at start-up
 - **WHEN** the vendor answers 503 to the webhook listings after start-up and later recovers
@@ -77,6 +97,10 @@ custody-service SHALL run the reconciliation as a scheduled job, off the start-u
 #### Scenario: A failed add is not repeated blindly
 - **WHEN** a run fails while adding a webhook
 - **THEN** the next run lists the wallet's webhooks again and adds only those still missing
+
+#### Scenario: Thresholds are independent
+- **WHEN** adding the Bitcoin wallet's webhook at 0 confirmations fails in a run
+- **THEN** its webhook at 2 confirmations is still added in that run, and the run is reported failed
 
 #### Scenario: Wallets are independent
 - **WHEN** the vendor fails every call about the Bitcoin wallet in a run
@@ -87,11 +111,15 @@ custody-service SHALL run the reconciliation as a scheduled job, off the start-u
 - **THEN** only the replica holding the job's lock reconciles at a time
 
 ### Requirement: A failed reconciliation raises an alert
-custody-service SHALL log at ERROR each wallet whose reconciliation failed and each run that failed on any wallet, and SHALL report the outcome of the last run through the `transfer.webhooks.reconciliation.failed` gauge: 1 from a run that failed until a run succeeds, 0 otherwise.
+custody-service SHALL log at ERROR each vendor call of the reconciliation that failed and each run that failed, and SHALL report the runs through the `transfer.webhooks.reconciliation.failed` gauge: it reads 1 from the start of each run until that run succeeds, so a run that fails in any way, an unexpected one included, leaves it at 1 until a later run succeeds; it reads 0 before the first run.
 
 #### Scenario: A run fails
 - **WHEN** the vendor is unavailable during a run
 - **THEN** the failure is logged at ERROR and the gauge reads 1 at once
+
+#### Scenario: A run fails unexpectedly
+- **WHEN** a run ends with an error the reconciliation does not expect
+- **THEN** the gauge reads 1
 
 #### Scenario: A later run succeeds
 - **WHEN** a run reconciles every wallet after a failed run

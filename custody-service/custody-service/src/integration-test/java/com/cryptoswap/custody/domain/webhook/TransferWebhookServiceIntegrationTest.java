@@ -1,5 +1,6 @@
 package com.cryptoswap.custody.domain.webhook;
 
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WALLET_ID;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.OUR_WEBHOOK_URL;
@@ -8,13 +9,14 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ethWebhooksNeed
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ourWebhook;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.webhook;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.cryptoswap.custody.domain.exceptions.TransferWebhookReconciliationException;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.AddWebhookCall;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
+import com.cryptoswap.custody.test.stubs.bitgo.RemoveWebhookCall;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,8 +27,11 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 
 // The reconciliation against BitGo's wallet webhook routes, with the test profile's counts:
-// BTC 2 on the Bitcoin wallet; ETH, USDT and USDC 12 on the Ethereum wallet.
+// BTC 2 on the Bitcoin wallet; ETH, USDT and USDC 12 on the Ethereum wallet, whose webhooks are
+// listed with allTokens=true (the stubs answer only then).
 class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
+
+  private static final String SUSPENDED_ID = "c3d4e5f60718293a4b5c6d7e8f90a1b2";
 
   private final TransferWebhookService service;
   private final BitGoStubs bitGo;
@@ -39,12 +44,11 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Test
-  void shouldAddEachWalletsWebhooksOnceAndNothingOnASecondRun() {
+  void shouldAddEachWalletsWebhooks() {
     // given
-    bitGo.stubListWebhooksReports(BTC_WEBHOOKS, List.of(List.of(), btcWebhooksNeeded()));
-    bitGo.stubListWebhooksReports(ETH_WEBHOOKS, List.of(List.of(), ethWebhooksNeeded()));
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, List.of());
+    bitGo.stubListWebhooks(ETH_WEBHOOKS, List.of());
     bitGo.stubAddingTheNeededWebhooks();
-    service.reconcile();
 
     // when
     service.reconcile();
@@ -54,30 +58,73 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
       .containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 0, false), new AddWebhookCall(BTC_WEBHOOKS, 2, false));
     assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS))
       .containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 0, true), new AddWebhookCall(ETH_WEBHOOKS, 12, true));
-    assertThat(bitGo.listWebhooksRequests(BTC_WEBHOOKS)).isEqualTo(2);
   }
 
   @Test
-  void shouldReconcileTheOtherWalletAndListAgainAfterAFailedAdd() {
-    // given (BitGo times out adding the Bitcoin wallet's webhook at 2; a later run lists it without
-    // that webhook)
-    bitGo.stubListWebhooksReports(BTC_WEBHOOKS, List.of(List.of(), List.of(ourWebhook(0, false))));
-    bitGo.stubListWebhooksReports(ETH_WEBHOOKS, List.of(List.of(), ethWebhooksNeeded()));
-    bitGo.stubAddingTheNeededWebhooks();
-    bitGo.stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false), HttpStatus.SERVICE_UNAVAILABLE);
-    assertThatThrownBy(service::reconcile).isInstanceOf(TransferWebhookReconciliationException.class);
-    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS))
-      .containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 0, true), new AddWebhookCall(ETH_WEBHOOKS, 12, true));
-    bitGo.stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false));
+  void shouldAddNothingWhenEveryWalletHasItsWebhooks() {
+    // given (as BitGo lists them after a run that added them)
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, btcWebhooksNeeded());
+    bitGo.stubListWebhooks(ETH_WEBHOOKS, ethWebhooksNeeded());
 
     // when
     service.reconcile();
 
     // then
-    assertThat(bitGo.listWebhooksRequests(BTC_WEBHOOKS)).isEqualTo(2);
-    assertThat(bitGo.addedWebhooks(BTC_WEBHOOKS)).containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 0, false),
-      new AddWebhookCall(BTC_WEBHOOKS, 2, false), new AddWebhookCall(BTC_WEBHOOKS, 2, false));
-    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS)).hasSize(2);
+    assertThat(bitGo.addedWebhooks(BTC_WEBHOOKS)).isEmpty();
+    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS)).isEmpty();
+  }
+
+  @Test
+  void shouldReconcileTheOtherThresholdsAndWalletsWhenAnAddFails() {
+    // given
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, List.of());
+    bitGo.stubListWebhooks(ETH_WEBHOOKS, List.of());
+    bitGo.stubAddingTheNeededWebhooks();
+    bitGo.stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 0, false), HttpStatus.SERVICE_UNAVAILABLE);
+
+    // when
+    var thrown = catchThrowable(() -> service.reconcile());
+
+    // then
+    assertThat(thrown).isInstanceOf(TransferWebhookReconciliationException.class)
+      .hasMessage("1 call(s) to reconcile the transfer webhooks failed: [The custody vendor could not add a "
+        + "webhook to wallet " + BTC_WALLET_ID + "]");
+    assertThat(bitGo.addedWebhooks(BTC_WEBHOOKS))
+      .containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 0, false), new AddWebhookCall(BTC_WEBHOOKS, 2, false));
+    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS))
+      .containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 0, true), new AddWebhookCall(ETH_WEBHOOKS, 12, true));
+  }
+
+  @Test
+  void shouldAddOnlyWhatIsStillMissingAfterAnEarlierRunsFailedAdd() {
+    // given (an earlier run added the Bitcoin wallet's webhook at 2, and its add at 0 failed)
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, List.of(ourWebhook(2, false)));
+    bitGo.stubListWebhooks(ETH_WEBHOOKS, ethWebhooksNeeded());
+    bitGo.stubAddingTheNeededWebhooks();
+
+    // when
+    service.reconcile();
+
+    // then
+    assertThat(bitGo.addedWebhooks(BTC_WEBHOOKS)).containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 0, false));
+    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS)).isEmpty();
+  }
+
+  @Test
+  void shouldReplaceASuspendedWebhookAndRemoveIt() {
+    // given
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, btcWebhooksNeeded());
+    bitGo.stubListWebhooks(ETH_WEBHOOKS,
+      List.of(ourWebhook(0, true), webhook(SUSPENDED_ID, "transfer", OUR_WEBHOOK_URL, 12, true, "suspended")));
+    bitGo.stubAddingTheNeededWebhooks();
+    bitGo.stubRemoveWebhook(new RemoveWebhookCall(ETH_WEBHOOKS, SUSPENDED_ID, OUR_WEBHOOK_URL));
+
+    // when
+    service.reconcile();
+
+    // then
+    assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS)).containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 12, true));
+    assertThat(bitGo.removedWebhooks(ETH_WEBHOOKS)).containsExactly(SUSPENDED_ID);
   }
 
   @Test
@@ -86,8 +133,7 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
     // given
     bitGo.stubListWebhooks(BTC_WEBHOOKS, List.of(ourWebhook(0, false), ourWebhook(6, false),
       webhook("transfer", "https://elsewhere.invalid/hook", 2, false, "active")));
-    bitGo.stubListWebhooks(ETH_WEBHOOKS,
-      List.of(ourWebhook(0, true), webhook("transfer", OUR_WEBHOOK_URL, 12, true, "suspended")));
+    bitGo.stubListWebhooks(ETH_WEBHOOKS, List.of(ourWebhook(0, true), ourWebhook(12, false)));
     bitGo.stubAddingTheNeededWebhooks();
 
     // when
@@ -96,9 +142,11 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
     // then
     assertThat(bitGo.addedWebhooks(BTC_WEBHOOKS)).containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 2, false));
     assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS)).containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 12, true));
+    assertThat(bitGo.removedWebhooks(BTC_WEBHOOKS)).isEmpty();
+    assertThat(bitGo.removedWebhooks(ETH_WEBHOOKS)).isEmpty();
     assertThat(output.getAll())
       .containsPattern("WARN .*no Asset of the wallet needs; it is left in place coin=btc .* confirmations=6")
-      .containsPattern("WARN .*cannot deliver every transfer .* coin=eth .* confirmations=12")
+      .containsPattern("WARN .*misses the wallet's token transfers; another is added .* coin=eth .* confirmations=12")
       .doesNotContainPattern("WARN .*confirmations=2");
   }
 }

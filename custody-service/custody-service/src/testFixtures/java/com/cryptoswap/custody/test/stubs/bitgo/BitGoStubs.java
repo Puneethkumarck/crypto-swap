@@ -1,11 +1,13 @@
 package com.cryptoswap.custody.test.stubs.bitgo;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddWebhookRequest;
@@ -17,6 +19,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -39,8 +42,8 @@ public class BitGoStubs {
   public static final String UNCONFIRMED = "unconfirmed";
   public static final String CONFIRMED = "confirmed";
   public static final String OUR_WEBHOOK_URL = "https://custody.crypto-swap.invalid/webhooks/bitgo/transfers";
-  public static final WebhooksCall BTC_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_WALLET_ID);
-  public static final WebhooksCall ETH_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_WALLET_ID);
+  public static final WebhooksCall BTC_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_WALLET_ID, false);
+  public static final WebhooksCall ETH_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_WALLET_ID, true);
 
   private final ObjectMapper objectMapper;
   private final WireMockServer server;
@@ -49,6 +52,7 @@ public class BitGoStubs {
   private final GetTransferStubDefinition getTransfer;
   private final ListWebhooksStubDefinition listWebhooks;
   private final AddWebhookStubDefinition addWebhook;
+  private final RemoveWebhookStubDefinition removeWebhook;
 
   public BitGoStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.objectMapper = objectMapper;
@@ -58,13 +62,25 @@ public class BitGoStubs {
     this.getTransfer = new GetTransferStubDefinition(objectMapper, server);
     this.listWebhooks = new ListWebhooksStubDefinition(objectMapper, server);
     this.addWebhook = new AddWebhookStubDefinition(objectMapper, server);
+    this.removeWebhook = new RemoveWebhookStubDefinition(objectMapper, server);
+  }
+
+  // The id BitGo gives a webhook in these stubs: one per confirmation count, unless a test names
+  // another.
+  public static String webhookId(int numConfirmations) {
+    return "%032x".formatted(numConfirmations + 1);
   }
 
   // A webhook as BitGo's wallet webhook listing reports it.
   public static BitGoWebhooksResponse.Webhook webhook(String type, String url, @Nullable Integer numConfirmations,
     boolean allToken, String state) {
-    return new BitGoWebhooksResponse.Webhook("a1b2c3d4e5f60718293a4b5c6d7e8f90", type, url, numConfirmations, allToken,
+    return webhook(webhookId(numConfirmations == null ? 0 : numConfirmations), type, url, numConfirmations, allToken,
       state);
+  }
+
+  public static BitGoWebhooksResponse.Webhook webhook(@Nullable String id, String type, String url,
+    @Nullable Integer numConfirmations, boolean allToken, String state) {
+    return new BitGoWebhooksResponse.Webhook(id, type, url, numConfirmations, allToken, state);
   }
 
   // An active transfer webhook calling custody-service's route.
@@ -81,8 +97,12 @@ public class BitGoStubs {
     return List.of(ourWebhook(0, true), ourWebhook(12, true));
   }
 
+  private static BitGoWebhooksResponse listing(List<BitGoWebhooksResponse.Webhook> webhooks) {
+    return new BitGoWebhooksResponse(new ArrayList<BitGoWebhooksResponse.@Nullable Webhook>(webhooks));
+  }
+
   public void stubListWebhooks(WebhooksCall call, List<BitGoWebhooksResponse.Webhook> webhooks) {
-    listWebhooks.respondsWith(call, new BitGoWebhooksResponse(webhooks));
+    listWebhooks.respondsWith(call, listing(webhooks));
   }
 
   // Each call lists the next answer, as BitGo's does once webhooks are added.
@@ -93,7 +113,7 @@ public class BitGoStubs {
       var mapping = listWebhooks.requestMatcher(call)
         .inScenario(scenario)
         .whenScenarioStateIs(state)
-        .willReturn(okJson(objectMapper.writeValueAsString(new BitGoWebhooksResponse(reports.get(i)))));
+        .willReturn(okJson(objectMapper.writeValueAsString(listing(reports.get(i)))));
       server.stubFor(i == reports.size() - 1 ? mapping : mapping.willSetStateTo("listed " + (i + 1)));
     }
   }
@@ -144,7 +164,28 @@ public class BitGoStubs {
   }
 
   public int listWebhooksRequests(WebhooksCall call) {
-    return server.findAll(getRequestedFor(urlEqualTo(ListWebhooksStubDefinition.path(call)))).size();
+    return server.findAll(getRequestedFor(urlPathEqualTo(ListWebhooksStubDefinition.path(call)))).size();
+  }
+
+  public void stubRemoveWebhook(RemoveWebhookCall call) {
+    removeWebhook.respondsWith(call, Map.of("removed", 1));
+  }
+
+  public void stubRemoveWebhook(RemoveWebhookCall call, HttpStatus status) {
+    removeWebhook.respondsWith(call, status, Map.of("error", "webhook not found", "name", "Invalid"));
+  }
+
+  public void stubRemoveWebhookAnswering(RemoveWebhookCall call, HttpStatus status, String body) {
+    server.stubFor(removeWebhook.requestMatcher(call)
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  // The ids of the webhooks removed from the wallet, in order.
+  public List<String> removedWebhooks(WebhooksCall call) {
+    return server.findAll(deleteRequestedFor(urlEqualTo(ListWebhooksStubDefinition.path(call)))).stream()
+      .map(request -> objectMapper.readTree(request.getBodyAsString()).get("id").asString())
+      .toList();
   }
 
   // A transfer as BitGo's get-transfer route reports it; each entry is (address, wallet, value

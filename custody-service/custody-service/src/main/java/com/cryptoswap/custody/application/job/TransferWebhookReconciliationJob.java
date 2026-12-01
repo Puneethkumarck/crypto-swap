@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 // Makes sure the custody vendor holds each wallet's transfer webhooks, soon after start-up and then
 // periodically, on one replica at a time. It holds no logic: the domain reconciles every wallet.
 // Off the start-up path, so a vendor that is down never stops the service from starting. The
-// FAILED gauge reads 1 from a run that fails until one succeeds; an alert fires on it. Always on in
+// FAILED gauge reads 1 from the start of each run until the run succeeds, so a run that fails in
+// any way, an unexpected one included, leaves it at 1; an alert fires on it. Always on in
 // production; the test profiles and application-local.yml switch it off.
 @Slf4j
 @Component
@@ -36,11 +37,10 @@ class TransferWebhookReconciliationJob {
   @Scheduled(fixedDelayString = "${application.schedule.transfer-webhook-reconciliation.fixed-delay}", initialDelayString = "${application.schedule.transfer-webhook-reconciliation.initial-delay}")
   @SchedulerLock(name = "transferWebhookReconciliationTask", lockAtMostFor = "PT10M")
   void reconcile() {
+    failed.set(1);
     try {
       transferWebhookService.reconcile();
-    } catch (TransferWebhookReconciliationException | IllegalStateException e) {
-      // IllegalStateException: an Asset with no vendor wallet configured.
-      failed.set(1);
+    } catch (TransferWebhookReconciliationException e) {
       log.error("Reconciling the transfer webhooks failed; deposits may go unreported until a run succeeds", e);
       return;
     }

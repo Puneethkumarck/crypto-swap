@@ -32,4 +32,9 @@ public class WalletServerException extends RuntimeException implements Retryable
     return new WalletServerException("The custody vendor could not add a webhook to wallet %s".formatted(walletId),
       cause);
   }
+
+  public static WalletServerException whileRemovingWebhook(String walletId, Throwable cause) {
+    return new WalletServerException("The custody vendor could not remove a webhook from wallet %s".formatted(walletId),
+      cause);
+  }
 }

@@ -3,6 +3,8 @@ package com.cryptoswap.custody.domain.wallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
+import com.cryptoswap.custody.domain.wallet.model.core.TransferWebhook;
+import com.cryptoswap.custody.domain.wallet.model.core.WalletAccount;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -30,10 +32,14 @@ public interface Wallet {
   WalletAccount accountOf(Asset asset);
 
   // The wallet's transfer webhooks that call our webhook route; webhooks of another type or URL
-  // are not ours and are left out.
+  // are not ours and are left out. For a wallet that holds a token Asset, the listing includes
+  // the webhooks of its tokens.
   List<TransferWebhook> transferWebhooks(WalletAccount account);
 
   // Registers a transfer webhook on the wallet that calls our webhook route once a transfer
   // reaches the confirmations, for every Asset the wallet holds.
   void addTransferWebhook(WalletAccount account, int confirmations);
+
+  // Removes one of our transfer webhooks from the wallet, by the vendor's id for it.
+  void removeTransferWebhook(WalletAccount account, TransferWebhook webhook);
 }

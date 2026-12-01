@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 // whether a webhook is one of ours. numConfirmations missing means 0; state is active or
 // suspended; allToken makes an Ethereum wallet's webhook fire for its token transfers too.
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record BitGoWebhooksResponse(@Nullable List<Webhook> webhooks) {
+public record BitGoWebhooksResponse(@Nullable List<@Nullable Webhook> webhooks) {
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record Webhook(
