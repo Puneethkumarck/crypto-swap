@@ -1,6 +1,7 @@
 package com.cryptoswap.compliance.application.controller;
 
 import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
@@ -42,6 +43,14 @@ class GlobalExceptionHandler {
     log.info("Unreadable request: {}", exception.getMessage(), exception);
     return answer(HttpStatus.BAD_REQUEST, apiErrors.of(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST,
       "The request body cannot be read"));
+  }
+
+  // ADR-0019: our own configuration was refused by the vendor; the body names no vendor and carries no vendor text.
+  @ExceptionHandler(ScreeningProviderClientException.class)
+  ResponseEntity<ApiError> handleScreeningProviderRefusal(ScreeningProviderClientException exception) {
+    log.error("Screening provider refused our request", exception);
+    var status = HttpStatus.INTERNAL_SERVER_ERROR;
+    return answer(status, apiErrors.of(ErrorCodes.SCREENING_PROVIDER_REFUSED, status, status.getReasonPhrase()));
   }
 
   @ExceptionHandler(Exception.class)

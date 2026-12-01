@@ -58,6 +58,10 @@ compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017
 - **WHEN** a caller screens a Recipient Address and the vendor does not answer usably
 - **THEN** the answer is 200 with the decision refuse, under the default Compliance policy
 
+#### Scenario: Vendor refuses our configuration
+- **WHEN** a caller screens a Recipient Address and the vendor answers a 4xx other than 429 or 418, such as 401 or 403 for our API key (ADR-0019)
+- **THEN** the answer is 500 with error code `CSW-CMP-0007` and the message "Internal Server Error", naming no vendor and carrying no vendor text; nothing is recorded; and the vendor's status and body are logged at ERROR without the API key
+
 #### Scenario: Invalid request
 - **WHEN** a caller sends no Exchange ID, an unknown Asset or a blank address
 - **THEN** the answer is 400 with error code `CSW-CMP-0001` and a link to that code's documentation, and no screening is made or recorded
@@ -112,11 +116,18 @@ compliance-service's actuator SHALL listen on its own management port (ADR-0018)
 - **THEN** each answers 401 with error code `CSW-CMP-0002`
 
 ### Requirement: The Screening interface returns clear, flagged or unavailable
-compliance-service's Screening interface SHALL screen an address on an Asset's network and return exactly one of clear, flagged or unavailable. What a result means for the Exchange SHALL be decided by the Compliance policy, not by the vendor adapter.
+compliance-service's Screening interface SHALL screen an address on an Asset's network and return exactly one of clear, flagged or unavailable. What a result means for the Exchange SHALL be decided by the Compliance policy, not by the vendor adapter. An unavailable vendor SHALL give the result unavailable, not an error (ADR-0019).
 
-#### Scenario: Vendor error is unavailable
-- **WHEN** the vendor answers with an error status, times out or returns a body that cannot be read
+#### Scenario: Vendor unavailable is a result
+- **WHEN** the vendor times out, cannot be reached, answers 5xx, limits or bans us (429 or 418), or returns a body that cannot be read
 - **THEN** the Screening interface returns unavailable and raises no error to the caller
+
+### Requirement: A vendor refusing our configuration is not a screening result
+A vendor 4xx caused by our own configuration SHALL NOT be a screening result: the Screening interface SHALL raise an error instead, so that a bad credential is never recorded as a decision (ADR-0019).
+
+#### Scenario: Vendor refusing our configuration is not a result
+- **WHEN** the vendor answers a 4xx other than 429 or 418, such as 401 or 403
+- **THEN** the Screening interface raises an error and returns no result
 
 ### Requirement: The Compliance policy is configurable
 The Compliance policy SHALL turn each screening result into proceed, hold or refuse by configuration, without a code change. Its defaults SHALL be: clear proceeds, flagged is refused, unavailable is refused.
@@ -130,7 +141,7 @@ The Compliance policy SHALL turn each screening result into proceed, hold or ref
 - **THEN** a flagged Recipient Address gives the decision hold
 
 ### Requirement: Each screening result is kept in the compliance record
-Every screening SHALL be recorded in compliance-service's own database, keyed by Exchange ID, with the Asset, the address, the result, the decision and the time it was made.
+Every screening that returns a result SHALL be recorded in compliance-service's own database, keyed by Exchange ID, with the Asset, the address, the result, the decision and the time it was made.
 
 #### Scenario: Result recorded
 - **WHEN** a Recipient Address is screened for an Exchange ID
@@ -152,8 +163,12 @@ The Didit adapter SHALL send the address and the Asset's network to Didit's wall
 - **THEN** the adapter returns clear
 
 #### Scenario: Not screened
-- **WHEN** Didit answers with status PENDING or ERROR, or with an HTTP error
+- **WHEN** Didit answers with status PENDING or ERROR, times out, or answers 5xx, 429 or 418
 - **THEN** the adapter returns unavailable
+
+#### Scenario: Didit refuses our request
+- **WHEN** Didit answers 400, 401, 403, 404, 409 or 422
+- **THEN** the adapter raises an error, logs Didit's status and body at ERROR without the API key, and returns no result
 
 #### Scenario: Screened answer without a usable verdict
 - **WHEN** Didit answers SCREENED without `sanctions_hit`, without a severity, or with a severity it does not list (such as `SEVERE` or `low`)

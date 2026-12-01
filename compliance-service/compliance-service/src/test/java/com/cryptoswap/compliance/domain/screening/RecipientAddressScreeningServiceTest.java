@@ -6,10 +6,12 @@ import static com.cryptoswap.compliance.test.TestUtils.argThatIsEqualIgnoringTim
 import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.SOME_SCREENED_AT;
 import static com.cryptoswap.compliance.test.fixtures.AddressScreeningFixtures.addressScreeningBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
+import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
@@ -141,5 +143,22 @@ class RecipientAddressScreeningServiceTest {
 
     // then
     then(complianceRecordRepository).should().save(argThatIsEqualIgnoringTimestampsAnd(expected, "id"));
+  }
+
+  @Test
+  void shouldRecordNothingWhenTheProviderRefusesOurRequest() {
+    // given
+    var refused = new ScreeningProviderClientException(401, new IllegalStateException("401 Unauthorized"));
+    given(complianceRecordRepository.findFirstSettled(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS))
+      .willReturn(Optional.empty());
+    given(screeningProvider.screenAddress(Asset.USDT, SOME_ETH_ADDRESS)).willThrow(refused);
+
+    // when
+    var thrown = catchThrowable(() -> service.screen(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS));
+
+    // then
+    assertThat(thrown).isSameAs(refused);
+    then(complianceRecordRepository).should().findFirstSettled(SOME_EXCHANGE_ID, Asset.USDT, SOME_ETH_ADDRESS);
+    then(complianceRecordRepository).shouldHaveNoMoreInteractions();
   }
 }

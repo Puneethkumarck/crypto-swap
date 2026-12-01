@@ -23,6 +23,9 @@ public final class ErrorCodes {
   public static final String UNSUPPORTED_MEDIA_TYPE = code(5);
   // Any other request Spring MVC refuses with a 4xx status.
   public static final String REQUEST_NOT_SERVED = code(6);
+  // The screening provider refused a request built from our own configuration; answered as a sanitised 500
+  // (ADR-0019).
+  public static final String SCREENING_PROVIDER_REFUSED = code(7);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

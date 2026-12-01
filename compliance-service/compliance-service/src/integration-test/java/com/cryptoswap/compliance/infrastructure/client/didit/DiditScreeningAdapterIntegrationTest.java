@@ -3,23 +3,30 @@ package com.cryptoswap.compliance.infrastructure.client.didit;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
+import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import com.cryptoswap.compliance.domain.screening.ScreeningProvider;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
+import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 
+@ExtendWith(OutputCaptureExtension.class)
 class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final WalletScreeningRequest ETH_REQUEST = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
@@ -103,10 +110,11 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
+  // ADR-0019: a vendor that fails, limits or bans us is unavailable.
   @ParameterizedTest
-  @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "CONFLICT", "UNPROCESSABLE_CONTENT",
-    "INTERNAL_SERVER_ERROR", "BAD_GATEWAY"})
-  void shouldBeUnavailableOnAnHttpError(HttpStatus status) {
+  @EnumSource(value = HttpStatus.class, names = {"TOO_MANY_REQUESTS", "I_AM_A_TEAPOT", "INTERNAL_SERVER_ERROR",
+    "BAD_GATEWAY", "SERVICE_UNAVAILABLE", "GATEWAY_TIMEOUT"})
+  void shouldBeUnavailableWhenDiditFailsOrLimitsUs(HttpStatus status) {
     // given
     diditStubs.stubWalletScreening(ETH_REQUEST, status);
 
@@ -115,6 +123,39 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
 
     // then
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
+  }
+
+  // ADR-0019: any other 4xx answers a request built from our configuration, so it is not a screening result.
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT",
+    "UNPROCESSABLE_CONTENT"})
+  void shouldThrowWhenDiditRefusesOurRequest(HttpStatus status) {
+    // given
+    diditStubs.stubWalletScreening(ETH_REQUEST, status);
+
+    // when
+    var thrown = catchThrowable(() -> adapter.screenAddress(Asset.ETH, SOME_ETH_ADDRESS));
+
+    // then
+    assertThat(thrown).isInstanceOf(ScreeningProviderClientException.class)
+      .hasMessage("The screening provider refused the request with %d".formatted(status.value()));
+  }
+
+  // A 403: the JDK HTTP client behind Feign gives no body for a 401 to a POST, so only its status is logged.
+  @Test
+  void shouldLogDiditsRefusalAtErrorWithoutTheApiKey(CapturedOutput output) {
+    // given
+    diditStubs.stubWalletScreening(ETH_REQUEST, HttpStatus.FORBIDDEN);
+
+    // when
+    var thrown = catchThrowable(() -> adapter.screenAddress(Asset.ETH, SOME_ETH_ADDRESS));
+
+    // then
+    assertThat(thrown).isInstanceOf(ScreeningProviderClientException.class);
+    assertThat(output.getOut())
+      .contains("ERROR")
+      .contains("Didit refused the wallet screening for ETH with 403: {\"detail\":\"stubbed error\"}")
+      .doesNotContain(DiditStubs.API_KEY);
   }
 
   @ParameterizedTest

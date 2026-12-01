@@ -35,10 +35,10 @@ class ErrorCodesTest {
     // when
     var actual = List.of(ErrorCodes.INVALID_REQUEST, ErrorCodes.NOT_ADMITTED, ErrorCodes.ROUTE_NOT_FOUND,
       ErrorCodes.METHOD_NOT_ALLOWED, ErrorCodes.UNSUPPORTED_MEDIA_TYPE, ErrorCodes.REQUEST_NOT_SERVED,
-      ErrorCodes.INTERNAL_ERROR);
+      ErrorCodes.SCREENING_PROVIDER_REFUSED, ErrorCodes.INTERNAL_ERROR);
 
     // then
     assertThat(actual).containsExactly("CSW-CMP-0001", "CSW-CMP-0002", "CSW-CMP-0003", "CSW-CMP-0004",
-      "CSW-CMP-0005", "CSW-CMP-0006", "CSW-CMP-0500");
+      "CSW-CMP-0005", "CSW-CMP-0006", "CSW-CMP-0007", "CSW-CMP-0500");
   }
 }

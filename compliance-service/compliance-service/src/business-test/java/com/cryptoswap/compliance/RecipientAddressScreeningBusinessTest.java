@@ -4,15 +4,19 @@ import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtu
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.recipientAddressScreeningRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.Asset;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
+import com.cryptoswap.compliance.client.ComplianceServiceException;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,6 +110,30 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
     assertThat(new Outcome(List.of(first, retried), recordOf(exchangeId))).usingRecursiveComparison()
       .isEqualTo(expected);
     diditStubs.verifyWalletScreeningCalls(2, didit);
+  }
+
+  @Test
+  void shouldAnswerAServerErrorAndRecordNothingWhenDiditRefusesOurCredentials() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
+    diditStubs.stubWalletScreening(didit, HttpStatus.UNAUTHORIZED);
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    var expected = new Failure(500, Optional.of("CSW-CMP-0007"), Optional.of("Internal Server Error"), List.of());
+
+    // when
+    var thrown = catchThrowableOfType(ComplianceServiceException.class,
+      () -> client.screenRecipientAddress(request));
+
+    // then
+    assertThat(new Failure(thrown.httpStatus(), thrown.error().map(ApiError::code),
+      thrown.error().map(ApiError::message), recordOf(exchangeId)))
+      .usingRecursiveComparison().isEqualTo(expected);
+    diditStubs.verifyWalletScreeningCalls(1, didit);
+  }
+
+  private record Failure(int status, Optional<String> code, Optional<String> message,
+    List<RecordedScreening> record) {
   }
 
   private List<RecordedScreening> recordOf(UUID exchangeId) {

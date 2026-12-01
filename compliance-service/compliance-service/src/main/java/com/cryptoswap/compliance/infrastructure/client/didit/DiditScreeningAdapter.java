@@ -2,6 +2,7 @@ package com.cryptoswap.compliance.infrastructure.client.didit;
 
 import com.cryptoswap.compliance.application.config.DiditProperties;
 import com.cryptoswap.compliance.domain.common.model.Asset;
+import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import com.cryptoswap.compliance.domain.screening.ScreeningProvider;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import feign.FeignException;
@@ -11,7 +12,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 // Maps Didit's vocabulary onto clear, flagged or unavailable; what a result means is the Compliance policy's.
-// An answer that breaks Didit's contract is unavailable, so the policy fails closed on it.
+// An answer that breaks Didit's contract is unavailable, so the policy fails closed on it. A 4xx caused by our
+// own configuration is not a result at all: it throws, so nothing is recorded (ADR-0019).
 // The call is not retried here: it is a POST, and Didit's API takes no idempotency key. A creation
 // retried by exchange-service screens again after an unavailable result.
 @Slf4j
@@ -19,6 +21,8 @@ import org.springframework.stereotype.Component;
 class DiditScreeningAdapter implements ScreeningProvider {
 
   private static final String SCREENED = "SCREENED";
+  private static final int TOO_MANY_REQUESTS = 429;
+  private static final int BANNED = 418;
   private static final Set<String> SEVERITIES = Set.of("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL");
 
   private final DiditFeignClient didit;
@@ -34,13 +38,20 @@ class DiditScreeningAdapter implements ScreeningProvider {
     try {
       return resultOf(didit.screenWallet(new DiditWalletScreeningRequest(address, blockchainOf(asset))));
     } catch (FeignException e) {
-      if (e.status() >= 400 && e.status() < 500) {
-        log.info("Didit refused the wallet screening for {}: {}", asset, e.status(), e);
-      } else {
-        log.error("Didit wallet screening failed for {}: {}", asset, e.status(), e);
+      if (refusedOurRequest(e.status())) {
+        // Status and body only: the request, and so its x-api-key header, is never logged.
+        log.error("Didit refused the wallet screening for {} with {}: {}", asset, e.status(), e.contentUTF8());
+        throw new ScreeningProviderClientException(e.status(), e);
       }
+      log.error("Didit wallet screening failed for {}: {}", asset, e.status(), e);
       return ScreeningResult.UNAVAILABLE;
     }
+  }
+
+  // ADR-0019: a 4xx answers a request built from our configuration, except a rate limit (429) or a ban (418),
+  // which make Didit unavailable.
+  private static boolean refusedOurRequest(int status) {
+    return status >= 400 && status < 500 && status != TOO_MANY_REQUESTS && status != BANNED;
   }
 
   // Didit screens USDT and USDC (ERC-20) as addresses on Ethereum.

@@ -15,6 +15,7 @@ import com.cryptoswap.compliance.api.model.InvalidRecipientAddressScreeningReque
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.application.controller.ErrorCodes;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
+import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.RestControllerAbstractTest;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -108,6 +110,47 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
       .usingRecursiveComparison()
       .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "REFUSE")));
     diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(upperCase, "BTC"));
+  }
+
+  // ADR-0019: the contract has its own unavailable outcome, so a vendor that limits us gives the policy's decision.
+  @Test
+  void shouldRefuseAndRecordUnavailableWhenDiditLimitsUs() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+    diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
+      HttpStatus.TOO_MANY_REQUESTS);
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+
+    // when
+    var result = screen(objectMapper.writeValueAsString(request));
+
+    // then
+    assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
+      .usingRecursiveComparison()
+      .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "REFUSE")));
+    assertThat(complianceRecord.findByExchangeId(exchangeId)).extracting(AddressScreening::result)
+      .containsExactly(ScreeningResult.UNAVAILABLE);
+  }
+
+  // ADR-0019: a vendor 4xx caused by our configuration is a sanitised 500 and never a recorded decision.
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"UNAUTHORIZED", "FORBIDDEN", "BAD_REQUEST"})
+  void shouldAnswerASanitisedServerErrorAndRecordNothingWhenDiditRefusesOurRequest(HttpStatus status)
+    throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
+    diditStubs.stubWalletScreening(didit, status);
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+
+    // when
+    var result = screen(objectMapper.writeValueAsString(request));
+
+    // then
+    assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.SCREENING_PROVIDER_REFUSED,
+      "Internal Server Error");
+    assertThat(complianceRecord.findByExchangeId(exchangeId)).isEmpty();
+    diditStubs.verifyWalletScreeningCalls(1, didit);
   }
 
   @ParameterizedTest

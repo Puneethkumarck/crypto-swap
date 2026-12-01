@@ -61,3 +61,10 @@
 - [x] 10.1 Write the tests first: the route-pinning test pins two lists; the integration test refuses `/actuator/health`, `/actuator/health/liveness`, `/actuator/env` and `/actuator/prometheus` on the application port; the business tests read `@LocalManagementPort` and show the probes, health, info and the scrape answer on the management port and are refused on the application port
 - [x] 10.2 Set `management.server.port: ${MANAGEMENT_PORT:8081}` and enable the probe groups in `application.yml`, `0` in both test profiles; drop `HEALTH_ROUTES` and admit `EndpointRequest.toAnyEndpoint()` only for a request on the management port
 - [x] 10.3 Run `make check`
+
+## 11. Vendor failures split (ADR-0019)
+
+- [x] 11.1 Write the tests first: the adapter gives unavailable for 5xx, 429 and 418 and throws for 400, 401, 403, 404, 409 and 422, logging Didit's answer at ERROR without the API key; the service records nothing when the provider throws; the controller answers a 429 with refuse recorded as unavailable and a Didit 401, 403 or 400 with a sanitised 500 `CSW-CMP-0007` and nothing recorded; the business test and the client test see that 500 with its `ApiError`; `ErrorCodesTest` pins `CSW-CMP-0007`
+- [x] 11.2 Add `InternalException` and `ScreeningProviderClientException` in `domain.exceptions`, throw it from `DiditScreeningAdapter` for a 4xx other than 429 and 418, add `ErrorCodes.SCREENING_PROVIDER_REFUSED` and map it in `GlobalExceptionHandler`
+- [x] 11.3 Update the spec and the design, citing ADR-0019
+- [x] 11.4 Run `make check`

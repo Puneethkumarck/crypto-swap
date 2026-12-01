@@ -117,6 +117,29 @@ class ComplianceServiceClientTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
+  // ADR-0019: the service answers a sanitised 500 when the screening vendor refuses a request built from its
+  // configuration; a caller must not retry it.
+  @Test
+  void shouldThrowTheApiErrorOfAServerError() {
+    // given
+    SERVER.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(500)
+      .withHeader("Content-Type", "application/json")
+      .withBody("""
+        {"code": "CSW-CMP-0007", "status": "INTERNAL_SERVER_ERROR", "message": "Internal Server Error",
+         "details": {"documentLink": "https://errors.test/CSW-CMP-0007", "errors": {}}}
+        """)));
+    var expected = new Failure(500, Optional.of(new ApiError("CSW-CMP-0007", "INTERNAL_SERVER_ERROR",
+      "Internal Server Error", new ApiError.Detail("https://errors.test/CSW-CMP-0007",
+        Map.<String, List<String>>of()))),
+      "compliance-service answered 500 CSW-CMP-0007");
+
+    // when
+    var actual = failureWith(SERVER.baseUrl());
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
   @Test
   void shouldThrowWithoutAnApiErrorWhenTheBodyIsNotOne() {
     // given
