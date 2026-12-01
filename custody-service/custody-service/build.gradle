@@ -67,6 +67,11 @@ dependencies {
   // HTTP clients: the custody vendor (BitGo)
   implementation "org.springframework.cloud:spring-cloud-starter-openfeign"
 
+  // Messaging (ADR-0014): events leave through the Namastack outbox, sent to Kafka with
+  // Spring Cloud Stream's Kafka binder (Architecture standard, "Messaging and the outbox").
+  implementation "io.namastack:namastack-outbox-starter-jdbc:$namastackVersion"
+  implementation "org.springframework.cloud:spring-cloud-starter-stream-kafka"
+
   // Internal IDs
   implementation "com.github.f4b6a3:uuid-creator:$uuidCreatorVersion"
 
@@ -78,6 +83,8 @@ dependencies {
   testFixturesApi "org.springframework.boot:spring-boot-testcontainers"
   testFixturesApi "org.testcontainers:testcontainers-junit-jupiter"
   testFixturesApi "org.testcontainers:testcontainers-mysql"
+  testFixturesApi "org.testcontainers:testcontainers-kafka"
+  testFixturesApi "org.apache.kafka:kafka-clients"
   testFixturesApi "org.wiremock:wiremock-standalone:$wiremockVersion"
   testFixturesApi "org.awaitility:awaitility"
 

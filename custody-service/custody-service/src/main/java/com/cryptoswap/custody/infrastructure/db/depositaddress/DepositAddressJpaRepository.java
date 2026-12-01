@@ -10,6 +10,8 @@ interface DepositAddressJpaRepository extends JpaRepository<DepositAddressEntity
 
   Optional<DepositAddressEntity> findByExchangeId(UUID exchangeId);
 
+  Optional<DepositAddressEntity> findByAddress(String address);
+
   Optional<DepositAddressEntity> findFirstByAssetAndExchangeIdIsNullAndAddressIsNotNullOrderByIssuedAtAsc(
     Asset asset);
 

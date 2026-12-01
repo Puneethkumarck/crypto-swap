@@ -13,6 +13,10 @@ public interface DepositAddressRepository {
   // The Exchange's slot: its address, or its reservation while the address is asked for.
   Optional<DepositAddress> findByExchangeId(UUID exchangeId);
 
+  // The slot holding the address, in any Asset: the ERC-20 Assets share Ethereum's addresses.
+  // An Ethereum address in another letter case is the same address.
+  Optional<DepositAddress> findByAddress(String address);
+
   // Holds the Asset's pool until the transaction ends, so its assignments run one at a time.
   // Reads after it see rows as committed when the lock was granted, not as read before it.
   void lockPool(Asset asset);

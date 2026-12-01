@@ -36,14 +36,18 @@ custody-service SHALL define its own `Asset` (BTC, ETH, USDT on ERC-20 and USDC 
 - **THEN** the addition is refused
 
 ### Requirement: Internal routes are admitted without a credential
-custody-service SHALL admit every request under `/internal/v1/**` without a credential and SHALL refuse every other route, since it serves no public route yet (ADR-0017). Both route lists SHALL be pinned by a test.
+custody-service SHALL admit every request under `/internal/v1/**` (ADR-0017) and under its custody vendor's webhook route `/webhooks/bitgo/**` (ADR-0012) without a credential, and SHALL refuse every other route. Both route lists SHALL be pinned by a test.
 
 #### Scenario: Internal call without a credential
 - **WHEN** a request with no `Authorization` header calls a route under `/internal/v1/`
 - **THEN** it reaches the route, whether it reads or changes state
 
+#### Scenario: Vendor webhook without a credential
+- **WHEN** a request with no `Authorization` header calls a route under `/webhooks/bitgo/`
+- **THEN** it reaches the route, which decides on the vendor's signature itself
+
 #### Scenario: Path outside both lists
-- **WHEN** a request on the application port calls `/actuator/health`, `/v1/guest/anything` or `/internal/v2/anything`
+- **WHEN** a request on the application port calls `/actuator/health`, `/v1/guest/anything`, `/webhooks/other/anything` or `/internal/v2/anything`
 - **THEN** it is refused with 403 and no handler runs
 
 #### Scenario: Route lists widened
@@ -84,7 +88,7 @@ Every call custody-service makes to the custody vendor SHALL go through its own 
 - **THEN** it sends the request BitGo documents, with the access token as a bearer token, and maps the answer to the Wallet interface's types
 
 #### Scenario: BitGo unavailable
-- **WHEN** BitGo times out, cannot be reached or answers 5xx
+- **WHEN** BitGo times out, cannot be reached, answers 5xx, or limits or bans us (429, 418)
 - **THEN** the call fails with 503 and error code `CSW-CUS-0006`, a message that names no vendor and carries no vendor text, and the caller may retry (ADR-0019)
 
 #### Scenario: BitGo sends a broken answer
@@ -92,7 +96,7 @@ Every call custody-service makes to the custody vendor SHALL go through its own 
 - **THEN** the call fails with a sanitised 500 and error code `CSW-CUS-0004`, not a 503, and the failure is logged at ERROR (ADR-0019)
 
 #### Scenario: BitGo refuses our configuration
-- **WHEN** BitGo answers 4xx to a request built from our configuration (token, wallet ID, coin)
+- **WHEN** BitGo answers any other 4xx to a request built from our configuration (token, wallet ID, coin), even with a `Retry-After` header
 - **THEN** the call fails with a sanitised 500 and error code `CSW-CUS-0004`, never a 400, and BitGo's answer is logged at ERROR without the token (ADR-0019)
 
 ### Requirement: Custody credentials stay in custody-service

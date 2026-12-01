@@ -1,5 +1,5 @@
-# The MySQL container supplies the real connection (@ServiceConnection) and WireMock the
-# BitGo URL (@DynamicPropertySource); these values only stand in for the environment.
+# The MySQL and Kafka containers supply the real connections (@ServiceConnection) and WireMock
+# the BitGo URL (@DynamicPropertySource); these values only stand in for the environment.
 # A management port chosen at start-up, read back with @LocalManagementPort (ADR-0016, ADR-0018).
 management:
   server:
@@ -10,10 +10,22 @@ spring:
     url: jdbc:mysql://supplied-by-the-container/test
     username: test
     password: test
+  kafka:
+    bootstrap-servers: supplied-by-the-container:9092
   jpa:
     properties:
       hibernate:
         format_sql: true
+
+# The outbox polls often, so a test sees its record on Kafka quickly.
+namastack:
+  outbox:
+    polling:
+      fixed:
+        interval: 100ms
+    retry:
+      exponential:
+        initial-delay: 100ms
 
 application:
   deposit-address-pool:
@@ -26,6 +38,7 @@ application:
     bitgo:
       url: http://supplied-by-wiremock
       access-token: test-bitgo-token
+      webhook-secret: test-bitgo-webhook-secret
       wallets:
         BTC:
           wallet-id: 0123456789abcdef0123456789abcdef

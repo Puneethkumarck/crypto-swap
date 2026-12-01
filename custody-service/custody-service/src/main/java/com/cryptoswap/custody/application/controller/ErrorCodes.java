@@ -15,6 +15,8 @@ public final class ErrorCodes {
   public static final String ROUTE_NOT_SUPPORTED = code(5);
   // ADR-0019: the custody vendor is unavailable; answered 503, and the caller may retry.
   public static final String CUSTODY_VENDOR_UNAVAILABLE = code(6);
+  // ADR-0012: a custody vendor webhook without a valid signature; answered 401.
+  public static final String WEBHOOK_SIGNATURE_INVALID = code(7);
 
   static String code(int number) {
     if (number < 1 || number > 9999) {

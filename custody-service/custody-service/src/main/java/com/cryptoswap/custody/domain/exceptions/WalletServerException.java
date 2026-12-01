@@ -14,6 +14,10 @@ public class WalletServerException extends RuntimeException implements Retryable
     return new WalletServerException("The custody vendor could not issue an address for %s".formatted(asset), cause);
   }
 
+  public static WalletServerException whileFetchingTransfer(Asset asset, Throwable cause) {
+    return new WalletServerException("The custody vendor could not report a transfer for %s".formatted(asset), cause);
+  }
+
   public static WalletServerException whileVerifyingAddress(Asset asset, Throwable cause) {
     return new WalletServerException("The custody vendor could not verify an address for %s".formatted(asset),
       cause);

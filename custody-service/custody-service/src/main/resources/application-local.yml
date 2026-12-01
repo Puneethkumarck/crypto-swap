@@ -1,5 +1,6 @@
-# Running on a laptop: local MySQL on port 3307 and BitGo Express on its default port.
-# The database password and the BitGo access token and wallet IDs still come from the environment.
+# Running on a laptop: local MySQL on port 3307, Kafka and BitGo Express on their default ports.
+# The database password, the BitGo access token, webhook secret and wallet IDs still come from
+# the environment.
 server:
   port: 8071
 
@@ -7,6 +8,8 @@ spring:
   datasource:
     url: jdbc:mysql://localhost:3307/${DATABASE_NAME:custody_service}
     username: ${DATABASE_USERNAME:custody_service}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
 application:
   clients:
