@@ -1,10 +1,10 @@
-# Spec Delta
+# guest-estimate Specification
 
 ## Purpose
 
 Lets a Guest, with no account, see the supported Assets and pairs, a pair's minimum and maximum, and an Estimate of what they will probably receive, through exchange-service's public routes.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Assets and pairs are listed
 exchange-service SHALL list, on public routes with no credential, the four supported Assets (BTC, ETH, USDT and USDC), each with its network and its number of decimals, and the 12 ordered pairs of two different Assets.
