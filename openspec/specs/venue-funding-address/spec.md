@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change venue-deposit-credit. Update Purpose after archive.
+Gives exchange-service the Venue's funding address for an Asset, so a deposit can be swept to the Venue, without exchange-service reaching the Venue or its credentials itself.
 
 ## Requirements
 

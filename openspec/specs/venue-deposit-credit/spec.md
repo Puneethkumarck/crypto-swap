@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change venue-deposit-credit. Update Purpose after archive.
+Tells exchange-service when the Venue has credited a deposit swept to it: venue-service records a watch for each request, asks the Venue's deposit history until the credit comes, however late, and reports it through its outbox (ADR-0002, ADR-0021).
 
 ## Requirements
 
