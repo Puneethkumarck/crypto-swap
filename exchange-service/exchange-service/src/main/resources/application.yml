@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: exchange-service
+  autoconfigure:
+    # No route takes a user or password (ADR-0012, ADR-0015), so no generated default user either.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   flyway:
     locations: classpath:db/migration
     baseline-on-migrate: false
@@ -13,11 +16,25 @@ spring:
     password: ${DATABASE_PASSWORD}
     hikari:
       maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
   jackson:
     generator:
       write-bigdecimal-as-plain: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+
+application:
+  api:
+    # Each error body links to {error-docs-url}/{code}.
+    error-docs-url: ${API_ERROR_DOCS_URL}
+  # Our Margin, a fraction of the traded amount such as 0.005. No default: its value is not decided.
+  estimate:
+    margin: ${ESTIMATE_MARGIN}
+  clients:
+    # venue-service-client reads for 13 s, past venue-service's 10 s quote budget.
+    venue-service:
+      url: ${VENUE_SERVICE_URL}
 
 logging:
   level:
@@ -25,8 +42,15 @@ logging:
     org.apache.kafka: WARN
     org.hibernate: WARN
 
+# The actuator answers on its own port, which the ingress never reaches (ADR-0018).
 management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
         include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
