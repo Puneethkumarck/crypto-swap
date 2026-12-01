@@ -1,10 +1,10 @@
-# Spec Delta
+# deposit-address-pool Specification
 
 ## Purpose
 
 Gives each Exchange the Deposit Address its Guest sends coins to, from a bounded pool per Asset held at the custody vendor, so the same Exchange always gets the same address and the number of addresses stays bounded.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Assign a Deposit Address to an Exchange
 custody-service SHALL assign a Deposit Address for an Asset to an Exchange on an internal route, keyed by the Exchange ID, and answer with the Exchange ID, the Asset and the address.

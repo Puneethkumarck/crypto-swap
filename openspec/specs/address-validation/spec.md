@@ -1,10 +1,10 @@
-# Spec Delta
+# address-validation Specification
 
 ## Purpose
 
 Tells exchange-service whether an address the Guest gave can receive an Asset on its network, and why not when it cannot, so coins are never sent somewhere unusable.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Validate an address for an Asset
 custody-service SHALL answer, on an internal route, whether an address is valid for an Asset. A valid answer SHALL carry no reason; a refused answer SHALL carry a reason code and a message a Guest can act on.

@@ -1,10 +1,10 @@
-# Spec Delta
+# custody-service Specification
 
 ## Purpose
 
 custody-service holds our access to the custody vendor: its place in the build, the routes it admits, and the boundary that keeps custody credentials and vendor calls inside it.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: custody-service joins the root build
 The repository SHALL include custody-service in the root composite build with an application module, an `-api` contracts module and a `-client` module under group `com.cryptoswap.custody`, so `make fast` and `make check` build and check it with every other service.
