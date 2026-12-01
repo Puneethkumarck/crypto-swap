@@ -76,3 +76,14 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #17, 2026-12-01. Spring Cloud Stream's `StreamBridge.send` (and a bare `KafkaTemplate.send`) returns once the record is handed to the producer, so a broker that never takes it leaves the outbox record completed and the event lost. custody-service sets `spring.cloud.stream.kafka.default.producer.sync: true` and checks it through the binder (`OutboxEventPublisherIntegrationTest`); with `KafkaTemplate`, wait on the returned future (`send(...).get(...)`) inside the `@OutboxHandler`.
 
+### Spring Kafka's defaults undo a Kafka listener's group, ordering and dead letters
+
+#20, 2026-12-01. `@KafkaListener(id = ...)` consumes in a group named after the id unless `idIsGroup = false`, ignoring `spring.kafka.consumer.group-id`. A `NewTopic` with a partition count grows an existing topic at start-up, which moves keys between partitions and breaks per-Exchange order (ADR-0014); declare topics without one. `DeadLetterPublishingRecoverer` writes to the same partition of `<topic>-dlt` by default, so give it a resolver with partition `-1` (by key) unless the dead-letter topic is sure to have as many partitions. Leave the producer's `delivery.timeout.ms` below any timeout the outbox handler waits for an acknowledgement, or a late send lands beside the retry's.
+
+### Bound a BigDecimal with `@DecimalMax`, not only `@Digits`, and never ask `Set.copyOf` about null
+
+#20, 2026-12-01. Hibernate Validator's `@Digits` computes whole digits as `precision() - scale()`, which overflows for `1E+2147483647`, so that value passes and later `toPlainString()` runs out of memory; add `@DecimalMax`. `Set.copyOf(...).contains(null)` (and `List.of`, `Map.of` lookups) throws `NullPointerException`, so test a vendor field for null before looking it up in an immutable set.
+
+### A Spring test context with `@MockitoBean` gets its own MySQL and Kafka containers
+
+#20, 2026-12-01. `TestcontainersConfiguration` declares the containers as beans, so every distinct test context starts its own broker; a listener in one context never consumes another context's records. Mocking a domain port with `@MockitoBean` is how compliance-service drives a retryable listener failure, which no vendor answer produces (an unavailable vendor is a result); drive vendor answers through WireMock in the business tests.

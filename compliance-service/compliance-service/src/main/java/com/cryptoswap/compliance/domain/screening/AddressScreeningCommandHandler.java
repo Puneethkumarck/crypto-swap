@@ -21,7 +21,7 @@ public class AddressScreeningCommandHandler {
 
   @Transactional
   public AddressScreening record(UUID exchangeId, Asset asset, String address, ScreeningResult result) {
-    var decision = compliancePolicy.decide(result);
+    var decision = compliancePolicy.recipientAddress().decide(result);
     return complianceRecordRepository.save(AddressScreening.createNew(exchangeId, asset, address, result, decision,
       clock.instant()));
   }

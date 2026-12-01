@@ -1,6 +1,7 @@
 package com.cryptoswap.compliance.client;
 
 import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.api.model.ComplianceRecordResponse;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import feign.Feign;
@@ -17,7 +18,9 @@ import tools.jackson.databind.json.JsonMapper;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.cloud.openfeign.support.SpringMvcContract;
 
@@ -54,8 +57,17 @@ public class DefaultComplianceServiceClient implements ComplianceServiceClient {
 
   @Override
   public ScreeningDecisionResponse screenRecipientAddress(RecipientAddressScreeningRequest request) {
+    return call(() -> feignClient.screenRecipientAddress(request));
+  }
+
+  @Override
+  public ComplianceRecordResponse getComplianceRecord(UUID exchangeId) {
+    return call(() -> feignClient.getComplianceRecord(exchangeId));
+  }
+
+  private static <T> T call(Supplier<T> call) {
     try {
-      return feignClient.screenRecipientAddress(request);
+      return call.get();
     } catch (RetryableException e) {
       throw ComplianceServiceException.unreachable(e);
     } catch (DecodeException e) {

@@ -13,6 +13,7 @@ import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.CompliancePolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningPolicy;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import java.time.Clock;
 import java.time.ZoneOffset;
@@ -60,7 +61,9 @@ class AddressScreeningCommandHandlerTest {
   void shouldRecordTheDecisionOfTheConfiguredPolicy() {
     // given
     var holding = new AddressScreeningCommandHandler(complianceRecordRepository,
-      new CompliancePolicy(Decision.PROCEED, Decision.HOLD, Decision.REFUSE), CLOCK);
+      new CompliancePolicy(new ScreeningPolicy(Decision.PROCEED, Decision.HOLD, Decision.REFUSE),
+        CompliancePolicy.DEPOSIT_DEFAULT),
+      CLOCK);
     given(complianceRecordRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
     var expected = addressScreeningBuilder().asset(Asset.USDC).result(ScreeningResult.FLAGGED)
       .decision(Decision.HOLD).build();
