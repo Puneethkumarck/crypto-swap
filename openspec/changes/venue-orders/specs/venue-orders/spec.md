@@ -116,13 +116,22 @@ venue-service SHALL publish one failed result when Binance refuses the order its
 - **THEN** a failed result is published
 
 ### Requirement: An unknown outcome is never guessed
-When Binance's answer does not say whether or how the order filled, venue-service SHALL publish nothing, keep the order in flight and let the consumer try again (ADR-0019). Such answers are a timeout, a 5xx, an unreadable answer, an order not yet in a final state, or a refused look-up. After its bounded attempts the request SHALL be dead-lettered for an operator.
+When Binance's answer does not say whether or how the order filled, venue-service SHALL publish nothing, keep the order in flight and let the consumer try again (ADR-0019). Such answers are a timeout, a 5xx, a 4xx to the placement other than a refusal of the order or one that provably executed nothing, an unreadable answer, a filled order without its trades, an order not yet in a final state, or a refused look-up. After its bounded attempts the request SHALL be dead-lettered for an operator.
 
 #### Scenario: Venue unavailable
 - **WHEN** Binance answers 503 to the placement of a request, and shows no order under its client order ID
 - **THEN** the request is tried five times in all over more than the claim
 - **AND** it is placed once, and every later attempt only looks it up under the same client order ID
 - **AND** it is then dead-lettered and counted, and no result is published
+
+#### Scenario: A 4xx whose execution status is unknown
+- **WHEN** Binance answers the placement with 408, or with 400 and -1007 (TIMEOUT) or -1006 (UNEXPECTED_RESP)
+- **THEN** no result is published and the placement attempt is kept
+- **AND** a later attempt only looks the order up under the same client order ID
+
+#### Scenario: Filled order without its trades
+- **WHEN** Binance answers the placement with status FILLED and lists no fills
+- **THEN** no result is published and the order stays in flight
 
 #### Scenario: Order not yet final
 - **WHEN** Binance answers the placement with status NEW or PARTIALLY_FILLED

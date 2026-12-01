@@ -195,10 +195,9 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       assertThat(placement).isEqualTo(new VenuePlacement.Rejected("Binance refused the order with 400 and code -1013"));
     }
 
-    // A stale timestamp or a bad signature is refused before anything is executed, and is no
-    // decision about the order.
+    // A stale timestamp is refused before anything is executed, and is no decision about the order.
     @Test
-    void shouldReportThatBinanceDidNotTakeARequestItRefusedForAnotherCode() {
+    void shouldReportThatBinanceDidNotTakeARequestWithAStaleTimestamp() {
       // given
       var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
       stubs.newOrder().refuses(sell(ETH_USDT, "0.5"), -1021,

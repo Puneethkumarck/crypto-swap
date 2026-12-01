@@ -38,9 +38,9 @@
   - SELL and BUY;
   - step rounding and a quantity below one step;
   - partial fill;
-  - -2010 and -1013 rejected, -1021 and 401 not taken, -2013 not found;
+  - -2010 and -1013 rejected, -1021, 401, 403 and 418 not taken, 408, 409 and -1007 kept for a look-up, -2013 not found;
   - 503, 429, a timeout, and a step that cannot be read before the placement;
-  - a not-final status, REJECTED, and a BNB fee.
+  - a not-final status, REJECTED, a BNB fee, and a filled answer without fills.
 
 ## 5. Messaging
 

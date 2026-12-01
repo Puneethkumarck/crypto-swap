@@ -54,7 +54,7 @@ So "placed at most once" rests on three things:
 - never placing again once an attempt's outcome is unknown;
 - placing again only when Binance provably executed nothing.
 
-Binance documents a 4xx as refused on the sender's side, before execution, and a 5xx as of unknown outcome. The cost is that an order Binance never saw after a timeout is dead-lettered for an operator instead of retried. This is what ADR-0022 asks for: "never a guessed result".
+Binance documents a 4xx as refused on the sender's side, before execution, and a 5xx as of unknown outcome, but some 4xx answers (-1007 TIMEOUT, -1006 UNEXPECTED_RESP) also leave the execution status unknown. So only the listed refusals forget an attempt (Decision 3); any other 4xx keeps it. The cost is that an order Binance never saw after a timeout is dead-lettered for an operator instead of retried. This is what ADR-0022 asks for: "never a guessed result".
 
 ### 3. Binance's answers as a sealed `VenuePlacement`
 Following learning #22, each answer the domain must tell apart has its own type.
