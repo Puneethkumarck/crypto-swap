@@ -99,6 +99,11 @@ public class BitGoStubs {
     sendCoins.respondsWith(call, status, Map.of("error", "insufficient balance", "name", "Invalid"));
   }
 
+  // A refusal with BitGo's error code (name) beside its human-readable message.
+  public void stubSendCoinsRefusing(SendCoinsCall call, HttpStatus status, String name) {
+    sendCoins.respondsWith(call, status, Map.of("error", "the send is refused", "name", name, "requestId", "r1"));
+  }
+
   public void stubSendCoinsAnswering(SendCoinsCall call, HttpStatus status, String body) {
     server.stubFor(sendCoins.requestMatcher(call)
       .willReturn(
@@ -107,6 +112,26 @@ public class BitGoStubs {
 
   public void stubSendCoinsConnectionReset(SendCoinsCall call) {
     server.stubFor(sendCoins.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+  }
+
+  // A slow send, so that two deliveries of one request overlap while BitGo answers.
+  public void stubSendCoinsAfter(SendCoinsCall call, BitGoSendCoinsResponse response, Duration delay) {
+    server.stubFor(sendCoins.requestMatcher(call)
+      .willReturn(okJson(objectMapper.writeValueAsString(response)).withFixedDelay((int) delay.toMillis())));
+  }
+
+  // The sequenceId of each send asked of the wallet, in order.
+  public List<String> sequenceIdsSent(String coin, String walletId) {
+    return sendCoinsBodies(coin, walletId).stream()
+      .map(body -> objectMapper.readTree(body).path("sequenceId").asString())
+      .toList();
+  }
+
+  // The sequenceId of each look-up of a send, in order.
+  public List<String> sequenceIdsLookedUp() {
+    return server.findAll(getRequestedFor(urlMatching("/api/v2/.*/transfer/sequenceId/.*"))).stream()
+      .map(request -> request.getUrl().substring(request.getUrl().lastIndexOf('/') + 1))
+      .toList();
   }
 
   public List<String> sendCoinsBodies(String coin, String walletId) {
@@ -288,6 +313,16 @@ public class BitGoStubs {
   public void stubVerifyAddress(String coin, String address, HttpStatus status) {
     verifyAddress.respondsWith(new VerifyAddressCall(coin, address), status,
       Map.of("message", "upstream failure", "name", "Error"));
+  }
+
+  // BitGo fails the first check of the address with 503, then answers it.
+  public void stubVerifyAddressFailingOnceThen(String coin, String address, boolean valid) {
+    var scenario = "verify " + coin + " " + address;
+    var matcher = new VerifyAddressCall(coin, address);
+    server.stubFor(verifyAddress.requestMatcher(matcher).inScenario(scenario).whenScenarioStateIs(STARTED)
+      .willSetStateTo("failed once").willReturn(aResponse().withStatus(HttpStatus.SERVICE_UNAVAILABLE.value())));
+    server.stubFor(verifyAddress.requestMatcher(matcher).inScenario(scenario).whenScenarioStateIs("failed once")
+      .willReturn(okJson(objectMapper.writeValueAsString(new BitGoVerifyAddressResponse(valid)))));
   }
 
   public void stubVerifyAddressWithoutAnswer(String coin, String address) {

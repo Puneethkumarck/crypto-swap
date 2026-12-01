@@ -1,6 +1,5 @@
 package com.cryptoswap.custody.application.stream.mapper;
 
-import static com.cryptoswap.custody.api.model.CustodyApiFixtures.RELEASE_COMMAND;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.SOME_TRANSFER_REFERENCE;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.SOME_VENUE_ADDRESS;
@@ -11,7 +10,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
-import com.cryptoswap.custody.domain.depositaddress.model.events.ReleaseDepositAddress;
 import com.cryptoswap.custody.domain.exceptions.InvalidTransferRequestException;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferPurpose;
 import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
@@ -59,14 +57,5 @@ class TransferCommandMapperTest {
       .isInstanceOf(InvalidTransferRequestException.class)
       .hasMessage("Transfer request %s is not valid: SWEEP_TO_VENUE needs an Exchange ID"
         .formatted(SOME_TRANSFER_REFERENCE));
-  }
-
-  @Test
-  void shouldMapARelease() {
-    // when
-    var actual = mapper.toDomain(RELEASE_COMMAND);
-
-    // then
-    assertThat(actual).isEqualTo(new ReleaseDepositAddress(SOME_EXCHANGE_ID));
   }
 }

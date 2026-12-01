@@ -13,6 +13,7 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
@@ -24,11 +25,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.common.model.UserDetails;
+import com.cryptoswap.custody.domain.exceptions.TransferPurposeException;
 import com.cryptoswap.custody.domain.exceptions.TransferStateMachineException;
 import com.cryptoswap.custody.domain.statemachine.StateMachine.Transition;
 import com.cryptoswap.custody.domain.transfer.model.TransferChangeResult;
 import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import com.cryptoswap.custody.domain.transfer.model.events.TransferSettled;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
@@ -42,6 +45,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class TransferTest {
+
+  private static final String HOLDING_ADDRESS = "0xFb6916095ca1df60bB79Ce92cE3Ea74c37c5d359";
 
   @Test
   void shouldRecordANewRequestInFlightAndClaimedForItsDelivery() {
@@ -87,6 +92,7 @@ class TransferTest {
     var settled = transfer.toBuilder()
       .vendorTransferId(SOME_SENT.vendorTransferId())
       .transactionHash(SOME_SENT.transactionHash())
+      .sentToAddress(VENUE_ADDRESS)
       .networkFee(SOME_SENT.networkFee())
       .settledAt(SETTLED_AT)
       .claimedUntil(null)
@@ -103,6 +109,79 @@ class TransferTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldReportTheHoldingWalletsAddressForAMoveToIt() {
+    // given
+    var move = newTransfer(requestTransferBuilder().purpose(TransferPurpose.MOVE_TO_HOLDING).destinationAddress(null)
+      .build());
+    var sent = new SentTransfer(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), HOLDING_ADDRESS,
+      SOME_SENT.networkFee());
+    var expected = new TransferSettled(move.publicId(), SOME_EXCHANGE_ID.toString(), move.idempotencyReference(),
+      TransferPurpose.MOVE_TO_HOLDING, SOME_EXCHANGE_ID, move.amount(), HOLDING_ADDRESS, null, null, true,
+      SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), SOME_SENT.networkFee(), null, SETTLED_AT);
+
+    // when
+    var actual = move.complete(sent, SETTLE_CLOCK);
+
+    // then
+    assertThat(actual.event()).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldCompleteWithoutAFeeTheVendorHasNotReported() {
+    // given
+    var transfer = newTransfer(SWEEP_REQUEST);
+    var sent = new SentTransfer(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), VENUE_ADDRESS, null);
+    var expected = new TransferSettled(transfer.publicId(), SOME_EXCHANGE_ID.toString(),
+      SWEEP_REQUEST.idempotencyReference(), TransferPurpose.SWEEP_TO_VENUE, SOME_EXCHANGE_ID, SWEEP_REQUEST.amount(),
+      VENUE_ADDRESS, null, null, true, SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), null, null,
+      SETTLED_AT);
+
+    // when
+    var actual = transfer.complete(sent, SETTLE_CLOCK);
+
+    // then
+    assertThat(actual.event()).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldCutAFailureReasonToWhatItsColumnHolds() {
+    // given
+    var transfer = newTransfer(SWEEP_REQUEST);
+    var cut = "x".repeat(Transfer.MAX_REASON_LENGTH - 3) + "...";
+    var expected = transfer.fail(cut, SETTLE_CLOCK);
+
+    // when
+    var actual = transfer.fail("x".repeat(Transfer.MAX_REASON_LENGTH + 45), SETTLE_CLOCK);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldKeepAFailureReasonThatFitsItsColumn() {
+    // given
+    var reason = "y".repeat(Transfer.MAX_REASON_LENGTH);
+
+    // when
+    var actual = Transfer.bounded(reason);
+
+    // then
+    assertThat(actual).isEqualTo(reason);
+  }
+
+  @Test
+  void shouldNotCutACharacterInTwoWhenCuttingAReason() {
+    // given
+    var reason = "z".repeat(Transfer.MAX_REASON_LENGTH - 4) + "\uD83D\uDE00" + "z".repeat(10);
+
+    // when
+    var actual = Transfer.bounded(reason);
+
+    // then
+    assertThat(actual).isEqualTo("z".repeat(Transfer.MAX_REASON_LENGTH - 4) + "...");
   }
 
   @Test
@@ -135,6 +214,26 @@ class TransferTest {
     assertThatThrownBy(() -> settled.complete(SOME_SENT, SETTLE_CLOCK))
       .isInstanceOf(TransferStateMachineException.class)
       .hasMessage("Transfer %s cannot move from %s to SEND_COMPLETED".formatted(settled.publicId(),
+        settled.getCurrentState()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("settledTransfers")
+  void shouldRefuseToFailASettledTransfer(Transfer settled) {
+    // when / then
+    assertThatThrownBy(() -> settled.fail(SOME_REFUSAL, SETTLE_CLOCK))
+      .isInstanceOf(TransferStateMachineException.class)
+      .hasMessage("Transfer %s cannot move from %s to SEND_FAILED".formatted(settled.publicId(),
+        settled.getCurrentState()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("settledTransfers")
+  void shouldRefuseToRecordASendAttemptOfASettledTransfer(Transfer settled) {
+    // when / then
+    assertThatThrownBy(() -> settled.recordSendAttempt(SETTLE_CLOCK, CLAIM_DURATION))
+      .isInstanceOf(TransferStateMachineException.class)
+      .hasMessage("Transfer %s cannot move from %s to SEND_TRIGGERED".formatted(settled.publicId(),
         settled.getCurrentState()));
   }
 
@@ -199,24 +298,42 @@ class TransferTest {
     assertThat(finals).containsExactly(Transfer.ExternalStatus.COMPLETED, Transfer.ExternalStatus.FAILED);
   }
 
-  @Test
-  void shouldHoldItsClaimUntilItEnds() {
+  @ParameterizedTest
+  @MethodSource("claimTimes")
+  void shouldHoldItsClaimUntilItEnds(Instant now, boolean claimed) {
     // given
     var transfer = newTransfer(SWEEP_REQUEST);
 
     // when
-    var claimed = List.of(transfer.isClaimedAt(REQUESTED_AT), transfer.isClaimedAt(CLAIM_ENDED_AT),
-      transfer.unclaim().isClaimedAt(REQUESTED_AT));
+    var actual = transfer.isClaimedAt(now);
 
     // then
-    assertThat(claimed).containsExactly(true, false, false);
+    assertThat(actual).isEqualTo(claimed);
+  }
+
+  private static Stream<Arguments> claimTimes() {
+    return Stream.of(Arguments.of(REQUESTED_AT, true), Arguments.of(CLAIM_ENDED_AT, false));
+  }
+
+  @Test
+  void shouldGiveUpItsClaim() {
+    // given
+    var transfer = newTransfer(SWEEP_REQUEST);
+    var expected = new TransferChangeResult(transfer.toBuilder().claimedUntil(null).build(), null);
+
+    // when
+    var actual = transfer.unclaim();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
   @Test
   void shouldBeClaimedAgainByALaterDelivery() {
     // given
     var transfer = newTransfer(SWEEP_REQUEST);
-    var expected = transfer.toBuilder().claimedUntil(CLAIM_ENDED_AT.plus(CLAIM_DURATION)).build();
+    var expected = new TransferChangeResult(
+      transfer.toBuilder().claimedUntil(CLAIM_ENDED_AT.plus(CLAIM_DURATION)).build(), null);
 
     // when
     var actual = transfer.claim(CLAIM_ENDED_CLOCK, CLAIM_DURATION);
@@ -226,10 +343,51 @@ class TransferTest {
   }
 
   @Test
+  void shouldRecordItsFirstSendAttemptAndBeClaimedForTheSend() {
+    // given
+    var transfer = newTransfer(SWEEP_REQUEST);
+    var expected = new TransferChangeResult(transfer.toBuilder().sendAttemptedAt(SETTLED_AT)
+      .claimedUntil(SETTLED_AT.plus(CLAIM_DURATION)).build(), null);
+
+    // when
+    var actual = transfer.recordSendAttempt(SETTLE_CLOCK, CLAIM_DURATION);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldKeepTheFirstSendAttemptWhenALaterDeliverySends() {
+    // given
+    var attempted = attemptedTransfer(SWEEP_REQUEST);
+    var expected = new TransferChangeResult(attempted.toBuilder().sendAttemptedAt(REQUESTED_AT)
+      .claimedUntil(CLAIM_ENDED_AT.plus(CLAIM_DURATION)).build(), null);
+
+    // when
+    var actual = attempted.recordSendAttempt(CLAIM_ENDED_CLOCK, CLAIM_DURATION);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldTellWhetherASendWasAttempted() {
+    // given
+    var transfers = List.of(newTransfer(SWEEP_REQUEST), attemptedTransfer(SWEEP_REQUEST));
+
+    // when
+    var attempted = transfers.stream().map(Transfer::sendAttempted).toList();
+
+    // then
+    assertThat(attempted).containsExactly(false, true);
+  }
+
+  @Test
   void shouldHoldTheDepositItReturns() {
     // given
     var transfer = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS));
-    var expected = transfer.toBuilder().returnedDepositTransferId(transfer.depositTransferId()).build();
+    var expected = new TransferChangeResult(
+      transfer.toBuilder().returnedDepositTransferId(transfer.depositTransferId()).build(), null);
 
     // when
     var actual = transfer.holdDeposit();
@@ -241,25 +399,30 @@ class TransferTest {
   @Test
   void shouldKeepTheDepositHeldWhenTheReturnIsSent() {
     // given
-    var held = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit();
+    var transfer = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS));
+    var held = transfer.holdDeposit().transfer();
+    var expected = transfer.complete(SOME_SENT, SETTLE_CLOCK).transfer().toBuilder()
+      .returnedDepositTransferId(transfer.depositTransferId()).build();
 
     // when
-    var sent = held.complete(SOME_SENT, SETTLE_CLOCK).transfer();
+    var actual = held.complete(SOME_SENT, SETTLE_CLOCK);
 
     // then
-    assertThat(sent.returnedDepositTransferId()).isEqualTo(held.depositTransferId());
+    assertThat(actual.transfer()).usingRecursiveComparison().isEqualTo(expected);
   }
 
   @Test
   void shouldReleaseTheDepositWhenTheReturnFails() {
     // given
-    var held = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit();
+    var transfer = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS));
+    var held = transfer.holdDeposit().transfer();
+    var expected = transfer.fail(SOME_REFUSAL, SETTLE_CLOCK);
 
     // when
-    var failed = held.fail(SOME_REFUSAL, SETTLE_CLOCK).transfer();
+    var actual = held.fail(SOME_REFUSAL, SETTLE_CLOCK);
 
     // then
-    assertThat(failed.returnedDepositTransferId()).isNull();
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
   @Test
@@ -269,7 +432,7 @@ class TransferTest {
 
     // when / then
     assertThatThrownBy(transfer::holdDeposit)
-      .isInstanceOf(IllegalStateException.class)
+      .isInstanceOf(TransferPurposeException.class)
       .hasMessage("Transfer %s returns no deposit".formatted(transfer.publicId()));
   }
 

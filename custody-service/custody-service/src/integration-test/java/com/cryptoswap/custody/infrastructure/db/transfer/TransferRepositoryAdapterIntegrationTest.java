@@ -1,11 +1,14 @@
 package com.cryptoswap.custody.infrastructure.db.transfer;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_DURATION;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_ENDED_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLE_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
@@ -30,6 +33,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -92,6 +96,32 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
   }
 
   @Test
+  void shouldReadBackAnAttemptedReturnHoldingItsDeposit() {
+    // given
+    var saved = transfers.save(attemptedTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit()
+      .transfer());
+
+    // when
+    var actual = transfers.findByPublicId(saved.publicId());
+
+    // then
+    assertThat(actual).contains(saved);
+  }
+
+  // A delivery saves a step over the transfer as it last saved it; one another delivery changed
+  // since (it took the claim once this one's ended) is refused, so the step is tried again.
+  @Test
+  void shouldRefuseAStepOverATransferAnotherDeliveryChangedSince() {
+    // given
+    var held = transfers.save(newTransfer(SWEEP_REQUEST));
+    transfers.save(held.claim(CLAIM_ENDED_CLOCK, CLAIM_DURATION).transfer());
+    var stale = held.recordSendAttempt(SETTLE_CLOCK, CLAIM_DURATION).transfer();
+
+    // when / then
+    assertThatThrownBy(() -> transfers.save(stale)).isInstanceOf(OptimisticLockingFailureException.class);
+  }
+
+  @Test
   void shouldFindEveryReturnOfADepositWhateverTheAddressesLetterCase() {
     // given
     var failed = transfers.save(failedTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)));
@@ -134,10 +164,10 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
   @Test
   void shouldRefuseASecondReturnHoldingTheSameDeposit() {
     // given
-    transfers.save(newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit());
+    transfers.save(newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit().transfer());
     var second = newTransfer(new RequestTransfer("return-again", TransferPurpose.RETURN_DEPOSIT, null,
       CryptoAmount.of("0.4", Asset.ETH), VENUE_ADDRESS, DepositFixtures.SOME_TRANSFER_ID,
-      SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT))).holdDeposit();
+      SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT))).holdDeposit().transfer();
 
     // when / then
     assertThatThrownBy(() -> transfers.save(second))
@@ -149,11 +179,11 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
   @Test
   void shouldLetAReturnHoldADepositAFailedReturnReleased() {
     // given
-    var held = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit();
+    var held = newTransfer(returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS)).holdDeposit().transfer();
     var released = transfers.save(held.fail(SOME_REFUSAL, SETTLE_CLOCK).transfer());
     var again = newTransfer(new RequestTransfer("return-again", TransferPurpose.RETURN_DEPOSIT, null,
       CryptoAmount.of("0.4", Asset.ETH), VENUE_ADDRESS, DepositFixtures.SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
-      .holdDeposit();
+      .holdDeposit().transfer();
 
     // when
     var saved = transfers.save(again);

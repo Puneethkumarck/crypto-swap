@@ -16,6 +16,15 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  cloud:
+    # Five attempts, 0.5, 1, 2 and 4 s apart: 7.5 s, longer than the 3 s claim below.
+    stream:
+      bindings:
+        requestTransfer-in-0:
+          consumer:
+            back-off-initial-interval: 500
+            back-off-multiplier: 2.0
+            back-off-max-interval: 4000
 
 # The outbox polls often, so a test sees its record on Kafka quickly.
 namastack:
@@ -28,9 +37,10 @@ namastack:
         initial-delay: 100ms
 
 application:
-  # A claim shorter than the base 15 s, so a test of an abandoned delivery does not wait long.
+  # Shorter than the base 30 s claim, so a test of an abandoned delivery does not wait long. The
+  # requestTransfer binding's retries keep the base's shape: they span longer than the claim.
   transfer:
-    claim: 2s
+    claim: 3s
   deposit-address-pool:
     capacity:
       BTC: 2

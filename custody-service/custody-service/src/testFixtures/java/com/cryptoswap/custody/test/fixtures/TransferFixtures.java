@@ -39,7 +39,7 @@ public final class TransferFixtures {
   public static final String SOME_SEND_HASH = "0x5e4f3a2b1c0d9e8f7a6b8a3d7a0e5e0c2b8f4c1d9e6b7a5f3c2d1e0f9a8b7c6d";
   public static final CryptoAmount SOME_ETH_FEE = CryptoAmount.of("0.00042", Asset.ETH);
   public static final SentTransfer SOME_SENT = new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-    SOME_ETH_FEE);
+    VENUE_ADDRESS, SOME_ETH_FEE);
   public static final String SOME_REFUSAL = "The custody vendor refused the send with status 400";
 
   public static final RequestTransfer SWEEP_REQUEST = requestTransferBuilder().build();
@@ -70,6 +70,11 @@ public final class TransferFixtures {
   // Recorded at REQUESTED_AT and claimed until 15 s later; compare it ignoring its random IDs.
   public static Transfer newTransfer(RequestTransfer request) {
     return Transfer.createNew(request, REQUEST_CLOCK, CLAIM_DURATION);
+  }
+
+  // Recorded, then marked as sent once at REQUESTED_AT by its delivery, which died without settling it.
+  public static Transfer attemptedTransfer(RequestTransfer request) {
+    return newTransfer(request).recordSendAttempt(REQUEST_CLOCK, CLAIM_DURATION).transfer();
   }
 
   // Walks the state machine: recorded, then sent.

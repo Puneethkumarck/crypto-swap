@@ -1,7 +1,10 @@
 -- One request to move coins out of custody (ADR-0004), recorded under its idempotent reference
 -- before the custody vendor is asked. public_id is the dedupe key the vendor is given. status is
 -- the last entry of the history, copied here. claimed_until: the delivery asking the vendor holds
--- it until then. The network fee is in network_fee_asset, ETH for an ERC-20 transfer.
+-- it until then. send_attempted_at: committed just before the vendor is first asked to send; from
+-- then on a refused send is not proof that nothing was sent. sent_to_address: where the vendor sent
+-- the coins, the holding wallet's address for a move to it. The network fee is in network_fee_asset,
+-- ETH for an ERC-20 transfer, and is NULL when the vendor did not report it.
 -- returned_deposit_transfer_id: the deposit transfer ID a return holds from just before it is sent,
 -- cleared when it fails. Its unique index with deposit_address (a deposit's key, V2) lets one return
 -- of a deposit be sent, even when two pass the in-code check at once. It is NULL on every other row,
@@ -21,7 +24,9 @@ CREATE TABLE transfer (
   status                VARCHAR(16)     NOT NULL,
   requested_at          TIMESTAMP(6)    NOT NULL,
   claimed_until         TIMESTAMP(6)    NULL,
+  send_attempted_at     TIMESTAMP(6)    NULL,
   vendor_transfer_id    VARCHAR(128)    NULL,
+  sent_to_address       VARCHAR(128)    NULL,
   transaction_hash      VARCHAR(128)    NULL,
   network_fee           DECIMAL(38, 18) NULL,
   network_fee_asset     VARCHAR(16)     NULL,

@@ -66,7 +66,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Nested
-  class Send {
+  class SendTests {
 
     @Test
     void shouldSendFromTheAssetsWalletAndReadTheTransfer() {
@@ -79,7 +79,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        CryptoAmount.of("0.00042", Asset.ETH))));
+        VENUE_ADDRESS, CryptoAmount.of("0.00042", Asset.ETH))));
     }
 
     @Test
@@ -95,7 +95,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        CryptoAmount.of("0.0015", Asset.ETH))));
+        VENUE_ADDRESS, CryptoAmount.of("0.0015", Asset.ETH))));
     }
 
     @Test
@@ -110,7 +110,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        CryptoAmount.of("0.00005", Asset.BTC))));
+        BTC_HOLDING.address(), CryptoAmount.of("0.00005", Asset.BTC))));
     }
 
     @Test
@@ -128,7 +128,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        null)));
+        VENUE_ADDRESS, null)));
     }
 
     @Test
@@ -142,21 +142,63 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        null)));
+        VENUE_ADDRESS, null)));
     }
 
     @ParameterizedTest
-    @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "NOT_FOUND"})
-    void shouldReportARefusalAsRefused(HttpStatus status) {
+    @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNPROCESSABLE_CONTENT"})
+    void shouldReportARefusalOfTheRequestAsRefusedWithBitGosErrorCode(HttpStatus status) {
       // given
-      bitGo.stubSendCoins(ETH_SWEEP_CALL, status);
+      bitGo.stubSendCoinsRefusing(ETH_SWEEP_CALL, status, "InsufficientBalance");
 
       // when
       var actual = adapter.send(ETH_SWEEP);
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Refused(
-        "The custody vendor refused the send with status " + status.value()));
+        "The custody vendor refused the send with status %d (InsufficientBalance)".formatted(status.value())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"error\": \"insufficient balance\"}", "{\"name\": \"Not a code: see https://x\"}",
+      "not json", ""})
+    void shouldReportARefusalWithoutAnErrorCodeItCanPassOnByItsStatus(String body) {
+      // given
+      bitGo.stubSendCoinsAnswering(ETH_SWEEP_CALL, HttpStatus.BAD_REQUEST, body);
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Refused("The custody vendor refused the send with status 400"));
+    }
+
+    // Our configuration's fault (ADR-0019), or an answer that does not say whether the send went out.
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "REQUEST_TIMEOUT",
+      "CONFLICT"})
+    void shouldReportAnyOtherRefusalAsUnconfirmed(HttpStatus status) {
+      // given
+      bitGo.stubSendCoins(ETH_SWEEP_CALL, status);
+
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: the send was answered with status %d"
+          .formatted(KEY, status.value()));
+    }
+
+    @Test
+    void shouldReportASendBitGoAnswersAsFailedAsRefused() {
+      // given
+      bitGo.stubSendCoinsAnswering(ETH_SWEEP_CALL, HttpStatus.OK,
+        "{\"transfer\": {\"id\": \"t1\", \"state\": \"failed\"}}");
+
+      // when
+      var actual = adapter.send(ETH_SWEEP);
+
+      // then
+      assertThat(actual).isEqualTo(new VendorSend.Refused("The custody vendor reports the send as failed"));
     }
 
     @ParameterizedTest
@@ -209,7 +251,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Nested
-  class FindSent {
+  class FindSentTests {
 
     @Test
     void shouldFindTheSendUnderItsSequenceId() {
@@ -222,7 +264,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).contains(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        CryptoAmount.of("0.00042", Asset.ETH))));
+        VENUE_ADDRESS, CryptoAmount.of("0.00042", Asset.ETH))));
     }
 
     @Test
@@ -237,31 +279,46 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThat(actual).isEqualTo(Optional.empty());
     }
 
-    @Test
-    void shouldReportARejectedSendAsRefused() {
+    @ParameterizedTest
+    @ValueSource(strings = {"rejected", "failed", "removed"})
+    void shouldReportASendThatMovedNoCoinsAsRefused(String state) {
       // given
       bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
-        null, "rejected", null));
+        SOME_SEND_HASH, state, null));
 
       // when
       var actual = adapter.findSent(ETH_SWEEP);
 
       // then
-      assertThat(actual).contains(new VendorSend.Refused("The custody vendor reports the send as rejected"));
+      assertThat(actual).contains(new VendorSend.Refused("The custody vendor reports the send as " + state));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"failed", "removed", "replaced"})
-    void shouldReportASendWhoseCoinsMayStillMoveAsUnconfirmed(String state) {
+    @Test
+    void shouldReportAReplacedSendAsUnconfirmed() {
       // given
       bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
-        SOME_SEND_HASH, state, null));
+        SOME_SEND_HASH, "replaced", null));
 
       // when / then
       assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP))
         .isInstanceOf(TransferUnconfirmedException.class)
-        .hasMessage("The custody vendor has not confirmed transfer %s: BitGo reports the send as %s"
-          .formatted(KEY, state));
+        .hasMessage("The custody vendor has not confirmed transfer %s: BitGo reports the send as replaced"
+          .formatted(KEY));
+    }
+
+    @Test
+    void shouldReportTheHoldingWalletsAddressForAMoveFoundUnderItsSequenceId() {
+      // given
+      var move = new TransferOrder(KEY, CryptoAmount.of("0.5", Asset.ETH), WalletSource.DEPOSITS, null);
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH, "signed", "420000000000000"));
+
+      // when
+      var actual = adapter.findSent(move);
+
+      // then
+      assertThat(actual).contains(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        ETH_HOLDING.address(), CryptoAmount.of("0.00042", Asset.ETH))));
     }
 
     @Test
@@ -302,7 +359,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Nested
-  class EstimateNetworkFee {
+  class EstimateNetworkFeeTests {
 
     @Test
     void shouldPriceABitcoinTransferFromTheRatePerKb() {

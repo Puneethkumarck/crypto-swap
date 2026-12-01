@@ -2,6 +2,7 @@ package com.cryptoswap.custody.domain.transfer;
 
 import com.cryptoswap.custody.domain.EventPublisher;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
+import com.cryptoswap.custody.domain.exceptions.TransferNotFoundException;
 import com.cryptoswap.custody.domain.exceptions.TransferRaceException;
 import com.cryptoswap.custody.domain.transfer.model.TransferChangeResult;
 import com.cryptoswap.custody.domain.transfer.model.core.SentTransfer;
@@ -12,14 +13,17 @@ import com.cryptoswap.custody.domain.transfer.model.events.TransferSettled;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 // The transactional steps of a transfer. None calls the custody vendor: TransferService does,
-// between them, with no transaction open. A transfer settles and its result is written to the
-// outbox in one commit.
+// between them, with no transaction open. A step that changes a transfer this delivery holds is
+// given the transfer as the delivery last saved it, so the save fails on its version when another
+// delivery took the transfer since. A transfer settles and its result is written to the outbox in
+// one commit.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -31,18 +35,18 @@ public class TransferCommandHandler {
   private final Clock clock;
 
   // The transfer, recorded and claimed by this delivery when it is new; claimed again when it is
-  // still in flight and no other delivery holds it (resumed); as it is when it has settled. A
-  // reference reused for another transfer is refused, and one claimed by another delivery throws
-  // a retryable TransferRaceException.
+  // still in flight and no other delivery holds it; as it is when it has settled. A reference
+  // reused for another transfer is refused, and one claimed by another delivery throws a retryable
+  // TransferRaceException.
   @Transactional
-  public RecordedTransfer record(RequestTransfer request) {
+  public Transfer record(RequestTransfer request) {
     var existing = repository.findByReference(request.idempotencyReference());
     if (existing.isEmpty()) {
       var created = repository.save(Transfer.createNew(request, clock, claim.duration()));
-      log.info("Transfer requested transferId={} reference={} purpose={} exchangeId={} asset={} amount={}",
+      log.info("Transfer requested transferId={} reference={} purpose={} exchangeId={} asset={} amount={} to={}",
         created.publicId(), created.idempotencyReference(), created.purpose(), created.exchangeId(), created.asset(),
-        created.amount().value().toPlainString());
-      return new RecordedTransfer(created, false);
+        created.amount().value().toPlainString(), created.getCurrentState());
+      return created;
     }
     var transfer = existing.get();
     if (!transfer.matches(request)) {
@@ -53,14 +57,14 @@ public class TransferCommandHandler {
     if (!transfer.isInFlight()) {
       log.info("Transfer already settled transferId={} reference={} status={}", transfer.publicId(),
         transfer.idempotencyReference(), transfer.getCurrentState());
-      return new RecordedTransfer(transfer, true);
+      return transfer;
     }
     if (transfer.isClaimedAt(clock.instant())) {
       throw TransferRaceException.inProgress(transfer.idempotencyReference());
     }
-    log.info("Transfer in flight resumed transferId={} reference={}", transfer.publicId(),
-      transfer.idempotencyReference());
-    return new RecordedTransfer(repository.save(transfer.claim(clock, claim.duration())), true);
+    log.info("Transfer in flight resumed transferId={} reference={} sendAttempted={}", transfer.publicId(),
+      transfer.idempotencyReference(), transfer.sendAttempted());
+    return repository.save(transfer.claim(clock, claim.duration()).transfer());
   }
 
   @Transactional
@@ -76,42 +80,55 @@ public class TransferCommandHandler {
   // Holds the deposit a return will send back. Throws DepositReturnedException when another return
   // holds it; this transaction then rolls back, so the caller settles the transfer in a new one.
   @Transactional
-  public void holdDeposit(UUID publicId) {
-    var transfer = repository.findByPublicId(publicId)
-      .orElseThrow(() -> new IllegalStateException("No transfer " + publicId));
-    repository.save(transfer.holdDeposit());
+  public Transfer holdDeposit(Transfer held) {
+    return repository.save(held.holdDeposit().transfer());
+  }
+
+  // Commits, just before the vendor is asked to send, that a send may be made, and claims the
+  // transfer again for the whole send. From then on a refusal of a later send is not proof that
+  // nothing was sent.
+  @Transactional
+  public Transfer recordSendAttempt(Transfer held) {
+    var attempted = repository.save(held.recordSendAttempt(clock, claim.duration()).transfer());
+    log.info("Transfer send attempted transferId={} reference={} sendAttemptedAt={} claimedUntil={}",
+      attempted.publicId(), attempted.idempotencyReference(), attempted.sendAttemptedAt(), attempted.claimedUntil());
+    return attempted;
   }
 
   // Lets the next delivery take the transfer at once, after a vendor call that did not settle it.
+  // Only the claim this delivery holds is given up: one another delivery took since is left alone.
   @Transactional
-  public void unclaim(UUID publicId) {
-    repository.findByPublicId(publicId).filter(Transfer::isInFlight)
-      .ifPresent(transfer -> repository.save(transfer.unclaim()));
+  public void unclaim(Transfer held) {
+    repository.findByPublicId(held.publicId())
+      .filter(Transfer::isInFlight)
+      .filter(current -> Objects.equals(current.claimedUntil(), held.claimedUntil()))
+      .ifPresent(current -> repository.save(current.unclaim().transfer()));
   }
 
   private void settle(UUID publicId, Function<Transfer, TransferChangeResult> change) {
-    var transfer = repository.findByPublicId(publicId)
-      .orElseThrow(() -> new IllegalStateException("No transfer " + publicId));
+    var transfer = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
     if (!transfer.isInFlight()) {
       log.info("Transfer already settled transferId={} status={}", publicId, transfer.getCurrentState());
       return;
     }
+    var from = transfer.getCurrentState();
     var result = change.apply(transfer);
     var saved = repository.save(result.transfer());
     if (result.event() instanceof TransferSettled settled) {
       publisher.publish(settled);
     }
     if (saved.getCurrentState() == Transfer.Status.SEND_COMPLETED) {
-      log.info("Transfer sent transferId={} reference={} exchangeId={} vendorTransferId={} transactionHash={}",
-        saved.publicId(), saved.idempotencyReference(), saved.exchangeId(), saved.vendorTransferId(),
-        saved.transactionHash());
+      log.info("Transfer sent transferId={} reference={} exchangeId={} from={} to={} vendorTransferId={} "
+        + "transactionHash={}", saved.publicId(), saved.idempotencyReference(), saved.exchangeId(), from,
+        saved.getCurrentState(), saved.vendorTransferId(), saved.transactionHash());
+      if (saved.networkFee() == null) {
+        // Published without a fee rather than held back: the coins have moved. #85 fills it in.
+        log.warn("Transfer sent without a network fee from the vendor transferId={} reference={} vendorTransferId={}",
+          saved.publicId(), saved.idempotencyReference(), saved.vendorTransferId());
+      }
     } else {
-      log.warn("Transfer failed transferId={} reference={} exchangeId={} reason={}", saved.publicId(),
-        saved.idempotencyReference(), saved.exchangeId(), saved.failureReason());
+      log.warn("Transfer failed transferId={} reference={} exchangeId={} from={} to={} reason={}", saved.publicId(),
+        saved.idempotencyReference(), saved.exchangeId(), from, saved.getCurrentState(), saved.failureReason());
     }
-  }
-
-  // A transfer as record found it; resumed when it was recorded by an earlier delivery.
-  public record RecordedTransfer(Transfer transfer, boolean resumed) {
   }
 }

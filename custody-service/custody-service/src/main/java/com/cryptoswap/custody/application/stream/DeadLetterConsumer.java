@@ -12,7 +12,8 @@ import org.springframework.messaging.MessageHeaders;
 
 // A dead-letter binding: reads one consumed topic's dead-letter topic on its own consumer group, so each record that
 // lands there is logged at ERROR and counted on messaging.dlq.messages, the metric the alert watches (ADR-0014). It
-// leaves the record on the topic for an operator to inspect or replay. StreamBindings declares one per consumed topic.
+// leaves the record on the topic for an operator to inspect or replay. Each consumed topic has its own component
+// extending it, named after its dead-letter binding.
 @Slf4j
 public class DeadLetterConsumer implements Consumer<Message<byte[]>> {
 

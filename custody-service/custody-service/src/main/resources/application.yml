@@ -40,23 +40,34 @@ spring:
     stream:
       default-binder: kafka
       bindings:
-        # A record is tried three times in all; one that can never succeed is dead-lettered at
-        # once (ADR-0014).
+        # A transfer request is tried five times in all, waiting 1, 3, 9 and 27 s between attempts:
+        # 40 s, longer than application.transfer.claim (30 s). A delivery that died holding the claim
+        # makes the next attempts meet it (TransferRaceException), so the last one comes after it
+        # ended and asks BitGo for the send under its sequenceId rather than dead-lettering a request
+        # whose coins may have left. Five attempts of at most about 21 s of BitGo calls each, plus
+        # the 40 s of waits, stay well under the consumer's 5 min max.poll.interval.ms. One that can
+        # never succeed is dead-lettered at once (ADR-0014).
         requestTransfer-in-0:
           destination: ${application.event-routing.inbound.RequestTransferCommand}
           group: custody-service
-          consumer: &retried-consumer
-            max-attempts: 3
+          consumer:
+            max-attempts: 5
             back-off-initial-interval: 1000
-            retryable-exceptions:
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions: &not-retryable
               com.cryptoswap.custody.application.stream.NonRetryableMessageException: false
               org.springframework.messaging.converter.MessageConversionException: false
               # A body that is not JSON, or not the contract's JSON.
               tools.jackson.core.JacksonException: false
+        # A release calls no vendor: three attempts in all, 1 and 2 s apart.
         releaseDepositAddress-in-0:
           destination: ${application.event-routing.inbound.ReleaseDepositAddressCommand}
           group: custody-service
-          consumer: *retried-consumer
+          consumer:
+            max-attempts: 3
+            back-off-initial-interval: 1000
+            retryable-exceptions: *not-retryable
         # Each counts its dead letters on messaging.dlq.messages, which the alert watches.
         requestTransferDeadLetters-in-0:
           destination: ${application.event-routing.inbound.RequestTransferCommand}-dlq
@@ -133,10 +144,13 @@ application:
     # client's 2 s connect and 5 s read timeouts, so it ends only when its request died.
     claim: ${DEPOSIT_ADDRESS_CLAIM:15s}
     poll-interval: ${DEPOSIT_ADDRESS_POLL_INTERVAL:100ms}
-  # A delivery asking BitGo about a transfer holds it this long; it outlasts the BitGo client's
-  # 2 s connect and 5 s read timeouts, so it ends only when its delivery died.
+  # A delivery asking BitGo about a transfer holds it this long. One delivery makes at most three
+  # BitGo calls (the look-up of an earlier send, the address check, the send), each up to the
+  # client's 2 s connect and 5 s read timeouts: 21 s in all. The claim is taken again just before
+  # the send. So it ends only when its delivery died. The requestTransfer binding's retries must
+  # span longer than it (above).
   transfer:
-    claim: ${TRANSFER_CLAIM:15s}
+    claim: ${TRANSFER_CLAIM:30s}
   clients:
     # BitGo Express, BitGo's local proxy. The access token stays in custody-service (ADR-0004).
     bitgo:

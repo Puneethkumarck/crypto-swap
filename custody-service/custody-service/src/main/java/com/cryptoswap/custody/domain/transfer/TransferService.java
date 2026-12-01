@@ -15,13 +15,16 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
-// Moves coins out of custody once per request (ADR-0004). It records the request first, then asks
-// the custody vendor with no transaction open, then settles the transfer. A transfer an earlier
-// delivery left in flight is looked up at the vendor by its dedupe key before anything is sent, so
-// a redelivery never sends twice. Only a definite refusal of a first attempt fails a transfer:
-// when the vendor is unavailable, has not confirmed the send, or refuses a send an earlier attempt
-// may have made, the transfer stays in flight and the exception goes back to the consumer, which
-// tries the request again and at last dead-letters it for an operator.
+// Moves coins out of custody once per request (ADR-0004, ADR-0022). It records and claims the
+// request first, then asks the custody vendor with no transaction open, then settles the transfer.
+// Just before the vendor is asked to send, it commits that a send was attempted. A transfer an
+// earlier delivery attempted to send is looked up at the vendor by its dedupe key before anything
+// else, so a redelivery never sends twice. Until a send was attempted, a refusal (the vendor's or
+// one of the checks here) fails the transfer. After it, only the vendor's record of that send may
+// fail it: a refusal could be the vendor refusing a second send of a transfer it holds, so the
+// transfer stays in flight and the exception goes back to the consumer, which tries the request
+// again and at last dead-letters it for an operator. A delivery that does not settle the transfer
+// gives up its claim, so the next one may start at once.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -33,6 +36,8 @@ public class TransferService implements EventHandler<RequestTransfer> {
   static final String DEPOSIT_OF_ANOTHER_EXCHANGE = "The deposit was not made to this Exchange's Deposit Address";
   static final String MORE_THAN_THE_DEPOSIT = "The amount %s is more than the deposit of %s";
   static final String RETURNED_ALREADY = "The deposit is returned by transfer %s";
+  static final String REFUSED_AFTER_AN_ATTEMPT = "the vendor refused a send an earlier attempt may have made: %s";
+  static final String NOT_SENT_AGAIN = "an earlier attempt may have sent it, and it may not be sent again: %s";
 
   private final TransferCommandHandler commandHandler;
   private final Wallet wallet;
@@ -43,40 +48,45 @@ public class TransferService implements EventHandler<RequestTransfer> {
   @Override
   public void handle(RequestTransfer request) {
     var recorded = commandHandler.record(request);
-    var transfer = recorded.transfer();
-    if (!transfer.isInFlight()) {
+    if (!recorded.isInFlight()) {
       return;
     }
-    try {
-      if (recorded.resumed()) {
-        var earlier = wallet.findSent(transfer.order());
+    // Read before this delivery marks its own attempt.
+    var attemptedEarlier = recorded.sendAttempted();
+    try (var claim = new HeldClaim(recorded)) {
+      if (attemptedEarlier) {
+        var earlier = wallet.findSent(recorded.order());
         if (earlier.isPresent()) {
-          log.info("Transfer found at the vendor under its dedupe key transferId={}", transfer.publicId());
-          settle(transfer, earlier.get());
+          log.info("Transfer found at the vendor under its dedupe key transferId={}", recorded.publicId());
+          settle(recorded, earlier.get());
+          claim.settled();
           return;
         }
       }
-      var refusal = refusalOf(transfer);
-      if (refusal.isEmpty() && transfer.purpose().returnsDeposit()) {
-        refusal = holdDeposit(transfer);
+      var refusal = refusalOf(recorded);
+      if (refusal.isEmpty() && recorded.purpose().returnsDeposit()) {
+        refusal = holdDeposit(claim);
       }
       if (refusal.isPresent()) {
-        commandHandler.fail(transfer.publicId(), refusal.get());
+        if (attemptedEarlier) {
+          log.warn("Transfer refused here after an earlier send attempt; left in flight transferId={} reason={}",
+            recorded.publicId(), refusal.get());
+          throw TransferUnconfirmedException.of(recorded.order().dedupeKey(), NOT_SENT_AGAIN.formatted(refusal.get()));
+        }
+        commandHandler.fail(recorded.publicId(), refusal.get());
+        claim.settled();
         return;
       }
-      var answer = wallet.send(transfer.order());
-      if (recorded.resumed() && answer instanceof VendorSend.Refused refused) {
+      claim.update(commandHandler.recordSendAttempt(claim.transfer()));
+      var answer = wallet.send(recorded.order());
+      if (attemptedEarlier && answer instanceof VendorSend.Refused refused) {
         // An earlier attempt may have reached the vendor (a send waiting for approval is not yet a
         // transfer), so a refusal now does not prove nothing was sent.
-        throw TransferUnconfirmedException.of(transfer.order().dedupeKey(),
-          "the vendor refused a send an earlier attempt may have made: " + refused.reason());
+        throw TransferUnconfirmedException.of(recorded.order().dedupeKey(),
+          REFUSED_AFTER_AN_ATTEMPT.formatted(refused.reason()));
       }
-      settle(transfer, answer);
-    } catch (RuntimeException e) {
-      commandHandler.unclaim(transfer.publicId());
-      log.warn("Transfer left in flight, to be tried again transferId={} reference={} cause={}", transfer.publicId(),
-        transfer.idempotencyReference(), e.getMessage());
-      throw e;
+      settle(recorded, answer);
+      claim.settled();
     }
   }
 
@@ -127,9 +137,10 @@ public class TransferService implements EventHandler<RequestTransfer> {
   // The database lets one return at a time hold a deposit. A return refused the hold fails with
   // the return that holds it; when that one is not found (it failed since), the request is tried
   // again.
-  private Optional<String> holdDeposit(Transfer transfer) {
+  private Optional<String> holdDeposit(HeldClaim claim) {
+    var transfer = claim.transfer();
     try {
-      commandHandler.holdDeposit(transfer.publicId());
+      claim.update(commandHandler.holdDeposit(transfer));
       return Optional.empty();
     } catch (DepositReturnedException e) {
       log.warn("Deposit held by another return transferId={} reference={}", transfer.publicId(),
@@ -147,5 +158,41 @@ public class TransferService implements EventHandler<RequestTransfer> {
       .filter(other -> other.getCurrentState() != Transfer.Status.SEND_FAILED)
       .findFirst()
       .map(other -> RETURNED_ALREADY.formatted(other.publicId()));
+  }
+
+  // The claim this delivery holds on a transfer, as it last saved it. Closed without settling (an
+  // exception left the transfer in flight), it gives the claim up. A failure to give it up is
+  // added to the exception in flight as a suppressed one, so it masks nothing; the claim then ends
+  // on its own.
+  private final class HeldClaim implements AutoCloseable {
+
+    private Transfer transfer;
+    private boolean settled;
+
+    private HeldClaim(Transfer transfer) {
+      this.transfer = transfer;
+    }
+
+    Transfer transfer() {
+      return transfer;
+    }
+
+    void update(Transfer saved) {
+      transfer = saved;
+    }
+
+    void settled() {
+      settled = true;
+    }
+
+    @Override
+    public void close() {
+      if (settled) {
+        return;
+      }
+      log.warn("Transfer left in flight, to be tried again transferId={} reference={} sendAttempted={}",
+        transfer.publicId(), transfer.idempotencyReference(), transfer.sendAttempted());
+      commandHandler.unclaim(transfer);
+    }
   }
 }

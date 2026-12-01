@@ -84,8 +84,14 @@ public class TransferEntity {
   @Column(name = "claimed_until")
   private @Nullable Instant claimedUntil;
 
+  @Column(name = "send_attempted_at")
+  private @Nullable Instant sendAttemptedAt;
+
   @Column(name = "vendor_transfer_id", length = 128)
   private @Nullable String vendorTransferId;
+
+  @Column(name = "sent_to_address", length = 128)
+  private @Nullable String sentToAddress;
 
   @Column(name = "transaction_hash", length = 128)
   private @Nullable String transactionHash;
@@ -97,7 +103,7 @@ public class TransferEntity {
   @Column(name = "network_fee_asset", length = 16)
   private @Nullable Asset networkFeeAsset;
 
-  @Column(name = "failure_reason", length = 255)
+  @Column(name = "failure_reason", length = Transfer.MAX_REASON_LENGTH)
   private @Nullable String failureReason;
 
   @Column(name = "settled_at")

@@ -30,7 +30,12 @@ import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.custody.api.model.TransferSettledEvent;
+import com.cryptoswap.custody.application.stream.mapper.TransferCommandMapper;
 import com.cryptoswap.custody.domain.deposit.DepositRepository;
+import com.cryptoswap.custody.domain.exceptions.TransferRaceException;
+import com.cryptoswap.custody.domain.transfer.TransferRepository;
+import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
+import com.cryptoswap.custody.domain.transfer.model.core.TransferClaim;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoFeeEstimateResponse;
 import com.cryptoswap.custody.test.KafkaTopicReader;
 import com.cryptoswap.custody.test.KafkaTopicWriter;
@@ -40,10 +45,16 @@ import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,6 +78,11 @@ class TransferBusinessTest extends BusinessTest {
   private final JdbcTemplate jdbcTemplate;
   private final DepositRepository deposits;
   private final MeterRegistry meterRegistry;
+  private final TransferRepository transfers;
+  private final TransferCommandMapper mapper;
+  private final TransferClaim claim;
+  private final Clock clock;
+  private final ApplicationContext context;
   private final KafkaTopicWriter requests;
   private final String bootstrapServers;
   private KafkaTopicReader results;
@@ -75,8 +91,14 @@ class TransferBusinessTest extends BusinessTest {
   @Autowired
   TransferBusinessTest(@LocalServerPort int port, ApplicationContext context, ObjectMapper objectMapper,
     JdbcTemplate jdbcTemplate, KafkaConnectionDetails kafka, DepositRepository deposits,
-    MeterRegistry meterRegistry) {
+    MeterRegistry meterRegistry, TransferRepository transfers, TransferCommandMapper mapper, TransferClaim claim,
+    Clock clock) {
     super(port, context, objectMapper);
+    this.context = context;
+    this.transfers = transfers;
+    this.mapper = mapper;
+    this.claim = claim;
+    this.clock = clock;
     this.jdbcTemplate = jdbcTemplate;
     this.deposits = deposits;
     this.meterRegistry = meterRegistry;
@@ -151,20 +173,40 @@ class TransferBusinessTest extends BusinessTest {
       ETH_HOLDING.walletPassphrase(), null),
       sent(USDT_COIN, ETH_HOLDING.walletId(), "refund-transfer",
         SOME_SEND_HASH, "1500000000000000"));
+    publish(move);
+    var moved = theOneResultFor(move);
 
     // when
-    publish(move);
     publish(refund);
 
     // then
-    var records = results.read(2, WAIT);
-    assertThat(records).extracting(ConsumerRecord::key).containsExactly(exchangeId.toString(),
-      exchangeId.toString());
-    assertThat(resultsIn(records)).usingRecursiveFieldByFieldElementComparatorIgnoringFields("transferId",
+    var refunded = theOneResultFor(refund);
+    assertThat(List.of(moved, refunded)).usingRecursiveFieldByFieldElementComparatorIgnoringFields("transferId",
       "settledAt").containsExactly(
-        withVendorTransfer(completed(move, AssetCode.ETH, null, new BigDecimal("0.0015")), "move-transfer"),
+        withVendorTransfer(completed(move, AssetCode.ETH, ETH_HOLDING.address(), new BigDecimal("0.0015")),
+          "move-transfer"),
         withVendorTransfer(completed(refund, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.0015")),
           "refund-transfer"));
+  }
+
+  @Test
+  void shouldSendARedeliveredMoveToTheHoldingWalletOnce() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var move = requestTransferCommandBuilder().idempotencyReference("hold-" + exchangeId)
+      .purpose(TransferPurpose.MOVE_TO_HOLDING).exchangeId(exchangeId).destinationAddress(null).build();
+    bitGo.stubSendCoins(new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, ETH_HOLDING.address(), VENUE_AMOUNT_WEI,
+      ETH_PASSPHRASE, null), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1"));
+    publish(move);
+    theOneResultFor(move);
+
+    // when
+    publish(move);
+
+    // then
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+    assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
   }
 
   @Test
@@ -203,13 +245,16 @@ class TransferBusinessTest extends BusinessTest {
     bitGo.stubSendCoins(new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, VENUE_ADDRESS, "400000000000000000",
       ETH_PASSPHRASE, null), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1"));
 
-    // when
     requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, first);
+    var returned = resultsIn(results.read(1, WAIT)).getFirst();
+
+    // when
     requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, second);
 
     // then
-    var outcomes = resultsIn(results.read(2, WAIT)).stream().map(TransferSettledEvent::outcome).toList();
-    assertThat(outcomes).containsExactly(TransferOutcome.COMPLETED, TransferOutcome.FAILED);
+    assertThat(resultsIn(results.read(1, WAIT)).getFirst()).usingRecursiveComparison()
+      .ignoringFields("transferId", "settledAt")
+      .isEqualTo(failed(second, "The deposit is returned by transfer " + returned.transferId()));
     assertThat(bitGo.sendCoinsRequests()).isEqualTo(1);
   }
 
@@ -238,14 +283,15 @@ class TransferBusinessTest extends BusinessTest {
     bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       "420000000000000"));
     publish(command);
-    theOneResultFor(command);
+    var result = theOneResultFor(command);
 
     // when
     publish(command);
 
     // then
     assertThat(results.readFor(QUIET)).isEmpty();
-    assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(result.transferId().toString());
   }
 
   @Test
@@ -260,24 +306,95 @@ class TransferBusinessTest extends BusinessTest {
     publish(command);
 
     // then
-    assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+    var result = theOneResultFor(command);
+    assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
       .isEqualTo(completed(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
-    assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
-    assertThat(bitGo.transferBySequenceIdRequests()).isEqualTo(1);
+    var dedupeKey = result.transferId().toString();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(dedupeKey);
+    assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(dedupeKey);
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
   }
 
+  // The delivery that took the claim died after it asked BitGo to send; the claim is still live
+  // when the request is delivered again. The attempts that meet the claim wait it out, within the
+  // bounded attempts, and the first after it ends completes the transfer from BitGo's record.
   @Test
-  void shouldPublishAFailedResultWhenTheVendorRefusesTheSend() {
+  void shouldCompleteFromTheVendorsRecordOnceTheClaimOfADeadDeliveryEnds() {
     // given
     var command = sweep(UUID.randomUUID());
-    bitGo.stubSendCoins(ethSweepCall(), HttpStatus.BAD_REQUEST);
+    var abandoned = transfers.save(Transfer.createNew(mapper.toDomain(command), clock, claim.duration())
+      .recordSendAttempt(clock, claim.duration()).transfer());
+    var dedupeKey = abandoned.publicId().toString();
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, dedupeKey), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "signed", "420000000000000"));
+
+    // when
+    publish(command);
+
+    // then
+    assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("settledAt")
+      .isEqualTo(withTransferId(completed(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")),
+        abandoned.publicId()));
+    assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(dedupeKey);
+    assertThat(bitGo.sendCoinsRequests()).isZero();
+    assertThat(deadLetterRecords.readFor(QUIET)).isEmpty();
+  }
+
+  // The first delivery stopped before it asked BitGo to send (the address check answered 503), so
+  // the second delivery's refused send is the first, and the request fails.
+  @Test
+  void shouldPublishAFailedResultWhenTheFirstSendOfARetriedRequestIsRefused() {
+    // given
+    var command = sweep(UUID.randomUUID());
+    bitGo.stubVerifyAddressFailingOnceThen(ETH_COIN, VENUE_ADDRESS, true);
+    bitGo.stubSendCoinsRefusing(ethSweepCall(), HttpStatus.BAD_REQUEST, "InsufficientBalance");
 
     // when
     publish(command);
 
     // then
     assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
-      .isEqualTo(failed(command, "The custody vendor refused the send with status 400"));
+      .isEqualTo(failed(command, "The custody vendor refused the send with status 400 (InsufficientBalance)"));
+    assertThat(bitGo.verifyAddressRequests(ETH_COIN)).isEqualTo(2);
+    assertThat(bitGo.transferBySequenceIdRequests()).isZero();
+    assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
+  }
+
+  @Test
+  void shouldSendOnceAndPublishOnceForTheSameRequestDeliveredTwiceAtOnce() {
+    // given
+    var command = sweep(UUID.randomUUID());
+    bitGo.stubSendCoinsAfter(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      "420000000000000"), Duration.ofMillis(500));
+    var start = new CountDownLatch(1);
+
+    // when
+    List<Optional<Class<?>>> failures;
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first = CompletableFuture.supplyAsync(() -> deliverWhen(start, command), executor);
+      var second = CompletableFuture.supplyAsync(() -> deliverWhen(start, command), executor);
+      start.countDown();
+      failures = List.of(first.join(), second.join());
+    }
+
+    // then
+    assertThat(failures).containsExactlyInAnyOrder(Optional.empty(), Optional.of(TransferRaceException.class));
+    assertThat(results.readFor(QUIET)).hasSize(1);
+    assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
+  }
+
+  @Test
+  void shouldPublishAFailedResultWhenTheVendorRefusesTheSend() {
+    // given
+    var command = sweep(UUID.randomUUID());
+    bitGo.stubSendCoinsRefusing(ethSweepCall(), HttpStatus.UNPROCESSABLE_CONTENT, "InsufficientBalance");
+
+    // when
+    publish(command);
+
+    // then
+    assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+      .isEqualTo(failed(command, "The custody vendor refused the send with status 422 (InsufficientBalance)"));
     assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
   }
 
@@ -294,7 +411,10 @@ class TransferBusinessTest extends BusinessTest {
 
     // then
     assertThat(deadLetterArrives(command.exchangeId())).isTrue();
-    assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(3);
+    var dedupeKey = publicIdOf(command);
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(dedupeKey, dedupeKey, dedupeKey,
+      dedupeKey, dedupeKey);
+    assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(dedupeKey, dedupeKey, dedupeKey, dedupeKey);
     assertThat(results.readFor(QUIET)).isEmpty();
     await().atMost(WAIT).untilAsserted(() -> assertThat(deadLetters() - before).isEqualTo(1.0));
   }
@@ -343,6 +463,35 @@ class TransferBusinessTest extends BusinessTest {
     // then
     assertThat(estimate).isEqualTo(new NetworkFeeResponse(AssetCode.USDT_ERC20, AssetCode.ETH,
       new BigDecimal("0.003")));
+  }
+
+  // Runs the requestTransfer binding's consumer on this thread once start opens; the type of what
+  // it threw, if anything.
+  @SuppressWarnings("unchecked")
+  private Optional<Class<?>> deliverWhen(CountDownLatch start, RequestTransferCommand command) {
+    var consumer = (Consumer<RequestTransferCommand>) context.getBean("requestTransfer", Consumer.class);
+    try {
+      start.await();
+      consumer.accept(command);
+      return Optional.empty();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return Optional.of(e.getClass());
+    } catch (TransferRaceException e) {
+      return Optional.of(e.getClass());
+    }
+  }
+
+  private String publicIdOf(RequestTransferCommand command) {
+    return jdbcTemplate.queryForObject("SELECT public_id FROM transfer WHERE idempotency_reference = ?",
+      String.class, command.idempotencyReference());
+  }
+
+  private static TransferSettledEvent withTransferId(TransferSettledEvent event, UUID transferId) {
+    return new TransferSettledEvent(transferId, event.idempotencyReference(), event.purpose(), event.exchangeId(),
+      event.asset(), event.amount(), event.destinationAddress(), event.depositTransferId(), event.depositAddress(),
+      event.outcome(), event.vendorTransferId(), event.transactionHash(), event.networkFee(), event.networkFeeAsset(),
+      event.failureReason(), event.settledAt());
   }
 
   private static RequestTransferCommand sweep(UUID exchangeId) {

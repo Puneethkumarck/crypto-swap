@@ -108,11 +108,11 @@ custody-service SHALL consume Deposit Address release requests, each naming an E
 
 #### Scenario: Released twice
 - **WHEN** the same release request is delivered twice
-- **THEN** the second delivery changes nothing
+- **THEN** the second delivery changes nothing and nothing is dead-lettered
 
 #### Scenario: Address assigned again since the release
 - **WHEN** a release request for an Exchange is redelivered after its address was assigned to another Exchange
-- **THEN** the other Exchange keeps the address
+- **THEN** the other Exchange keeps the address and nothing is dead-lettered
 
 #### Scenario: Exchange holds no address
 - **WHEN** a release request names an Exchange that holds no Deposit Address, or only a reservation still waiting for its address

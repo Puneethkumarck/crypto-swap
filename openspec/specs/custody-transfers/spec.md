@@ -30,15 +30,23 @@ custody-service SHALL consume transfer requests from its transfer request topic 
 - **THEN** it is dead-lettered at once, nothing is recorded and the vendor is not called
 
 ### Requirement: A request is recorded before it is sent and sent once
-custody-service SHALL record each request under its idempotent reference before asking the vendor to send, and SHALL give the vendor a dedupe key that is the same on every attempt for that request, so a redelivered or retried request is never sent twice.
+custody-service SHALL record each request under its idempotent reference before asking the vendor to send, and SHALL give the vendor a dedupe key that is the same on every attempt for that request, so a redelivered or retried request is never sent twice. A delivery SHALL hold the transfer by a committed claim while it calls the vendor (ADR-0022); the claim SHALL outlast every vendor call one delivery can make, and the request's bounded retries SHALL span longer than the claim. Just before asking the vendor to send, custody-service SHALL commit that a send was attempted; a later delivery of a transfer whose send was attempted SHALL first ask the vendor for a send under its dedupe key.
 
 #### Scenario: Redelivered after it finished
 - **WHEN** a request that already has a result is delivered again
 - **THEN** the vendor is not called and no second result is published
 
 #### Scenario: Redelivered while in flight
-- **WHEN** a request whose send was not confirmed (the process stopped, or the vendor did not answer) is delivered again
+- **WHEN** a request whose send was attempted but not confirmed (the process stopped, or the vendor did not answer) is delivered again
 - **THEN** custody-service first asks the vendor for a transfer with that request's dedupe key; when there is one, the result is published from it and nothing is sent
+
+#### Scenario: Redelivered while a dead delivery's claim is live
+- **WHEN** a delivery died after asking the vendor to send and the request is delivered again before its claim ends
+- **THEN** the attempts that meet the claim are retried, the first attempt after the claim ends asks the vendor for the send under its dedupe key and publishes the result from it, and the request is not dead-lettered
+
+#### Scenario: Delivered twice at once
+- **WHEN** the same request is delivered twice at the same moment
+- **THEN** one delivery records and claims it and the other is retried, the vendor is asked to send once and one result is published
 
 #### Scenario: Retried after the vendor had not sent
 - **WHEN** a redelivered request in flight finds no transfer at the vendor under its dedupe key
@@ -49,23 +57,55 @@ custody-service SHALL record each request under its idempotent reference before 
 - **THEN** it is dead-lettered, the vendor is not called and nothing is published
 
 ### Requirement: Each request has one result
-custody-service SHALL publish exactly one result, completed or failed, for each recorded request once it settles; a request still in flight has none. A completed result SHALL carry the vendor's transfer ID, the transaction hash and the network fee paid, in the Asset the fee is paid in. A failed result SHALL carry the reason.
+custody-service SHALL publish exactly one result, completed or failed, for each recorded request once it settles; a request still in flight has none. A completed result SHALL carry the vendor's transfer ID, the transaction hash, the address the coins were sent to and the network fee paid, in the Asset the fee is paid in, when the vendor reported it. A failed result SHALL carry the reason, at most 255 characters. Completed means the vendor accepted the send; following it on chain is #85.
 
 #### Scenario: Vendor sends
 - **WHEN** the vendor accepts the send and answers with its transfer ID, the transaction hash and the fee
 - **THEN** a completed result is published with the reference, the purpose, the Asset, the amount, the destination, the vendor's transfer ID, the hash and the fee
+
+#### Scenario: Move to the holding wallet completes
+- **WHEN** a move to the holding wallet, which names no destination, completes
+- **THEN** the result's destination is the holding wallet's address the coins were sent to
+
+#### Scenario: Vendor reports no fee
+- **WHEN** the vendor accepts the send with its transfer ID and hash but reports no fee, or one that is not a whole number of base units
+- **THEN** a completed result is published without a network fee and a WARN is logged; following the send to its confirmation (#85) fills the fee in
 
 #### Scenario: Fee of an ERC-20 transfer
 - **WHEN** a USDT transfer completes and the vendor reports its fee in wei
 - **THEN** the result's network fee is in ETH
 
 #### Scenario: Vendor refuses
-- **WHEN** the vendor refuses the send with a 4xx other than 429 or 418 (for example insufficient funds)
-- **THEN** a failed result is published with the reason and the request is not sent again
+- **WHEN** the vendor refuses the first send of a request with 400 or 422 (for example insufficient funds)
+- **THEN** a failed result is published whose reason carries the status and the vendor's error code (`name`, such as `InsufficientBalance`) but none of its free text, and the request is not sent again
+
+#### Scenario: First send refused after an earlier delivery stopped before sending
+- **WHEN** an earlier delivery of a request stopped before it asked the vendor to send (the address check answered 503, or the database failed while holding the deposit), and the vendor refuses this delivery's send with 400 or 422
+- **THEN** the vendor is not asked for a send under the dedupe key, and a failed result is published
+
+#### Scenario: Vendor answers another 4xx
+- **WHEN** the vendor answers a send with 401, 403 or 404 (our configuration, ADR-0019), 408 or 409 (the answer does not say whether it was sent), or any other 4xx but 400, 422, 429 and 418
+- **THEN** no result is published: the request stays in flight, is tried again within the bounded attempts and is then dead-lettered for an operator
 
 #### Scenario: Vendor refuses a send an earlier attempt may have made
-- **WHEN** the vendor refuses the send of a request whose earlier attempt went unconfirmed, and has no transfer under its dedupe key
+- **WHEN** the vendor refuses the send of a request whose send an earlier delivery attempted, and has no transfer under its dedupe key
 - **THEN** no failed result is published: the request stays in flight, is tried again within the bounded attempts and is then dead-lettered for an operator
+
+#### Scenario: A check refuses a transfer whose send was attempted
+- **WHEN** a request whose send an earlier delivery attempted finds no transfer at the vendor under its dedupe key, and a check of custody-service now refuses it (the address check, or another return of its deposit in flight)
+- **THEN** no failed result is published and a returned deposit stays held: the request stays in flight, is tried again and is then dead-lettered for an operator
+
+#### Scenario: Vendor reports the send moved no coins
+- **WHEN** the vendor reports the send under the request's dedupe key as `rejected`, `failed` or `removed`
+- **THEN** a failed result is published with the reason "The custody vendor reports the send as" and the state, and a returned deposit is let go
+
+#### Scenario: Vendor reports the send replaced
+- **WHEN** the vendor reports the send under the request's dedupe key as `replaced` (another transaction moved the coins under another hash)
+- **THEN** no result is published: the request stays in flight and is dead-lettered for an operator (#85)
+
+#### Scenario: Long failure reason
+- **WHEN** the reason a transfer fails is longer than 255 characters
+- **THEN** it is cut to 255 characters, ending in "...", so the failed result is always stored and published
 
 #### Scenario: Destination address is not valid
 - **WHEN** a request's destination is not a valid address for its Asset's network
@@ -110,7 +150,11 @@ Each topic custody-service consumes SHALL be retried a bounded number of times o
 
 #### Scenario: Vendor stays unavailable
 - **WHEN** the vendor answers 503 to every attempt of a request
-- **THEN** the request is tried the bounded number of times, then dead-lettered and counted
+- **THEN** the request is tried five times in all over more than the claim (waits of 1, 3, 9 and 27 s), each attempt with the same dedupe key, then dead-lettered and counted
+
+#### Scenario: Release fails for a while
+- **WHEN** a Deposit Address release fails with a transient error on every attempt
+- **THEN** it is tried three times in all, then dead-lettered and counted
 
 ### Requirement: The network fee of a transfer can be estimated
 custody-service SHALL answer on an internal route (`/internal/v1/**`, ADR-0017) the custody vendor's current network fee estimate for one transfer of an Asset, with the Asset the fee is paid in.
@@ -139,8 +183,8 @@ custody-service SHALL answer on an internal route (`/internal/v1/**`, ADR-0017) 
 Transfers SHALL be covered by business tests that publish requests to the transfer request topic, stub the custody vendor with WireMock, and assert on the vendor calls made and the results published.
 
 #### Scenario: Transfer flows end to end
-- **WHEN** the business tests publish a sweep, a refund, a move to and a refund out of the holding wallet, a return of a deposit no Exchange holds, a redelivered request and a refused send
-- **THEN** each produces the vendor calls and the result the scenarios above describe, and the redelivered request is sent once
+- **WHEN** the business tests publish a sweep, a refund, a move to and a refund out of the holding wallet, a return of a deposit no Exchange holds, a redelivered request, a request delivered twice at once, a request whose dead delivery's claim is live, and a refused send
+- **THEN** each produces the vendor calls and the result the scenarios above describe, the redelivered request is sent once, every send and look-up of a request carries the same dedupe key, and no redelivery is dead-lettered
 
 ### Requirement: Transfer and release contracts live in the -api module
 The transfer request, the transfer result and the Deposit Address release request SHALL be contracts in `custody-service-api`, each on a topic whose name carries its version, and SHALL be checked for binary compatibility by japicmp against the published baseline (ADR-0014).

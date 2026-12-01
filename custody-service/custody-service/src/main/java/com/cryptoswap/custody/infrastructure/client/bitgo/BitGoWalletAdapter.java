@@ -20,6 +20,8 @@ import com.cryptoswap.custody.domain.wallet.Wallet;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -29,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -47,19 +50,29 @@ public class BitGoWalletAdapter implements Wallet {
   static final String RECEIVE = "receive";
   // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
   static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
-  // A send BitGo reports rejected (its approval was refused) was never signed, so nothing went out.
-  // Any other state without a settled hash (failed, removed, replaced) may still move coins, so it
-  // is left unconfirmed for an operator rather than reported as nothing sent.
-  static final String REJECTED = "rejected";
-  static final Set<String> UNSETTLED_STATES = Set.of("failed", "removed", "replaced");
+  // Sends BitGo reports in these states did not move coins: rejected (its approval was refused, so
+  // it was never signed), failed (it could not be broadcast) and removed (dropped from the mempool
+  // without being mined). They are reported as nothing sent.
+  static final Set<String> DEAD_STATES = Set.of("rejected", "failed", "removed");
+  // A send BitGo replaced by another transaction (a fee bump) moves coins under another hash, which
+  // only an operator can match to the request; it stays in flight (#85).
+  static final String REPLACED = "replaced";
   static final String REFUSED_SEND = "The custody vendor refused the send with status %d";
+  static final String REFUSED_SEND_NAMED = "The custody vendor refused the send with status %d (%s)";
   static final String DEAD_SEND = "The custody vendor reports the send as %s";
+  // A refusal of the request itself (400, 422 such as insufficient funds) means nothing was sent.
+  // Any other 4xx refuses our configuration (401, 403, 404, ADR-0019) or does not say whether the
+  // send went out (408, 409), so it is left for an operator.
+  static final Set<Integer> REQUEST_REFUSALS = Set.of(400, 422);
+  // BitGo's error code: a short token, never its free-text message.
+  private static final Pattern ERROR_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]{0,63}");
   private static final int NOT_FOUND = 404;
   private static final int BYTES_PER_KB = 1000;
 
   private final BitGoFeignClient client;
   private final BitGoProperties properties;
   private final BitGoWebhookReader webhookReader;
+  private final ObjectMapper objectMapper;
 
   @Override
   public String issueDepositAddress(Asset asset) {
@@ -162,7 +175,7 @@ public class BitGoWalletAdapter implements Wallet {
     var wallet = walletOf(asset);
     var source = sourceOf(wallet, order.source());
     var coin = wallet.transferCoinOrCoin();
-    var destination = order.destinationAddress() == null ? wallet.holding().address() : order.destinationAddress();
+    var destination = destinationOf(order);
     var request = new BitGoSendCoinsRequest(destination, baseUnitsOf(order.amount()).toString(),
       source.walletPassphrase(), order.dedupeKey());
     BitGoSendCoinsResponse response;
@@ -174,10 +187,15 @@ public class BitGoWalletAdapter implements Wallet {
           e.status());
         throw WalletServerException.whileSending(asset, e);
       }
-      if (isRefusal(e)) {
+      if (REQUEST_REFUSALS.contains(e.status())) {
         log.error("BitGo refused a send asset={} coin={} sequenceId={} status={} answer={}", asset, coin,
           order.dedupeKey(), e.status(), e.contentUTF8());
-        return new VendorSend.Refused(REFUSED_SEND.formatted(e.status()));
+        return new VendorSend.Refused(refusalOf(e));
+      }
+      if (isRefusal(e)) {
+        log.error("BitGo answered a send with a status that does not say it was not sent asset={} coin={} "
+          + "sequenceId={} status={} answer={}", asset, coin, order.dedupeKey(), e.status(), e.contentUTF8());
+        throw TransferUnconfirmedException.of(order.dedupeKey(), "the send was answered with status " + e.status());
       }
       // A send whose answer cannot be read may have gone out: it is unconfirmed, not failed.
       log.error("BitGo sent an unreadable answer to a send asset={} coin={} sequenceId={} status={}", asset, coin,
@@ -190,7 +208,7 @@ public class BitGoWalletAdapter implements Wallet {
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the send");
     }
     var transfer = response.transfer();
-    return sentOf(order, asset, transfer, transfer.txid() != null ? transfer.txid() : response.txid());
+    return answerOf(order, asset, transfer, transfer.txid() != null ? transfer.txid() : response.txid());
   }
 
   // The send BitGo holds under the order's dedupe key; empty when it has none (404).
@@ -219,17 +237,7 @@ public class BitGoWalletAdapter implements Wallet {
     if (transfer == null) {
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the look-up");
     }
-    if (transfer.state() != null && UNSETTLED_STATES.contains(transfer.state())) {
-      log.error("BitGo reports a send whose coins may still move asset={} sequenceId={} state={}", asset,
-        order.dedupeKey(), transfer.state());
-      throw TransferUnconfirmedException.of(order.dedupeKey(), "BitGo reports the send as " + transfer.state());
-    }
-    if (REJECTED.equals(transfer.state())) {
-      log.error("BitGo reports a send that did not go out asset={} sequenceId={} state={}", asset,
-        order.dedupeKey(), transfer.state());
-      return Optional.of(new VendorSend.Refused(DEAD_SEND.formatted(transfer.state())));
-    }
-    return Optional.of(sentOf(order, asset, transfer, transfer.txid()));
+    return Optional.of(answerOf(order, asset, transfer, transfer.txid()));
   }
 
   // Bitcoin: the rate per kB for feeEstimateSize bytes, rounded up to a satoshi. Ethereum: the gas
@@ -278,15 +286,48 @@ public class BitGoWalletAdapter implements Wallet {
     return CryptoAmount.ofBaseUnits(fee, feeAsset);
   }
 
-  private VendorSend sentOf(TransferOrder order, Asset asset, BitGoTransferResponse transfer,
+  // A send in a dead state is refused; a replaced one is left for an operator; any other is sent once
+  // BitGo names its transfer and hash.
+  private VendorSend answerOf(TransferOrder order, Asset asset, BitGoTransferResponse transfer,
     @Nullable String txid) {
+    var state = transfer.state();
+    if (state != null && DEAD_STATES.contains(state)) {
+      log.error("BitGo reports a send that did not go out asset={} sequenceId={} state={}", asset,
+        order.dedupeKey(), state);
+      return new VendorSend.Refused(DEAD_SEND.formatted(state));
+    }
+    if (REPLACED.equals(state)) {
+      log.error("BitGo reports a send replaced by another transaction asset={} sequenceId={} transferId={}", asset,
+        order.dedupeKey(), transfer.id());
+      throw TransferUnconfirmedException.of(order.dedupeKey(), "BitGo reports the send as replaced");
+    }
     var vendorTransferId = transfer.id();
     if (vendorTransferId == null || vendorTransferId.isBlank() || txid == null || txid.isBlank()) {
       log.error("BitGo has not confirmed a send with its transfer ID and hash asset={} sequenceId={} state={}",
         asset, order.dedupeKey(), transfer.state());
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer ID or transaction hash yet");
     }
-    return new VendorSend.Sent(new SentTransfer(vendorTransferId, txid, feeOf(order, asset, transfer)));
+    return new VendorSend.Sent(new SentTransfer(vendorTransferId, txid, destinationOf(order),
+      feeOf(order, asset, transfer)));
+  }
+
+  // The address a send of the order goes to: its own, or the holding wallet's for a move to it.
+  private String destinationOf(TransferOrder order) {
+    var destination = order.destinationAddress();
+    return destination != null ? destination : walletOf(order.amount().asset()).holding().address();
+  }
+
+  // The status, with BitGo's error code when its answer names one we can pass on.
+  private String refusalOf(FeignException e) {
+    try {
+      var name = objectMapper.readValue(e.contentUTF8(), BitGoErrorResponse.class).name();
+      if (name != null && ERROR_NAME.matcher(name).matches()) {
+        return REFUSED_SEND_NAMED.formatted(e.status(), name);
+      }
+    } catch (JacksonException unreadable) {
+      log.debug("BitGo refusal has no readable error code status={}", e.status(), unreadable);
+    }
+    return REFUSED_SEND.formatted(e.status());
   }
 
   // The fee BitGo reports, in base units of the Asset the fee is paid in; none when it reports

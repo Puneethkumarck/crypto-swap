@@ -4,22 +4,25 @@ import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDR
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_DURATION;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_ENDED_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTransferBuilder;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnRequest;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.never;
 
 import com.cryptoswap.custody.domain.address.AddressRefusalReason;
 import com.cryptoswap.custody.domain.address.AddressValidation;
@@ -31,7 +34,6 @@ import com.cryptoswap.custody.domain.deposit.model.core.Deposit;
 import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
-import com.cryptoswap.custody.domain.transfer.TransferCommandHandler.RecordedTransfer;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferPurpose;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
@@ -75,28 +77,33 @@ class TransferServiceTest {
   private TransferService service;
 
   @Nested
-  class WhenTheRequestIsNew {
+  class WhenNoSendWasAttempted {
 
     @Test
-    void shouldSendItAndCompleteItWithTheSend() {
+    void shouldRecordTheAttemptThenSendAndCompleteIt() {
       // given
-      var transfer = recordedNew(SWEEP_REQUEST);
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
       givenValid(transfer);
+      givenAttemptRecorded(transfer);
       given(wallet.send(transfer.order())).willReturn(new VendorSend.Sent(SOME_SENT));
 
       // when
       service.handle(SWEEP_REQUEST);
 
       // then
-      then(commandHandler).should().complete(transfer.publicId(), SOME_SENT);
-      then(wallet).should(never()).findSent(transfer.order());
+      var inOrder = inOrder(commandHandler, wallet);
+      then(commandHandler).should(inOrder).recordSendAttempt(transfer);
+      then(wallet).should(inOrder).send(transfer.order());
+      then(commandHandler).should(inOrder).complete(transfer.publicId(), SOME_SENT);
+      then(wallet).shouldHaveNoMoreInteractions();
     }
 
     @Test
     void shouldFailItWhenTheVendorRefusesTheSend() {
       // given
-      var transfer = recordedNew(SWEEP_REQUEST);
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
       givenValid(transfer);
+      givenAttemptRecorded(transfer);
       given(wallet.send(transfer.order())).willReturn(new VendorSend.Refused(SOME_REFUSAL));
 
       // when
@@ -106,10 +113,30 @@ class TransferServiceTest {
       then(commandHandler).should().fail(transfer.publicId(), SOME_REFUSAL);
     }
 
+    // An earlier delivery stopped before sending (the address check or the deposit hold failed), so
+    // the refusal of this delivery's send is the first and proves nothing was sent.
+    @Test
+    void shouldFailItWhenTheVendorRefusesTheFirstSendOfAResumedTransfer() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST,
+        newTransfer(SWEEP_REQUEST).claim(CLAIM_ENDED_CLOCK, CLAIM_DURATION).transfer());
+      givenValid(transfer);
+      givenAttemptRecorded(transfer);
+      given(wallet.send(transfer.order())).willReturn(new VendorSend.Refused(SOME_REFUSAL));
+
+      // when
+      service.handle(SWEEP_REQUEST);
+
+      // then
+      then(wallet).should().send(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
+      then(commandHandler).should().fail(transfer.publicId(), SOME_REFUSAL);
+    }
+
     @Test
     void shouldFailItWithoutSendingWhenTheDestinationIsNotValid() {
       // given
-      var transfer = recordedNew(SWEEP_REQUEST);
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
       given(addressValidator.validate(Asset.ETH, VENUE_ADDRESS)).willReturn(AddressValidation.refused(Asset.ETH,
         VENUE_ADDRESS, AddressRefusalReason.NOT_VALID_ON_NETWORK, "Not valid."));
 
@@ -125,7 +152,8 @@ class TransferServiceTest {
     void shouldSendAMoveToTheHoldingWalletWithoutCheckingAnAddress() {
       // given
       var move = requestTransferBuilder().purpose(TransferPurpose.MOVE_TO_HOLDING).destinationAddress(null).build();
-      var transfer = recordedNew(move);
+      var transfer = recorded(move, newTransfer(move));
+      givenAttemptRecorded(transfer);
       given(wallet.send(transfer.order())).willReturn(new VendorSend.Sent(SOME_SENT));
 
       // when
@@ -137,70 +165,108 @@ class TransferServiceTest {
     }
 
     @Test
-    void shouldLeaveItInFlightAndThrowWhenTheVendorIsUnavailable() {
+    void shouldLeaveItInFlightAndGiveUpItsClaimWhenTheVendorIsUnavailable() {
       // given
-      var transfer = recordedNew(SWEEP_REQUEST);
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
       givenValid(transfer);
+      var attempted = givenAttemptRecorded(transfer);
       var failure = WalletServerException.whileSending(Asset.ETH, new IllegalStateException("down"));
       given(wallet.send(transfer.order())).willThrow(failure);
 
       // when / then
       assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(failure);
-      then(commandHandler).should().unclaim(transfer.publicId());
-      then(commandHandler).should(never()).fail(transfer.publicId(), SOME_REFUSAL);
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().recordSendAttempt(transfer);
+      then(commandHandler).should().unclaim(attempted);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @Test
-    void shouldLeaveItInFlightAndThrowWhenTheVendorHasNotConfirmedTheSend() {
+    void shouldLeaveItInFlightWhenTheVendorHasNotConfirmedTheSend() {
       // given
-      var transfer = recordedNew(SWEEP_REQUEST);
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
       givenValid(transfer);
+      var attempted = givenAttemptRecorded(transfer);
       var failure = TransferUnconfirmedException.of(transfer.publicId().toString(), "pending approval");
       given(wallet.send(transfer.order())).willThrow(failure);
 
       // when / then
       assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(failure);
-      then(commandHandler).should().unclaim(transfer.publicId());
+      then(commandHandler).should().unclaim(attempted);
+    }
+
+    @Test
+    void shouldKeepTheVendorsFailureWhenTheClaimCannotBeGivenUp() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
+      givenValid(transfer);
+      var attempted = givenAttemptRecorded(transfer);
+      var failure = WalletServerException.whileSending(Asset.ETH, new IllegalStateException("down"));
+      given(wallet.send(transfer.order())).willThrow(failure);
+      var lost = new IllegalStateException("database lost");
+      willThrow(lost).given(commandHandler).unclaim(attempted);
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST))
+        .isSameAs(failure)
+        .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(lost));
+    }
+
+    @Test
+    void shouldGiveUpItsClaimWhenTheAttemptCannotBeRecorded() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
+      givenValid(transfer);
+      var lost = new IllegalStateException("database lost");
+      given(commandHandler.recordSendAttempt(transfer)).willThrow(lost);
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(lost);
+      then(commandHandler).should().unclaim(transfer);
+      then(wallet).shouldHaveNoInteractions();
     }
   }
 
   @Nested
-  class WhenAnEarlierDeliveryLeftItInFlight {
+  class WhenAnEarlierDeliveryAttemptedTheSend {
 
     @Test
     void shouldCompleteItFromTheSendTheVendorHoldsWithoutSendingAgain() {
       // given
-      var transfer = recordedResumed(newTransfer(SWEEP_REQUEST));
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
       given(wallet.findSent(transfer.order())).willReturn(Optional.of(new VendorSend.Sent(SOME_SENT)));
 
       // when
       service.handle(SWEEP_REQUEST);
 
       // then
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
       then(commandHandler).should().complete(transfer.publicId(), SOME_SENT);
-      then(wallet).should(never()).send(transfer.order());
     }
 
     @Test
-    void shouldFailItWhenTheVendorReportsTheSendFailed() {
+    void shouldFailItWhenTheVendorReportsTheSendMovedNoCoins() {
       // given
-      var transfer = recordedResumed(newTransfer(SWEEP_REQUEST));
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
       given(wallet.findSent(transfer.order())).willReturn(Optional.of(new VendorSend.Refused(SOME_REFUSAL)));
 
       // when
       service.handle(SWEEP_REQUEST);
 
       // then
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
       then(commandHandler).should().fail(transfer.publicId(), SOME_REFUSAL);
-      then(wallet).should(never()).send(transfer.order());
     }
 
     @Test
     void shouldLeaveItInFlightWhenTheVendorRefusesTheSendAgain() {
       // given
-      var transfer = recordedResumed(newTransfer(SWEEP_REQUEST));
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
       given(wallet.findSent(transfer.order())).willReturn(Optional.empty());
       givenValid(transfer);
+      var attempted = givenAttemptRecorded(transfer);
       given(wallet.send(transfer.order())).willReturn(new VendorSend.Refused(SOME_REFUSAL));
 
       // when / then
@@ -208,34 +274,59 @@ class TransferServiceTest {
         .isInstanceOf(TransferUnconfirmedException.class)
         .hasMessage("The custody vendor has not confirmed transfer %s: the vendor refused a send an earlier "
           .formatted(transfer.publicId()) + "attempt may have made: " + SOME_REFUSAL);
-      then(commandHandler).should().unclaim(transfer.publicId());
-      then(commandHandler).should(never()).fail(transfer.publicId(), SOME_REFUSAL);
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().recordSendAttempt(transfer);
+      then(commandHandler).should().unclaim(attempted);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @Test
     void shouldSendItOnceWhenTheVendorHasNoSendUnderItsKey() {
       // given
-      var transfer = recordedResumed(newTransfer(SWEEP_REQUEST));
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
       given(wallet.findSent(transfer.order())).willReturn(Optional.empty());
       givenValid(transfer);
+      givenAttemptRecorded(transfer);
       given(wallet.send(transfer.order())).willReturn(new VendorSend.Sent(SOME_SENT));
 
       // when
       service.handle(SWEEP_REQUEST);
 
       // then
-      var order = inOrder(wallet, commandHandler);
-      order.verify(wallet).findSent(transfer.order());
-      order.verify(wallet).send(transfer.order());
-      order.verify(commandHandler).complete(transfer.publicId(), SOME_SENT);
+      var inOrder = inOrder(wallet, commandHandler);
+      then(wallet).should(inOrder).findSent(transfer.order());
+      then(commandHandler).should(inOrder).recordSendAttempt(transfer);
+      then(wallet).should(inOrder).send(transfer.order());
+      then(commandHandler).should(inOrder).complete(transfer.publicId(), SOME_SENT);
+    }
+
+    // The checks here passed before the earlier send; one that fails now (the address check
+    // changed its answer) is no proof that send did not go out.
+    @Test
+    void shouldLeaveItInFlightWhenACheckHereRefusesItNow() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
+      given(wallet.findSent(transfer.order())).willReturn(Optional.empty());
+      given(addressValidator.validate(Asset.ETH, VENUE_ADDRESS)).willReturn(AddressValidation.refused(Asset.ETH,
+        VENUE_ADDRESS, AddressRefusalReason.NOT_VALID_ON_NETWORK, "Not valid."));
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: an earlier attempt may have sent it, and it "
+          .formatted(transfer.publicId()) + "may not be sent again: The destination address is not valid for ETH");
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().unclaim(transfer);
+      then(commandHandler).shouldHaveNoMoreInteractions();
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
     }
   }
 
   @Test
   void shouldDoNothingForARequestThatHasSettled() {
     // given
-    var settled = completedTransfer(SWEEP_REQUEST);
-    given(commandHandler.record(SWEEP_REQUEST)).willReturn(new RecordedTransfer(settled, true));
+    recorded(SWEEP_REQUEST, completedTransfer(SWEEP_REQUEST));
 
     // when
     service.handle(SWEEP_REQUEST);
@@ -252,74 +343,76 @@ class TransferServiceTest {
     private final RequestTransfer request = returnRequest(SOME_ETH_ADDRESS, RETURN_DESTINATION);
 
     @Test
-    void shouldSendARecordedDepositNoExchangeHeld() {
+    void shouldHoldARecordedDepositNoExchangeHeldThenSendIt() {
       // given
-      var transfer = recordedNew(request);
+      var transfer = recorded(request, newTransfer(request));
       givenValid(transfer);
-      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
-        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      givenTheDeposit();
       var earlierFailed = failedTransfer(request);
       given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(transfer,
         earlierFailed));
+      var held = transfer.holdDeposit().transfer();
+      given(commandHandler.holdDeposit(transfer)).willReturn(held);
+      givenAttemptRecorded(held);
       given(wallet.send(transfer.order())).willReturn(new VendorSend.Sent(SOME_SENT));
 
       // when
       service.handle(request);
 
       // then
-      var order = inOrder(commandHandler, wallet);
-      order.verify(commandHandler).holdDeposit(transfer.publicId());
-      order.verify(wallet).send(transfer.order());
-      order.verify(commandHandler).complete(transfer.publicId(), SOME_SENT);
+      var inOrder = inOrder(commandHandler, wallet);
+      then(commandHandler).should(inOrder).holdDeposit(transfer);
+      then(commandHandler).should(inOrder).recordSendAttempt(held);
+      then(wallet).should(inOrder).send(transfer.order());
+      then(commandHandler).should(inOrder).complete(transfer.publicId(), SOME_SENT);
     }
 
     @Test
     void shouldFailWithoutSendingWhenAnotherReturnHeldTheDepositFirst() {
       // given
-      var transfer = recordedNew(request);
+      var transfer = recorded(request, newTransfer(request));
       givenValid(transfer);
-      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
-        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      givenTheDeposit();
       var winner = newTransfer(request);
       given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(transfer),
         List.of(winner, transfer));
-      willThrow(DepositReturnedException.of(SOME_TRANSFER_ID, SOME_ETH_ADDRESS, new RuntimeException()))
-        .given(commandHandler).holdDeposit(transfer.publicId());
+      willThrow(DepositReturnedException.of(SOME_TRANSFER_ID, SOME_ETH_ADDRESS, new IllegalStateException()))
+        .given(commandHandler).holdDeposit(transfer);
 
       // when
       service.handle(request);
 
       // then
+      then(commandHandler).should().record(request);
+      then(commandHandler).should().holdDeposit(transfer);
       then(commandHandler).should().fail(transfer.publicId(),
         "The deposit is returned by transfer " + winner.publicId());
-      then(commandHandler).should(never()).unclaim(transfer.publicId());
-      then(wallet).should(never()).send(transfer.order());
+      then(commandHandler).shouldHaveNoMoreInteractions();
+      then(wallet).shouldHaveNoInteractions();
     }
 
     @Test
     void shouldLeaveTheReturnInFlightWhenTheReturnHoldingTheDepositIsNotFound() {
       // given
-      var transfer = recordedNew(request);
+      var transfer = recorded(request, newTransfer(request));
       givenValid(transfer);
-      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
-        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      givenTheDeposit();
       given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(transfer));
-      var refusal = DepositReturnedException.of(SOME_TRANSFER_ID, SOME_ETH_ADDRESS, new RuntimeException());
-      willThrow(refusal).given(commandHandler).holdDeposit(transfer.publicId());
+      var refusal = DepositReturnedException.of(SOME_TRANSFER_ID, SOME_ETH_ADDRESS, new IllegalStateException());
+      willThrow(refusal).given(commandHandler).holdDeposit(transfer);
 
       // when / then
       assertThatThrownBy(() -> service.handle(request)).isSameAs(refusal);
-      then(commandHandler).should().unclaim(transfer.publicId());
-      then(wallet).should(never()).send(transfer.order());
+      then(commandHandler).should().unclaim(transfer);
+      then(wallet).shouldHaveNoInteractions();
     }
 
     @Test
     void shouldFailWithoutSendingWhenAnotherReturnOfTheDepositWasSent() {
       // given
-      var transfer = recordedNew(request);
+      var transfer = recorded(request, newTransfer(request));
       givenValid(transfer);
-      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
-        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+      givenTheDeposit();
       var earlier = completedTransfer(request);
       given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(earlier, transfer));
 
@@ -327,16 +420,41 @@ class TransferServiceTest {
       service.handle(request);
 
       // then
+      then(commandHandler).should().record(request);
       then(commandHandler).should().fail(transfer.publicId(),
         "The deposit is returned by transfer " + earlier.publicId());
-      then(wallet).should(never()).send(transfer.order());
+      then(commandHandler).shouldHaveNoMoreInteractions();
+      then(wallet).shouldHaveNoInteractions();
+    }
+
+    // Another return in flight since this one's send was attempted does not prove this one was
+    // not sent, so the deposit stays held and an operator decides.
+    @Test
+    void shouldLeaveAnAttemptedReturnInFlightWhenAnotherReturnOfTheDepositIsFound() {
+      // given
+      var transfer = recorded(request, attemptedTransfer(request).holdDeposit().transfer());
+      given(wallet.findSent(transfer.order())).willReturn(Optional.empty());
+      givenValid(transfer);
+      givenTheDeposit();
+      var other = newTransfer(request);
+      given(transfers.findReturnsOf(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(List.of(other, transfer));
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(request))
+        .isInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage("The custody vendor has not confirmed transfer %s: an earlier attempt may have sent it, and it "
+          .formatted(transfer.publicId()) + "may not be sent again: The deposit is returned by transfer "
+          + other.publicId());
+      then(commandHandler).should().record(request);
+      then(commandHandler).should().unclaim(transfer);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @ParameterizedTest
     @MethodSource("com.cryptoswap.custody.domain.transfer.TransferServiceTest#mismatchedDeposits")
     void shouldFailWithoutSendingWhenTheDepositDoesNotMatch(Optional<Deposit> deposit, String reason) {
       // given
-      var transfer = recordedNew(request);
+      var transfer = recorded(request, newTransfer(request));
       givenValid(transfer);
       given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(deposit);
 
@@ -344,8 +462,15 @@ class TransferServiceTest {
       service.handle(request);
 
       // then
+      then(commandHandler).should().record(request);
       then(commandHandler).should().fail(transfer.publicId(), reason);
-      then(wallet).should(never()).send(transfer.order());
+      then(commandHandler).shouldHaveNoMoreInteractions();
+      then(wallet).shouldHaveNoInteractions();
+    }
+
+    private void givenTheDeposit() {
+      given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
+        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
     }
   }
 
@@ -360,15 +485,15 @@ class TransferServiceTest {
         "The amount 0.4 is more than the deposit of 0.3"));
   }
 
-  private Transfer recordedNew(RequestTransfer request) {
-    var transfer = newTransfer(request);
-    given(commandHandler.record(request)).willReturn(new RecordedTransfer(transfer, false));
+  private Transfer recorded(RequestTransfer request, Transfer transfer) {
+    given(commandHandler.record(request)).willReturn(transfer);
     return transfer;
   }
 
-  private Transfer recordedResumed(Transfer transfer) {
-    given(commandHandler.record(SWEEP_REQUEST)).willReturn(new RecordedTransfer(transfer, true));
-    return transfer;
+  private Transfer givenAttemptRecorded(Transfer transfer) {
+    var attempted = transfer.recordSendAttempt(CLAIM_ENDED_CLOCK, CLAIM_DURATION).transfer();
+    given(commandHandler.recordSendAttempt(transfer)).willReturn(attempted);
+    return attempted;
   }
 
   private void givenValid(Transfer transfer) {

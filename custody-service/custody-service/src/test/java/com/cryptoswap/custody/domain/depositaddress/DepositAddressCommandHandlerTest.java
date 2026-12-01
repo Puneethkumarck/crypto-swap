@@ -366,10 +366,10 @@ class DepositAddressCommandHandlerTest {
     handler.handle(new ReleaseDepositAddress(SOME_EXCHANGE_ID));
 
     // then
-    var order = inOrder(repository);
-    order.verify(repository).lockPool(Asset.ETH);
-    order.verify(repository).findById(held.id());
-    order.verify(repository).save(held.release());
+    var inOrder = inOrder(repository);
+    then(repository).should(inOrder).lockPool(Asset.ETH);
+    then(repository).should(inOrder).findById(held.id());
+    then(repository).should(inOrder).save(held.release());
   }
 
   @ParameterizedTest

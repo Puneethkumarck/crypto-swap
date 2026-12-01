@@ -4,6 +4,7 @@ import static lombok.AccessLevel.PACKAGE;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
+import com.cryptoswap.custody.domain.exceptions.TransferPurposeException;
 import com.cryptoswap.custody.domain.exceptions.TransferStateMachineException;
 import com.cryptoswap.custody.domain.statemachine.StateMachine;
 import com.cryptoswap.custody.domain.statemachine.StateProvider;
@@ -26,9 +27,12 @@ import org.jspecify.annotations.Nullable;
 // before the custody vendor is asked. SEND_TRIGGERED while it is in flight; SEND_COMPLETED once
 // the vendor accepted the send, or SEND_FAILED when nothing was sent, each publishing the result.
 // A delivery that asks the vendor holds a claim on it until claimedUntil, so two deliveries never
-// ask at once. The publicId is the dedupe key the vendor is given on every attempt. A return holds
-// its deposit (returnedDepositTransferId) from just before it is sent until it fails, and the
-// database lets one return at a time hold a deposit.
+// ask at once. The publicId is the dedupe key the vendor is given on every attempt. sendAttemptedAt
+// is committed just before the first send is asked for: from then on only the vendor's own record
+// of the send may fail the transfer. A return holds its deposit (returnedDepositTransferId) from
+// just before it is sent until it fails, and the database lets one return at a time hold a deposit.
+// sentToAddress is where the vendor sent the coins: the request's destination, or the holding
+// wallet's address for a move to it.
 @Builder(toBuilder = true, access = PACKAGE)
 public record Transfer(
   UUID id,
@@ -44,7 +48,9 @@ public record Transfer(
   @Nullable String returnedDepositTransferId,
   Instant requestedAt,
   @Nullable Instant claimedUntil,
+  @Nullable Instant sendAttemptedAt,
   @Nullable String vendorTransferId,
+  @Nullable String sentToAddress,
   @Nullable String transactionHash,
   @Nullable CryptoAmount networkFee,
   @Nullable String failureReason,
@@ -80,6 +86,10 @@ public record Transfer(
       return finalState;
     }
   }
+
+  // The length of the failure_reason and status history reason columns.
+  public static final int MAX_REASON_LENGTH = 255;
+  private static final String CUT = "...";
 
   static final StateMachine<Status, Transfer> STATE_MACHINE = StateMachine.<Status, Transfer>builder()
     .withExceptionProvider(TransferStateMachineException::new)
@@ -150,25 +160,44 @@ public record Transfer(
     return claimedUntil != null && now.isBefore(claimedUntil);
   }
 
+  // Whether an earlier delivery may have asked the vendor to send it.
+  public boolean sendAttempted() {
+    return sendAttemptedAt != null;
+  }
+
   // Taken by a delivery that will ask the vendor about it, until now plus claim.
-  public Transfer claim(Clock clock, Duration claim) {
+  public TransferChangeResult claim(Clock clock, Duration claim) {
     refuseUnlessInFlight();
-    return toBuilder().claimedUntil(clock.instant().truncatedTo(ChronoUnit.MICROS).plus(claim)).build();
+    return withoutEvent(toBuilder().claimedUntil(clock.instant().truncatedTo(ChronoUnit.MICROS).plus(claim)).build());
   }
 
   // Given up by a delivery whose vendor call did not settle it, so the next one may take it at once.
-  public Transfer unclaim() {
+  public TransferChangeResult unclaim() {
     refuseUnlessInFlight();
-    return toBuilder().claimedUntil(null).build();
+    return withoutEvent(toBuilder().claimedUntil(null).build());
   }
 
   // Taken by a return before it is sent, so no other return of the deposit is sent.
-  public Transfer holdDeposit() {
+  public TransferChangeResult holdDeposit() {
     refuseUnlessInFlight();
     if (!purpose.returnsDeposit()) {
-      throw new IllegalStateException("Transfer %s returns no deposit".formatted(publicId));
+      throw TransferPurposeException.returnsNoDeposit(publicId);
     }
-    return toBuilder().returnedDepositTransferId(depositTransferId).build();
+    return withoutEvent(toBuilder().returnedDepositTransferId(depositTransferId).build());
+  }
+
+  // Marked just before the vendor is asked to send, and claimed again for the whole send. The
+  // first attempt's time is kept.
+  public TransferChangeResult recordSendAttempt(Clock clock, Duration claim) {
+    refuseUnlessInFlight();
+    var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    return withoutEvent(toBuilder().sendAttemptedAt(sendAttemptedAt != null ? sendAttemptedAt : now)
+      .claimedUntil(now.plus(claim)).build());
+  }
+
+  // Where the coins went once the vendor sent them, or where the request asked them to go.
+  public @Nullable String reportedDestination() {
+    return sentToAddress != null ? sentToAddress : destinationAddress;
   }
 
   public TransferOrder order() {
@@ -180,6 +209,7 @@ public record Transfer(
     return toBuilder()
       .vendorTransferId(sent.vendorTransferId())
       .transactionHash(sent.transactionHash())
+      .sentToAddress(sent.destinationAddress())
       .networkFee(sent.networkFee())
       .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .claimedUntil(null)
@@ -187,15 +217,28 @@ public record Transfer(
       .changeState(Status.SEND_COMPLETED, clock, null);
   }
 
-  // Nothing was sent, for the reason given. A return lets go of its deposit.
+  // Nothing was sent, for the reason given, cut to MAX_REASON_LENGTH so it can always be stored. A
+  // return lets go of its deposit.
   public TransferChangeResult fail(String reason, Clock clock) {
+    var bounded = bounded(reason);
     return toBuilder()
-      .failureReason(reason)
+      .failureReason(bounded)
       .returnedDepositTransferId(null)
       .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .claimedUntil(null)
       .build()
-      .changeState(Status.SEND_FAILED, clock, reason);
+      .changeState(Status.SEND_FAILED, clock, bounded);
+  }
+
+  static String bounded(String reason) {
+    if (reason.length() <= MAX_REASON_LENGTH) {
+      return reason;
+    }
+    var end = MAX_REASON_LENGTH - CUT.length();
+    if (Character.isHighSurrogate(reason.charAt(end - 1))) {
+      end--;
+    }
+    return reason.substring(0, end) + CUT;
   }
 
   @Override
@@ -212,6 +255,10 @@ public record Transfer(
     if (!isInFlight()) {
       throw new TransferStateMachineException(this, Status.SEND_TRIGGERED);
     }
+  }
+
+  private static TransferChangeResult withoutEvent(Transfer transfer) {
+    return new TransferChangeResult(transfer, null);
   }
 
   private TransferChangeResult changeState(Status next, Clock clock, @Nullable String reason) {

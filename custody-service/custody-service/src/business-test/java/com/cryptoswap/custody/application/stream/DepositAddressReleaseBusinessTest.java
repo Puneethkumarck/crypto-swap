@@ -35,6 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class DepositAddressReleaseBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(30);
+  private static final Duration QUIET = Duration.ofSeconds(4);
   private static final AssignDepositAddressRequest ETH = new AssignDepositAddressRequest(AssetCode.ETH);
 
   private final JdbcTemplate jdbcTemplate;
@@ -66,7 +67,7 @@ class DepositAddressReleaseBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldReturnAReleasedAddressToThePoolForTheNextExchange() {
+  void shouldReturnAReleasedAddressToThePool() {
     // given
     bitGo.stubCreateAddresses(ETH_ADDRESS_CALL, List.of(SOME_ETH_ADDRESS, OTHER_ETH_ADDRESS));
     var first = UUID.randomUUID();
@@ -77,10 +78,41 @@ class DepositAddressReleaseBusinessTest extends BusinessTest {
 
     // then
     awaitPool(new DepositAddressPoolResponse(AssetCode.ETH, 3, 3));
+  }
+
+  @Test
+  void shouldAssignAReleasedAddressToTheNextExchangeWithoutAskingTheVendor() {
+    // given
+    bitGo.stubCreateAddresses(ETH_ADDRESS_CALL, List.of(SOME_ETH_ADDRESS, OTHER_ETH_ADDRESS));
+    var first = UUID.randomUUID();
+    custodyService.assignDepositAddress(first, ETH);
+    release(first);
+    awaitPool(new DepositAddressPoolResponse(AssetCode.ETH, 3, 3));
     var next = UUID.randomUUID();
-    assertThat(custodyService.assignDepositAddress(next, ETH))
-      .isEqualTo(new DepositAddressResponse(next, AssetCode.ETH, SOME_ETH_ADDRESS));
+
+    // when
+    var assigned = custodyService.assignDepositAddress(next, ETH);
+
+    // then
+    assertThat(assigned).isEqualTo(new DepositAddressResponse(next, AssetCode.ETH, SOME_ETH_ADDRESS));
     assertThat(bitGo.createAddressRequests(ETH_ADDRESS_CALL)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldChangeNothingWhenTheSameReleaseIsDeliveredTwice() {
+    // given
+    bitGo.stubCreateAddresses(ETH_ADDRESS_CALL, List.of(SOME_ETH_ADDRESS, OTHER_ETH_ADDRESS));
+    var first = UUID.randomUUID();
+    custodyService.assignDepositAddress(first, ETH);
+    release(first);
+    awaitPool(new DepositAddressPoolResponse(AssetCode.ETH, 3, 3));
+
+    // when
+    release(first);
+
+    // then
+    awaitPoolStays(new DepositAddressPoolResponse(AssetCode.ETH, 3, 3));
+    assertThat(deadLetters.readFor(QUIET)).isEmpty();
   }
 
   @Test
@@ -96,14 +128,12 @@ class DepositAddressReleaseBusinessTest extends BusinessTest {
 
     // when
     release(first);
-    var marker = UUID.randomUUID();
-    custodyService.assignDepositAddress(marker, ETH);
-    release(marker);
 
     // then
-    awaitPool(new DepositAddressPoolResponse(AssetCode.ETH, 3, 2));
-    assertThat(custodyService.assignDepositAddress(next, ETH))
-      .isEqualTo(new DepositAddressResponse(next, AssetCode.ETH, SOME_ETH_ADDRESS));
+    awaitPoolStays(new DepositAddressPoolResponse(AssetCode.ETH, 3, 2));
+    assertThat(jdbcTemplate.queryForObject("SELECT exchange_id FROM deposit_address WHERE address = ?",
+      String.class, SOME_ETH_ADDRESS)).isEqualTo(next.toString());
+    assertThat(deadLetters.readFor(QUIET)).isEmpty();
   }
 
   @Test
@@ -124,6 +154,12 @@ class DepositAddressReleaseBusinessTest extends BusinessTest {
   private void release(UUID exchangeId) {
     requests.send(CustodyTopics.DEPOSIT_ADDRESS_RELEASES, exchangeId.toString(),
       new ReleaseDepositAddressCommand(exchangeId));
+  }
+
+  // The pool as expected for as long as a redelivered release takes to be processed.
+  private void awaitPoolStays(DepositAddressPoolResponse expected) {
+    await().during(QUIET).atMost(WAIT).untilAsserted(() -> assertThat(custodyService.depositAddressPool(
+      AssetCode.ETH)).isEqualTo(expected));
   }
 
   private void awaitPool(DepositAddressPoolResponse expected) {
