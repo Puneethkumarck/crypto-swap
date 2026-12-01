@@ -8,11 +8,11 @@ Creating an Exchange needs two answers from custody-service before the Guest see
 
 - New `custody-service` build (`custody-service`, `custody-service-api`, `custody-service-client`, group `com.cryptoswap.custody`) included in the root composite build, with its own MySQL schema under Flyway, the standard's `ArchitectureTest`, the crypto-swap architecture rules, its own `Asset` and `CryptoAmount` (ADR-0013), and integration and business tests with the custody vendor stubbed by WireMock.
 - Internal route to validate an address for an Asset, answering valid or refused with the reason.
-- Internal route to assign a Deposit Address to an Exchange from a bounded pool per Asset, idempotent on the Exchange ID; a clean refusal when the pool is empty; an internal route reporting a pool's capacity and remaining size.
+- Internal route to assign a Deposit Address to an Exchange from a bounded pool per Asset, idempotent on the Exchange ID; a clean refusal when the pool is empty; an internal route reporting a pool's capacity and remaining size. A pool slot is reserved for the Exchange before the vendor is asked for an address, so the bound holds at the vendor too (ADR-0004).
 - custody-service records which Exchange holds each Deposit Address.
 - A `Wallet` port in the domain with a thin BitGo adapter (issue an address, verify an address); the BitGo access token is read only by custody-service from its environment.
-- Spring Security in custody-service admitting `/internal/v1/**` with no credential and refusing every other route (ADR-0017), with a test pinning both route lists.
-- `custody-service-client`: a client consumers inject, calling the internal routes with no `Authorization` header and reading only its base URL from configuration.
+- Spring Security in custody-service admitting `/internal/v1/**` with no credential and refusing every other route on the application port (ADR-0017), with a test pinning both route lists; the actuator (health probes, info, Prometheus) on its own management port, admitted only there (ADR-0018).
+- `custody-service-client`: a client consumers inject, calling the internal routes with no `Authorization` header and reading only its base URL from configuration, and turning an unavailable custody vendor (503, `CSW-CUS-0006`) into a distinct retryable exception (ADR-0019).
 - Spring Cloud OpenFeign (deferred by #4 until a ticket used it) and uuid-creator added back from the standards, with their versions in the root `gradle.properties`.
 
 ## Capabilities

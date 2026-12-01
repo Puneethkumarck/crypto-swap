@@ -43,12 +43,23 @@ custody-service SHALL admit every request under `/internal/v1/**` without a cred
 - **THEN** it reaches the route, whether it reads or changes state
 
 #### Scenario: Path outside both lists
-- **WHEN** a request calls `/actuator/health`, `/v1/guest/anything` or `/internal/v2/anything`
+- **WHEN** a request on the application port calls `/actuator/health`, `/v1/guest/anything` or `/internal/v2/anything`
 - **THEN** it is refused with 403 and no handler runs
 
 #### Scenario: Route lists widened
 - **WHEN** a route is added to or removed from the public or internal list
 - **THEN** the test pinning the lists fails until it is changed too
+
+### Requirement: The actuator answers only on the management port
+custody-service SHALL serve its actuator on a management port of its own (`MANAGEMENT_PORT`, default 8081), exposing `health` with the liveness and readiness groups, `info` and `prometheus`, and SHALL admit the actuator's endpoints only for requests that arrived on that port (ADR-0018).
+
+#### Scenario: Probes and scrape on the management port
+- **WHEN** the deployment's probes or metrics scraper call `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, `/actuator/info` or `/actuator/prometheus` on the management port
+- **THEN** each answers 200, and the scrape is in Prometheus format
+
+#### Scenario: Actuator on the application port
+- **WHEN** a request calls any of those paths on the application port
+- **THEN** it is refused with 403
 
 ### Requirement: Clients call internal routes with nothing extra
 `custody-service-client` SHALL call custody-service's internal routes without an `Authorization` header and SHALL read only its base URL from configuration (`application.clients.custody-service.url`).
@@ -56,6 +67,10 @@ custody-service SHALL admit every request under `/internal/v1/**` without a cred
 #### Scenario: Client request
 - **WHEN** a consumer calls custody-service through the client
 - **THEN** the request carries no `Authorization` header and goes to the configured base URL
+
+#### Scenario: Custody vendor unavailable
+- **WHEN** custody-service answers a call with 503 and error code `CSW-CUS-0006`
+- **THEN** the client throws `CustodyServiceUnavailableException`, distinct from other refusals, which the caller may retry
 
 ### Requirement: Custody access goes through the Wallet interface
 Every call custody-service makes to the custody vendor SHALL go through its own Wallet interface; the BitGo adapter SHALL only translate between that interface and BitGo's API.
@@ -68,9 +83,13 @@ Every call custody-service makes to the custody vendor SHALL go through its own 
 - **WHEN** the BitGo adapter issues an address or verifies one against a WireMock stub of BitGo
 - **THEN** it sends the request BitGo documents, with the access token as a bearer token, and maps the answer to the Wallet interface's types
 
-#### Scenario: BitGo fails
-- **WHEN** BitGo answers with an error or cannot be reached
-- **THEN** the call fails with a sanitised 500 that names no vendor detail
+#### Scenario: BitGo unavailable
+- **WHEN** BitGo times out, cannot be reached or answers 5xx
+- **THEN** the call fails with 503 and error code `CSW-CUS-0006`, a message that names no vendor and carries no vendor text, and the caller may retry (ADR-0019)
+
+#### Scenario: BitGo refuses our configuration
+- **WHEN** BitGo answers 4xx to a request built from our configuration (token, wallet ID, coin)
+- **THEN** the call fails with a sanitised 500 and error code `CSW-CUS-0004`, never a 400, and BitGo's answer is logged at ERROR without the token (ADR-0019)
 
 ### Requirement: Custody credentials stay in custody-service
 The custody vendor's credentials SHALL be read only by custody-service, from its environment, and SHALL appear in no contract, client, response or log.

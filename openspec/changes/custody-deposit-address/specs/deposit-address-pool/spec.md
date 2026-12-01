@@ -34,18 +34,34 @@ Asking again for the same Exchange ID SHALL return the same Deposit Address and 
 
 #### Scenario: Concurrent requests for one Exchange ID
 - **WHEN** two requests for the same Exchange ID and Asset arrive at the same time
-- **THEN** both answer with the same address and only one address is taken from the pool
+- **THEN** both answer with the same address, only one slot is taken from the pool, and the custody vendor is asked once
 
 #### Scenario: Concurrent requests for one Exchange ID with different Assets
 - **WHEN** two requests for the same Exchange ID, one for ETH and one for BTC, arrive at the same time
-- **THEN** one is answered with an address and the other is refused with 422 and error code `CSW-CUS-0003`, and the Exchange holds one address
+- **THEN** one is answered with an address and the other is refused with 422 and error code `CSW-CUS-0003`, the Exchange holds one address, and the custody vendor is asked once
 
-### Requirement: The pool is bounded per Asset
-Each Asset's pool SHALL hold at most its configured capacity of Deposit Addresses, issued and free together. The custody vendor SHALL be called with no transaction open and no lock held.
+### Requirement: The pool is bounded per Asset, at the vendor too
+Each Asset's pool SHALL hold at most its configured capacity of slots, reserved, free and held together. Before asking the custody vendor for an address, custody-service SHALL commit a reservation of a slot for the Exchange, and SHALL fill the address into that slot afterwards, so that every address it asks the vendor for has a slot (ADR-0004). The custody vendor SHALL be called with no transaction open and no lock held.
 
 #### Scenario: Last address raced for
 - **WHEN** two Exchanges ask for an address at the same time and the pool has room for one
-- **THEN** one gets an address and the other is told the pool is empty
+- **THEN** one gets an address, the other is told the pool is empty, and the custody vendor is asked once
+
+#### Scenario: Vendor fails
+- **WHEN** the custody vendor fails while a slot is reserved for an Exchange
+- **THEN** the reservation is released, so vendor failures, however many, leave the pool's capacity for later assignments
+
+#### Scenario: Assignment rolled back
+- **WHEN** the transaction that fills the issued address into its slot rolls back
+- **THEN** the slot is released and the next assignment reuses it, without the pool growing past its capacity
+
+#### Scenario: Abandoned reservation
+- **WHEN** a reservation's claim has passed without its address being filled in (the request that made it died)
+- **THEN** the next assignment for that Exchange, or for another Exchange of the Asset, reuses the slot instead of reserving another
+
+#### Scenario: Assignment in progress
+- **WHEN** a request for an Exchange finds that Exchange's reservation still claimed by another request
+- **THEN** it waits, holding no transaction and no lock, and answers with the address the other request fills in, without asking the vendor itself
 
 ### Requirement: An empty pool is refused cleanly
 When an Asset's pool has no free address and has reached its capacity, assignment SHALL be refused with 409 and error code `CSW-CUS-0002`, naming the Asset, and nothing SHALL change.
@@ -74,7 +90,7 @@ custody-service SHALL record, for each Deposit Address it holds, the Asset, the 
 
 #### Scenario: Address unique across Assets
 - **WHEN** the vendor returns an address that custody-service already holds for any Asset
-- **THEN** it is not recorded a second time and the assignment fails with a sanitised 500
+- **THEN** it is not recorded a second time, the assignment fails with a sanitised 500, and its slot is released
 
 ### Requirement: Business tests drive the pool through the client
 The pool's main flows SHALL be covered by business tests that start custody-service on a random port, call it through `custody-service-client`, and stub the custody vendor with WireMock, running locally with no vendor credential.
