@@ -30,7 +30,7 @@ class SecurityConfigurationTest {
   @Test
   void shouldMatchARequestOnTheManagementPort() {
     // given
-    var environment = new MockEnvironment().withProperty("local.management.port", "51001");
+    var environment = environmentWithManagementPort();
     var request = requestOnPort(51001);
 
     // when
@@ -43,7 +43,7 @@ class SecurityConfigurationTest {
   @Test
   void shouldNotMatchARequestOnAnotherPort() {
     // given
-    var environment = new MockEnvironment().withProperty("local.management.port", "51001");
+    var environment = environmentWithManagementPort();
     var request = requestOnPort(51000);
 
     // when
@@ -64,6 +64,11 @@ class SecurityConfigurationTest {
 
     // then
     assertThat(actual).isFalse();
+  }
+
+  // The port the server would publish once started; here only an input to the matcher.
+  private static MockEnvironment environmentWithManagementPort() {
+    return new MockEnvironment().withProperty("local.management.port", "51001"); // fixed-port-ok: nothing binds it
   }
 
   private static MockHttpServletRequest requestOnPort(int port) {
