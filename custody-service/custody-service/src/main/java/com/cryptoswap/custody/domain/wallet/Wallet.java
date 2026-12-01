@@ -3,6 +3,7 @@ package com.cryptoswap.custody.domain.wallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
+import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -24,4 +25,15 @@ public interface Wallet {
 
   // The transfer as the vendor's API reports it.
   IncomingTransfer fetchTransfer(TransferNotice notice);
+
+  // The vendor wallet that holds the Asset's Deposit Addresses. Calls nothing.
+  WalletAccount accountOf(Asset asset);
+
+  // The wallet's transfer webhooks that call our webhook route; webhooks of another type or URL
+  // are not ours and are left out.
+  List<TransferWebhook> transferWebhooks(WalletAccount account);
+
+  // Registers a transfer webhook on the wallet that calls our webhook route once a transfer
+  // reaches the confirmations, for every Asset the wallet holds.
+  void addTransferWebhook(WalletAccount account, int confirmations);
 }

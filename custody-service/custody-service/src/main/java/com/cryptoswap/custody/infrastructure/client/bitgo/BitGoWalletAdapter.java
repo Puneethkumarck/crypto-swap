@@ -11,7 +11,9 @@ import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
+import com.cryptoswap.custody.domain.wallet.TransferWebhook;
 import com.cryptoswap.custody.domain.wallet.Wallet;
+import com.cryptoswap.custody.domain.wallet.WalletAccount;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +44,9 @@ public class BitGoWalletAdapter implements Wallet {
   static final String RECEIVE = "receive";
   // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
   static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
+  static final String TRANSFER = "transfer";
+  static final String ACTIVE = "active";
+  static final String WEBHOOK_LABEL = "crypto-swap transfers";
 
   private final BitGoFeignClient client;
   private final BitGoProperties properties;
@@ -138,6 +143,78 @@ public class BitGoWalletAdapter implements Wallet {
       throw broken(notice, "no transfer");
     }
     return toIncomingTransfer(notice, wallet, response);
+  }
+
+  @Override
+  public WalletAccount accountOf(Asset asset) {
+    var wallet = walletOf(asset);
+    return new WalletAccount(wallet.coin(), wallet.walletId());
+  }
+
+  // Ours: a transfer webhook calling our route. A webhook without a type or URL cannot be ours.
+  @Override
+  public List<TransferWebhook> transferWebhooks(WalletAccount account) {
+    BitGoWebhooksResponse response;
+    try {
+      response = client.listWebhooks(account.coin(), account.walletId());
+    } catch (FeignException e) {
+      if (isUnavailable(e)) {
+        log.error("BitGo failed to list webhooks coin={} walletId={} status={}", account.coin(), account.walletId(),
+          e.status());
+        throw WalletServerException.whileListingWebhooks(account.walletId(), e);
+      }
+      if (isRefusal(e)) {
+        log.error("BitGo refused to list webhooks coin={} walletId={} status={} answer={}", account.coin(),
+          account.walletId(), e.status(), e.contentUTF8());
+        throw WalletClientException.whileListingWebhooks(account.walletId(), e);
+      }
+      log.error("BitGo sent an unreadable answer to a webhook listing coin={} walletId={} status={}", account.coin(),
+        account.walletId(), e.status());
+      throw WalletResponseException.unreadableAnswer("a webhook listing of wallet " + account.walletId(), e);
+    }
+    var webhooks = response == null ? null : response.webhooks();
+    if (webhooks == null) {
+      log.error("BitGo answered a webhook listing without webhooks coin={} walletId={}", account.coin(),
+        account.walletId());
+      throw WalletResponseException.unexpectedResponse("no webhooks for wallet " + account.walletId());
+    }
+    var url = properties.transferWebhookUrl();
+    var needsTokens = holdsTokens(account);
+    return webhooks.stream()
+      .filter(webhook -> TRANSFER.equals(webhook.type()) && url.equals(webhook.url()))
+      .map(webhook -> new TransferWebhook(Objects.requireNonNullElse(webhook.numConfirmations(), 0),
+        ACTIVE.equals(webhook.state()) && (!needsTokens || Boolean.TRUE.equals(webhook.allToken()))))
+      .toList();
+  }
+
+  @Override
+  public void addTransferWebhook(WalletAccount account, int confirmations) {
+    var request = new BitGoAddWebhookRequest(TRANSFER, properties.transferWebhookUrl(), confirmations,
+      holdsTokens(account), WEBHOOK_LABEL);
+    try {
+      client.addWebhook(account.coin(), account.walletId(), request);
+    } catch (FeignException e) {
+      if (isUnavailable(e)) {
+        log.error("BitGo failed to add a webhook coin={} walletId={} confirmations={} status={}", account.coin(),
+          account.walletId(), confirmations, e.status());
+        throw WalletServerException.whileAddingWebhook(account.walletId(), e);
+      }
+      if (isRefusal(e)) {
+        log.error("BitGo refused to add a webhook coin={} walletId={} confirmations={} status={} answer={}",
+          account.coin(), account.walletId(), confirmations, e.status(), e.contentUTF8());
+        throw WalletClientException.whileAddingWebhook(account.walletId(), e);
+      }
+      log.error("BitGo sent an unreadable answer to a new webhook coin={} walletId={} confirmations={} status={}",
+        account.coin(), account.walletId(), confirmations, e.status());
+      throw WalletResponseException.unreadableAnswer("a new webhook of wallet " + account.walletId(), e);
+    }
+  }
+
+  // A wallet that holds an ERC-20 token Asset: its webhooks must fire for token transfers too.
+  private boolean holdsTokens(WalletAccount account) {
+    return properties.wallets().values().stream()
+      .anyMatch(wallet -> wallet.walletId().equals(account.walletId()) && wallet.coin().equals(account.coin())
+        && !wallet.transferCoinOrCoin().equals(wallet.coin()));
   }
 
   private IncomingTransfer toIncomingTransfer(TransferNotice notice, BitGoWallet wallet,

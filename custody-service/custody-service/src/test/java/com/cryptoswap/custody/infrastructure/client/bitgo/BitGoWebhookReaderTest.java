@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class BitGoWebhookReaderTest {
 
   private static final BitGoProperties PROPERTIES = new BitGoProperties("http://bitgo.invalid", "token",
-    BitGoWebhooks.WEBHOOK_SECRET, Map.of(
+    BitGoWebhooks.WEBHOOK_SECRET, "https://custody.crypto-swap.invalid", Map.of(
       Asset.BTC, new BitGoWallet("btc", null, BTC_WALLET_ID),
       Asset.ETH, new BitGoWallet("eth", null, ETH_WALLET_ID),
       Asset.USDT_ERC20, new BitGoWallet("eth", "usdt", ETH_WALLET_ID),

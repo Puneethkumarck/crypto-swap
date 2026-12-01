@@ -11,13 +11,15 @@ import org.springframework.validation.annotation.Validated;
 
 // BitGo Express and the BitGo wallet that holds each Asset's Deposit Addresses. The access
 // token and the webhook secret come from the environment and are used only by the BitGo adapter
-// (ADR-0004, ADR-0012).
+// (ADR-0004, ADR-0012). webhookBaseUrl: our public base URL, where BitGo calls the transfer
+// webhook route.
 @Validated
 @ConfigurationProperties("application.clients.bitgo")
 public record BitGoProperties(
   @NotBlank String url,
   @NotBlank String accessToken,
   @NotBlank String webhookSecret,
+  @NotBlank String webhookBaseUrl,
   @NotEmpty Map<Asset, @Valid BitGoWallet> wallets) {
 
   // coin: the wallet's coin, which issues its addresses. transferCoin: the name BitGo gives the
@@ -29,9 +31,16 @@ public record BitGoProperties(
     }
   }
 
+  // The route BitGo calls with a transfer webhook; the controller maps it.
+  public static final String TRANSFER_WEBHOOK_PATH = "/webhooks/bitgo/transfers";
+
+  public String transferWebhookUrl() {
+    return webhookBaseUrl.replaceAll("/+$", "") + TRANSFER_WEBHOOK_PATH;
+  }
+
   // The token and the secret are credentials: they never appear in a log or an error message.
   @Override
   public String toString() {
-    return "BitGoProperties[url=%s, wallets=%s]".formatted(url, wallets);
+    return "BitGoProperties[url=%s, webhookBaseUrl=%s, wallets=%s]".formatted(url, webhookBaseUrl, wallets);
   }
 }

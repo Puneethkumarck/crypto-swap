@@ -22,4 +22,14 @@ public class WalletClientException extends InternalException {
     return new WalletClientException("The custody vendor refused to verify an address for %s".formatted(asset),
       cause);
   }
+
+  public static WalletClientException whileListingWebhooks(String walletId, Throwable cause) {
+    return new WalletClientException("The custody vendor refused to list the webhooks of wallet %s".formatted(walletId),
+      cause);
+  }
+
+  public static WalletClientException whileAddingWebhook(String walletId, Throwable cause) {
+    return new WalletClientException("The custody vendor refused to add a webhook to wallet %s".formatted(walletId),
+      cause);
+  }
 }

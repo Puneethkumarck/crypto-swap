@@ -23,4 +23,12 @@ public interface BitGoFeignClient {
   @GetMapping("/api/v2/{coin}/wallet/{walletId}/transfer/{transferId}")
   BitGoTransferResponse getTransfer(@PathVariable("coin") String coin, @PathVariable("walletId") String walletId,
     @PathVariable("transferId") String transferId);
+
+  // Express passes the wallet webhook routes through to BitGo's API.
+  @GetMapping("/api/v2/{coin}/wallet/{walletId}/webhooks")
+  BitGoWebhooksResponse listWebhooks(@PathVariable("coin") String coin, @PathVariable("walletId") String walletId);
+
+  @PostMapping("/api/v2/{coin}/wallet/{walletId}/webhooks")
+  void addWebhook(@PathVariable("coin") String coin, @PathVariable("walletId") String walletId,
+    @RequestBody BitGoAddWebhookRequest request);
 }

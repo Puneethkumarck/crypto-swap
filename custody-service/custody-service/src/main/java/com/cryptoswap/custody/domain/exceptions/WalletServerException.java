@@ -22,4 +22,14 @@ public class WalletServerException extends RuntimeException implements Retryable
     return new WalletServerException("The custody vendor could not verify an address for %s".formatted(asset),
       cause);
   }
+
+  public static WalletServerException whileListingWebhooks(String walletId, Throwable cause) {
+    return new WalletServerException("The custody vendor could not list the webhooks of wallet %s".formatted(walletId),
+      cause);
+  }
+
+  public static WalletServerException whileAddingWebhook(String walletId, Throwable cause) {
+    return new WalletServerException("The custody vendor could not add a webhook to wallet %s".formatted(walletId),
+      cause);
+  }
 }
