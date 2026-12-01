@@ -12,7 +12,7 @@ The one synchronous state change on a Guest's path is still the Deposit Address 
 ## Consequences
 
 - **Contract ownership**: a request topic's contract is owned by the service that acts on it and lives in that service's `-api` module, as a queue would be; exchange-service depends on it to publish. A result, deposit-notification or Status topic is owned by its publisher. Every contract is versioned and checked by japicmp.
-- **Retries and dead letters**: what SQS gave us is now ours. Consumers use Spring Kafka's error handler with bounded retries and a dead-letter topic per consumed topic; a record in a dead-letter topic raises an alert.
+- **Retries and dead letters**: what SQS gave us is now ours. Every service sends and consumes through Spring Cloud Stream's Kafka binder, as the Architecture Standard says, not through Spring Kafka directly. Consumers use the binder's bounded retries and a dead-letter topic per consumed topic; a record in a dead-letter topic raises an alert.
 - **Idempotency**: Kafka delivers at least once, so every consumer must change state once when it processes an event twice (ADR-0011), using the idempotent reference each request carries.
 - The `EventRouting` outbound routes use only `KAFKA`; no service depends on Spring Cloud AWS SQS or SNS.
 - Integration and business tests run MySQL and Kafka; LocalStack is not needed for messaging.
