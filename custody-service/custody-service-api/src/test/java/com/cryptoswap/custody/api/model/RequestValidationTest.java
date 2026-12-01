@@ -46,6 +46,35 @@ class RequestValidationTest {
     assertThat(errors).containsExactly(new FieldError(field, message));
   }
 
+  @ParameterizedTest
+  @ArgumentsSource(InvalidRequestTransferCommandProvider.class)
+  void shouldRefuseAnInvalidTransferRequest(RequestTransferCommand command, String field, String message) {
+    // when
+    var errors = errorsOf(VALIDATOR.validate(command));
+
+    // then
+    assertThat(errors).containsExactly(new FieldError(field, message));
+  }
+
+  @Test
+  void shouldAcceptAValidTransferRequest() {
+    // when
+    var errors = VALIDATOR.validate(CustodyApiFixtures.SWEEP_ETH_COMMAND);
+
+    // then
+    assertThat(errors).isEmpty();
+  }
+
+  @SuppressWarnings("NullAway")
+  @Test
+  void shouldRefuseAReleaseWithoutExchangeId() {
+    // when
+    var errors = errorsOf(VALIDATOR.validate(new ReleaseDepositAddressCommand(null)));
+
+    // then
+    assertThat(errors).containsExactly(new FieldError("exchangeId", "must not be null"));
+  }
+
   @Test
   void shouldAcceptAValidValidationRequest() {
     // when

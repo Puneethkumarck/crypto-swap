@@ -23,6 +23,14 @@ spring:
         config:
           bitgo:
             read-timeout: 1000
+    # Five attempts, 0.5, 1, 2 and 4 s apart: 7.5 s, longer than the 3 s claim below.
+    stream:
+      bindings:
+        requestTransfer-in-0:
+          consumer:
+            back-off-initial-interval: 500
+            back-off-multiplier: 2.0
+            back-off-max-interval: 4000
 
 # The outbox polls often, so a test sees its record on Kafka quickly.
 namastack:
@@ -35,6 +43,10 @@ namastack:
         initial-delay: 100ms
 
 application:
+  # Shorter than the base 30 s claim, so a test of an abandoned delivery does not wait long. The
+  # requestTransfer binding's retries keep the base's shape: they span longer than the claim.
+  transfer:
+    claim: 3s
   deposit-address-pool:
     capacity:
       BTC: 2
@@ -55,12 +67,26 @@ application:
       wallets:
         BTC:
           wallet-id: 0123456789abcdef0123456789abcdef
+          wallet-passphrase: test-btc-passphrase
+          holding:
+            wallet-id: 1111111111111111aaaaaaaaaaaaaaaa
+            address: 3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy
+            wallet-passphrase: test-btc-holding-passphrase
         ETH:
           wallet-id: fedcba9876543210fedcba9876543210
+          wallet-passphrase: test-eth-passphrase
+          holding: &eth-holding
+            wallet-id: 2222222222222222bbbbbbbbbbbbbbbb
+            address: "0xFb6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
+            wallet-passphrase: test-eth-holding-passphrase
         USDT_ERC20:
           wallet-id: fedcba9876543210fedcba9876543210
+          wallet-passphrase: test-eth-passphrase
+          holding: *eth-holding
         USDC_ERC20:
           wallet-id: fedcba9876543210fedcba9876543210
+          wallet-passphrase: test-eth-passphrase
+          holding: *eth-holding
 
 logging:
   level:

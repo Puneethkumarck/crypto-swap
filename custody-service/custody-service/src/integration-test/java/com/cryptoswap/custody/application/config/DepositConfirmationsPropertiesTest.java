@@ -24,7 +24,8 @@ class DepositConfirmationsPropertiesTest {
     .withUserConfiguration(Thresholds.class);
 
   @Configuration(proxyBeanMethods = false)
-  @EnableConfigurationProperties({DepositConfirmationsProperties.class, DepositAddressPoolProperties.class})
+  @EnableConfigurationProperties({DepositConfirmationsProperties.class, DepositAddressPoolProperties.class,
+    TransferProperties.class})
   @Import(DomainConfiguration.class)
   static class Thresholds {
   }

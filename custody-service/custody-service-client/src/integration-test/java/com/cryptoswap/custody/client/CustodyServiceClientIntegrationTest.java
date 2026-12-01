@@ -21,8 +21,10 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.CustodyApiFixtures;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
+import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import feign.FeignException;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,6 +96,22 @@ class CustodyServiceClientIntegrationTest {
 
     // then
     assertThat(response).isEqualTo(new DepositAddressPoolResponse(AssetCode.USDT_ERC20, 3, 2));
+    CUSTODY_SERVICE.verify(1, getRequestedFor(urlEqualTo(path)).withHeader("Authorization", absent()));
+  }
+
+  @Test
+  void shouldEstimateANetworkFee() {
+    // given
+    var path = "/internal/v1/network-fees/USDC_ERC20";
+    CUSTODY_SERVICE.stubFor(get(urlEqualTo(path))
+      .willReturn(okJson("{\"asset\": \"USDC_ERC20\", \"feeAsset\": \"ETH\", \"fee\": 0.0015}")));
+
+    // when
+    var response = client.estimateNetworkFee(AssetCode.USDC_ERC20);
+
+    // then
+    assertThat(response).isEqualTo(new NetworkFeeResponse(AssetCode.USDC_ERC20, AssetCode.ETH,
+      new BigDecimal("0.0015")));
     CUSTODY_SERVICE.verify(1, getRequestedFor(urlEqualTo(path)).withHeader("Authorization", absent()));
   }
 

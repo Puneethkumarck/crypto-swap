@@ -1,5 +1,6 @@
 package com.cryptoswap.custody.domain.depositaddress;
 
+import com.cryptoswap.custody.domain.EventHandler;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
 import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
@@ -9,6 +10,7 @@ import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Claim
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.InProgress;
 import com.cryptoswap.custody.domain.depositaddress.model.core.ReservationTimings;
 import com.cryptoswap.custody.domain.depositaddress.model.events.AssignDepositAddressCommand;
+import com.cryptoswap.custody.domain.depositaddress.model.events.ReleaseDepositAddress;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class DepositAddressCommandHandler {
+public class DepositAddressCommandHandler implements EventHandler<ReleaseDepositAddress> {
 
   private final DepositAddressRepository repository;
   private final PoolCapacities capacities;
@@ -104,6 +106,26 @@ public class DepositAddressCommandHandler {
       repository.delete(reserved);
       log.info("Deposit Address reservation released depositAddressId={} exchangeId={} asset={}", reserved.id(),
         exchangeId, reserved.asset());
+    });
+  }
+
+  // Returns the address the Exchange holds to the pool. A slot the Exchange no longer holds (released
+  // already, assigned to another Exchange since) or that is still a reservation is left alone, so a
+  // redelivered release changes nothing. Under the pool lock, as an assignment of the Asset is.
+  @Override
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void handle(ReleaseDepositAddress request) {
+    var exchangeId = request.exchangeId();
+    var held = repository.findByExchangeId(exchangeId).filter(slot -> slot.isHeldBy(exchangeId));
+    if (held.isEmpty()) {
+      log.info("No Deposit Address to release exchangeId={}", exchangeId);
+      return;
+    }
+    repository.lockPool(held.get().asset());
+    repository.findById(held.get().id()).filter(slot -> slot.isHeldBy(exchangeId)).ifPresent(slot -> {
+      var released = repository.save(slot.release());
+      log.info("Deposit Address released exchangeId={} asset={} depositAddressId={}", exchangeId, released.asset(),
+        released.id());
     });
   }
 

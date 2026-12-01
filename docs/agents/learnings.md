@@ -132,6 +132,18 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #75, 2026-12-01. springdoc adds one response for each `@ResponseStatus` on a `@RestControllerAdvice` handler to every route, with only the reason phrase as its description, so `exchange-service/openapi/guest-api.json` never says which failure a 400 or 500 stands for. Moving one cause from 400 to 500 leaves the document unchanged while another handler still answers 400; run `OpenApiDriftIntegrationTest` to prove it rather than editing the file. Prove which cause gets which status with controller and business tests instead.
 
+### A send to a custody vendor is ambiguous once a send was attempted, but not every refusal is
+
+#22, 2026-12-01. A timeout, a 5xx, an answer without a hash, a BitGo transfer reported `replaced`, a 4xx other than 400 and 422 (401, 403, 404 are our configuration; 408, 409 say nothing), and a refusal of a resend that names the sequenceId (or names nothing) can all mean coins left custody. custody-service records the transfer before the call, commits `send_attempted_at` just before the send, gives BitGo its public ID as `sequenceId`, and looks it up (`/transfer/sequenceId/{id}`) before any resend once an attempt is recorded. It fails a transfer on a 400 or 422 of a first attempt, a check failing before any attempt, BitGo reporting the send `rejected`, `failed` or `removed`, or a resend refused with an error code about something else; everything else stays in flight and is dead-lettered for an operator (`TransferService`). Two more guards keep a transfer from being stuck for good or sent twice: a send BitGo never took (connection refused, 429) forgets the attempt, and a send held for approval records the approval and is never sent again. Make each such answer its own `VendorSend` type: one `Refused` for "a 400" and "a dead state" could not be told apart on a resend. "Was the row already there" is not "was it sent". Do the same for any payout or refund path.
+
+### A claim must outlast one delivery's vendor calls, and the retries must outlast the claim
+
+#22, 2026-12-01. With a committed claim (ADR-0022), a delivery that dies holding it makes every redelivery meet it (`TransferRaceException`). If the binder's attempts end before the claim does, the request is dead-lettered with coins possibly sent and no result. Size the claim from every vendor call one delivery makes (look-up + check + send, each connect + read timeout), take it again just before the send, and make the binding's `max-attempts`, `back-off-multiplier` and `back-off-max-interval` (default 10 s) span longer than it, under `max.poll.interval.ms`. Keep the same shape in the test profiles and prove it with a seeded row holding a live claim (`TransferBusinessTest.shouldCompleteFromTheVendorsRecordOnceTheClaimOfADeadDeliveryEnds`); equal short values in both hide it.
+
+### The domain cannot catch Spring's data exceptions: give up a claim with try-with-resources
+
+#22, 2026-12-01. `ArchitectureTest` forbids `org.springframework.dao` in `domain..` and the Coding standard forbids catching bare `RuntimeException`, so a domain service cannot catch the failure of its own clean-up call. An `AutoCloseable` that gives the claim up in `close()` unless the work settled (`TransferService.HeldClaim`) runs on every exception without catching any, and a failure in `close()` is added to the exception in flight as a suppressed one instead of masking it.
+
 ### A scheduled job runs against the WireMock server every test shares, so switch it off in the test profiles
 
 #77, 2026-12-01. A `@Scheduled` job in a cached integration or business context keeps calling the per-JVM WireMock server while other test classes stub it, and its first run can come before `BusinessTest.resetStubs()` or after it. custody-service's `TransferWebhookReconciliationJob` is a bean only when `application.schedule.transfer-webhook-reconciliation.enabled` is not false, and both `application-test.yml` files set it false. Its business tests switch it on with `@TestPropertySource` and 200 ms delays, stub BitGo in a static `@BeforeAll` (before the context starts), make the stubs answer as BitGo would after each change (WireMock scenarios, so a later run does not add again), and wait for the outcome itself rather than for a gauge that also reads 0 before the first run.
@@ -139,7 +151,6 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A 1 s test read timeout fails under load from parallel checks
 
 #77, 2026-12-01. With several worktrees running `make check` at once, a WireMock answer in custody-service's integration tests took over the test profile's 1 s BitGo read timeout, so a 401 stub came back as a 503 ("Read timed out" in the test's XML report under `build/test-results/`). Read the report before debugging; rerun the task once when the cause is a timeout.
-
 
 ### `withSystemProperties("X=")` removes X rather than setting it empty
 

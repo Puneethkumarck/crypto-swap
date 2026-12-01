@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 // One slot of an Asset's pool (ADR-0004). Reserved: an Exchange and a claim, no address yet,
 // while a request asks the custody vendor for one. Free: an address no Exchange holds. Held: an
 // address and its Exchange. A reservation whose claim has ended is abandoned and may be claimed
-// again.
+// again. A held address is released back to free when its Exchange is done with it.
 @Builder(toBuilder = true, access = PACKAGE)
 public record DepositAddress(
   UUID id,
@@ -74,6 +74,18 @@ public record DepositAddress(
     refuseIfFilled();
     var now = clock.instant();
     return toBuilder().address(address).claimedUntil(null).issuedAt(now).assignedAt(now).build();
+  }
+
+  public boolean isHeldBy(UUID exchangeId) {
+    return isFilled() && exchangeId.equals(this.exchangeId);
+  }
+
+  // Returns a held address to the pool: it names no Exchange and is free for the next assignment.
+  public DepositAddress release() {
+    if (!isFilled() || !isHeld()) {
+      throw DepositAddressTransitionException.notHeld(id);
+    }
+    return toBuilder().exchangeId(null).assignedAt(null).build();
   }
 
   private void refuseIfFilled() {

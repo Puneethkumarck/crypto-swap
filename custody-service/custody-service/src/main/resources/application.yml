@@ -28,6 +28,9 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
   cloud:
+    # Every message listener bean, ;-separated.
+    function:
+      definition: requestTransfer;requestTransferDeadLetters;releaseDepositAddress;releaseDepositAddressDeadLetters
     openfeign:
       client:
         config:
@@ -35,13 +38,61 @@ spring:
             connect-timeout: 2000
             read-timeout: 5000
     stream:
+      default-binder: kafka
+      bindings:
+        # A transfer request is tried five times in all, waiting 1, 3, 9 and 27 s between attempts:
+        # 40 s, longer than application.transfer.claim (30 s). A delivery that died holding the claim
+        # makes the next attempts meet it (TransferRaceException), so the last one comes after it
+        # ended and asks BitGo for the send under its sequenceId rather than dead-lettering a request
+        # whose coins may have left. Five attempts of at most about 21 s of BitGo calls each, plus
+        # the 40 s of waits, stay well under the consumer's 5 min max.poll.interval.ms, with one
+        # record per poll (below). TransferRetryBudgetTest checks these figures. One that can
+        # never succeed is dead-lettered at once (ADR-0014).
+        requestTransfer-in-0:
+          destination: ${application.event-routing.inbound.RequestTransferCommand}
+          group: custody-service
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 1000
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions: &not-retryable
+              com.cryptoswap.custody.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              # A body that is not JSON, or not the contract's JSON.
+              tools.jackson.core.JacksonException: false
+        # A release calls no vendor: three attempts in all, 1 and 2 s apart.
+        releaseDepositAddress-in-0:
+          destination: ${application.event-routing.inbound.ReleaseDepositAddressCommand}
+          group: custody-service
+          consumer:
+            max-attempts: 3
+            back-off-initial-interval: 1000
+            retryable-exceptions: *not-retryable
+        # Each counts its dead letters on messaging.dlq.messages, which the alert watches.
+        requestTransferDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.RequestTransferCommand}-dlq
+          group: custody-service-dead-letters
+        releaseDepositAddressDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.ReleaseDepositAddressCommand}-dlq
+          group: custody-service-dead-letters
       kafka:
+        bindings:
+          requestTransfer-in-0:
+            consumer:
+              # One record per poll: the retries of one record may take about 145 s, so the
+              # 5 min max.poll.interval.ms bounds one record, not a batch of them.
+              configuration:
+                max.poll.records: 1
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.RequestTransferCommand}-dlq
+          releaseDepositAddress-in-0:
+            consumer:
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.ReleaseDepositAddressCommand}-dlq
         binder:
           # The binder reads its own setting, not the Kafka connection Spring Boot configures.
           brokers: ${spring.kafka.bootstrap-servers}
-          # The outbox handler sets the record key (the Exchange ID or the Deposit Address) as a String.
-          producer-properties:
-            key.serializer: org.apache.kafka.common.serialization.StringSerializer
         default:
           producer:
             # StreamBridge.send returns only once the broker has the record, so a failed send
@@ -74,9 +125,16 @@ namastack:
 application:
   api:
     error-docs-url: ${API_ERROR_DOCS_URL:https://docs.crypto-swap.invalid/errors}
-  # ADR-0015: the {env}-cswap- resource prefix names nothing in v1, so topics carry none.
+  # ADR-0015: the {env}-cswap- resource prefix names nothing in v1, so topics carry none. The
+  # topic names are CustodyTopics in custody-service-api.
   event-routing:
+    inbound:
+      RequestTransferCommand: custody.transfer-requests.v1
+      ReleaseDepositAddressCommand: custody.deposit-address-releases.v1
     outbound:
+      TransferSettledEvent:
+        channel: KAFKA
+        destination: custody.transfer-results.v1
       DepositNotification:
         channel: KAFKA
         destination: custody.deposit-notifications.v1
@@ -91,6 +149,13 @@ application:
     # client's 2 s connect and 5 s read timeouts, so it ends only when its request died.
     claim: ${DEPOSIT_ADDRESS_CLAIM:15s}
     poll-interval: ${DEPOSIT_ADDRESS_POLL_INTERVAL:100ms}
+  # A delivery asking BitGo about a transfer holds it this long. One delivery makes at most three
+  # BitGo calls (the look-up of an earlier send, the address check, the send), each up to the
+  # client's 2 s connect and 5 s read timeouts: 21 s in all. The claim is taken again just before
+  # the send. So it ends only when its delivery died. The requestTransfer binding's retries must
+  # span longer than it (above).
+  transfer:
+    claim: ${TRANSFER_CLAIM:30s}
   # The confirmations each Asset's deposit needs; exchange-service is to read the same variables
   # (#18). The defaults are the decided counts (#3); an environment may override them.
   deposit-confirmations:
@@ -116,23 +181,45 @@ application:
       webhook-secret: ${BITGO_WEBHOOK_SECRET}
       # Our public base URL; BitGo calls POST {webhook-base-url}/webhooks/bitgo/transfers.
       webhook-base-url: ${BITGO_WEBHOOK_BASE_URL}
+      # Each wallet's passphrase and its holding wallet come from the environment; the ERC-20
+      # Assets share the Ethereum wallets. fee-estimate-size: one transfer's size for the fee
+      # estimate, in bytes on Bitcoin and in gas on Ethereum (a BitGo multisig send costs more gas
+      # than a plain transfer).
       wallets:
         BTC:
           coin: ${BITGO_BTC_COIN:btc}
           wallet-id: ${BITGO_BTC_WALLET_ID}
+          wallet-passphrase: ${BITGO_BTC_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_BTC_FEE_ESTIMATE_BYTES:250}
+          holding:
+            wallet-id: ${BITGO_BTC_HOLDING_WALLET_ID}
+            address: ${BITGO_BTC_HOLDING_ADDRESS}
+            wallet-passphrase: ${BITGO_BTC_HOLDING_WALLET_PASSPHRASE}
         ETH:
           coin: ${BITGO_ETH_COIN:eth}
           wallet-id: ${BITGO_ETH_WALLET_ID}
+          wallet-passphrase: ${BITGO_ETH_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_ETH_FEE_ESTIMATE_GAS:100000}
+          holding: &eth-holding
+            wallet-id: ${BITGO_ETH_HOLDING_WALLET_ID}
+            address: ${BITGO_ETH_HOLDING_ADDRESS}
+            wallet-passphrase: ${BITGO_ETH_HOLDING_WALLET_PASSPHRASE}
         # ERC-20 tokens arrive at forwarder addresses of the Ethereum wallet, and BitGo names
         # their transfers by the token.
         USDT_ERC20:
           coin: ${BITGO_ETH_COIN:eth}
           transfer-coin: ${BITGO_USDT_ERC20_COIN:usdt}
           wallet-id: ${BITGO_ETH_WALLET_ID}
+          wallet-passphrase: ${BITGO_ETH_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_ERC20_FEE_ESTIMATE_GAS:150000}
+          holding: *eth-holding
         USDC_ERC20:
           coin: ${BITGO_ETH_COIN:eth}
           transfer-coin: ${BITGO_USDC_ERC20_COIN:usdc}
           wallet-id: ${BITGO_ETH_WALLET_ID}
+          wallet-passphrase: ${BITGO_ETH_WALLET_PASSPHRASE}
+          fee-estimate-size: ${BITGO_ERC20_FEE_ESTIMATE_GAS:150000}
+          holding: *eth-holding
 
 logging:
   level:

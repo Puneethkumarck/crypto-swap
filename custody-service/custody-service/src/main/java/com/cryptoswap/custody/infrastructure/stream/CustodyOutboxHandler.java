@@ -9,6 +9,7 @@ import io.namastack.outbox.handler.OutboxFallbackDisposition;
 import io.namastack.outbox.handler.OutboxRecordMetadata;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import java.nio.charset.StandardCharsets;
 import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.support.MessageBuilder;
@@ -17,7 +18,8 @@ import org.springframework.stereotype.Component;
 // The one class that sends what the outbox holds, after the commit that wrote it, to the route
 // EventRouting names. A failed send throws, so Namastack retries it (bounded, exponential); when
 // the retries are spent the record is marked failed, logged at ERROR and counted, and the
-// counter is what raises the alert.
+// counter is what raises the alert. The key travels as UTF-8 bytes: the binder's own
+// ByteArraySerializer writes it, and a binder-wide String serializer would break dead-lettering.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -35,7 +37,7 @@ class CustodyOutboxHandler {
     switch (route.channel()) {
       case KAFKA -> {
         var message = MessageBuilder.withPayload(payload)
-          .setHeader(KafkaHeaders.KEY, metadata.getKey())
+          .setHeader(KafkaHeaders.KEY, metadata.getKey().getBytes(StandardCharsets.UTF_8))
           .build();
         if (!streamBridge.send(route.destination(), message)) {
           throw new IllegalStateException("Send failed for binding " + route.destination());

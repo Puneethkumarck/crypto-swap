@@ -20,4 +20,13 @@ public enum Asset {
   public int decimals() {
     return decimals;
   }
+
+  // The Asset a transfer of this one pays its network fee in: Ethereum's gas is paid in ETH,
+  // also for an ERC-20 token.
+  public Asset feeAsset() {
+    return switch (network) {
+      case BITCOIN -> BTC;
+      case ETHEREUM -> ETH;
+    };
+  }
 }

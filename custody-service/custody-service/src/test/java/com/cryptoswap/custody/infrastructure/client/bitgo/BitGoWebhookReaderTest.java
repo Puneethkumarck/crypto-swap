@@ -10,16 +10,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.custody.application.config.BitGoProperties;
-import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.exceptions.InvalidWebhookException;
 import com.cryptoswap.custody.domain.exceptions.WebhookSignatureException;
+import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks;
 import tools.jackson.databind.json.JsonMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -28,11 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class BitGoWebhookReaderTest {
 
   private static final BitGoProperties PROPERTIES = new BitGoProperties("http://bitgo.invalid", "token",
-    BitGoWebhooks.WEBHOOK_SECRET, "https://custody.crypto-swap.invalid", Map.of(
-      Asset.BTC, new BitGoWallet("btc", null, BTC_WALLET_ID),
-      Asset.ETH, new BitGoWallet("eth", null, ETH_WALLET_ID),
-      Asset.USDT_ERC20, new BitGoWallet("eth", "usdt", ETH_WALLET_ID),
-      Asset.USDC_ERC20, new BitGoWallet("eth", "usdc", ETH_WALLET_ID)));
+    BitGoWebhooks.WEBHOOK_SECRET, "https://custody.crypto-swap.invalid", BitGoStubs.TEST_WALLETS);
 
   private final BitGoWebhookReader reader = new BitGoWebhookReader(PROPERTIES, JsonMapper.builder().build());
 

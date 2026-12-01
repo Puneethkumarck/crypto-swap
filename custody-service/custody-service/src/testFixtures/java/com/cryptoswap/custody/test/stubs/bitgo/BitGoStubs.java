@@ -10,8 +10,13 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 
+import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
+import com.cryptoswap.custody.application.config.BitGoProperties.HoldingWallet;
+import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddWebhookRequest;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoAddressResponse;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoFeeEstimateResponse;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoSendCoinsResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoVerifyAddressResponse;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoWebhooksResponse;
@@ -41,6 +46,23 @@ public class BitGoStubs {
   public static final String SEND = "send";
   public static final String UNCONFIRMED = "unconfirmed";
   public static final String CONFIRMED = "confirmed";
+  public static final String BTC_PASSPHRASE = "test-btc-passphrase";
+  public static final String ETH_PASSPHRASE = "test-eth-passphrase";
+  public static final HoldingWallet BTC_HOLDING = new HoldingWallet("1111111111111111aaaaaaaaaaaaaaaa",
+    "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy", "test-btc-holding-passphrase");
+  public static final HoldingWallet ETH_HOLDING = new HoldingWallet("2222222222222222bbbbbbbbbbbbbbbb",
+    "0xFb6916095ca1df60bB79Ce92cE3Ea74c37c5d359", "test-eth-holding-passphrase");
+  public static final long BTC_FEE_ESTIMATE_BYTES = 250;
+  public static final long ETH_FEE_ESTIMATE_GAS = 100_000;
+  public static final long ERC20_FEE_ESTIMATE_GAS = 150_000;
+  // The wallets as application-test.yml configures them, over the base application.yml.
+  public static final Map<Asset, BitGoWallet> TEST_WALLETS = Map.of(
+    Asset.BTC, new BitGoWallet(BTC_COIN, null, BTC_WALLET_ID, BTC_PASSPHRASE, BTC_HOLDING, BTC_FEE_ESTIMATE_BYTES),
+    Asset.ETH, new BitGoWallet(ETH_COIN, null, ETH_WALLET_ID, ETH_PASSPHRASE, ETH_HOLDING, ETH_FEE_ESTIMATE_GAS),
+    Asset.USDT_ERC20, new BitGoWallet(ETH_COIN, USDT_COIN, ETH_WALLET_ID, ETH_PASSPHRASE, ETH_HOLDING,
+      ERC20_FEE_ESTIMATE_GAS),
+    Asset.USDC_ERC20, new BitGoWallet(ETH_COIN, USDC_COIN, ETH_WALLET_ID, ETH_PASSPHRASE, ETH_HOLDING,
+      ERC20_FEE_ESTIMATE_GAS));
   public static final String OUR_WEBHOOK_URL = "https://custody.crypto-swap.invalid/webhooks/bitgo/transfers";
   public static final WebhooksCall BTC_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_WALLET_ID, false);
   public static final WebhooksCall ETH_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_WALLET_ID, true);
@@ -50,6 +72,9 @@ public class BitGoStubs {
   private final CreateAddressStubDefinition createAddress;
   private final VerifyAddressStubDefinition verifyAddress;
   private final GetTransferStubDefinition getTransfer;
+  private final SendCoinsStubDefinition sendCoins;
+  private final GetTransferBySequenceIdStubDefinition getBySequenceId;
+  private final FeeEstimateStubDefinition feeEstimate;
   private final ListWebhooksStubDefinition listWebhooks;
   private final AddWebhookStubDefinition addWebhook;
   private final RemoveWebhookStubDefinition removeWebhook;
@@ -60,9 +85,53 @@ public class BitGoStubs {
     this.createAddress = new CreateAddressStubDefinition(objectMapper, server);
     this.verifyAddress = new VerifyAddressStubDefinition(objectMapper, server);
     this.getTransfer = new GetTransferStubDefinition(objectMapper, server);
+    this.sendCoins = new SendCoinsStubDefinition(objectMapper, server);
+    this.getBySequenceId = new GetTransferBySequenceIdStubDefinition(objectMapper, server);
+    this.feeEstimate = new FeeEstimateStubDefinition(objectMapper, server);
     this.listWebhooks = new ListWebhooksStubDefinition(objectMapper, server);
     this.addWebhook = new AddWebhookStubDefinition(objectMapper, server);
     this.removeWebhook = new RemoveWebhookStubDefinition(objectMapper, server);
+  }
+
+  // A send BitGo accepted: its transfer with the hash and the fee in base units of the fee's Asset.
+  public static BitGoSendCoinsResponse sent(String coin, String walletId, String transferId, String txid,
+    @Nullable String feeString) {
+    return new BitGoSendCoinsResponse("signed", txid, sentTransfer(coin, walletId, transferId, txid, "signed",
+      feeString), null);
+  }
+
+  public static BitGoTransferResponse sentTransfer(String coin, String walletId, String transferId,
+    @Nullable String txid, String state, @Nullable String feeString) {
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, 0, state, SEND, feeString, List.of());
+  }
+
+  public void stubSendCoins(SendCoinsCall call, BitGoSendCoinsResponse response) {
+    sendCoins.respondsWith(call, response);
+  }
+
+  public void stubSendCoins(SendCoinsCall call, HttpStatus status) {
+    sendCoins.respondsWith(call, status, Map.of("error", "insufficient balance", "name", "Invalid"));
+  }
+
+  // A refusal with BitGo's error code (name) beside its human-readable message.
+  public void stubSendCoinsRefusing(SendCoinsCall call, HttpStatus status, String name) {
+    sendCoins.respondsWith(call, status, Map.of("error", "the send is refused", "name", name, "requestId", "r1"));
+  }
+
+  // BitGo answers the first send 503, then refuses each later one with the error code.
+  public void stubSendCoinsFailingOnceThenRefusing(SendCoinsCall call, HttpStatus status, String name) {
+    var scenario = "send " + call;
+    server.stubFor(sendCoins.requestMatcher(call).inScenario(scenario).whenScenarioStateIs(STARTED)
+      .willSetStateTo("failed once").willReturn(aResponse().withStatus(HttpStatus.SERVICE_UNAVAILABLE.value())));
+    server.stubFor(sendCoins.requestMatcher(call).inScenario(scenario).whenScenarioStateIs("failed once")
+      .willReturn(aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json")
+        .withBody(objectMapper.writeValueAsString(Map.of("error", "the send is refused", "name", name)))));
+  }
+
+  public void stubSendCoinsAnswering(SendCoinsCall call, HttpStatus status, String body) {
+    server.stubFor(sendCoins.requestMatcher(call)
+      .willReturn(
+        aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
   }
 
   // The id BitGo gives a webhook in these stubs: one per confirmation count, unless a test names
@@ -126,6 +195,68 @@ public class BitGoStubs {
     server.stubFor(listWebhooks.requestMatcher(call)
       .willReturn(
         aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  public void stubSendCoinsConnectionReset(SendCoinsCall call) {
+    server.stubFor(sendCoins.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+  }
+
+  // A slow send, so that two deliveries of one request overlap while BitGo answers.
+  public void stubSendCoinsAfter(SendCoinsCall call, BitGoSendCoinsResponse response, Duration delay) {
+    server.stubFor(sendCoins.requestMatcher(call)
+      .willReturn(okJson(objectMapper.writeValueAsString(response)).withFixedDelay((int) delay.toMillis())));
+  }
+
+  // The sequenceId of each send asked of the wallet, in order.
+  public List<String> sequenceIdsSent(String coin, String walletId) {
+    return sendCoinsBodies(coin, walletId).stream()
+      .map(body -> objectMapper.readTree(body).path("sequenceId").asString())
+      .toList();
+  }
+
+  // The sequenceId of each look-up of a send, in order.
+  public List<String> sequenceIdsLookedUp() {
+    return server.findAll(getRequestedFor(urlMatching("/api/v2/.*/transfer/sequenceId/.*"))).stream()
+      .map(request -> request.getUrl().substring(request.getUrl().lastIndexOf('/') + 1))
+      .toList();
+  }
+
+  public List<String> sendCoinsBodies(String coin, String walletId) {
+    return server.findAll(postRequestedFor(urlEqualTo(SendCoinsStubDefinition.path(coin, walletId)))).stream()
+      .map(request -> request.getBodyAsString())
+      .toList();
+  }
+
+  public int sendCoinsRequests() {
+    return server.findAll(postRequestedFor(urlMatching("/api/v2/.*/sendcoins"))).size();
+  }
+
+  public void stubTransferBySequenceId(SequenceIdCall call, BitGoTransferResponse transfer) {
+    getBySequenceId.respondsWith(call, transfer);
+  }
+
+  public void stubTransferBySequenceId(SequenceIdCall call, HttpStatus status) {
+    getBySequenceId.respondsWith(call, status, Map.of("error", "transfer not found", "name", "NotFound"));
+  }
+
+  public int transferBySequenceIdRequests() {
+    return server.findAll(getRequestedFor(urlMatching("/api/v2/.*/transfer/sequenceId/.*"))).size();
+  }
+
+  public void stubFeeEstimate(String coin, BitGoFeeEstimateResponse response) {
+    feeEstimate.respondsWith(coin, response);
+  }
+
+  public void stubFeeEstimate(String coin, HttpStatus status) {
+    feeEstimate.respondsWith(coin, status, Map.of("error", "unsupported coin", "name", "Invalid"));
+  }
+
+  public void stubFeeEstimateAnswering(String coin, String body) {
+    server.stubFor(feeEstimate.requestMatcher(coin).willReturn(okJson(body)));
+  }
+
+  public void stubFeeEstimateConnectionReset(String coin) {
+    server.stubFor(feeEstimate.requestMatcher(coin).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
   }
 
   public void stubListWebhooksConnectionReset(WebhooksCall call) {
@@ -192,7 +323,7 @@ public class BitGoStubs {
   // in base units), and wallet is null for an address of a wallet that is not ours.
   public static BitGoTransferResponse transfer(String coin, String walletId, String transferId, String txid,
     int confirmations, String state, String type, List<BitGoTransferResponse.Entry> entries) {
-    return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, entries);
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, null, entries);
   }
 
   public static final String SENDER = "0x0000000000000000000000000000000000000001";
@@ -329,6 +460,16 @@ public class BitGoStubs {
   public void stubVerifyAddress(String coin, String address, HttpStatus status) {
     verifyAddress.respondsWith(new VerifyAddressCall(coin, address), status,
       Map.of("message", "upstream failure", "name", "Error"));
+  }
+
+  // BitGo fails the first check of the address with 503, then answers it.
+  public void stubVerifyAddressFailingOnceThen(String coin, String address, boolean valid) {
+    var scenario = "verify " + coin + " " + address;
+    var matcher = new VerifyAddressCall(coin, address);
+    server.stubFor(verifyAddress.requestMatcher(matcher).inScenario(scenario).whenScenarioStateIs(STARTED)
+      .willSetStateTo("failed once").willReturn(aResponse().withStatus(HttpStatus.SERVICE_UNAVAILABLE.value())));
+    server.stubFor(verifyAddress.requestMatcher(matcher).inScenario(scenario).whenScenarioStateIs("failed once")
+      .willReturn(okJson(objectMapper.writeValueAsString(new BitGoVerifyAddressResponse(valid)))));
   }
 
   public void stubVerifyAddressWithoutAnswer(String coin, String address) {

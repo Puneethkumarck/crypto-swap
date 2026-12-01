@@ -1,8 +1,11 @@
 package com.cryptoswap.custody.domain.wallet;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
+import com.cryptoswap.custody.domain.transfer.model.core.TransferOrder;
+import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
 import com.cryptoswap.custody.domain.wallet.model.core.TransferWebhook;
 import com.cryptoswap.custody.domain.wallet.model.core.WalletAccount;
 import java.util.List;
@@ -27,6 +30,24 @@ public interface Wallet {
 
   // The transfer as the vendor's API reports it.
   IncomingTransfer fetchTransfer(TransferNotice notice);
+
+  // Asks the vendor to send the order under its dedupe key, and answers one VendorSend per kind of
+  // answer: Sent with a transaction hash; Refused or RefusedUnderItsKey when it refused the request
+  // itself (400, 422), by whether its error code may be about the dedupe key; MovedNoCoins when it
+  // reports the send as one that moved no coins; AwaitingApproval when it holds the send for an
+  // approval. Throws SendNotTakenException when it never took the send (no connection, 429, 418),
+  // WalletServerException when it is otherwise unavailable, and TransferUnconfirmedException when
+  // it took the send without a hash, replaced it, or answered another 4xx: in each the send may
+  // still happen, or needs an operator.
+  VendorSend send(TransferOrder order);
+
+  // The vendor's send under the order's dedupe key: empty when it has none, MovedNoCoins when it
+  // reports that send rejected, failed or removed. Throws as send does.
+  Optional<VendorSend> findSent(TransferOrder order);
+
+  // The vendor's current network fee for one transfer of the Asset, in the Asset the fee is paid
+  // in (Asset.feeAsset).
+  CryptoAmount estimateNetworkFee(Asset asset);
 
   // The vendor wallet that holds the Asset's Deposit Addresses. Calls nothing.
   WalletAccount accountOf(Asset asset);

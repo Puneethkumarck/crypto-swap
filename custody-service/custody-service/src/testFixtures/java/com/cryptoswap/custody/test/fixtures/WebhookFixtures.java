@@ -26,12 +26,9 @@ public final class WebhookFixtures {
     BTC_CONFIRMATIONS, Asset.ETH, ETH_CONFIRMATIONS, Asset.USDT_ERC20, ETH_CONFIRMATIONS, Asset.USDC_ERC20,
     ETH_CONFIRMATIONS));
 
-  // The BitGo wallets of the test profiles: Bitcoin, and one Ethereum wallet for ETH and its tokens.
-  public static final Map<Asset, BitGoWallet> TEST_WALLETS = Map.of(
-    Asset.BTC, new BitGoWallet(BitGoStubs.BTC_COIN, null, BitGoStubs.BTC_WALLET_ID),
-    Asset.ETH, new BitGoWallet(BitGoStubs.ETH_COIN, null, BitGoStubs.ETH_WALLET_ID),
-    Asset.USDT_ERC20, new BitGoWallet(BitGoStubs.ETH_COIN, BitGoStubs.USDT_COIN, BitGoStubs.ETH_WALLET_ID),
-    Asset.USDC_ERC20, new BitGoWallet(BitGoStubs.ETH_COIN, BitGoStubs.USDC_COIN, BitGoStubs.ETH_WALLET_ID));
+  // The BitGo wallets of the test profiles: Bitcoin, and one Ethereum wallet for ETH and its tokens,
+  // each with its passphrase and holding wallet (BitGoStubs.TEST_WALLETS).
+  public static final Map<Asset, BitGoWallet> TEST_WALLETS = BitGoStubs.TEST_WALLETS;
 
   public static BitGoProperties bitGoProperties(String webhookBaseUrl) {
     return bitGoProperties(webhookBaseUrl, TEST_WALLETS);

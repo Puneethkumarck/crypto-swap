@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 class EventRoutingTest {
 
   private final EventRouting routing = new EventRouting(
+    Map.of("RequestTransferCommand", "custody.transfer-requests.v1"),
     Map.of("DepositNotification", new Route(Channel.KAFKA, "test-cswap-custody.deposit-notifications.v1")));
 
   @Test

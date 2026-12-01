@@ -176,4 +176,54 @@ class DepositAddressTest {
       .isInstanceOf(DepositAddressTransitionException.class)
       .hasMessage("Deposit Address slot %s already has an address".formatted(filled.id()));
   }
+
+  @Test
+  void shouldReleaseAHeldAddressBackToFree() {
+    // given
+    var free = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
+    var held = free.assignTo(SOME_EXCHANGE_ID, ASSIGN_CLOCK);
+
+    // when
+    var actual = held.release();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(free);
+  }
+
+  @Test
+  void shouldTellWhetherAnExchangeHoldsTheAddress() {
+    // given
+    var held = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK).assignTo(SOME_EXCHANGE_ID,
+      ASSIGN_CLOCK);
+    var reserved = reservedSlot(Asset.ETH, SOME_EXCHANGE_ID);
+
+    // when
+    var answers = List.of(held.isHeldBy(SOME_EXCHANGE_ID), held.isHeldBy(OTHER_EXCHANGE_ID),
+      reserved.isHeldBy(SOME_EXCHANGE_ID));
+
+    // then
+    assertThat(answers).containsExactly(true, false, false);
+  }
+
+  @Test
+  void shouldRefuseToReleaseAFreeAddress() {
+    // given
+    var free = DepositAddress.createNew(Asset.ETH, SOME_ETH_ADDRESS, ISSUE_CLOCK);
+
+    // when / then
+    assertThatThrownBy(free::release)
+      .isInstanceOf(DepositAddressTransitionException.class)
+      .hasMessage("Deposit Address slot %s holds no address for an Exchange".formatted(free.id()));
+  }
+
+  @Test
+  void shouldRefuseToReleaseAReservation() {
+    // given
+    var reserved = reservedSlot(Asset.ETH, SOME_EXCHANGE_ID);
+
+    // when / then
+    assertThatThrownBy(reserved::release)
+      .isInstanceOf(DepositAddressTransitionException.class)
+      .hasMessage("Deposit Address slot %s holds no address for an Exchange".formatted(reserved.id()));
+  }
 }

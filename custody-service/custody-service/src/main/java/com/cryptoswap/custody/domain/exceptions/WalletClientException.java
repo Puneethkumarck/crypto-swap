@@ -23,6 +23,11 @@ public class WalletClientException extends InternalException {
       cause);
   }
 
+  public static WalletClientException whileEstimatingFee(Asset asset, Throwable cause) {
+    return new WalletClientException("The custody vendor refused to estimate the fee for %s".formatted(asset),
+      cause);
+  }
+
   public static WalletClientException whileListingWebhooks(String walletId, Throwable cause) {
     return new WalletClientException("The custody vendor refused to list the webhooks of wallet %s".formatted(walletId),
       cause);
