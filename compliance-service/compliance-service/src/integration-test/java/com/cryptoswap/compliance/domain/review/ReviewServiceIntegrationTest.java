@@ -5,6 +5,7 @@ import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_IDEMPOTENC
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_OPERATOR;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.compliance.domain.review.model.core.RecordedEntry;
 import com.cryptoswap.compliance.domain.review.model.core.ReviewOutcome;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
@@ -19,10 +20,10 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 
 // Concurrent requests under one key: the database's unique key settles the race, the loser answers with the
-// winner's entry, and one entry is on record.
+// winner's entry as one on record rather than created, and one entry is on record.
 class ReviewServiceIntegrationTest extends FullContextIntegrationTest {
 
-  private record Outcome<T>(T first, T second, int entriesOnRecord) {
+  private record Outcome<T>(T first, T second, long created, int entriesOnRecord) {
   }
 
   private final ReviewService service;
@@ -46,8 +47,8 @@ class ReviewServiceIntegrationTest extends FullContextIntegrationTest {
 
     // then
     var recorded = repository.findDecisionsByExchangeId(exchangeId);
-    assertThat(new Outcome<>(answers.get(0), answers.get(1), recorded.size()))
-      .isEqualTo(new Outcome<>(recorded.getFirst(), recorded.getFirst(), 1));
+    assertThat(outcomeOf(answers, recorded.size()))
+      .isEqualTo(new Outcome<>(recorded.getFirst(), recorded.getFirst(), 1, 1));
   }
 
   @RepeatedTest(3)
@@ -61,8 +62,13 @@ class ReviewServiceIntegrationTest extends FullContextIntegrationTest {
 
     // then
     var recorded = repository.findKycDocumentsByExchangeId(exchangeId);
-    assertThat(new Outcome<>(answers.get(0), answers.get(1), recorded.size()))
-      .isEqualTo(new Outcome<>(recorded.getFirst(), recorded.getFirst(), 1));
+    assertThat(outcomeOf(answers, recorded.size()))
+      .isEqualTo(new Outcome<>(recorded.getFirst(), recorded.getFirst(), 1, 1));
+  }
+
+  private static <T> Outcome<T> outcomeOf(List<RecordedEntry<T>> answers, int entriesOnRecord) {
+    return new Outcome<>(answers.get(0).entry(), answers.get(1).entry(),
+      answers.stream().filter(RecordedEntry::created).count(), entriesOnRecord);
   }
 
   private static <T> List<T> bothAtOnce(Callable<T> call) throws Exception {

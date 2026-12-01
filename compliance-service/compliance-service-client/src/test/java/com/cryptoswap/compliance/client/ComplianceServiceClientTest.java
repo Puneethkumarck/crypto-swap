@@ -163,7 +163,7 @@ class ComplianceServiceClientTest {
       .withRequestBody(equalToJson("""
         {"outcome": "RELEASE", "operator": "ops-alice"}
         """))
-      .willReturn(okJson("""
+      .willReturn(createdJson("""
         {"exchangeId": "%s", "idempotencyKey": "VERIFYING-1", "outcome": "RELEASE", "operator": "ops-alice",
          "decidedAt": "2026-12-01T09:30:00.123456Z"}
         """.formatted(SOME_EXCHANGE_ID))));
@@ -209,7 +209,7 @@ class ComplianceServiceClientTest {
       .withRequestBody(equalToJson("""
         {"documentReference": "%s", "operator": "ops-alice"}
         """.formatted(SOME_DOCUMENT_REFERENCE)))
-      .willReturn(okJson("""
+      .willReturn(createdJson("""
         {"exchangeId": "%s", "idempotencyKey": "VERIFYING-1", "documentReference": "%s", "operator": "ops-alice",
          "linkedAt": "2026-12-01T09:30:00Z"}
         """.formatted(SOME_EXCHANGE_ID, SOME_DOCUMENT_REFERENCE))));
@@ -393,5 +393,10 @@ class ComplianceServiceClientTest {
 
   private static ResponseDefinitionBuilder okJson(String body) {
     return aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(body);
+  }
+
+  // compliance-service answers the request that records a review entry with 201.
+  private static ResponseDefinitionBuilder createdJson(String body) {
+    return aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(body);
   }
 }

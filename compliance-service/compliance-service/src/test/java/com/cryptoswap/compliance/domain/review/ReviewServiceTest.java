@@ -15,6 +15,7 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.compliance.domain.exceptions.DuplicateIdempotencyKeyException;
 import com.cryptoswap.compliance.domain.exceptions.IdempotencyException;
+import com.cryptoswap.compliance.domain.review.model.core.RecordedEntry;
 import com.cryptoswap.compliance.domain.review.model.core.ReviewOutcome;
 import java.util.Optional;
 import org.junit.jupiter.api.Nested;
@@ -61,7 +62,7 @@ class ReviewServiceTest {
         SOME_OPERATOR);
 
       // then
-      assertThat(actual).isSameAs(SOME_REVIEW_DECISION);
+      assertThat(actual).isEqualTo(RecordedEntry.newlyRecorded(SOME_REVIEW_DECISION));
     }
 
     @Test
@@ -75,7 +76,7 @@ class ReviewServiceTest {
         SOME_OPERATOR);
 
       // then
-      assertThat(actual).isSameAs(SOME_REVIEW_DECISION);
+      assertThat(actual).isEqualTo(RecordedEntry.onRecord(SOME_REVIEW_DECISION));
       then(commandHandler).shouldHaveNoInteractions();
     }
 
@@ -109,7 +110,7 @@ class ReviewServiceTest {
         SOME_OPERATOR);
 
       // then
-      assertThat(actual).isSameAs(winner);
+      assertThat(actual).isEqualTo(RecordedEntry.onRecord(winner));
     }
 
     @Test
@@ -161,7 +162,7 @@ class ReviewServiceTest {
         SOME_OPERATOR);
 
       // then
-      assertThat(actual).isSameAs(SOME_KYC_DOCUMENT_LINK);
+      assertThat(actual).isEqualTo(RecordedEntry.newlyRecorded(SOME_KYC_DOCUMENT_LINK));
     }
 
     @Test
@@ -175,7 +176,7 @@ class ReviewServiceTest {
         SOME_OPERATOR);
 
       // then
-      assertThat(actual).isSameAs(SOME_KYC_DOCUMENT_LINK);
+      assertThat(actual).isEqualTo(RecordedEntry.onRecord(SOME_KYC_DOCUMENT_LINK));
       then(commandHandler).shouldHaveNoInteractions();
     }
 
@@ -209,7 +210,7 @@ class ReviewServiceTest {
         SOME_OPERATOR);
 
       // then
-      assertThat(actual).isSameAs(winner);
+      assertThat(actual).isEqualTo(RecordedEntry.onRecord(winner));
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.cryptoswap.compliance.application.controller;
 
 import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.api.model.IdempotencyKey;
+import com.cryptoswap.compliance.application.controller.record.argumentresolver.InvalidIdempotencyKeyException;
 import com.cryptoswap.compliance.domain.exceptions.IdempotencyException;
 import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import lombok.RequiredArgsConstructor;
@@ -9,20 +11,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.validation.method.ParameterErrors;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -67,25 +65,11 @@ class GlobalExceptionHandler {
       "The request is invalid", Map.of(exception.getHeaderName(), List.of("is required"))));
   }
 
-  // Method validation: a header that breaks its constraints, such as an Idempotency-Key of the wrong length, and the
-  // body's field errors that come with it, each keyed as MethodArgumentNotValidException keys them.
-  @ExceptionHandler(HandlerMethodValidationException.class)
-  ResponseEntity<ApiError> handleInvalidParameter(HandlerMethodValidationException exception) {
-    log.info("Invalid parameter: {}", exception.getMessage(), exception);
-    var errors = new TreeMap<String, List<String>>();
-    exception.getParameterValidationResults().forEach(result -> {
-      if (result instanceof ParameterErrors body) {
-        body.getFieldErrors().forEach(error -> errors.computeIfAbsent(error.getField(), field -> new ArrayList<>())
-          .add(String.valueOf(error.getDefaultMessage())));
-      } else {
-        result.getResolvableErrors().forEach(error -> errors
-          .computeIfAbsent(nameOf(result.getMethodParameter()), name -> new ArrayList<>())
-          .add(String.valueOf(error.getDefaultMessage())));
-      }
-    });
-    errors.replaceAll((name, messages) -> messages.stream().sorted().toList());
+  @ExceptionHandler(InvalidIdempotencyKeyException.class)
+  ResponseEntity<ApiError> handleInvalidIdempotencyKey(InvalidIdempotencyKeyException exception) {
+    log.info("Invalid header: {}", exception.getMessage(), exception);
     return answer(HttpStatus.BAD_REQUEST, apiErrors.of(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST,
-      "The request is invalid", Map.copyOf(errors)));
+      "The request is invalid", Map.of(IdempotencyKey.HEADER, List.of(IdempotencyKey.MESSAGE))));
   }
 
   // The Architecture standard: the same idempotency key with a different payload is answered 422.
@@ -116,14 +100,6 @@ class GlobalExceptionHandler {
     log.error("Unexpected error", exception);
     var status = HttpStatus.INTERNAL_SERVER_ERROR;
     return answer(status, apiErrors.of(ErrorCodes.INTERNAL_ERROR, status, status.getReasonPhrase()));
-  }
-
-  private static String nameOf(MethodParameter parameter) {
-    var header = parameter.getParameterAnnotation(RequestHeader.class);
-    if (header != null) {
-      return header.name().isEmpty() ? header.value() : header.name();
-    }
-    return String.valueOf(parameter.getParameterName());
   }
 
   private static String codeOf(Exception exception) {

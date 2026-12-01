@@ -149,7 +149,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
     var answer = responseReader.read(result, ReviewDecisionResponse.class);
     assertThat(answer).usingRecursiveComparison().ignoringFields("decidedAt").isEqualTo(expected);
     assertThat(recordedFor(exchangeId, result))
-      .isEqualTo(new Recorded(200, List.of(outcome), List.of()));
+      .isEqualTo(new Recorded(201, List.of(outcome), List.of()));
   }
 
   @Test
@@ -213,7 +213,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
 
     // then
     assertThat(recordedFor(exchangeId, result))
-      .isEqualTo(new Recorded(200, List.of(ReviewOutcome.REFUND), List.of()));
+      .isEqualTo(new Recorded(201, List.of(ReviewOutcome.REFUND), List.of()));
   }
 
   @Test
@@ -228,7 +228,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
 
     // then
     assertThat(recordedFor(exchangeId, result))
-      .isEqualTo(new Recorded(200, List.of(ReviewOutcome.RELEASE, ReviewOutcome.REFUND), List.of()));
+      .isEqualTo(new Recorded(201, List.of(ReviewOutcome.RELEASE, ReviewOutcome.REFUND), List.of()));
   }
 
   @Test
@@ -245,7 +245,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
     assertThat(responseReader.read(result, KycDocumentLinkResponse.class)).usingRecursiveComparison()
       .ignoringFields("linkedAt").isEqualTo(expected);
     assertThat(recordedFor(exchangeId, result))
-      .isEqualTo(new Recorded(200, List.of(), List.of(SOME_DOCUMENT_REFERENCE)));
+      .isEqualTo(new Recorded(201, List.of(), List.of(SOME_DOCUMENT_REFERENCE)));
   }
 
   @Test
@@ -402,7 +402,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
 
     // then
     assertThat(recordedFor(exchangeId, result))
-      .isEqualTo(new Recorded(200, List.of(ReviewOutcome.RELEASE), List.of()));
+      .isEqualTo(new Recorded(201, List.of(ReviewOutcome.RELEASE), List.of()));
   }
 
   @ParameterizedTest

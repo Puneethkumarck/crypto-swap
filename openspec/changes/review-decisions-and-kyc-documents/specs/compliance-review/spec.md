@@ -7,15 +7,15 @@ Keeps a compliance operator's review of an Exchange on record in compliance-serv
 ## ADDED Requirements
 
 ### Requirement: A review decision is recorded on an internal route
-compliance-service SHALL answer `POST /internal/v1/compliance-records/{exchangeId}/review-decisions` (ADR-0017, ADR-0014) by recording, under that Exchange ID, the decision (release or refund), the operator's identity as the caller gives it, the idempotency key and the time from the service's clock, and SHALL answer 200 with the recorded decision.
+compliance-service SHALL answer `POST /internal/v1/compliance-records/{exchangeId}/review-decisions` (ADR-0017, ADR-0014) by recording, under that Exchange ID, the decision (release or refund), the operator's identity as the caller gives it, the idempotency key and the time from the service's clock, and SHALL answer 201 with the recorded decision.
 
 #### Scenario: Release recorded
 - **WHEN** a caller posts a release decision by operator `ops-alice` for an Exchange with `Idempotency-Key: review-1`
-- **THEN** the answer is 200 with the Exchange ID, the key, the outcome release, the operator `ops-alice` and the time of recording, and the compliance record holds that decision
+- **THEN** the answer is 201 with the Exchange ID, the key, the outcome release, the operator `ops-alice` and the time of recording, and the compliance record holds that decision
 
 #### Scenario: Refund recorded
 - **WHEN** a caller posts a refund decision for an Exchange
-- **THEN** the answer is 200 with the outcome refund, and the compliance record holds that decision
+- **THEN** the answer is 201 with the outcome refund, and the compliance record holds that decision
 
 #### Scenario: Recorded through the client
 - **WHEN** exchange-service records a review decision through `compliance-service-client`
@@ -26,11 +26,11 @@ A review decision posted again for the same Exchange with the same `Idempotency-
 
 #### Scenario: Retried decision
 - **WHEN** the same release decision is posted twice for an Exchange with the same key
-- **THEN** both answers are 200 with the same decision and time, and the compliance record holds one decision
+- **THEN** the first answer is 201 and the second 200, both with the same decision and time, and the compliance record holds one decision
 
 #### Scenario: Concurrent retries
 - **WHEN** the same decision is posted twice at the same moment for an Exchange with the same key
-- **THEN** both answers are 200 with the same decision, and the compliance record holds one decision
+- **THEN** one answer is 201 and the other 200, both with the same decision, and the compliance record holds one decision
 
 #### Scenario: Key reused for another decision
 - **WHEN** a release decision is on record under a key and a refund decision, or the same outcome by another operator, is posted for that Exchange under the same key
@@ -45,11 +45,11 @@ A review decision posted again for the same Exchange with the same `Idempotency-
 - **THEN** both decisions are recorded, oldest first
 
 ### Requirement: A KYC document is linked on an internal route
-compliance-service SHALL answer `POST /internal/v1/compliance-records/{exchangeId}/kyc-documents` (ADR-0017, ADR-0014) by recording, under that Exchange ID, the KYC document reference, the operator's identity as the caller gives it, the idempotency key and the time from the service's clock, and SHALL answer 200 with the recorded link. The document itself is not sent or stored.
+compliance-service SHALL answer `POST /internal/v1/compliance-records/{exchangeId}/kyc-documents` (ADR-0017, ADR-0014) by recording, under that Exchange ID, the KYC document reference, the operator's identity as the caller gives it, the idempotency key and the time from the service's clock, and SHALL answer 201 with the recorded link. The document itself is not sent or stored.
 
 #### Scenario: Document linked
 - **WHEN** a caller links the document reference `support-mail/2026-12-01/passport.pdf` by operator `ops-alice` to an Exchange with `Idempotency-Key: kyc-1`
-- **THEN** the answer is 200 with the Exchange ID, the key, the document reference, the operator and the time of linking, and the compliance record holds that link
+- **THEN** the answer is 201 with the Exchange ID, the key, the document reference, the operator and the time of linking, and the compliance record holds that link
 
 #### Scenario: Linked through the client
 - **WHEN** exchange-service links a KYC document through `compliance-service-client`
@@ -60,7 +60,7 @@ A link posted again for the same Exchange with the same `Idempotency-Key`, docum
 
 #### Scenario: Retried link
 - **WHEN** the same link is posted twice for an Exchange with the same key
-- **THEN** both answers are 200 with the same link and time, and the compliance record holds one link
+- **THEN** the first answer is 201 and the second 200, both with the same link and time, and the compliance record holds one link
 
 #### Scenario: Key reused for another document
 - **WHEN** a link is on record under a key and another document reference is posted for that Exchange under the same key

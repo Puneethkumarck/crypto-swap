@@ -4,11 +4,10 @@ import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtu
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_DOCUMENT_REFERENCE;
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_OPERATOR;
-import static com.cryptoswap.compliance.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.compliance.test.TestUtils.argThatIsEqualIgnoring;
 import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.kycDocumentLinkBuilder;
 import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.reviewDecisionBuilder;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.compliance.domain.review.model.core.ReviewOutcome;
 import java.time.Clock;
@@ -20,6 +19,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+// The handler stamps the entry from its clock, so what it saves is compared with the time; only the generated ids
+// are left out.
 @ExtendWith(MockitoExtension.class)
 class ReviewCommandHandlerTest {
 
@@ -38,46 +39,26 @@ class ReviewCommandHandlerTest {
   }
 
   @Test
-  void shouldRecordTheDecisionAtTheMicrosecondOfTheClock() {
+  void shouldSaveTheDecisionAtTheMicrosecondOfTheClock() {
     // given
     var expected = reviewDecisionBuilder().outcome(ReviewOutcome.REFUND).decidedAt(RECORDED_AT).build();
-    given(reviewRecordRepository.saveDecision(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId")))
-      .willAnswer(invocation -> invocation.getArgument(0));
 
     // when
-    var actual = handler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.REFUND, SOME_OPERATOR);
+    handler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.REFUND, SOME_OPERATOR);
 
     // then
-    assertThat(actual).usingRecursiveComparison().ignoringFields("id", "publicId").isEqualTo(expected);
+    then(reviewRecordRepository).should().saveDecision(argThatIsEqualIgnoring(expected, "id", "publicId"));
   }
 
   @Test
-  void shouldRecordTheLinkAtTheMicrosecondOfTheClock() {
+  void shouldSaveTheLinkAtTheMicrosecondOfTheClock() {
     // given
     var expected = kycDocumentLinkBuilder().linkedAt(RECORDED_AT).build();
-    given(reviewRecordRepository.saveKycDocument(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId")))
-      .willAnswer(invocation -> invocation.getArgument(0));
 
     // when
-    var actual = handler.linkKycDocument(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, SOME_DOCUMENT_REFERENCE,
-      SOME_OPERATOR);
+    handler.linkKycDocument(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, SOME_DOCUMENT_REFERENCE, SOME_OPERATOR);
 
     // then
-    assertThat(actual).usingRecursiveComparison().ignoringFields("id", "publicId").isEqualTo(expected);
-  }
-
-  @Test
-  void shouldReturnTheDecisionAsSaved() {
-    // given
-    var stored = reviewDecisionBuilder().decidedAt(RECORDED_AT).build();
-    given(reviewRecordRepository.saveDecision(argThatIsEqualIgnoringTimestampsAnd(stored, "id", "publicId")))
-      .willReturn(stored);
-
-    // when
-    var actual = handler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
-      SOME_OPERATOR);
-
-    // then
-    assertThat(actual).isSameAs(stored);
+    then(reviewRecordRepository).should().saveKycDocument(argThatIsEqualIgnoring(expected, "id", "publicId"));
   }
 }
