@@ -13,7 +13,7 @@ public class VenueServiceClientException extends InternalException {
 
   public static VenueServiceClientException refused(int status, @Nullable String code, @Nullable String message,
     Throwable cause) {
-    var answer = code == null ? "" : " %s: %s".formatted(code, message);
+    var answer = (code == null ? "" : " " + code) + (message == null ? "" : ": " + message);
     return new VenueServiceClientException("venue-service refused the quote query with %d%s".formatted(status, answer),
       cause);
   }

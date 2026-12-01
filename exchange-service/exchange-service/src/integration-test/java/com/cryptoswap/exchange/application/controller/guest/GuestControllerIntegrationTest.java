@@ -407,10 +407,9 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
       estimate("BTC", "ETH", "SEND", "0.5");
 
       // then
-      assertThat(output.getOut())
-        .containsPattern("ERROR .*Unexpected error code=" + ErrorCodes.INTERNAL_ERROR)
-        .contains("venue-service refused the quote query with 422 CSW-VEN-0042: "
-          + "venue-service could not process the quote query for BTC and ETH");
+      assertThat(output.getOut()).containsPattern("ERROR .*Internal error code=" + ErrorCodes.INTERNAL_ERROR
+        + " reason=venue-service refused the quote query with 422 CSW-VEN-0042: "
+        + "venue-service could not process the quote query for BTC and ETH");
     }
   }
 

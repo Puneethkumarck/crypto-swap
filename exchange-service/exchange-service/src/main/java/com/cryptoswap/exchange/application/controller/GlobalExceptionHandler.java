@@ -94,7 +94,9 @@ class GlobalExceptionHandler {
   @ExceptionHandler(InternalException.class)
   @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
   ResponseEntity<ApiError> handleInternal(InternalException exception) {
-    return unexpected(exception);
+    // The reason, venue-service's answer included, is on the ERROR line itself; the body never has it.
+    log.error("Internal error code={} reason={}", ErrorCodes.INTERNAL_ERROR, exception.getMessage(), exception);
+    return sanitised();
   }
 
   @ExceptionHandler(Exception.class)
@@ -113,6 +115,10 @@ class GlobalExceptionHandler {
 
   private ResponseEntity<ApiError> unexpected(Exception exception) {
     log.error("Unexpected error code={}", ErrorCodes.INTERNAL_ERROR, exception);
+    return sanitised();
+  }
+
+  private ResponseEntity<ApiError> sanitised() {
     var status = HttpStatus.INTERNAL_SERVER_ERROR;
     return answer(status, ErrorCodes.INTERNAL_ERROR, status.getReasonPhrase());
   }
