@@ -55,6 +55,10 @@ When venue-service cannot get a complete, current quote from the Venue, it SHALL
 - **WHEN** the Venue reports the pair's market as not trading
 - **THEN** the quote query answers 503 with the Venue-unavailable error code and no price
 
+#### Scenario: Venue limits our request rate
+- **WHEN** the Venue answers a price, limits or fee request with 429 or 418, with or without a `Retry-After` header
+- **THEN** venue-service does not try the request again at once, and the quote query answers 503 with the Venue-unavailable error code and no price
+
 #### Scenario: Venue refuses our request
 - **WHEN** the Venue answers a price, limits or fee request with a 4xx status other than 429 or 418, such as 401 for a key it does not accept
 - **THEN** venue-service does not try the request again, logs the Venue's answer at ERROR, and the quote query answers 500 with the unexpected-error code, the reason phrase as its message and no price
@@ -71,7 +75,7 @@ The quote query SHALL be served under `/internal/v1/**` and admitted with no cre
 - **THEN** the controller paths are exactly the pinned internal list, all under `/internal/v1/`, plus Spring's own `/error` page, which is refused like any other path outside the list
 
 #### Scenario: Any other route
-- **WHEN** a caller calls a venue-service path outside `/internal/v1/**`, mapped or not, such as `/actuator/health` or `/v1/quotes`
+- **WHEN** a caller calls a venue-service path outside `/internal/v1/**` on the application port, mapped or not, such as `/actuator/health` or `/v1/quotes`
 - **THEN** the call is refused with 403 and no Venue call is made
 
 #### Scenario: Unmapped internal path
