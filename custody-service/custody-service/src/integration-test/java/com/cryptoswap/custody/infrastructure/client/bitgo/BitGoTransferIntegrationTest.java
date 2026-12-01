@@ -36,6 +36,7 @@ import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -234,6 +235,29 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
     // then
     assertThat(actual.credits())
       .containsExactly(new Credit(SOME_BTC_BECH32_ADDRESS, CryptoAmount.of("0.002", Asset.BTC)));
+  }
+
+  @Test
+  void shouldAddUpEntriesForOneEthereumAddressInEitherCase() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, transfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, 1, CONFIRMED,
+      RECEIVE, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "100000000000000000"),
+        entry(SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT), ETH_WALLET_ID, "400000000000000000"))));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual.credits()).containsExactly(new Credit(SOME_ETH_ADDRESS, CryptoAmount.of("0.5", Asset.ETH)));
+  }
+
+  @Test
+  void shouldRefuseAVendorRefusalEvenWithRetryAfter() {
+    // given
+    bitGo.stubGetTransferRefusingWithRetryAfter(ETH_CALL, HttpStatus.UNAUTHORIZED);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.fetchTransfer(ETH_NOTICE)).isInstanceOf(WalletClientException.class);
   }
 
   @Test

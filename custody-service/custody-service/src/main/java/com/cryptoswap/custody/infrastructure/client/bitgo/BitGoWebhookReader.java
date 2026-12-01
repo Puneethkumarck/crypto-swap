@@ -52,11 +52,11 @@ class BitGoWebhookReader {
       return Optional.empty();
     }
     var wallet = required(notification.wallet(), "wallet");
-    var coin = required(notification.coin(), "coin");
     if (!isOurWallet(wallet)) {
-      log.warn("BitGo webhook ignored: not one of our wallets wallet={} coin={}", wallet, coin);
+      log.warn("BitGo webhook ignored: not one of our wallets wallet={} coin={}", wallet, notification.coin());
       return Optional.empty();
     }
+    var coin = required(notification.coin(), "coin");
     var asset = assetOf(wallet, coin);
     if (asset.isEmpty()) {
       // Coins we hold for someone but cannot express as an Asset: an operator must handle them.

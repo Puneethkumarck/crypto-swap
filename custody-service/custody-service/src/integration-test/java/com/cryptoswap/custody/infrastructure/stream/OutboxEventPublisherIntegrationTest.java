@@ -7,8 +7,8 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TX_HASH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.cryptoswap.custody.api.event.DepositNotification;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.domain.EventPublisher;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;

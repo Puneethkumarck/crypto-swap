@@ -98,6 +98,13 @@ public class BitGoStubs {
         aResponse().withStatus(status.value()).withHeader("Content-Type", "application/json").withBody(body)));
   }
 
+  // Feign makes any answer with Retry-After a RetryableException, whatever its status.
+  public void stubGetTransferRefusingWithRetryAfter(GetTransferCall call, HttpStatus status) {
+    server.stubFor(getTransfer.requestMatcher(call)
+      .willReturn(aResponse().withStatus(status.value()).withHeader("Retry-After", "1")
+        .withHeader("Content-Type", "application/json").withBody("{\"error\":\"unauthorized\"}")));
+  }
+
   public void stubGetTransferConnectionReset(GetTransferCall call) {
     server.stubFor(getTransfer.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
   }

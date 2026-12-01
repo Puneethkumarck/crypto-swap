@@ -131,6 +131,18 @@ class BitGoWebhookReaderTest {
   }
 
   @Test
+  void shouldIgnoreAWebhookForAnotherWalletWithoutACoin() {
+    // given
+    var body = "{\"type\":\"transfer\",\"wallet\":\"ffffffffffffffffffffffffffffffff\"}";
+
+    // when
+    var actual = reader.read(bytes(body), sign(body));
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
   void shouldIgnoreAWebhookForAnotherWalletWhateverItsTransferId() {
     // given
     var body = transferNotification("ffffffffffffffffffffffffffffffff", "eth", "not-an-id", SOME_TX_HASH, "confirmed");

@@ -21,9 +21,9 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.transferNoti
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.custody.BusinessTest;
-import com.cryptoswap.custody.api.event.DepositNotification;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
+import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.test.KafkaTopicReader;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;

@@ -7,8 +7,8 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
-import com.cryptoswap.custody.api.event.DepositNotification;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.application.config.EventRouting;
 import com.cryptoswap.custody.application.config.EventRouting.Channel;
 import com.cryptoswap.custody.application.config.EventRouting.Route;

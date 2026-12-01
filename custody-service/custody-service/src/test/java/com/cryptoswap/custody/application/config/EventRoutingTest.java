@@ -3,7 +3,7 @@ package com.cryptoswap.custody.application.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.cryptoswap.custody.api.event.DepositNotification;
+import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.application.config.EventRouting.Channel;
 import com.cryptoswap.custody.application.config.EventRouting.Route;
 import java.util.Map;

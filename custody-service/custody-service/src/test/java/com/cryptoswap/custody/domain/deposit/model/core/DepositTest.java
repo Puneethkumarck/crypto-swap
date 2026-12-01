@@ -16,6 +16,9 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.custody.domain.deposit.model.events.DepositNotified;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -51,6 +54,20 @@ class DepositTest {
     var expected = new Deposit(seen.id(), SOME_TRANSFER_ID, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID, eth("0.5"),
       OTHER_TX_HASH, 3, FIRST_SEEN_AT, CONFIRMED_AT, null);
     assertThat(actual).contains(expected);
+  }
+
+  @Test
+  void shouldKeepItsInstantsToTheMicrosecondAsTheDatabaseDoes() {
+    // given
+    var credit = credit(SOME_ETH_ADDRESS, eth("0.5"));
+    var clock = Clock.fixed(Instant.parse("2026-12-01T09:00:00.123456789Z"), ZoneOffset.UTC);
+
+    // when
+    var actual = Deposit.firstSeen(deposit(0, credit), credit, SOME_EXCHANGE_ID, clock);
+
+    // then
+    assertThat(List.of(actual.firstSeenAt(), actual.updatedAt()))
+      .containsOnly(Instant.parse("2026-12-01T09:00:00.123456Z"));
   }
 
   @ParameterizedTest

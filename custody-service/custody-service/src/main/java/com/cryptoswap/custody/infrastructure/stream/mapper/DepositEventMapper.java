@@ -1,6 +1,6 @@
 package com.cryptoswap.custody.infrastructure.stream.mapper;
 
-import com.cryptoswap.custody.api.event.DepositNotification;
+import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.domain.deposit.model.events.DepositNotified;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;

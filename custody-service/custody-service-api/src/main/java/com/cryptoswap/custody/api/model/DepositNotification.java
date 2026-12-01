@@ -1,6 +1,5 @@
-package com.cryptoswap.custody.api.event;
+package com.cryptoswap.custody.api.model;
 
-import com.cryptoswap.custody.api.model.AssetCode;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;

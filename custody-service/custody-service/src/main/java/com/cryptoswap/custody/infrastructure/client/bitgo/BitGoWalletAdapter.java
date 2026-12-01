@@ -4,6 +4,7 @@ import com.cryptoswap.custody.application.config.BitGoProperties;
 import com.cryptoswap.custody.application.config.BitGoProperties.BitGoWallet;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
+import com.cryptoswap.custody.domain.common.model.Network;
 import com.cryptoswap.custody.domain.deposit.model.core.Credit;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
@@ -12,12 +13,13 @@ import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import feign.FeignException;
-import feign.RetryableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.math.BigInteger;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,7 +58,7 @@ public class BitGoWalletAdapter implements Wallet {
         log.error("BitGo failed to issue an address asset={} coin={} status={}", asset, wallet.coin(), e.status());
         throw WalletServerException.whileIssuingAddress(asset, e);
       }
-      if (e instanceof FeignException.FeignClientException) {
+      if (isRefusal(e)) {
         log.error("BitGo refused to issue an address asset={} coin={} status={} answer={}", asset, wallet.coin(),
           e.status(), e.contentUTF8());
         throw WalletClientException.whileIssuingAddress(asset, e);
@@ -84,7 +86,7 @@ public class BitGoWalletAdapter implements Wallet {
         log.error("BitGo failed to verify an address asset={} coin={} status={}", asset, coin, e.status());
         throw WalletServerException.whileVerifyingAddress(asset, e);
       }
-      if (e instanceof FeignException.FeignClientException) {
+      if (isRefusal(e)) {
         log.error("BitGo refused to verify an address asset={} coin={} status={} answer={}", asset, coin, e.status(),
           e.contentUTF8());
         throw WalletClientException.whileVerifyingAddress(asset, e);
@@ -123,7 +125,7 @@ public class BitGoWalletAdapter implements Wallet {
           notice.transferId(), e.status());
         throw WalletServerException.whileFetchingTransfer(asset, e);
       }
-      if (e instanceof FeignException.FeignClientException) {
+      if (isRefusal(e)) {
         log.error("BitGo refused to report a transfer asset={} coin={} transferId={} status={} answer={}", asset,
           coin, notice.transferId(), e.status(), e.contentUTF8());
         throw WalletClientException.whileFetchingTransfer(asset, e);
@@ -177,6 +179,7 @@ public class BitGoWalletAdapter implements Wallet {
   private List<Credit> creditsOf(TransferNotice notice, String walletId, Asset asset,
     @Nullable List<BitGoTransferResponse.Entry> entries) {
     var perAddress = new LinkedHashMap<String, BigInteger>();
+    var spelling = new HashMap<String, String>();
     for (var entry : entries == null ? List.<BitGoTransferResponse.Entry>of() : entries) {
       if (!walletId.equals(entry.wallet())) {
         continue;
@@ -186,12 +189,19 @@ public class BitGoWalletAdapter implements Wallet {
       if (address == null || address.isBlank()) {
         throw broken(notice, "an entry without an address");
       }
-      perAddress.merge(address, value, BigInteger::add);
+      perAddress.merge(keyOf(asset, address), value, BigInteger::add);
+      spelling.putIfAbsent(keyOf(asset, address), address);
     }
     return perAddress.entrySet().stream()
       .filter(credited -> credited.getValue().signum() > 0)
-      .map(credited -> new Credit(credited.getKey(), CryptoAmount.ofBaseUnits(credited.getValue(), asset)))
+      .map(credited -> new Credit(spelling.getOrDefault(credited.getKey(), credited.getKey()),
+        CryptoAmount.ofBaseUnits(credited.getValue(), asset)))
       .toList();
+  }
+
+  // Ethereum addresses are the same in any letter case; Bitcoin's base58 addresses are not.
+  private static String keyOf(Asset asset, String address) {
+    return asset.network() == Network.ETHEREUM ? address.toLowerCase(Locale.ROOT) : address;
   }
 
   // A whole number of the Asset's smallest unit, as BitGo's valueString always is.
@@ -220,13 +230,17 @@ public class BitGoWalletAdapter implements Wallet {
     return WalletResponseException.unexpectedResponse(reason + " for transfer " + notice.transferId());
   }
 
-  // ADR-0019: BitGo is unavailable when it timed out or could not be reached (Feign's
-  // RetryableException, raised for any I/O failure), answered 5xx, or limited or banned us (429,
-  // 418). Any other 4xx refuses our configuration; anything else (a 2xx body that cannot be read, a
-  // 3xx) is a broken answer.
+  // ADR-0019: BitGo is unavailable when no answer arrived (a timeout or I/O failure, status 0 or
+  // less), it answered 5xx, or it limited or banned us (429, 418). The status decides, not the
+  // exception type: Feign makes any answer with Retry-After a RetryableException, a 401 included.
   private static boolean isUnavailable(FeignException e) {
-    return e instanceof RetryableException || e instanceof FeignException.FeignServerException
-      || e.status() == TOO_MANY_REQUESTS || e.status() == I_AM_A_TEAPOT;
+    var status = e.status();
+    return status <= 0 || status >= 500 || status == TOO_MANY_REQUESTS || status == I_AM_A_TEAPOT;
+  }
+
+  // Any other 4xx refuses a request built from our configuration.
+  private static boolean isRefusal(FeignException e) {
+    return e.status() >= 400 && e.status() < 500;
   }
 
   private BitGoWallet walletOf(Asset asset) {
