@@ -131,7 +131,8 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
     var exchangeAction = operatorActions.save(operatorAction(ALICE_USER,
       com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionType.PAUSE_CREATION,
       new OperatorActionSubject(com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType.EXCHANGE,
-        SOME_EXCHANGE_ID.toString()), SOME_ACTION_TIME_IN_MICROS));
+        SOME_EXCHANGE_ID.toString()),
+      SOME_ACTION_TIME_IN_MICROS));
     change(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_BTC_ETH);
 
     // when

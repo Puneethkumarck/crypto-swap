@@ -3,10 +3,11 @@
 
 -- The recorded deposit's transaction hash, out of its JSON so it can be indexed. STORED rewrites the table once,
 -- which is cheap while it is small (before launch). Its collation is the address columns', so it matches ignoring
--- letter case as they do.
+-- letter case as they do. A deposit's hash has no length bound of its own, so the column keeps its first 128
+-- characters, the longest a search takes, rather than refusing the deposit's write.
 ALTER TABLE exchange
   ADD COLUMN deposit_transaction_hash VARCHAR(128) COLLATE utf8mb4_0900_ai_ci
-    GENERATED ALWAYS AS (deposit ->> '$.transactionHash') STORED;
+    GENERATED ALWAYS AS (LEFT(deposit ->> '$.transactionHash', 128)) STORED;
 
 CREATE INDEX idx_exchange_deposit_address ON exchange (deposit_address);
 CREATE INDEX idx_exchange_recipient_address ON exchange (recipient_address);

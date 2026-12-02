@@ -39,8 +39,9 @@ class OpsExchangeController {
 
   // ListExchangesQuery.DEFAULT_SIZE and ListPostingsQuery.DEFAULT_SIZE, as the text an annotation needs.
   private static final String DEFAULT_SIZE = "20";
-  // At least one character that is not white space.
-  private static final String NOT_BLANK = ".*\\S.*";
+  // At least one character that is not white space as String.isBlank sees it, so the query never refuses what the
+  // validation let through.
+  private static final String NOT_BLANK = "(?s).*\\P{javaWhitespace}.*";
 
   private final ExchangeQueryHandler queryHandler;
   private final OpsExchangeMapper mapper;

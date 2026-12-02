@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: An Exchange's operator actions are read under its Exchange ID
-The subject types SHALL include `EXCHANGE`, whose subject is an Exchange ID, so that `GET /ops/v1/operator-actions?subjectType=EXCHANGE&subject=<exchangeId>` reads the operator actions taken on that Exchange, as for any other subject. Each Ops Console action on one Exchange SHALL record its operator action under subject type `EXCHANGE` and the Exchange ID.
+The subject types SHALL include `EXCHANGE`, whose subject is an Exchange ID, so that `GET /ops/v1/operator-actions?subjectType=EXCHANGE&subject=<exchangeId>` reads the operator actions taken on that Exchange, as for any other subject. An operator action recorded under subject type `EXCHANGE` names the Exchange by its Exchange ID; the actions on one Exchange (#38 and later) record themselves that way.
 
 #### Scenario: Exchange with no actions
 - **WHEN** an operator reads `subjectType=EXCHANGE&subject=<an Exchange ID>` for an Exchange no operator acted on

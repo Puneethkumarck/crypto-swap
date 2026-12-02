@@ -2,9 +2,11 @@ package com.cryptoswap.exchange.infrastructure.db.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
@@ -14,6 +16,7 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryO
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.CreationRequestRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
@@ -23,6 +26,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
@@ -260,6 +264,21 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
         List.of(summaryOf(confirming)), 0, 20, 1));
+    }
+
+    // A hash longer than the search takes is still recorded; the search finds it by its first 128 characters.
+    @Test
+    void shouldKeepADepositWhoseHashIsLongerThanASearchTakes() {
+      // given
+      var longHash = "ab".repeat(100);
+      var confirming = exchanges.save(depositSeen(second, new SeenDeposit(SOME_TRANSFER_ID, longHash,
+        cryptoAmount("0.5", Asset.BTC), 1), REQUIRED_CONFIRMATIONS).getLast().exchange());
+
+      // when
+      var actual = exchanges.search(query(null, longHash.substring(0, 128)), null);
+
+      // then
+      assertThat(actual.items()).extracting(ExchangeSummary::exchangeId).containsExactly(confirming.publicId());
     }
 
     @Test

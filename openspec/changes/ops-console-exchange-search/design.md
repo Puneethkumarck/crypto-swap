@@ -29,7 +29,7 @@ exchange-service already serves the Ops Console under `/ops/v1/**`, admitted by 
 
 Migration `V4__36_exchange_search.sql`:
 
-- adds `deposit_transaction_hash VARCHAR(128) GENERATED ALWAYS AS (deposit->>'$.transactionHash') STORED` with `COLLATE utf8mb4_0900_ai_ci`, so the hash compares as the address columns do;
+- adds `deposit_transaction_hash VARCHAR(128) GENERATED ALWAYS AS (LEFT(deposit->>'$.transactionHash', 128)) STORED` with `COLLATE utf8mb4_0900_ai_ci`, so the hash compares as the address columns do, and keeps the hash's first 128 characters (the longest a search takes) so a longer hash never fails the deposit's write;
 - adds indexes on `deposit_address`, `recipient_address`, `refund_address`, `deposit_transaction_hash`, `stage` and `(created_at, id)`;
 - creates `exchange_search_view` selecting `id, public_id, stage, send_asset, receive_asset, send_amount, receive_amount, deposit_address, recipient_address, refund_address, deposit_transaction_hash, created_at`. It does not select `action_secret_hash`, `email` or `idempotency_key`.
 
@@ -43,7 +43,7 @@ Case: the columns use MySQL 8.4's default `utf8mb4_0900_ai_ci`, so equality igno
 
 ### Domain shapes
 
-- `domain.exchange.model.query.ListExchangesQuery(exchangeId?, status?, address?, transactionHash?, page, size)` with `DEFAULT_SIZE` 20, `MAX_SIZE` 100, `MAX_PAGE = Integer.MAX_VALUE / MAX_SIZE` (learning from #35), and `MAX_ADDRESS_LENGTH` 128, checked in its constructor.
+- `domain.exchange.model.query.ListExchangesQuery(exchangeId?, status?, address?, transactionHash?, page, size)` with `DEFAULT_SIZE` 20, `MAX_SIZE` 100, `MAX_PAGE = Integer.MAX_VALUE / MAX_SIZE` (learning from #35), and `MAX_VALUE_LENGTH` 128, checked in its constructor.
 - `domain.exchange.model.ExchangeSummary` and `ExchangeSummaryPage`: what the view gives.
 - `ExchangeRepository.search(ListExchangesQuery, Set<Stage>)` and `existsByPublicId(UUID)`.
 - `domain.exchange.PostingProvider` (`PostingPage postingsOf(ListPostingsQuery)`) and `domain.exchange.ComplianceRecordProvider` (`ComplianceRecord complianceRecordOf(UUID)`), named `{Resource}Provider` for reads (Architecture standard).
@@ -58,7 +58,7 @@ Case: the columns use MySQL 8.4's default `utf8mb4_0900_ai_ci`, so equality igno
 
 `LedgerServicePostingAdapter` (`infrastructure.client.ledger`) and `ComplianceServiceRecordAdapter` (`infrastructure.client.compliance`) are the only callers of their clients, each with a MapStruct mapper in its `mapper` package. Each classifies a failure as `ComplianceServiceScreeningAdapter` does: an answer that broke off (`BrokenOffAnswers`), no status or a 5xx is `DependencyUnavailableException` (503 `CSW-EXC-0020`); any other status is `DependencyRefusedException` (sanitised 500). An answer that names another Exchange, or lacks a required field, is `DependencyRefusedException.unusableAnswer`. Each read carries `@Retryable(includes = DependencyUnavailableException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)`, the standard's read retry, switched on by `@EnableResilientMethods` on `ExchangeConfiguration` as venue-service does. `ErrorCodes.SERVICE_UNAVAILABLE` and the handler's log line are generalised from "creation" to "the request"; creation keeps its code, so `exchange-creation` does not change.
 
-The ledger client keeps its own 2 s connect and 5 s read timeouts. Three tries can take about 17 s, acceptable for an operator's read and bounded.
+The ledger client keeps its own 2 s connect and 5 s read timeouts. Three tries can take about 22 s at worst (2 s connect and 5 s read each, plus the back-off), acceptable for an operator's read and bounded.
 
 ### Contract types
 

@@ -204,7 +204,8 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"exchangeId, not-a-uuid", "status, NOPE", "address, ''", "address, ' '", "transactionHash, ''",
+    @CsvSource({"exchangeId, not-a-uuid", "status, NOPE", "address, ''", "address, ' '", "address, '\u2003'",
+      "transactionHash, '\u001c'", "transactionHash, ''",
       "size, 0", "size, 101", "page, -1", "page, 21474837",
       "address, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "transactionHash, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})

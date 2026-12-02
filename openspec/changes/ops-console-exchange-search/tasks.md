@@ -3,7 +3,7 @@
 ## 1. Contracts and fixtures
 
 - [x] 1.1 Add `SubjectType.EXCHANGE` to the domain and `exchange-service-api` enums, with a mapper test
-- [x] 1.2 Add `OpsRoutes` constants, `ExchangeStage` and the ops response records to `exchange-service-api`, with `OpsFixtures` builders
+- [x] 1.2 Add `OpsRoutes` constants, `ExchangeStage` and the ops response records to `exchange-service-api`, with response fixtures in exchange-service's `OpsExchangeFixtures`
 - [x] 1.3 Add a Posting response and a page of Postings to `ledger-service-api`'s `PostingFixtures`, and `ComplianceRecordFixtures` to `compliance-service-api`'s test fixtures
 
 ## 2. Domain
@@ -23,7 +23,7 @@
 ## 4. Clients
 
 - [x] 4.1 Add `ledger-service-client` to exchange-service, `application.clients.ledger.url` in the main, local and test configuration, and `@EnableResilientMethods`
-- [x] 4.2 `LedgerPostingsStubDefinition` and `LedgerServiceStubs`; `ComplianceRecordStubDefinition` on `ComplianceServiceStubs`
+- [x] 4.2 `PostingsStubDefinition` and `LedgerServiceStubs`; `ComplianceRecordStubDefinition` on `ComplianceServiceStubs`
 - [x] 4.3 `LedgerServicePostingAdapter` with its mapper: success, page passed on, three tries then 503 on 5xx and reset, recovery after one 503, 4xx once then 500, another Exchange's Posting refused
 - [x] 4.4 `ComplianceServiceRecordAdapter` with its mapper: success, empty record, three tries then 503, 4xx once then 500, another Exchange's record refused
 - [x] 4.5 Generalise `SERVICE_UNAVAILABLE`'s comment and the 503 handler's log line from creation to any request
