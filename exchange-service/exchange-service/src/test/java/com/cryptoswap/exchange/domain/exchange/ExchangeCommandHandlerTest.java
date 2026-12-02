@@ -53,7 +53,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
-import java.time.Clock;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -78,19 +77,14 @@ class ExchangeCommandHandlerTest {
 
   private ExchangeCommandHandler handler;
 
-  private ExchangeCommandHandler handlerAt(Clock clock) {
-    return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-      REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-      new ExchangeStateUpdater(),
-      clock);
-  }
-
   @Nested
   class WhenCreating {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_CLOCK);
     }
 
     @Test
@@ -127,7 +121,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_DEPOSIT_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_DEPOSIT_CLOCK);
     }
 
     @Test
@@ -266,7 +262,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_POSTING_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -346,7 +344,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_POSTING_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -420,7 +420,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_POSTING_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -475,7 +477,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_SCREENING_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -554,7 +558,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_SCREENING_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -626,7 +632,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_SCREENING_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -683,7 +691,9 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = handlerAt(SOME_EXPIRY_CLOCK);
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new ExchangeStateUpdater(), SOME_EXPIRY_CLOCK);
     }
 
     @Test

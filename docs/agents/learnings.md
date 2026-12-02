@@ -224,6 +224,10 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #35, 2026-12-02. A branch's `V2__35_...sql` and main's `V2__18_...sql` have different names, so git merges them silently, the branch's own `make check` passes, and the merged service fails at start-up with "Found more than one migration with version 2". After each `git merge origin/main`, `ls exchange-service/exchange-service/src/main/resources/db/migration` (or the service's own folder) and move yours past the highest version before running `make check`.
 
+### After a merge of `main`, look for main's new tests that build what your change made required
+
+#21, 2026-12-02. A merge with no conflict in a file still broke it: the branch added required fields to `ExchangeProperties` (`posting-timeout`, `screening-timeout`), and main's new `LateDepositWindowPropertiesIntegrationTest` set only the old properties, so its context failed to start under `make check`. Main's new business test also brought another copy of the helper steps the branch had just moved to `ExchangeBusinessTestHelper`. After `git merge origin/main`, list the files main added (`git diff --name-only --diff-filter=A HEAD^1 HEAD`) and fix the ones that build a record, configuration or Workflow your change altered, before running `make check`.
+
 ### Every list route pages, even over a set that cannot grow: plan the page and a view from the proposal
 
 #35, 2026-12-02. `GET /ops/v1/creation-pauses` answered a plain list of at most 13 scopes, loaded as whole aggregates, and the review reported both breaches; the Architecture standard's paging and database-view rules have no exception for a bounded set. Give every list route a `List{Aggregate}Query` with page bounds and a read-only `{Aggregate}ViewEntity` over a database view from the start (`CreationPauseViewEntity`, `exchange_creation_pause_view`), and let the view do the ordering.

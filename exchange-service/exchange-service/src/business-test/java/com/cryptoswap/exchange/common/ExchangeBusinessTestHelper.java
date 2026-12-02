@@ -91,7 +91,11 @@ public class ExchangeBusinessTestHelper {
   }
 
   public void awaitAnswer(ExchangeResponse expected) {
-    await().atMost(PATIENCE).untilAsserted(
+    awaitAnswer(expected, PATIENCE);
+  }
+
+  public void awaitAnswer(ExchangeResponse expected, Duration patience) {
+    await().atMost(patience).untilAsserted(
       () -> assertThat(exchangeServiceClient.exchange(expected.exchangeId())).isEqualTo(expected));
   }
 
