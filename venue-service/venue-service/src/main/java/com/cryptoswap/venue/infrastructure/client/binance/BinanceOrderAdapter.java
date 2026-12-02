@@ -1,5 +1,6 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
+import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.isNotTaken;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.marketOf;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.present;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.translate;
@@ -17,13 +18,9 @@ import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.Order
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.net.ConnectException;
-import java.net.NoRouteToHostException;
-import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -58,12 +55,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
   static final String REFUSED = "Binance refused the order with %d and code %s";
   static final String REPORTED_REJECTED = "Binance reported the order REJECTED";
   static final String BELOW_ONE_STEP = "The amount %s %s is below one step (%s) of the %s market";
-
-  // Binance's INVALID_TIMESTAMP: the request is outside its receive window and was not executed.
-  static final int INVALID_TIMESTAMP = -1021;
-  // A rate limit (429), a ban for exceeding one (418), and our credentials (401) or their
-  // permissions (403) refused: answers given before anything is executed.
-  private static final Set<Integer> NOT_TAKEN_STATUSES = Set.of(429, 418, 401, 403);
 
   private static final int BAD_REQUEST = 400;
   private static final String REJECTED = "REJECTED";
@@ -253,25 +244,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return answer;
   }
 
-  // Only the listed refusals provably executed nothing: a rate limit, our credentials or permissions
-  // refused, or a stale timestamp. Any other 4xx may carry an unknown execution status (Binance's
-  // TIMEOUT -1007 and UNEXPECTED_RESP -1006), so it is not one. With no status, the request was sent
-  // only when a connection was made: a refused connection or an unknown host sent nothing, a timeout
-  // or a connection closed without an answer may have. The client sends a POST once and retries only
-  // a connection it could not make (BinanceFeignConfiguration), so a ConnectException never follows
-  // a placement already sent.
-  private static boolean isNotTaken(FeignException e, @Nullable Integer code) {
-    var status = e.status();
-    if (NOT_TAKEN_STATUSES.contains(status)) {
-      return true;
-    }
-    if (status == BAD_REQUEST) {
-      return Objects.equals(code, INVALID_TIMESTAMP);
-    }
-    return status <= 0 && (e.getCause() instanceof ConnectException || e.getCause() instanceof UnknownHostException
-      || e.getCause() instanceof NoRouteToHostException);
-  }
-
   // The step is read before the placement is sent, so a failure to read it placed nothing.
   private BigDecimal stepSizeBeforePlacing(String symbol, MarketOrder order) {
     try {
@@ -300,11 +272,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
   }
 
   private @Nullable Integer errorCodeOf(FeignException e) {
-    try {
-      return objectMapper.readValue(e.contentUTF8(), BinanceResponses.ErrorAnswer.class).code();
-    } catch (JacksonException unreadable) {
-      log.debug("Binance refusal has no readable error code status={}", e.status(), unreadable);
-      return null;
-    }
+    return BinanceCalls.errorCodeOf(e, objectMapper);
   }
 }

@@ -1,6 +1,7 @@
 package com.cryptoswap.venue.infrastructure.client.binance;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -94,6 +95,26 @@ public final class BinanceResponses {
     @Nullable BigDecimal qty,
     @Nullable BigDecimal commission,
     @Nullable String commissionAsset) {
+  }
+
+  // Binance's answer to a withdrawal it took: its own withdrawal ID.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record WithdrawAnswer(@Nullable String id) {
+  }
+
+  // One entry of the withdrawal history. Status 0 (email sent), 2 (awaiting approval) and 4
+  // (processing) are pending; 6 is completed, with txId and transactionFee; 1 (cancelled), 3
+  // (rejected) and 5 (failure) failed. info, Binance's text about a failure, is never read. status and
+  // transactionFee are kept as read, so one that cannot be read is about this withdrawal alone and
+  // never fails the decoding of the whole answer.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record WithdrawalRecord(
+    @Nullable String id,
+    @Nullable String withdrawOrderId,
+    @Nullable String coin,
+    @Nullable JsonNode status,
+    @Nullable String txId,
+    @Nullable JsonNode transactionFee) {
   }
 
   // The body of a Binance error answer: a negative code and a text, which is never passed on.

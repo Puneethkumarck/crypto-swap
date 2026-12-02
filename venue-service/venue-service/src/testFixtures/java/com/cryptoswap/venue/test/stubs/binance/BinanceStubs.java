@@ -17,6 +17,10 @@ import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.QueryOrderReque
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.SymbolResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.TickerPriceResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.TradeFeeResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.WithdrawHistoryRequest;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.WithdrawRequest;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.WithdrawResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.WithdrawalRecordResponse;
 import com.cryptoswap.venue.test.stubs.binance.DepositHistoryStubDefinition.Step;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import tools.jackson.databind.ObjectMapper;
@@ -81,6 +85,8 @@ public class BinanceStubs {
   private final NewOrderStubDefinition newOrder;
   private final QueryOrderStubDefinition queryOrder;
   private final AccountTradesStubDefinition accountTrades;
+  private final WithdrawStubDefinition withdraw;
+  private final WithdrawHistoryStubDefinition withdrawHistory;
 
   public BinanceStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.tickerPrice = new TickerPriceStubDefinition(objectMapper, server);
@@ -92,6 +98,8 @@ public class BinanceStubs {
     this.newOrder = new NewOrderStubDefinition(objectMapper, server);
     this.queryOrder = new QueryOrderStubDefinition(objectMapper, server);
     this.accountTrades = new AccountTradesStubDefinition(objectMapper, server);
+    this.withdraw = new WithdrawStubDefinition(objectMapper, server);
+    this.withdrawHistory = new WithdrawHistoryStubDefinition(objectMapper, server);
   }
 
   public TickerPriceStubDefinition tickerPrice() {
@@ -128,6 +136,56 @@ public class BinanceStubs {
 
   public AccountTradesStubDefinition accountTrades() {
     return accountTrades;
+  }
+
+  public WithdrawStubDefinition withdraw() {
+    return withdraw;
+  }
+
+  public WithdrawHistoryStubDefinition withdrawHistory() {
+    return withdrawHistory;
+  }
+
+  // Binance's withdrawal ID in the withdraw answers, and its withdrawal statuses.
+  public static final String WITHDRAWAL_ID = "7213fea8e94b4a5593d507237e5a555b";
+  public static final int WITHDRAWAL_EMAIL_SENT = 0;
+  public static final int WITHDRAWAL_CANCELLED = 1;
+  public static final int WITHDRAWAL_AWAITING_APPROVAL = 2;
+  public static final int WITHDRAWAL_REJECTED = 3;
+  public static final int WITHDRAWAL_PROCESSING = 4;
+  public static final int WITHDRAWAL_FAILURE = 5;
+  public static final int WITHDRAWAL_COMPLETED = 6;
+  // A Binance refusal of a withdrawal, as its error answer carries it.
+  public static final int INSUFFICIENT_BALANCE = -4026;
+  public static final String WITHDRAWAL_TX_ID = "0xb5ef8c13b968a406cc62a93a8bd80f9e9a906ef1b3fcf20a2e48573c17659268";
+
+  // A withdrawal of the amount of the coin on its own network to the address.
+  public static WithdrawRequest withdrawal(String coin, String network, String address, String amount) {
+    return new WithdrawRequest(coin, network, address, amount);
+  }
+
+  // Binance takes the withdrawal under WITHDRAWAL_ID.
+  public void stubWithdrawalAccepted(WithdrawRequest request) {
+    withdraw.respondsWith(request, new WithdrawResponse(WITHDRAWAL_ID));
+  }
+
+  // Binance refuses the withdrawal with 400 and the code.
+  public void stubWithdrawalRefused(WithdrawRequest request, int code) {
+    withdraw.refuses(request, code, "The user has insufficient balance available");
+  }
+
+  // The withdrawal's history under its withdrawOrderId, the same on every query.
+  public void stubWithdrawHistory(String coin, String withdrawOrderId, List<WithdrawalRecordResponse> answer) {
+    withdrawHistory.respondsWith(new WithdrawHistoryRequest(coin, withdrawOrderId), answer);
+  }
+
+  // One entry of the withdrawal history, shaped like Binance's documented example. A completed one
+  // carries its txId and fee; any other carries neither.
+  public static WithdrawalRecordResponse withdrawalRecord(String coin, String network, String withdrawOrderId,
+    String amount, int status, @Nullable String txId, @Nullable String transactionFee) {
+    return new WithdrawalRecordResponse(WITHDRAWAL_ID, amount, transactionFee, coin, status, ETH_FUNDING_ADDRESS,
+      txId, "2026-12-01 10:00:01", network, 0, withdrawOrderId, "", 12, 0, "",
+      status == WITHDRAWAL_COMPLETED ? "2026-12-01 10:03:00" : null);
   }
 
   // Binance's order ID in the order answers.

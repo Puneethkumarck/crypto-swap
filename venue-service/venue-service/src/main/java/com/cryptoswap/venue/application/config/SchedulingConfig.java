@@ -1,6 +1,7 @@
 package com.cryptoswap.venue.application.config;
 
 import com.cryptoswap.venue.domain.depositwatch.model.core.DepositWatchLimits;
+import com.cryptoswap.venue.domain.withdrawal.model.core.WithdrawalLimits;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
@@ -29,5 +30,10 @@ public class SchedulingConfig {
   @Bean
   DepositWatchLimits depositWatchLimits(DepositWatchProperties properties) {
     return new DepositWatchLimits(properties.maxAttempts(), properties.watchesPerPoll());
+  }
+
+  @Bean
+  WithdrawalLimits withdrawalLimits(WithdrawalConfirmationProperties properties) {
+    return new WithdrawalLimits(properties.maxAttempts(), properties.withdrawalsPerPoll());
   }
 }
