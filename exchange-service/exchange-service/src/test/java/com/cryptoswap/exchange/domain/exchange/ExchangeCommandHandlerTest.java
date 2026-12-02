@@ -228,6 +228,20 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
+    void shouldWriteNothingWhenTheConfirmingDepositIsRecordedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmedExchange()));
+
+      // when
+      handler.recordDeposit(SOME_EXCHANGE_ID, seenDeposit(2));
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
     void shouldPublishTheDepositReceivedPostingWhenTheDepositIsConfirmed() {
       // given
       var confirming = confirmingExchange();

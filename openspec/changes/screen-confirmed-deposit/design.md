@@ -39,7 +39,7 @@ The Posting is published when the deposit is confirmed, not after screening: the
 
 A new `ScreeningActivities` interface on the same worker, implemented by a Spring bean calling `ExchangeCommandHandler`:
 
-- `requestScreening(exchangeId) → ScreeningWait(reference, timeoutMillis)`: moves `DEPOSIT_CONFIRMED → DEPOSIT_SCREENING_TRIGGERED` and publishes the request; when the Exchange has already passed that Stage it changes nothing. It returns the configured timeout, so Workflow code reads no configuration and `ExchangeWorkflowStart` (whose old rows are in the outbox) gets no new field. The value is recorded in the Workflow's history, so replay stays deterministic.
+- `requestScreening(exchangeId) → ScreeningWait(reference, timeout)` (a `Duration`, which Temporal's data converter writes as it writes the start entry's `Instant`): moves `DEPOSIT_CONFIRMED → DEPOSIT_SCREENING_TRIGGERED` and publishes the request; when the Exchange has already passed that Stage it changes nothing. It returns the configured timeout, so Workflow code reads no configuration and `ExchangeWorkflowStart` (whose old rows are in the outbox) gets no new field. The value is recorded in the Workflow's history, so replay stays deterministic.
 - `applyScreening(exchangeId, decision)`: from `_TRIGGERED` or `_FAILED`, takes the Exchange to `_COMPLETED`, and on hold or refuse on to `DEPOSIT_HELD`, through `ExchangeStateUpdater`; from any other Stage changes nothing. This is what makes the Activity's unbounded retries safe: `ExchangeStateMachineException` is retryable, and a second run must not hit it.
 - `screeningTimedOut(exchangeId)`: `_TRIGGERED → _FAILED`, logged at ERROR with the Exchange ID ("waits for an operator"); from any other Stage nothing, so a result applied just before the timer is not overwritten.
 
@@ -65,7 +65,7 @@ Alternative: website copy alone for the reason. Rejected: #39 sends Exchanges to
 
 ### Status page
 
-In Verifying, the page shows a notice with the reason's copy (a neutral sentence for an unknown or missing reason) and a support line with `supportMailto(SUPPORT_EMAIL, {message: "", exchangeId})`, so the subject and body carry the Exchange ID. The taking-longer notice shows whenever `delayed` is true. No configured figure (the timeout) appears in the copy.
+In Verifying, the page shows a notice with the reason's copy (a neutral sentence for an unknown or missing reason) and a support line with `supportMailto(SUPPORT_EMAIL, {message: "My Exchange is held for a review.", exchangeId})`, so the subject and body carry the Exchange ID. The taking-longer notice shows whenever `delayed` is true. No configured figure (the timeout) appears in the copy.
 
 ### Configuration
 
@@ -75,5 +75,5 @@ In Verifying, the page shows a notice with the reason's copy (a neutral sentence
 
 - [A result arriving between the timer firing and `screeningTimedOut` committing] → `screeningTimedOut` only moves `_TRIGGERED`; the Workflow still applies the buffered result next, and `_FAILED → _COMPLETED` is allowed. A test applies a result after the timeout.
 - [A Posting refused or lost goes unnoticed by exchange-service] → by design (Non-Goals); ledger-service dead-letters and alerts on a bad request.
-- [An operator learns of a timeout only from the ERROR log until #36 lists Exchanges by Stage] → the log line carries the Exchange ID and Stage; the Ops Console view is #36.
+- [An operator learns of a timeout only from the ERROR log until #36 lists Exchanges by Stage] → the ERROR line carries the Exchange ID and the request's reference, which names the Stage; the Ops Console view is #36.
 - [Workflows running before this deploy] → those still waiting for deposits replay unchanged history and take the new path once confirmed; those already completed are not touched (none exist outside tests).

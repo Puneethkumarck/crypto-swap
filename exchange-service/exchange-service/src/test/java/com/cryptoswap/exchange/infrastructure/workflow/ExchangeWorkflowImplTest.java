@@ -215,6 +215,9 @@ class ExchangeWorkflowImplTest {
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
       start(now().plus(Duration.ofHours(24)));
       signal(seenDeposit(2));
+      // Under load the worker may reach the wait after a test has slept past its timeout, so the tests start from it.
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(screening).should().requestScreening(EXCHANGE_ID));
     }
 
     @ParameterizedTest

@@ -112,6 +112,20 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
       .containsExactly(depositReceivedPosting(created.exchangeId(), "0.5", com.cryptoswap.ledger.api.model.Asset.BTC));
   }
 
+  // custody-service publishes at least once, so the notification that confirmed the deposit can arrive again.
+  @Test
+  void shouldAskForScreeningAndRecordTheDepositOnceWhenTheConfirmingNotificationIsRedelivered() {
+    // given
+    var created = screeningRequested();
+
+    // when
+    publishDeposit(created, 2);
+
+    // then
+    assertThat(screeningTopic.readFor(keyedBy(created), QUIET)).hasSize(1);
+    assertThat(postingTopic.readFor(keyedBy(created), QUIET)).hasSize(1);
+  }
+
   @Test
   void shouldAskNothingBeforeTheDepositIsConfirmed() {
     // given
