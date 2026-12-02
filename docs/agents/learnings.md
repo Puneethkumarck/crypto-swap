@@ -244,6 +244,16 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #102, 2026-12-02. #102 made an unusable vendor answer 503 instead of 500, but two learnings entries still told agents to expect 500, and a MODIFIED scenario rewritten for the new status dropped a clause of main's (what a redelivered request does), which archiving would have lost; the review round found all three. Before proposing, `grep -n` learnings.md for the old behaviour and fix or delete what it says; when a MODIFIED block rewrites a THEN, carry over each clause of main's version that still holds.
 
+#36, 2026-12-02. The same holds for a call to another crypto-swap service's `-client`: a 200 whose body is not JSON, or one that decodes but lacks a field, is Unavailable (tried three times, then 503), not a sanitised 500; the review round found both in exchange-service's ledger and compliance adapters. A `-client`'s `unreadableAnswer` carries the answer's 2xx status, so a `translate` whose refused branch is "every status below 500" calls it a refusal: refuse only 400 to 499 (`LedgerServicePostingAdapter.translate`). Only an answer about another Exchange stays a 500. `ComplianceServiceScreeningAdapter` (creation) still answers an unusable answer 500; do not copy its classification.
+
 ### After merging `main`, refresh each MODIFIED block from main's spec before archiving
 
 #29, 2026-12-02. A MODIFIED block replaces main's whole requirement, so when another issue merged while yours was open and added a scenario or sentence to the same requirement, `openspec archive` refuses ("current spec contains scenario(s) not present in the modified block") and changes nothing. Copy main's current requirement from `openspec/specs/<capability>/spec.md` into the delta, re-apply your edit, run `openspec validate <change> --type change`, and archive again.
+
+### A change that touches `ledger-service/` or `custody-service/` waits for a human, fixtures included
+
+#36, 2026-12-02. Step 8.3 of `/issue-to-pr` is decided by `git diff --name-only`, so one fixture added to `ledger-service-api`'s `testFixtures` (as the Testing standard asks for another service's contract objects) kept an exchange-service-only change from merging. Decide at propose time whether the change needs such a fixture, and say in the proposal that the pull request will wait for a human.
+
+### NullAway checks `testFixtures` but not the test source sets
+
+#36, 2026-12-02. A fixture that passes `null` to another service's contract record (to stub an answer that lacks a field) fails `compileTestFixturesJava` with NullAway's "passing @Nullable parameter", while the same line compiles in `src/integration-test`. Give such an answer as a JSON string and stub it with the stub definition's `respondsWithBody` (`ComplianceServiceFixtures.recordLackingAList`).
