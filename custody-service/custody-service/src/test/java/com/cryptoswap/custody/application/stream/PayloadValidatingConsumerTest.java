@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +67,17 @@ class PayloadValidatingConsumerTest {
   void shouldRethrowARetryableFailure() {
     // given
     var failure = WalletServerException.whileIssuingAddress(Asset.ETH, new IllegalStateException());
+    var consumer = new RecordingConsumer(failure);
+
+    // when / then
+    assertThatThrownBy(() -> consumer.accept(new Payload("watch"))).isSameAs(failure);
+  }
+
+  // ADR-0019: a vendor answer we cannot use is unavailable, so the request is tried again.
+  @Test
+  void shouldRethrowAnAnswerTheVendorSentThatCannotBeUsed() {
+    // given
+    var failure = WalletResponseException.unexpectedResponse("no isValid for ETH");
     var consumer = new RecordingConsumer(failure);
 
     // when / then

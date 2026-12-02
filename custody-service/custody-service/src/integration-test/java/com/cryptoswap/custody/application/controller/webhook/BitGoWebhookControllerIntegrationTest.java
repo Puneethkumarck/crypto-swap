@@ -19,6 +19,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,6 +33,11 @@ class BitGoWebhookControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final String PATH = "/webhooks/bitgo/transfers";
   private static final GetTransferCall ETH_CALL = new GetTransferCall(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID);
+  private static final String REPLACEMENT_ID = "7c3e0a2f1d9b8c7e6f5a4b3c2d1e0f9a";
+  private static final String REPLACEMENT_HASH = "0x3333333333333333333333333333333333333333333333333333333333333333";
+  private static final ApiError UNAVAILABLE = new ApiError("CSW-CUS-0006", "Service Unavailable",
+    "A service custody-service depends on is unavailable; try again later",
+    new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of()));
 
   private final BitGoStubs bitGo;
 
@@ -136,6 +143,39 @@ class BitGoWebhookControllerIntegrationTest extends RestControllerAbstractTest {
 
     // then
     assertApiError(result, 503, expected);
+  }
+
+  // ADR-0019: an answer we cannot use (a body that cannot be read, the transfer's ID missing, a redirect) is
+  // unavailable, so BitGo delivers the webhook again.
+  @ParameterizedTest
+  @CsvSource({"200, not json", "200, {}", "302, ''"})
+  void shouldAnswerUnavailableWhenTheVendorsTransferCannotBeUsed(int status, String answer) throws Exception {
+    // given
+    var body = transferNotification(ETH_WALLET_ID, ETH_COIN, SOME_TRANSFER_ID, SOME_TX_HASH, "confirmed");
+    bitGo.stubGetTransferAnswering(ETH_CALL, HttpStatus.valueOf(status), answer);
+
+    // when
+    var result = deliver(body, sign(body));
+
+    // then
+    assertApiError(result, 503, UNAVAILABLE);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"200, not json", "200, null", "302, ''"})
+  void shouldAnswerUnavailableWhenTheReplacementOfASendCannotBeUsed(int status, String answer) throws Exception {
+    // given
+    var body = transferNotification(ETH_WALLET_ID, ETH_COIN, SOME_TRANSFER_ID, SOME_TX_HASH, "replaced");
+    bitGo.stubGetTransfer(ETH_CALL, BitGoStubs.replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      null, REPLACEMENT_ID, REPLACEMENT_HASH));
+    bitGo.stubGetTransferAnswering(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID),
+      HttpStatus.valueOf(status), answer);
+
+    // when
+    var result = deliver(body, sign(body));
+
+    // then
+    assertApiError(result, 503, UNAVAILABLE);
   }
 
   @Test

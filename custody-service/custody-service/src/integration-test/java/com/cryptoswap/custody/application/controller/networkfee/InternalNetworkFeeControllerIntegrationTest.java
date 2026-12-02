@@ -87,20 +87,34 @@ class InternalNetworkFeeControllerIntegrationTest extends RestControllerAbstract
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of())));
   }
 
-  // The vendor refuses the estimate (a 4xx), or answers it without the rate the Asset's network needs.
-  @ParameterizedTest
-  @ValueSource(strings = {"BTC", "ETH"})
-  void shouldAnswerASanitised500WhenTheVendorRefusesOrBreaksTheEstimate(String asset) throws Exception {
+  // ADR-0019: a vendor 4xx refuses our own configuration.
+  @Test
+  void shouldAnswerASanitised500WhenTheVendorRefusesTheEstimate() throws Exception {
     // given
     bitGo.stubFeeEstimate(BTC_COIN, HttpStatus.BAD_REQUEST);
-    bitGo.stubFeeEstimateAnswering(ETH_COIN, "{}");
 
     // when
-    var result = estimate(asset);
+    var result = estimate("BTC");
 
     // then
     assertApiError(result, 500, new ApiError("CSW-CUS-0004", "Internal Server Error", "Internal Server Error",
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0004", Map.of())));
+  }
+
+  // ADR-0019: an estimate without the rate the Asset's network needs, or one that cannot be read, is unavailable.
+  @ParameterizedTest
+  @ValueSource(strings = {"{}", "not json"})
+  void shouldAnswerUnavailableWhenTheVendorBreaksTheEstimate(String answer) throws Exception {
+    // given
+    bitGo.stubFeeEstimateAnswering(ETH_COIN, answer);
+
+    // when
+    var result = estimate("ETH");
+
+    // then
+    assertApiError(result, 503, new ApiError("CSW-CUS-0006", "Service Unavailable",
+      "A service custody-service depends on is unavailable; try again later",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of())));
   }
 
   private MvcResult estimate(String asset) throws Exception {
