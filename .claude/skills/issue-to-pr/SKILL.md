@@ -7,6 +7,8 @@ One run takes **one issue** from pick to merge, then ends. The session itself do
 
 All state is in GitHub and the change folder: the assignee, the pushed branch, the pull request, the ticks in `tasks.md`. Every commit is pushed (`git push -u origin <branch>`), so the work is visible to whoever picks it up. A run that finds work in progress **resumes** at the first step whose completion criterion is not yet met.
 
+**Checks.** While you work, run the narrowest check that covers the change: the test class you are writing, or `./gradlew :<build>:fast` for one service. Steps 3 and 4 end on `make check-changed`, which runs `check` on the builds the branch changes (and the full `check` when a shared build file or a contract changed). The full `make check` runs only as step 8's gate. Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop.
+
 ## Steps
 
 ### 1. Pick
@@ -31,7 +33,7 @@ Done when `openspec validate <change-name>` passes, every acceptance criterion i
 
 Run the `openspec-apply-change` skill, each task test-first.
 
-Done when every task in `tasks.md` is ticked, `make check` exits 0, and the work is committed.
+Done when every task in `tasks.md` is ticked, `make check-changed` exits 0, and the work is committed.
 
 ### 4. Review with fresh agents
 
@@ -40,9 +42,9 @@ Spawn two agents in one message, each on Fable 5.1 (`claude-fable-5-1`). In a Wo
 - **Spec review**: the diff command `git diff origin/main...HEAD`, the issue number, and the change folder `openspec/changes/<change-name>`. Report requirements that are missing or partial, behaviour nobody asked for, and requirements implemented wrongly, each with the spec line and `file:line`.
 - **Code review**: the same diff command, `docs/agents/harness.md`, `docs/adr/`, `CONTEXT.md` and the standards listed in `harness.md`. Report correctness bugs, each with the input that triggers it, and breaches of a standard or ADR, each citing the rule and `file:line`. Leave out what `make check` already enforces.
 
-There is one review round. Fix every finding, test-first where it is behaviour, or record under `## Review findings not fixed` (for the pull request body) why it is wrong. When a finding you accept as real cannot be fixed, **hand off**. Re-run `make check` and commit; the fixes are not reviewed again.
+There is one review round. Fix every finding, test-first where it is behaviour, or record under `## Review findings not fixed` (for the pull request body) why it is wrong. When a finding you accept as real cannot be fixed, **hand off**. Re-run `make check-changed` and commit; the fixes are not reviewed again.
 
-Done when every finding of the round is fixed or recorded as wrong, and `make check` exits 0 on the committed tree.
+Done when every finding of the round is fixed or recorded as wrong, and `make check-changed` exits 0 on the committed tree.
 
 ### 5. Record learnings
 
@@ -70,10 +72,10 @@ CI runs only on pushes to `main`, so no check is reported on the pull request. T
 2. On a conflict with `main`, merge `origin/main` into the branch, run `make check`, and push.
 3. A pull request stays open for a human when `git diff --name-only origin/main...HEAD` lists a path under `ledger-service/` or `custody-service/`, or when the change sends funds out (a payout, refund, sweep or withdrawal; judge this from the change's specs). Comment that `make check` passes locally, and **hand off** without merging.
 4. Otherwise `gh pr merge <pr> --squash --match-head-commit <sha> --delete-branch`, so the issue lands on `main` as one commit.
-5. `git switch main`, `git pull --ff-only`, and wait for the `check` run of the squash commit with `gh run watch <run-id> --exit-status` as a background command (`gh run list --branch main --workflow check --limit 1` gives the id).
+5. `git switch main`, `git pull --ff-only`, and wait for the `check` run of the squash commit with `gh run watch <run-id> --exit-status` as a background command (`gh run list --commit <squash-sha> --workflow check` gives the id; when no run has started 5 minutes after the merge, say so, since `main` is then unchecked). In a Workflow, the agent ends at the merge and returns the squash commit's SHA instead; the session that started the Workflow watches the run and follows step 6.
 6. On a failed run, `main` is broken: read `gh run view <run-id> --log-failed`, reopen the issue, and fix it on a new `fix/<n>-<what>` branch through steps 3, 4, 5, 7 and 8. Two failed runs on `main` at most, then **hand off**, saying in the comment that `main` is red.
 
-Done when the pull request is merged, the `check` run of its squash commit on `main` passed, the issue is closed, and `main` is checked out and up to date with `origin/main`.
+Done when the pull request is merged, the `check` run of its squash commit on `main` passed (in a Workflow: the squash commit's SHA is returned), the issue is closed, and `main` is checked out and up to date with `origin/main`.
 
 ## Hand off
 

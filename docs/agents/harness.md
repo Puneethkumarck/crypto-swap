@@ -4,15 +4,15 @@ How an agent gets fast, mechanical feedback in this repo. The rule behind it: wh
 
 ## Standards
 
-Code, build and tests follow the shared engineering standards (ADR-0010). They are Claude artifacts; read the one for your area through the Claude Docs connector before working there:
+Code, build and tests follow the shared engineering standards (ADR-0010). They are Claude artifacts; read the one for your area before working there. A Markdown copy of each sits in `docs/agents/standards/` in the main checkout, which git ignores, so an agent worktree has none of its own: read it at `$(git rev-parse --path-format=absolute --git-common-dir)/../docs/agents/standards/`, which every worktree of this repository shares. Each file's first line names its artifact, revision and the date it was copied. Read the artifact through the Claude Docs connector only when the copy is missing. Whoever edits a standard refreshes the copy: export each standard as Markdown with the connector, then run `bin/save-standards.py` on the session's transcript and on any export the client saved to a file because it was large.
 
-| Area | Standard |
-| --- | --- |
-| Index and precedence | [Engineering Standards](https://claude.ai/artifact/E71vc1FPGtD4c1MWkPy1Ef) |
-| Layers, flows, building blocks, `ArchitectureTest` | [Architecture Standards](https://claude.ai/artifact/5mwpdRjK5yjvdTnjgX74mE) |
-| Modules, build files, versions, packages, configuration | [Project Structure and Build Configuration](https://claude.ai/artifact/PHT21RnVf3UCc4NXuZQeR1) |
-| Code style | [Coding Standards](https://claude.ai/artifact/3njNEGsu5wh6C72w3WUGoa) |
-| Tests | [Testing Standards](https://claude.ai/artifact/8vnrhprzF3QPsLDKuyeatr) |
+| Area | Standard | Local copy |
+| --- | --- | --- |
+| Index and precedence | [Engineering Standards](https://claude.ai/artifact/E71vc1FPGtD4c1MWkPy1Ef) | `engineering-standards.md` |
+| Layers, flows, building blocks, `ArchitectureTest` | [Architecture Standards](https://claude.ai/artifact/5mwpdRjK5yjvdTnjgX74mE) | `architecture-standards.md` |
+| Modules, build files, versions, packages, configuration | [Project Structure and Build Configuration](https://claude.ai/artifact/PHT21RnVf3UCc4NXuZQeR1) | `project-structure-and-build-configuration.md` |
+| Code style | [Coding Standards](https://claude.ai/artifact/3njNEGsu5wh6C72w3WUGoa) | `coding-standards.md` |
+| Tests | [Testing Standards](https://claude.ai/artifact/8vnrhprzF3QPsLDKuyeatr) | `testing-standards.md` |
 
 Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a standard and a check disagree, the check is what holds. Without connector access, rely on the checks and the ADRs.
 
@@ -48,9 +48,10 @@ Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a stand
 
 | Command | Runs | When |
 | --- | --- | --- |
-| `make fmt` | Spotless apply, Prettier | After every edit (hook) |
+| `make fmt` | Spotless apply, Prettier | By hand; after an edit the hook formats only the edited file |
 | `make fast` | Spotless check; compile with Error Prone and NullAway; Checkstyle; unit tests; `ArchitectureTest` and crypto-swap architecture rules; Stage-to-Status and state machine transition tests; website ESLint, `tsc --noEmit` and unit tests | Before an agent ends its turn (hook); target under a minute |
 | `make check` | `fast`, plus integration and business tests (Testcontainers: MySQL, Kafka), JaCoCo 80% line and 70% branch, japicmp on every `-api` module, OpenAPI drift, Ledger property tests, idempotency tests, PIT mutation testing on `domain..` (70% to start) | Before a PR; it is the gate, as no CI run starts for a pull request. In CI on every push to `main` |
+| `make check-changed` | `check` on the included builds the branch changes since `origin/main`, plus the version-pin, shared-rule and fixed-port checks; the full `check` when a shared build file (`gradle.properties`, `settings.gradle`, the root `build.gradle`, `gradle/`, `config/`, `platform/`), an `-api` or `-client` module, or exchange-service's OpenAPI document changed (`bin/check-changed.sh`) | While an issue is implemented and its review fixed; `make check` stays the gate before a merge |
 | `make operator-key NAME=<name>` | Prints a new Ops Console key (32 random bytes, base64url) and the `<name>:<sha256>` entry to add to exchange-service's `OPS_OPERATORS` (ADR-0025) | When an operator is added |
 
 `./gradlew check` at the root runs every service through the composite build.
@@ -173,6 +174,6 @@ Prove a new rule works by a deliberate violation that is seen to fail. A crypto-
 
 ## Guardrails
 
-- `.claude/settings.json` denies reading `.env*` and secret files, and pushing to `main` or force-pushing; a hook also refuses a bare `git push` while `main` is checked out where the push runs (the `-C` path, a leading `cd`, or the working directory), so a worktree on a feature branch can push while the main checkout is on `main`. These are rules of the agent harness, not of the operating system: keep real secrets out of the working tree. Its hooks run `make fmt` after an edit to a Java file or a website source file and `make fast` before a turn ends; a failing `make fast` hands its output back once, then lets the turn end so a broken environment cannot trap an agent.
+- `.claude/settings.json` denies reading `.env*` and secret files, and pushing to `main` or force-pushing; a hook also refuses a bare `git push` while `main` is checked out where the push runs (the `-C` path, a leading `cd`, or the working directory), so a worktree on a feature branch can push while the main checkout is on `main`. These are rules of the agent harness, not of the operating system: keep real secrets out of the working tree. Its hooks format the one file an Edit or Write changed, in the checkout that holds it (Spotless with `-PspotlessIdeHook` in that file's build for Java, the installed Prettier for a website source file), which takes about a second where `make fmt` took about nine in an agent's worktree, and run `make fast` before a turn ends; a failing `make fast` hands its output back once, then lets the turn end so a broken environment cannot trap an agent.
 - Agents never hold vendor credentials; tests use in-memory fakes and WireMock. Vendor sandboxes run only in CI with stored secrets, never for pull requests from forks.
 - CI is GitHub Actions running `make check` on every push to `main` (`.github/workflows/check.yml`), with read-only permissions and no secrets. No run starts for a pull request, so nothing in GitHub stops a failing branch from merging: run `make check` before opening one, and fix a red run on `main` first. Each run fills the cache the next one restores (see Caches). Publishing to GitHub Packages, branch protection (which cannot require a check that pull requests do not run), and CODEOWNERS approval for ledger-service, custody-service and payout code arrive with #5.

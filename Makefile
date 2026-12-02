@@ -1,4 +1,4 @@
-.PHONY: fmt fast check operator-key
+.PHONY: fmt fast check check-changed operator-key
 
 # Testcontainers does not follow the Docker CLI context (OrbStack, Colima, Rancher).
 # When DOCKER_HOST is not set, give it the endpoint of the active context.
@@ -24,6 +24,11 @@ fast:
 # fast, plus container tests and the coverage, mutation and compatibility gates. Needs Docker.
 check:
 	./gradlew check $(GRADLE_ARGS)
+
+# check on the included builds this branch changes since origin/main, plus the repository-wide
+# checks; the full check when a shared build file or contract changed (bin/check-changed.sh).
+check-changed:
+	bin/check-changed.sh $(GRADLE_ARGS)
 
 # A new Ops Console key for an operator (ADR-0025): 32 random bytes in base64url, and the entry to add to
 # exchange-service's OPS_OPERATORS, which holds only the key's SHA-256. Give the key to the operator
