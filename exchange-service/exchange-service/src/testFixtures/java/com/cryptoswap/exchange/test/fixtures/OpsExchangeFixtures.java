@@ -11,6 +11,7 @@ import static lombok.AccessLevel.PRIVATE;
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
 import com.cryptoswap.compliance.api.model.ReviewFixtures;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
+import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
@@ -38,12 +39,14 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingPage;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListPostingsQuery;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 // What the Ops Console reads of an Exchange (#36): the search's summaries, and the Postings and compliance record
 // as exchange-service holds them once read from ledger-service and compliance-service. The values are those of
@@ -74,6 +77,25 @@ public final class OpsExchangeFixtures {
       deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
   }
 
+  // The Exchange as a row of exchange_search_view.
+  public static ExchangeSearchViewEntity searchViewRowOf(Exchange exchange) {
+    var deposit = exchange.deposit();
+    return ExchangeSearchViewEntity.builder()
+      .id(exchange.publicId())
+      .publicId(exchange.publicId())
+      .stage(exchange.getCurrentState())
+      .sendAsset(exchange.sendAmount().asset())
+      .receiveAsset(exchange.receiveAmount().asset())
+      .sendAmount(exchange.sendAmount().value())
+      .receiveAmount(exchange.receiveAmount().value())
+      .depositAddress(exchange.depositAddress())
+      .recipientAddress(exchange.recipientAddress())
+      .refundAddress(exchange.refundAddress())
+      .depositTransactionHash(deposit == null ? null : deposit.transactionHash())
+      .createdAt(exchange.createdAt())
+      .build();
+  }
+
   // A transaction hash of 64 hexadecimal characters that only this Exchange's deposit has, so a search by hash finds
   // it alone among Exchanges that share a database.
   public static String transactionHashOf(UUID exchangeId) {
@@ -88,6 +110,21 @@ public final class OpsExchangeFixtures {
       ExchangeStage.valueOf(exchange.getCurrentState().name()), amountOf(exchange.sendAmount()),
       amountOf(exchange.receiveAmount()), exchange.depositAddress(), exchange.recipientAddress(),
       exchange.refundAddress(), deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
+  }
+
+  // An Exchange a Guest created, as the search lists it once in the Status and Stage given; when it was created is the
+  // service's own clock, so a business test ignores it.
+  public static OpsExchangeSummaryResponse summaryResponseOf(ExchangeResponse created, ExchangeStatus status,
+    ExchangeStage stage, String recipientAddress, @Nullable String refundAddress, @Nullable String transactionHash) {
+    return new OpsExchangeSummaryResponse(created.exchangeId(), status, stage, created.sendAmount(),
+      created.receiveAmount(), created.depositAddress(), recipientAddress, refundAddress, transactionHash,
+      Instant.EPOCH);
+  }
+
+  // A Stage the service moved the Exchange to by itself; when is the service's own clock, so a business test ignores
+  // it.
+  public static StageHistoryResponse systemStageHistory(ExchangeStage stage) {
+    return new StageHistoryResponse(stage, Instant.EPOCH, "system", null);
   }
 
   // The Exchange as an operator views it.

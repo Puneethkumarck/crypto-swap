@@ -6,6 +6,8 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExc
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.searchViewRowOf;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -29,6 +31,30 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldListASearchRowWithItsDepositsTransactionHash() {
+    // given
+    var exchange = confirmedExchange();
+
+    // when
+    var actual = mapper.toSummary(searchViewRowOf(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(summaryOf(exchange));
+  }
+
+  @Test
+  void shouldListASearchRowWithNoDeposit() {
+    // given
+    var exchange = createdExchange();
+
+    // when
+    var actual = mapper.toSummary(searchViewRowOf(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(summaryOf(exchange));
   }
 
   @Test

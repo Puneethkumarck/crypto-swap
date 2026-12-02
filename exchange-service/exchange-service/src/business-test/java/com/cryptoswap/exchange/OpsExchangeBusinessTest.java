@@ -11,6 +11,8 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_PAGE;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecordResponse;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.postingResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.systemStageHistory;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.transactionHashOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -27,7 +29,6 @@ import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.Side;
-import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
@@ -42,7 +43,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,7 +112,8 @@ class OpsExchangeBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().ignoringFields("content.createdAt").isEqualTo(new SummaryPage(
-      List.of(summaryOf(created, ExchangeStatus.WAITING, ExchangeStage.AWAITING_DEPOSIT, null)),
+      List.of(summaryResponseOf(created, ExchangeStatus.WAITING, ExchangeStage.AWAITING_DEPOSIT,
+        SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, null)),
       new PageMetadata(20, 0, 1, 1)));
     assertThat(actual.content().getFirst().createdAt()).isBetween(before, Instant.now());
   }
@@ -132,7 +133,8 @@ class OpsExchangeBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().ignoringFields("content.createdAt").isEqualTo(new SummaryPage(
-      List.of(summaryOf(created, ExchangeStatus.CONFIRMING, ExchangeStage.DEPOSIT_CONFIRMING, hash)),
+      List.of(summaryResponseOf(created, ExchangeStatus.CONFIRMING, ExchangeStage.DEPOSIT_CONFIRMING,
+        SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, hash)),
       new PageMetadata(20, 0, 1, 1)));
   }
 
@@ -158,8 +160,8 @@ class OpsExchangeBusinessTest extends BusinessTest {
         ExchangeStage.DEPOSIT_POSTING_TRIGGERED, Side.SEND, created.sendAmount(), created.receiveAmount(),
         created.depositAddress(), SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, created.depositDeadline(),
         Instant.EPOCH, false, new OpsDepositResponse(SOME_TRANSFER_ID, hash, created.sendAmount(), 2, 2),
-        List.of(history(ExchangeStage.AWAITING_DEPOSIT), history(ExchangeStage.DEPOSIT_CONFIRMING),
-          history(ExchangeStage.DEPOSIT_CONFIRMED), history(ExchangeStage.DEPOSIT_POSTING_TRIGGERED))));
+        List.of(systemStageHistory(ExchangeStage.AWAITING_DEPOSIT), systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMING),
+          systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMED), systemStageHistory(ExchangeStage.DEPOSIT_POSTING_TRIGGERED))));
   }
 
   @Test
@@ -192,19 +194,6 @@ class OpsExchangeBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual).isEqualTo(fullComplianceRecordResponse(created.exchangeId()));
-  }
-
-  // The Exchange as the search lists it; when it was created is the service's own clock.
-  private static OpsExchangeSummaryResponse summaryOf(ExchangeResponse created, ExchangeStatus status,
-    ExchangeStage stage, @Nullable String transactionHash) {
-    return new OpsExchangeSummaryResponse(created.exchangeId(), status, stage, created.sendAmount(),
-      created.receiveAmount(), created.depositAddress(), SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS,
-      transactionHash, Instant.EPOCH);
-  }
-
-  // A Stage the service moved to by itself; when is the service's own clock.
-  private static StageHistoryResponse history(ExchangeStage stage) {
-    return new StageHistoryResponse(stage, Instant.EPOCH, "system", null);
   }
 
   private <T> T read(String pathAndQuery, Class<T> type) throws IOException, InterruptedException {
