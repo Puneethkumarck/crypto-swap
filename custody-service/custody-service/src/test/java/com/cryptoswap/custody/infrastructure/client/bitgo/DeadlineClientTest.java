@@ -2,6 +2,7 @@ package com.cryptoswap.custody.infrastructure.client.bitgo;
 
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -28,7 +29,11 @@ import org.junit.jupiter.api.Timeout;
 // timeouts: the JDK client's request timeout stops when the headers arrive.
 class DeadlineClientTest {
 
-  private static final Request.Options OPTIONS = new Request.Options(200, MILLISECONDS, 500, MILLISECONDS, true);
+  private static final Request.Options STALL_OPTIONS = new Request.Options(200, MILLISECONDS, 500, MILLISECONDS, true);
+
+  // A server that answers at once gets deadlines a cold CI runner cannot miss; only the stall
+  // tests need short ones.
+  private static final Request.Options OPTIONS = new Request.Options(5, SECONDS, 5, SECONDS, true);
 
   private final Client client = new DeadlineClient(
     new Http2Client(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()));
@@ -42,7 +47,7 @@ class DeadlineClientTest {
       var started = System.nanoTime();
 
       // when / then
-      assertThatThrownBy(() -> readBody(client.execute(request, OPTIONS)))
+      assertThatThrownBy(() -> readBody(client.execute(request, STALL_OPTIONS)))
         .isInstanceOf(HttpTimeoutException.class)
         .hasNoCause();
       assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
@@ -59,7 +64,7 @@ class DeadlineClientTest {
       var started = System.nanoTime();
 
       // when / then
-      assertThatThrownBy(() -> readBody(client.execute(request, OPTIONS)))
+      assertThatThrownBy(() -> readBody(client.execute(request, STALL_OPTIONS)))
         .isInstanceOf(HttpTimeoutException.class)
         .hasNoCause();
       assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
