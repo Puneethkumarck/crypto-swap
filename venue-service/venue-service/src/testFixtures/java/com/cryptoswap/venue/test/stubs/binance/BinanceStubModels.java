@@ -71,6 +71,24 @@ public final class BinanceStubModels {
     boolean isBestMatch) {
   }
 
+  // POST /sapi/v1/capital/withdraw/apply: the withdrawOrderId is the service's own, so a stub matches
+  // any UUID there.
+  public record WithdrawRequest(String coin, String network, String address, String amount) {
+  }
+
+  public record WithdrawResponse(String id) {
+  }
+
+  public record WithdrawHistoryRequest(String coin, String withdrawOrderId) {
+  }
+
+  // One entry of the withdrawal history, shaped like Binance's documented example.
+  public record WithdrawalRecordResponse(String id, String amount, @Nullable String transactionFee, String coin,
+    int status, String address, @Nullable String txId, String applyTime, String network, int transferType,
+    String withdrawOrderId, String info, int confirmNo, int walletType, String txKey,
+    @Nullable String completeTime) {
+  }
+
   // Binance's error answer: a negative code and a text.
   public record ErrorResponse(int code, String msg) {
   }
