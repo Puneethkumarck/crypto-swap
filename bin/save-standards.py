@@ -17,6 +17,7 @@ import base64
 import datetime
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -31,6 +32,24 @@ STANDARDS = {
     "Coding Standards.md": ("coding-standards.md", "https://claude.ai/artifact/3njNEGsu5wh6C72w3WUGoa"),
     "Testing Standards.md": ("testing-standards.md", "https://claude.ai/artifact/8vnrhprzF3QPsLDKuyeatr"),
 }
+
+
+# The Markdown export leaves each embedded diagram as "[embedded content: <name>]".
+EMBED = re.compile(r"^(?:&#91;|\\?\[)embedded content: (?P<name>[^\]\\]*)\\?\]\s*$")
+
+
+def point_at_diagrams(markdown, link):
+    """Replace each diagram the export dropped with a pointer to the artifact section that holds it."""
+    lines, section = [], "the top"
+    for line in markdown.splitlines(keepends=True):
+        heading = re.match(r"^#{1,6} (.+)$", line)
+        if heading:
+            section = f"section \"{heading.group(1).strip()}\""
+        found = EMBED.match(line)
+        if found:
+            line = f"> Diagram not copied: {found.group('name').strip()}. See {section} of {link}.\n"
+        lines.append(line)
+    return "".join(lines)
 
 
 def from_text(text):
@@ -86,7 +105,7 @@ def main(transcripts):
     for name, (rev, body) in sorted(newest.items()):
         local, link = STANDARDS[name]
         header = f"<!-- Copied from {link} (revision {rev}) on {today} by bin/save-standards.py. Edit the artifact, not this file. -->\n\n"
-        (target / local).write_text(header + body.decode("utf-8"), encoding="utf-8")
+        (target / local).write_text(header + point_at_diagrams(body.decode("utf-8"), link), encoding="utf-8")
         print(f"{local}: revision {rev}, {len(body)} bytes")
 
     missing = sorted(set(STANDARDS) - set(newest))
