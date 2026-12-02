@@ -15,6 +15,16 @@ describe("newAttempt", () => {
     expect(attempt.actionSecret).toMatch(BASE64URL_43);
   });
 
+  it("makes a version 4 UUID key where the browser has no crypto.randomUUID, as on plain HTTP", () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+
+    try {
+      expect(newAttempt().idempotencyKey).toMatch(VERSION_4_UUID);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("makes new values each time", () => {
     const first = newAttempt();
     const second = newAttempt();

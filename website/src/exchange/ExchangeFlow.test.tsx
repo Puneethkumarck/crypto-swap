@@ -10,6 +10,7 @@ import {
 } from "@/test/fake-exchange-service";
 
 import { ADDRESS_CAUSES } from "./ExchangeForm";
+import type { Scan } from "./QrScanner";
 import {
   COULD_NOT_CREATE,
   ExchangeFlow,
@@ -60,11 +61,17 @@ describe("ExchangeFlow", () => {
       .map((id) => document.getElementById(id)?.textContent ?? "")
       .join(" ");
 
-  async function fillAndReview(details: { recipient?: string; refund?: string; email?: string } = {}) {
-    render(<ExchangeFlow debounceMs={0} />);
+  async function fillAndReview(
+    details: { recipient?: string; refund?: string; email?: string; scanFirst?: boolean } = {},
+    scan?: Scan,
+  ) {
+    render(<ExchangeFlow debounceMs={0} scan={scan} />);
     await screen.findByRole("form", { name: "Exchange" });
     type(field("Amount to send"), "0.5");
     await waitFor(() => expect(field("Amount to get").value).toBe("9.93905"));
+    if (details.scanFirst) {
+      press("Scan QR code");
+    }
     type(field("Recipient Address"), details.recipient ?? "0xRecipient");
     if (details.refund) {
       type(field("Refund Address (optional)"), details.refund);
@@ -112,6 +119,23 @@ describe("ExchangeFlow", () => {
 
       expect(detail(review(), "Refund Address")).toHaveTextContent("bc1qrefund");
       expect(detail(review(), "Email")).toHaveTextContent("guest@example.com");
+    });
+
+    it("stops the camera when the review is shown while scanning", async () => {
+      let stopped: AbortSignal | undefined;
+      let read: (text: string) => void = () => {};
+      const scan: Scan = (_video, signal) => {
+        stopped = signal;
+        return new Promise((resolve) => (read = resolve));
+      };
+      await fillAndReview({ scanFirst: true }, scan);
+
+      expect(stopped?.aborted).toBe(true);
+      read("0xScannedLater");
+      press("Back");
+
+      await screen.findByRole("form", { name: "Exchange" });
+      expect(field("Recipient Address").value).toBe("0xRecipient");
     });
 
     it("goes back to the form with every entry kept", async () => {
@@ -197,6 +221,21 @@ describe("ExchangeFlow", () => {
       await screen.findByRole("region", { name: "Your Exchange is created" });
       expect(creations()[1]?.headers.get("Idempotency-Key")).toBe(creations()[0]?.headers.get("Idempotency-Key"));
       expect(sentBody(1).actionSecret).toBe(sentBody(0).actionSecret);
+    });
+
+    it("says the Exchange could not be created and lets the Guest try again when the browser cannot make the secrets", async () => {
+      await fillAndReview();
+      vi.spyOn(crypto, "getRandomValues").mockImplementationOnce(() => {
+        throw new Error("No randomness");
+      });
+
+      press("Create Exchange");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(UNAVAILABLE);
+      expect(creations()).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
+      press("Try again");
+      await screen.findByRole("region", { name: "Your Exchange is created" });
     });
 
     it("shows a replay answered 200 like a created Exchange", async () => {

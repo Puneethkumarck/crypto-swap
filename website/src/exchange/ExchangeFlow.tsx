@@ -80,14 +80,23 @@ export function ExchangeFlow({
     inFlight.current = true;
     setSending(true);
     setProblem(null);
-    const request = toRequest(draft);
-    const key = JSON.stringify(request);
-    // The same request is retried with the same key and secret, so exchange-service creates one Exchange.
-    const current = attempt.current?.request === key ? attempt.current : { request: key, ...newAttempt() };
-    attempt.current = current;
-    const result = await createExchange(request, current);
-    inFlight.current = false;
-    setSending(false);
+    let result;
+    let current: Attempt;
+    try {
+      const request = toRequest(draft);
+      const key = JSON.stringify(request);
+      // The same request is retried with the same key and secret, so exchange-service creates one Exchange.
+      current = attempt.current?.request === key ? attempt.current : { request: key, ...newAttempt() };
+      attempt.current = current;
+      result = await createExchange(request, current);
+    } catch {
+      // Nothing was sent, for example because the browser could not make the secrets: the Guest can try again.
+      setProblem(UNAVAILABLE);
+      return;
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
     if (result.ok) {
       const exchange = result.value;
       attempt.current = null;

@@ -323,7 +323,8 @@ export function ExchangeForm({
           onChange={(value) => setDetail("recipientAddress", trimAddress(value))}
           error={fieldError("recipientAddress")}
         >
-          <QrScanner onScanned={onScanned} scan={scan} />
+          {/* Not rendered while the form is hidden, so a camera left on stops when the review is shown. */}
+          {!hidden && <QrScanner onScanned={onScanned} scan={scan} />}
         </DetailInput>
         <DetailInput
           id={`${ids}-refund`}
