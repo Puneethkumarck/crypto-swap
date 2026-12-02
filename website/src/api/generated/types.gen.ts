@@ -91,6 +91,10 @@ export type AssetsErrors = {
      */
     404: ApiError;
     /**
+     * Conflict
+     */
+    409: ApiError;
+    /**
      * Unprocessable Content
      */
     422: ApiError;
@@ -137,6 +141,10 @@ export type EstimateErrors = {
      */
     404: ApiError;
     /**
+     * Conflict
+     */
+    409: ApiError;
+    /**
      * Unprocessable Content
      */
     422: ApiError;
@@ -180,6 +188,10 @@ export type CreateExchangeErrors = {
      * Not Found
      */
     404: ApiError;
+    /**
+     * Conflict
+     */
+    409: ApiError;
     /**
      * Unprocessable Content
      */
@@ -228,6 +240,10 @@ export type ExchangeErrors = {
      */
     404: ApiError;
     /**
+     * Conflict
+     */
+    409: ApiError;
+    /**
      * Unprocessable Content
      */
     422: ApiError;
@@ -272,6 +288,10 @@ export type LimitsErrors = {
      */
     404: ApiError;
     /**
+     * Conflict
+     */
+    409: ApiError;
+    /**
      * Unprocessable Content
      */
     422: ApiError;
@@ -312,6 +332,10 @@ export type PairsErrors = {
      * Not Found
      */
     404: ApiError;
+    /**
+     * Conflict
+     */
+    409: ApiError;
     /**
      * Unprocessable Content
      */

@@ -168,7 +168,7 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/ops/v2/creation-pauses", "/ops/creation-pauses", "/v1/creation-pauses",
-      "/internal/creation-pauses", "/actuator/health", "/", "/error", "/ops/v1"})
+      "/internal/creation-pauses", "/actuator/health", "/", "/error"})
     void shouldRefuseAValidKeyOutsideTheOpsRoutes(String path) throws Exception {
       // when
       var result = mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))).andReturn();

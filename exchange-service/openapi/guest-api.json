@@ -253,6 +253,16 @@
             },
             "description" : "Not Found"
           },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Conflict"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -353,6 +363,16 @@
             },
             "description" : "Not Found"
           },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Conflict"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -449,6 +469,16 @@
             },
             "description" : "Not Found"
           },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Conflict"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -525,6 +555,16 @@
               }
             },
             "description" : "Not Found"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Conflict"
           },
           "422" : {
             "content" : {
@@ -611,6 +651,16 @@
             },
             "description" : "Not Found"
           },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Conflict"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -681,6 +731,16 @@
               }
             },
             "description" : "Not Found"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Conflict"
           },
           "422" : {
             "content" : {
