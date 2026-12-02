@@ -32,6 +32,10 @@ public class OperatorActionEntity {
   @Column(name = "id", nullable = false, length = 36)
   private @Nullable UUID id;
 
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(name = "public_id", nullable = false, length = 36)
+  private @Nullable UUID publicId;
+
   @Column(name = "operator", nullable = false, length = 64)
   private @Nullable String operator;
 

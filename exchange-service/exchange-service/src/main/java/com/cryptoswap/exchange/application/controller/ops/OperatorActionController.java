@@ -38,7 +38,7 @@ class OperatorActionController {
   PagedModel<OperatorActionResponse> operatorActions(
     @RequestParam SubjectType subjectType,
     @RequestParam @NotBlank @Size(max = 64) String subject,
-    @RequestParam(defaultValue = "0") @Min(0) int page,
+    @RequestParam(defaultValue = "0") @Min(0) @Max(ListOperatorActionsQuery.MAX_PAGE) int page,
     @RequestParam(defaultValue = DEFAULT_SIZE) @Min(1) @Max(ListOperatorActionsQuery.MAX_SIZE) int size) {
     var found = queryHandler.list(new ListOperatorActionsQuery(mapper.toSubject(subjectType, subject), page, size));
     var content = found.items().stream().map(mapper::toResponse).toList();

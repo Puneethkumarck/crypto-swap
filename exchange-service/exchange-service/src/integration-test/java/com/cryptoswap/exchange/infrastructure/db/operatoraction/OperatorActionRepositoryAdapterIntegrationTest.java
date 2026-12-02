@@ -4,21 +4,17 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.ALL_C
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.BTC_ETH_ACTIONS_QUERY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.BTC_ETH_CREATION;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
-import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.operatorAction;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_USER;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
 import com.cryptoswap.exchange.domain.operatoraction.model.OperatorActionPage;
-import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorAction;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionType;
 import com.cryptoswap.exchange.domain.operatoraction.model.query.ListOperatorActionsQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
-import com.github.f4b6a3.uuid.UuidCreator;
 import tools.jackson.databind.ObjectMapper;
-import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,10 +42,12 @@ class OperatorActionRepositoryAdapterIntegrationTest extends FullContextIntegrat
   @Test
   void shouldReadBackASubjectsActionsNewestFirst() {
     // given
-    var pause = action(ALICE_USER, OperatorActionType.PAUSE_CREATION, 0);
-    var resume = action(BOB_USER, OperatorActionType.RESUME_CREATION, 1);
-    var otherSubject = new OperatorAction(UuidCreator.getTimeOrderedEpoch(), ALICE_USER,
-      OperatorActionType.PAUSE_CREATION, ALL_CREATION, SOME_REASON, SOME_ACTION_TIME_IN_MICROS.plusSeconds(2));
+    var pause = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
+    var resume = operatorAction(BOB_USER, OperatorActionType.RESUME_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(1));
+    var otherSubject = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, ALL_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(2));
     List.of(pause, resume, otherSubject).forEach(actions::save);
 
     // when
@@ -63,9 +61,12 @@ class OperatorActionRepositoryAdapterIntegrationTest extends FullContextIntegrat
   @Test
   void shouldReadOnePageAtATime() {
     // given
-    var first = action(ALICE_USER, OperatorActionType.PAUSE_CREATION, 0);
-    var second = action(BOB_USER, OperatorActionType.RESUME_CREATION, 1);
-    var third = action(ALICE_USER, OperatorActionType.PAUSE_CREATION, 2);
+    var first = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
+    var second = operatorAction(BOB_USER, OperatorActionType.RESUME_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(1));
+    var third = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(2));
     List.of(first, second, third).forEach(actions::save);
 
     // when
@@ -87,8 +88,10 @@ class OperatorActionRepositoryAdapterIntegrationTest extends FullContextIntegrat
   @Test
   void shouldOrderActionsOfTheSameMicrosecondByTheirIds() {
     // given
-    var earlier = action(ALICE_USER, OperatorActionType.PAUSE_CREATION, 0);
-    var later = action(BOB_USER, OperatorActionType.RESUME_CREATION, 0);
+    var earlier = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
+    var later = operatorAction(BOB_USER, OperatorActionType.RESUME_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
     List.of(later, earlier).forEach(actions::save);
 
     // when
@@ -96,11 +99,5 @@ class OperatorActionRepositoryAdapterIntegrationTest extends FullContextIntegrat
 
     // then
     assertThat(actual.items()).usingRecursiveComparison().isEqualTo(List.of(later, earlier));
-  }
-
-  private static OperatorAction action(UserDetails operator,
-    OperatorActionType type, long secondsAfter) {
-    return new OperatorAction(UuidCreator.getTimeOrderedEpoch(), operator, type, BTC_ETH_CREATION, SOME_REASON,
-      SOME_ACTION_TIME_IN_MICROS.plus(Duration.ofSeconds(secondsAfter)));
   }
 }

@@ -31,6 +31,7 @@ CREATE TABLE exchange_creation_pause_history (
 -- subject, newest first.
 CREATE TABLE exchange_operator_action (
   id           CHAR(36)     NOT NULL,
+  public_id    CHAR(36)     NOT NULL,
   operator     VARCHAR(64)  NOT NULL,
   action       VARCHAR(32)  NOT NULL,
   subject_type VARCHAR(16)  NOT NULL,
@@ -38,5 +39,6 @@ CREATE TABLE exchange_operator_action (
   reason       VARCHAR(255) NOT NULL,
   acted_at     TIMESTAMP(6) NOT NULL,
   PRIMARY KEY (id),
+  CONSTRAINT uq_exchange_operator_action_public_id UNIQUE (public_id),
   INDEX idx_exchange_operator_action_subject (subject_type, subject, acted_at, id)
 );

@@ -195,3 +195,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A parsed value that can come out empty needs its own message, not a silent write
 
 #13, 2026-12-02. `addressFromQr` returns `""` for a payment URI with no recipient (`ethereum:<token>/transfer?uint256=1`, `bitcoin:?amount=0.5`), and the scanner handed that to the field, wiping what the Guest had pasted; the final review round found it. When a parser of Guest input can find nothing, treat the empty result as a failed read at the call site (`QrScanner` shows `NO_ADDRESS_IN_CODE` and leaves the field alone) and write the "holds nothing" scenario into the spec at the proposal.
+
+### Make a database write fail with a temporary check constraint, not a spied repository
+
+#35, 2026-12-02. A `@MockitoSpyBean` on a repository adapter (and the `any()` its stubbing needs) breaks the Testing standard's integration-test mocking rule and cost a review round. To prove that a failed write rolls back its transaction, add a constraint the request can break in `@BeforeEach` and drop it in `@AfterEach` (`alter table ... add constraint chk_test_... check (reason <> '...')`, then `drop check`), as `CreationPauseFailureIntegrationTest` does; MySQL 8.4 enforces it and the class shares the cached context.
+
+### Bound a page number too: Spring Data JPA answers an offset past `Integer.MAX_VALUE` with a 500
+
+#35, 2026-12-02. `PageRequest.of(page, size)` accepts any page, but the query throws `InvalidDataAccessApiUsageException("Page offset exceeds Integer.MAX_VALUE")`, which reaches `handleUnexpected`. Give every paged route `@Max(Integer.MAX_VALUE / MAX_SIZE)` on `page` beside the size bounds (`ListOperatorActionsQuery.MAX_PAGE`).

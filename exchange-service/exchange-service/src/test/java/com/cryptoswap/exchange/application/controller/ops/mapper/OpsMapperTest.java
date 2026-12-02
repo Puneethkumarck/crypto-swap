@@ -5,7 +5,7 @@ import static com.cryptoswap.exchange.api.model.OpsFixtures.PAUSE_BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedCreation;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.ALL_CREATION;
-import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_ID;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_PUBLIC_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_OPERATOR_ACTION;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
@@ -84,12 +84,13 @@ class OpsMapperTest {
   }
 
   @Test
-  void shouldMapAnOperatorAction() {
+  void shouldMapAnOperatorActionWithItsPublicIdNeverItsStorageKey() {
     // when
     var actual = mapper.toResponse(SOME_OPERATOR_ACTION);
 
     // then
-    assertThat(actual).isEqualTo(new OperatorActionResponse(SOME_ACTION_ID, ALICE, OperatorActionType.PAUSE_CREATION,
+    assertThat(actual).isEqualTo(new OperatorActionResponse(SOME_ACTION_PUBLIC_ID, ALICE,
+      OperatorActionType.PAUSE_CREATION,
       SubjectType.CREATION, "BTC-ETH", SOME_REASON, SOME_ACTION_TIME_IN_MICROS));
   }
 }

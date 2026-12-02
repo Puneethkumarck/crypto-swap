@@ -21,6 +21,7 @@ class OperatorActionEntityMapperTest {
     // then
     var expected = new OperatorActionEntity();
     expected.setId(SOME_OPERATOR_ACTION.id());
+    expected.setPublicId(SOME_OPERATOR_ACTION.publicId());
     expected.setOperator("ops-alice");
     expected.setAction(OperatorActionType.PAUSE_CREATION);
     expected.setSubjectType(SubjectType.CREATION);

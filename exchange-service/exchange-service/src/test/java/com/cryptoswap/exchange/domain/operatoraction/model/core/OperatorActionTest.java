@@ -21,11 +21,21 @@ class OperatorActionTest {
       SOME_ACTION_CLOCK);
 
     // then
-    assertThat(actual).usingRecursiveComparison().ignoringFields("id").isEqualTo(SOME_OPERATOR_ACTION);
+    assertThat(actual).usingRecursiveComparison().ignoringFields("id", "publicId").isEqualTo(SOME_OPERATOR_ACTION);
   }
 
   @Test
-  void shouldGiveEveryActionItsOwnId() {
+  void shouldGiveAnActionAPublicIdApartFromItsId() {
+    // when
+    var actual = OperatorAction.record(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION, SOME_REASON,
+      SOME_ACTION_CLOCK);
+
+    // then
+    assertThat(actual.publicId()).isNotEqualTo(actual.id());
+  }
+
+  @Test
+  void shouldGiveEveryActionItsOwnIds() {
     // given
     var first = OperatorAction.record(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION, SOME_REASON,
       SOME_ACTION_CLOCK);
@@ -36,6 +46,7 @@ class OperatorActionTest {
 
     // then
     assertThat(second.id()).isNotEqualTo(first.id());
+    assertThat(second.publicId()).isNotEqualTo(first.publicId());
   }
 
   @Test

@@ -55,6 +55,7 @@ public interface OpsMapper {
   @Mapping(target = "pausedAt", source = "change.changedAt")
   CreationPauseResponse toResponse(CreationScope scope, StatusHistory change);
 
+  @Mapping(target = "id", source = "publicId")
   @Mapping(target = "operator", source = "operator.name")
   @Mapping(target = "subjectType", source = "subject.type")
   @Mapping(target = "subject", source = "subject.reference")

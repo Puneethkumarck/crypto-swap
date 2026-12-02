@@ -59,7 +59,7 @@ class CreationPauseCommandHandlerTest {
 
       // then
       then(pauses).should().save(argThatIsEqualIgnoringTimestampsAnd(expected, "id", "publicId"));
-      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id"));
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id", "publicId"));
     }
 
     @Test
@@ -76,7 +76,7 @@ class CreationPauseCommandHandlerTest {
 
       // then
       then(pauses).should().save(expected);
-      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id"));
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id", "publicId"));
     }
 
     @Test
@@ -126,7 +126,7 @@ class CreationPauseCommandHandlerTest {
 
       // then
       then(pauses).should().save(expected);
-      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id"));
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id", "publicId"));
     }
 
     @Test

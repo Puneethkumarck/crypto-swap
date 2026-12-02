@@ -26,7 +26,7 @@ Each Ops Console action that changes something SHALL record one operator action 
 - **THEN** no operator action is recorded
 
 ### Requirement: A subject's operator actions can be read back
-`GET /ops/v1/operator-actions?subjectType=<type>&subject=<reference>` SHALL answer 200 with that subject's operator actions, newest first, a page at a time: `page` from 0 (default 0) and `size` from 1 to 100 (default 20). Each entry SHALL carry its ID, operator, action, subject type, subject, reason and time, and the page its number, size, total of entries and total of pages.
+`GET /ops/v1/operator-actions?subjectType=<type>&subject=<reference>` SHALL answer 200 with that subject's operator actions, newest first, a page at a time: `page` from 0 to 21474836 (default 0) and `size` from 1 to 100 (default 20). Each entry SHALL carry its public ID (never the record's storage key), operator, action, subject type, subject, reason and time, and the page its number, size, total of entries and total of pages.
 
 #### Scenario: Actions of a pair
 - **WHEN** `ops-alice` paused BTC to ETH and `ops-bob` then resumed it, and an operator reads `subjectType=CREATION&subject=BTC-ETH`
@@ -41,8 +41,12 @@ Each Ops Console action that changes something SHALL record one operator action 
 - **THEN** the answer holds the oldest action, page 1, size 2, a total of 3 entries and 2 pages
 
 #### Scenario: Page too large
-- **WHEN** an operator reads with `size=101`, `size=0` or `page=-1`
+- **WHEN** an operator reads with `size=101`, `size=0`, `page=-1` or `page=21474837`
 - **THEN** the answer is 400 with error code `CSW-EXC-0001`
+
+#### Scenario: Last page
+- **WHEN** an operator reads with `page=21474836&size=100`
+- **THEN** the answer is 200 with no entries
 
 #### Scenario: Subject missing or unknown type
 - **WHEN** an operator reads without `subjectType` or `subject`, with a `subjectType` the service does not have, or with a `subject` longer than 64 characters

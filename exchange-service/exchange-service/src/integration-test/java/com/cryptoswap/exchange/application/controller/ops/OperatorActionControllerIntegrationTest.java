@@ -131,7 +131,7 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
   }
 
   @ParameterizedTest
-  @CsvSource({"size, 101", "size, 0", "page, -1", "size, x"})
+  @CsvSource({"size, 101", "size, 0", "page, -1", "size, x", "page, 21474837", "page, 2147483647"})
   void shouldRefuseAPageOutOfBounds(String name, String value) throws Exception {
     // when
     var result = mockMvc.perform(actions().param("subjectType", "CREATION").param("subject", "BTC-ETH")
@@ -139,6 +139,17 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
 
     // then
     assertInvalid(result);
+  }
+
+  // The last page whose first entry Spring Data can still address with the largest size.
+  @Test
+  void shouldReadTheLastPageAsEmpty() throws Exception {
+    // when
+    var actual = read(actions().param("subjectType", "CREATION").param("subject", "BTC-ETH")
+      .param("page", "21474836").param("size", "100"));
+
+    // then
+    assertThat(actual.content()).isEmpty();
   }
 
   @Test

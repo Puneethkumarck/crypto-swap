@@ -20,8 +20,8 @@ public class InvalidCreationPauseRequestProvider implements ArgumentsProvider {
   @Override
   public Stream<? extends Arguments> provideArguments(ParameterDeclarations parameters, ExtensionContext context) {
     return Stream.of(
-      Arguments.of(PAUSE_BTC_ETH.toBuilder().receive(null).build(), Map.of("onePairOrAll", List.of(ONE_PAIR_OR_ALL))),
-      Arguments.of(PAUSE_BTC_ETH.toBuilder().send(null).build(), Map.of("onePairOrAll", List.of(ONE_PAIR_OR_ALL))),
+      Arguments.of(PAUSE_BTC_ETH.toBuilder().receive(null).build(), Map.of("receive", List.of(ONE_PAIR_OR_ALL))),
+      Arguments.of(PAUSE_BTC_ETH.toBuilder().send(null).build(), Map.of("send", List.of(ONE_PAIR_OR_ALL))),
       Arguments.of(PAUSE_BTC_ETH.toBuilder().reason(null).build(), Map.of("reason", List.of("must not be blank"))),
       Arguments.of(reason(""), Map.of("reason", List.of("must not be blank"))),
       Arguments.of(reason("   "), Map.of("reason", List.of("must not be blank"))),
