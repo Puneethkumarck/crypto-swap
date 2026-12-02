@@ -10,6 +10,7 @@ import static org.mockito.Mockito.withSettings;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
@@ -32,6 +34,7 @@ class ExchangeWorkflowImplTest {
 
   private static final String TASK_QUEUE = "exchange-workflow-test";
   private static final UUID EXCHANGE_ID = UUID.fromString("5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90");
+  private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
 
   private TestWorkflowEnvironment environment;
   private WorkflowClient client;
@@ -172,7 +175,7 @@ class ExchangeWorkflowImplTest {
     void shouldStillEndItsWaitAtTheDeadlineWhenTheDepositChangedNothing() {
       // given
       var other = new SeenDeposit(OTHER_TRANSFER_ID, "a1b2", seenDeposit(0).amount(), 0);
-      given(activities.recordDeposit(EXCHANGE_ID, DepositSignal.of(other))).willReturn(DepositProgress.WAITING);
+      given(activities.recordDeposit(EXCHANGE_ID, MAPPER.toSignal(other))).willReturn(DepositProgress.WAITING);
       start(now().plus(Duration.ofHours(24)));
       signal(other);
       environment.sleep(Duration.ofHours(23));
@@ -189,11 +192,11 @@ class ExchangeWorkflowImplTest {
   }
 
   private void signal(SeenDeposit deposit) {
-    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(DepositSignal.of(deposit));
+    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(MAPPER.toSignal(deposit));
   }
 
   private static DepositSignal signal(int confirmations) {
-    return DepositSignal.of(seenDeposit(confirmations));
+    return MAPPER.toSignal(seenDeposit(confirmations));
   }
 
   private void start(Instant deadline) {

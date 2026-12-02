@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -13,9 +14,10 @@ import org.springframework.stereotype.Component;
 class DepositActivitiesImpl implements DepositActivities {
 
   private final ExchangeCommandHandler commandHandler;
+  private final DepositSignalMapper mapper;
 
   @Override
   public DepositProgress recordDeposit(UUID exchangeId, DepositSignal deposit) {
-    return commandHandler.recordDeposit(exchangeId, deposit.toSeenDeposit());
+    return commandHandler.recordDeposit(exchangeId, mapper.toSeenDeposit(deposit));
   }
 }

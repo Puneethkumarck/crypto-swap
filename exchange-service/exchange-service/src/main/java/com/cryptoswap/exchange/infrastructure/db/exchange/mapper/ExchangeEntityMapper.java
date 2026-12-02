@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 
 // The Exchange's builder is package-private; MapStruct uses its canonical constructor. Amounts are
 // stored as numbers, each with the Asset of its side; the stage column holds the current Stage, and
@@ -59,29 +60,20 @@ public interface ExchangeEntityMapper {
 
   StageHistory toStageHistory(StageHistoryEmbeddable row);
 
-  default @Nullable DepositEmbeddable toEmbeddable(@Nullable Deposit deposit) {
-    if (deposit == null) {
-      return null;
-    }
-    var row = new DepositEmbeddable();
-    row.setTransferId(deposit.transferId());
-    row.setTransactionHash(deposit.transactionHash());
-    row.setAmount(deposit.amount().value());
-    row.setAsset(deposit.amount().asset());
-    row.setConfirmations(deposit.confirmations());
-    row.setRequiredConfirmations(deposit.requiredConfirmations());
-    return row;
-  }
+  @Mapping(target = "amount", source = "amount.value")
+  @Mapping(target = "asset", source = "amount.asset")
+  DepositEmbeddable toEmbeddable(Deposit deposit);
 
   // A row with no transfer ID holds no deposit: either every deposit column is set or none is.
   default @Nullable Deposit toDeposit(@Nullable DepositEmbeddable row) {
-    if (row == null || row.getTransferId() == null) {
-      return null;
-    }
-    return new Deposit(row.getTransferId(), Objects.requireNonNull(row.getTransactionHash()),
-      new CryptoAmount(Objects.requireNonNull(row.getAmount()), Objects.requireNonNull(row.getAsset())),
-      Objects.requireNonNull(row.getConfirmations()), Objects.requireNonNull(row.getRequiredConfirmations()));
+    return row == null || row.getTransferId() == null ? null : toRecordedDeposit(row);
   }
+
+  @Named("recordedDeposit")
+  @Mapping(target = "withConfirmations", ignore = true)
+  @Mapping(target = "amount", expression = "java(new CryptoAmount(Objects.requireNonNull(row.getAmount()), "
+    + "Objects.requireNonNull(row.getAsset())))")
+  Deposit toRecordedDeposit(DepositEmbeddable row);
 
   default IdempotencyKey toIdempotencyKey(UUID value) {
     return new IdempotencyKey(value);

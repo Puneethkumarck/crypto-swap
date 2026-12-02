@@ -7,8 +7,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -101,7 +100,7 @@ class ExchangeOutboxHandlerTest {
   void shouldSendAStatusChangeAsJsonUnderTheExchangeId() {
     // given
     var sent = ArgumentCaptor.<Message<?>>captor();
-    given(streamBridge.send(eq(TOPIC), sent.capture())).willReturn(true);
+    given(streamBridge.send(toTopic(), sent.capture())).willReturn(true);
 
     // when
     handler.handle(STATUS_CHANGED, METADATA);
@@ -114,7 +113,7 @@ class ExchangeOutboxHandlerTest {
   @Test
   void shouldThrowWhenTheSendFailsSoTheOutboxRetries() {
     // given
-    given(streamBridge.send(eq(TOPIC), any(Message.class))).willThrow(new MessageDeliveryException("no broker"));
+    given(streamBridge.send(toTopic(), theStatusChange())).willThrow(new MessageDeliveryException("no broker"));
 
     // when
     var thrown = catchThrowable(() -> handler.handle(STATUS_CHANGED, METADATA));
@@ -127,7 +126,7 @@ class ExchangeOutboxHandlerTest {
   @Test
   void shouldThrowWhenTheBinderRefusesTheSendSoTheOutboxRetries() {
     // given
-    given(streamBridge.send(eq(TOPIC), any(Message.class))).willReturn(false);
+    given(streamBridge.send(toTopic(), theStatusChange())).willReturn(false);
 
     // when
     var thrown = catchThrowable(() -> handler.handle(STATUS_CHANGED, METADATA));
@@ -158,5 +157,15 @@ class ExchangeOutboxHandlerTest {
 
     // then
     assertThat(meterRegistry.counter(ExchangeOutboxHandler.FAILED_RECORDS).count()).isEqualTo(1.0);
+  }
+
+  private static String toTopic() {
+    return argThat(TOPIC::equals);
+  }
+
+  // Matches the message the handler builds for the status change: its JSON, keyed by the Exchange ID.
+  private static Object theStatusChange() {
+    var expected = new Sent(STATUS_CHANGED_JSON, SOME_EXCHANGE_ID.toString(), "application/json");
+    return argThat((Object sent) -> sent instanceof Message<?> message && expected.equals(Sent.of(message)));
   }
 }

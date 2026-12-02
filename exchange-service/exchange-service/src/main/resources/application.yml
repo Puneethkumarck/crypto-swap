@@ -37,10 +37,13 @@ spring:
         bindings:
           depositNotification-in-0:
             consumer:
-              # One record per poll: the retries of one record take 40 s, so the 5 min max.poll.interval.ms
-              # bounds one record, not a batch of them.
+              # One record per poll, so max.poll.interval.ms bounds one record, not a batch of them. A record's
+              # attempts wait 40 s in all, and while Temporal cannot be reached each attempt can spend up to a
+              # minute in the client's own retries of the signal and another in those of the describe call: up
+              # to 11 min, under the 15 min allowed here.
               configuration:
                 max.poll.records: 1
+                max.poll.interval.ms: 900000
               enable-dlq: true
               dlq-name: ${application.event-routing.inbound.deposit-notification}-dlq
       bindings:

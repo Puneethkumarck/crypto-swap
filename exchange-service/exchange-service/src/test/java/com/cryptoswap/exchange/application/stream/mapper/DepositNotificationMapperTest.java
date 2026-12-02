@@ -61,7 +61,19 @@ class DepositNotificationMapperTest {
     // when / then
     assertThatThrownBy(() -> mapper.toDomain(notification))
       .isInstanceOf(NullPointerException.class)
-      .hasMessage("A deposit notification has no transactionHash");
+      .hasMessage("transactionHash");
+  }
+
+  @Test
+  void shouldRefuseANotificationWithNoAsset() {
+    // given
+    var notification = new DepositNotification(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, SOME_TRANSFER_ID,
+      SOME_TRANSACTION_HASH, 0, null, new BigDecimal("0.5"), SOME_FIRST_SEEN_AT);
+
+    // when / then
+    assertThatThrownBy(() -> mapper.toDomain(notification))
+      .isInstanceOf(NullPointerException.class)
+      .hasMessage("A deposit notification has no asset");
   }
 
   @Test

@@ -165,6 +165,22 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         .doesNotContain(Sha256.hex(SOME_ACTION_SECRET));
     }
 
+    // A deposit not yet recorded is absent from the answer, not null.
+    @Test
+    void shouldLeaveTheDepositOutBeforeOneIsRecorded() throws Exception {
+      // given
+      var created = create(key, CREATE_EXCHANGE_REQUEST);
+      var exchangeId = responseReader.read(created, ExchangeResponse.class).exchangeId();
+
+      // when
+      var read = mockMvc.perform(get(GuestRoutes.EXCHANGE, exchangeId)).andReturn();
+
+      // then
+      assertThat(String.join("", created.getResponse().getContentAsString(),
+        read.getResponse().getContentAsString()))
+        .doesNotContain("\"deposit\"");
+    }
+
     @Test
     void shouldReadTheExchangeByItsExchangeId() throws Exception {
       // given

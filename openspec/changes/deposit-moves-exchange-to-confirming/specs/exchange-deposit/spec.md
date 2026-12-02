@@ -25,6 +25,14 @@ exchange-service SHALL consume custody-service's deposit notifications from `cus
 - **WHEN** a deposit notification names an Exchange whose Workflow has not started yet, because its start lags creation
 - **THEN** the notification is delivered again, and is applied once the Workflow has started
 
+#### Scenario: Workflow started while its signal was refused
+- **WHEN** Temporal refuses a deposit's signal because the Exchange's Workflow has not started, and the Workflow is running by the time exchange-service asks Temporal about it
+- **THEN** the notification is delivered again rather than dropped, and is applied
+
+#### Scenario: Temporal cannot be reached
+- **WHEN** a deposit notification is consumed while Temporal does not answer or refuses the call
+- **THEN** the notification is delivered again rather than dead-lettered at once
+
 ### Requirement: The consumer has bounded retries and a dead-letter topic
 The deposit notification consumer SHALL try a record a bounded number of times and then send it to the dead-letter topic `custody.deposit-notifications.v1-dlq`, keyed as it was read. A record no redelivery can fix, such as one that is not the contract's JSON or that lacks a field the deposit needs, SHALL go there at once. Every record on the dead-letter topic SHALL be logged at ERROR and counted on `messaging.dlq.messages`, tagged with the topic, which the alert watches.
 
@@ -37,7 +45,7 @@ The deposit notification consumer SHALL try a record a bounded number of times a
 - **THEN** it is sent to the dead-letter topic without being retried and no Workflow is signalled
 
 #### Scenario: Retries spent
-- **WHEN** a deposit notification keeps failing for a reason another delivery could fix, such as a Workflow that never starts
+- **WHEN** a deposit notification keeps failing for a reason another delivery could fix, such as a Workflow that never starts or a Temporal that cannot be reached
 - **THEN** it is tried a bounded number of times and then sent to the dead-letter topic
 
 ### Requirement: The first deposit moves the Exchange to Confirming

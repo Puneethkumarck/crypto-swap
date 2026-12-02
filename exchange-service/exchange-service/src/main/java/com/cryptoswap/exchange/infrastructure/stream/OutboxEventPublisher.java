@@ -32,7 +32,7 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
       }
       case ExchangeCreated created -> outbox.schedule(
         new ExchangeWorkflowStart(created.publicId(), created.depositDeadline()), created.publicId().toString());
-      case ExchangeStatusChanged changed -> outbox.schedule(mapper.toContract(changed),
+      case ExchangeStatusChanged changed -> outbox.schedule(mapper.toEvent(changed),
         changed.publicId().toString());
       default -> throw new IllegalArgumentException("No outbox entry for " + event.getClass().getSimpleName());
     }

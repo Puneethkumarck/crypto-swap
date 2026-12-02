@@ -10,5 +10,5 @@ import org.mapstruct.Mapping;
 public interface ExchangeEventMapper {
 
   @Mapping(target = "exchangeId", source = "publicId")
-  ExchangeStatusChangedEvent toContract(ExchangeStatusChanged event);
+  ExchangeStatusChangedEvent toEvent(ExchangeStatusChanged event);
 }
