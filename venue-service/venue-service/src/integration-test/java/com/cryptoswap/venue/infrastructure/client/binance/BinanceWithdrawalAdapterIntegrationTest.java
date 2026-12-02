@@ -309,6 +309,19 @@ class BinanceWithdrawalAdapterIntegrationTest extends FullContextIntegrationTest
           .formatted(order.withdrawOrderId()));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "null", "[null]"})
+    void shouldRefuseAnAnswerThatSaysNothing(String body) {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), body);
+
+      // when / then
+      assertThatThrownBy(() -> adapter(SOON_AFTER).find(order, FIRST_ATTEMPT))
+        .isExactlyInstanceOf(VenueUnavailableException.class)
+        .hasMessage("Binance gave no readable history for withdrawal " + order.withdrawOrderId());
+    }
+
     @Test
     void shouldReportAnUnavailableHistory() {
       // given
@@ -497,6 +510,40 @@ class BinanceWithdrawalAdapterIntegrationTest extends FullContextIntegrationTest
       // then
       assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Unusable(
         "Binance answered a query for withdrawal %s with another withdrawal".formatted(order.withdrawOrderId())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "null", "[null]"})
+    void shouldCountAnAnswerThatSaysNothing(String body) {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), body);
+
+      // when
+      var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
+
+      // then
+      assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Unusable(
+        "Binance gave no readable history for withdrawal " + order.withdrawOrderId()));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"6 | \"not-a-number\"", "\"six\" | \"0.00123\""})
+    void shouldCountAnAnswerAboutThisWithdrawalThatCannotBeRead(String status, String fee) {
+      // given
+      var order = halfAnEth();
+      var body = """
+        [{"id": "%s", "withdrawOrderId": "%s", "coin": "ETH", "status": %s, "txId": "%s", "transactionFee": %s}]
+        """.formatted(WITHDRAWAL_ID, order.withdrawOrderId(), status, WITHDRAWAL_TX_ID, fee);
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), body);
+
+      // when
+      var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
+
+      // then
+      assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Unusable(
+        "Binance answered the history query for withdrawal %s with an answer that cannot be read"
+          .formatted(order.withdrawOrderId())));
     }
 
     @ParameterizedTest

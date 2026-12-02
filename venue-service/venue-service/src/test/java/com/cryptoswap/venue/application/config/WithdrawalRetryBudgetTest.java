@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -14,9 +16,9 @@ import org.springframework.core.io.ClassPathResource;
 
 // The production figures of application.yml, with each environment variable at its default. A
 // delivery holds a withdrawal for the claim, and keeps it after a send whose outcome is unknown; the
-// claim must outlast every Binance call one delivery makes, and the withdraw binding's retries must
-// span longer than the claim, so a redelivery reaches the history look-up instead of the dead-letter
-// topic (ADR-0022).
+// claim must outlast every Binance call one delivery makes, and the withdraw binding's last wait must
+// be longer than the claim, so a redelivery after any attempt's unknown send reaches the history
+// look-up instead of the dead-letter topic (ADR-0022).
 class WithdrawalRetryBudgetTest {
 
   // Between two claims a delivery looks the withdrawal up in the history and sends it.
@@ -43,13 +45,16 @@ class WithdrawalRetryBudgetTest {
     assertThat(claim).isGreaterThan(oneCall().multipliedBy(BINANCE_CALLS_PER_DELIVERY));
   }
 
+  // A send whose outcome is unknown restarts the claim just before it, on any attempt but the last.
+  // The fewest waits left after it is the last one alone, so that wait must outlast the claim for the
+  // attempt after it to reach the look-up; the whole span then does too.
   @Test
-  void shouldRetryARequestForLongerThanTheClaim() {
+  void shouldWaitLongerThanTheClaimBeforeTheLastAttempt() {
     // when
-    var retries = waitsBetweenAttempts();
+    var lastWait = waits().getLast();
 
     // then
-    assertThat(retries).isGreaterThan(claim());
+    assertThat(lastWait).isGreaterThan(claim());
   }
 
   @Test
@@ -75,18 +80,22 @@ class WithdrawalRetryBudgetTest {
     return DurationStyle.detectAndParse(value("application.withdrawal.claim", String.class));
   }
 
-  // The binder's back-off: initial, times the multiplier after each attempt, capped at the maximum.
   private static Duration waitsBetweenAttempts() {
+    return waits().stream().reduce(Duration.ZERO, Duration::plus);
+  }
+
+  // The binder's back-off: initial, times the multiplier after each attempt, capped at the maximum.
+  private static List<Duration> waits() {
     var attempts = value(CONSUMER + "max-attempts", Integer.class);
     var wait = (double) value(CONSUMER + "back-off-initial-interval", Long.class);
     var multiplier = value(CONSUMER + "back-off-multiplier", Double.class);
     var max = value(CONSUMER + "back-off-max-interval", Long.class);
-    var total = 0L;
+    var waits = new ArrayList<Duration>();
     for (int attempt = 1; attempt < attempts; attempt++) {
-      total += (long) Math.min(wait, max);
+      waits.add(Duration.ofMillis((long) Math.min(wait, max)));
       wait *= multiplier;
     }
-    return Duration.ofMillis(total);
+    return waits;
   }
 
   // The value, with each environment variable at its default.

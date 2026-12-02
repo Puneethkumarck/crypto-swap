@@ -52,6 +52,13 @@ public class WithdrawHistoryStubDefinition
       .willReturn(okJson("[]")));
   }
 
+  // A 200 whose body is given as is, for an answer that is not the documented list.
+  public void answersWithBody(WithdrawHistoryRequest request, String body) {
+    server.stubFor(requestMatcher(request).willReturn(aResponse().withStatus(HttpStatus.OK.value())
+      .withHeader("Content-Type", "application/json")
+      .withBody(body)));
+  }
+
   // Binance's refusal of the query: 400 with its error code.
   public void refuses(WithdrawHistoryRequest request, int code, String message) {
     server.stubFor(requestMatcher(request).willReturn(aResponse().withStatus(HttpStatus.BAD_REQUEST.value())

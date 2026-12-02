@@ -24,7 +24,7 @@ Each task is written test-first: the named test fails before the code and passes
 
 ## 5. Application wiring
 
-- [x] 5.1 Add `WithdrawConsumer` and `WithdrawDeadLetterConsumer`, `WithdrawMapper`, the `withdraw` bindings (five attempts, 1/3/9/27 s, `max.poll.records: 1`, dead-letter topic), the outbound route, `WithdrawalProperties` (claim) and the poll's properties, beans and `WithdrawalConfirmationPollJob`; the event in `OutboxEventPublisher` and `WithdrawalEventMapper`; both test profiles (claim 7 s, scaled waits, poll held back in integration tests and fast in business tests). Tests: `WithdrawMapperTest`, `WithdrawalEventMapperTest`, `OutboxEventPublisherTest`, `WithdrawalConfirmationPollJobTest`, `WithdrawalRetryBudgetTest`, `WithdrawConsumerIntegrationTest` (invalid commands dead-lettered at once).
+- [x] 5.1 Add `WithdrawConsumer` and `WithdrawDeadLetterConsumer`, `WithdrawMapper`, the `withdraw` bindings (five attempts, 2/6/18/54 s, `max.poll.records: 1`, dead-letter topic), the outbound route, `WithdrawalProperties` (claim) and the poll's properties, beans and `WithdrawalConfirmationPollJob`; the event in `OutboxEventPublisher` and `WithdrawalEventMapper`; both test profiles (claim 7 s, scaled waits, poll held back in integration tests and fast in business tests). Tests: `WithdrawMapperTest`, `WithdrawalEventMapperTest`, `OutboxEventPublisherTest`, `WithdrawalConfirmationPollJobTest`, `WithdrawalRetryBudgetTest`, `WithdrawConsumerIntegrationTest` (invalid commands dead-lettered at once).
 
 ## 6. Business tests and docs
 

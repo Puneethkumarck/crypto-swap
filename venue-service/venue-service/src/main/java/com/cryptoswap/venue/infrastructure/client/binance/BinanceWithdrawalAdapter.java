@@ -4,7 +4,6 @@ import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.BA
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.errorCodeOf;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.isNotTaken;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.networkOf;
-import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.present;
 import static com.cryptoswap.venue.infrastructure.client.binance.BinanceCalls.translate;
 
 import com.cryptoswap.venue.domain.exceptions.SendNotTakenException;
@@ -16,6 +15,7 @@ import com.cryptoswap.venue.domain.withdrawal.model.core.WithdrawalOrder;
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.WithdrawAnswer;
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.WithdrawalRecord;
 import feign.FeignException;
+import feign.codec.DecodeException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
@@ -23,8 +23,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 // Translates between the VenueWithdrawals port and Binance's wallet withdrawal API (ADR-0002,
@@ -44,6 +46,8 @@ import org.springframework.stereotype.Component;
 class BinanceWithdrawalAdapter implements VenueWithdrawals {
 
   static final String REFUSED = "Binance refused the withdrawal with %d and code %d";
+  static final String NO_READABLE_HISTORY = "Binance gave no readable history for withdrawal %s";
+  static final String UNREADABLE_HISTORY = "Binance answered the history query for withdrawal %s with an answer that cannot be read";
   // The codes of a 400 that refuse the withdrawal itself, from Binance's wallet error codes: a
   // parameter it cannot read (-1100 ILLEGAL_CHARS, -1102 MANDATORY_PARAM_EMPTY_OR_MALFORMED, -1111
   // BAD_PRECISION, -1130 INVALID_PARAMETER), an address it will not send to (-4007, -4008, -4033,
@@ -107,15 +111,18 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
 
   // More than one withdrawal under one withdrawOrderId cannot be told apart, and a record that names
   // another withdrawOrderId says the answer is not the one asked for, so either is unclear and nothing
-  // is sent.
+  // is sent. Only an answer that lists nothing ([]) says Binance has no record; an answer with no list
+  // or with a null entry says nothing, so nothing is sent either.
   @Override
   public Optional<String> find(WithdrawalOrder order, Instant firstAttemptAt) {
-    List<WithdrawalRecord> records;
+    Optional<List<WithdrawalRecord>> answer;
     try {
-      records = history(order, firstAttemptAt);
+      answer = history(order, firstAttemptAt);
     } catch (FeignException e) {
       throw translate(e);
     }
+    var records = answer.orElseThrow(() -> VenueUnavailableException.unexpectedAnswer(
+      NO_READABLE_HISTORY.formatted(order.withdrawOrderId())));
     if (namesAnother(records, order)) {
       throw VenueUnavailableException.unexpectedAnswer(
         "Binance answered a query for withdrawal %s with another withdrawal".formatted(order.withdrawOrderId()));
@@ -135,13 +142,18 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
     return Optional.of(id);
   }
 
-  // A 400 about this one query's parameters counts against its withdrawal rather than stopping the
-  // poll; any other refusal stops it.
+  // A 400 about this one query's parameters, and a 2xx about this one withdrawal that says nothing or
+  // cannot be decoded, count against its withdrawal rather than stopping the poll; any other refusal
+  // stops it.
   @Override
   public VenueWithdrawalStatus status(WithdrawalOrder order, Instant firstAttemptAt) {
-    List<WithdrawalRecord> records;
+    Optional<List<WithdrawalRecord>> answer;
     try {
-      records = history(order, firstAttemptAt);
+      answer = history(order, firstAttemptAt);
+    } catch (DecodeException e) {
+      log.warn("Binance history answer cannot be read withdrawOrderId={} status={}", order.withdrawOrderId(),
+        e.status(), e);
+      return new VenueWithdrawalStatus.Unusable(UNREADABLE_HISTORY.formatted(order.withdrawOrderId()));
     } catch (FeignException e) {
       var code = e.status() == BAD_REQUEST ? errorCodeOf(e, objectMapper) : null;
       if (code != null && QUERY_PARAMETER_FAULTS.contains(code)) {
@@ -150,6 +162,10 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
       }
       throw translate(e);
     }
+    if (answer.isEmpty()) {
+      return new VenueWithdrawalStatus.Unusable(NO_READABLE_HISTORY.formatted(order.withdrawOrderId()));
+    }
+    var records = answer.get();
     if (namesAnother(records, order)) {
       return new VenueWithdrawalStatus.Unusable(
         "Binance answered a query for withdrawal %s with another withdrawal".formatted(order.withdrawOrderId()));
@@ -203,13 +219,21 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
   }
 
   // What Binance lists for the order's withdrawOrderId, in the window anchored at the first attempt:
-  // from a minute before it, until now, at most WINDOW after its start.
-  private List<WithdrawalRecord> history(WithdrawalOrder order, Instant firstAttemptAt) {
+  // from a minute before it, until now, at most WINDOW after its start. Empty when the answer has no
+  // list (an empty body or null) or has a null entry, which says nothing about the withdrawal.
+  private Optional<List<WithdrawalRecord>> history(WithdrawalOrder order, Instant firstAttemptAt) {
     var start = firstAttemptAt.minus(CLOCK_MARGIN);
     var end = latest(start, earliest(clock.instant(), start.plus(WINDOW)));
     var asset = order.amount().asset();
-    return present(binance.withdrawHistory(asset.name(), order.withdrawOrderId(), start.toEpochMilli(),
-      end.toEpochMilli())).toList();
+    return listed(binance.withdrawHistory(asset.name(), order.withdrawOrderId(), start.toEpochMilli(),
+      end.toEpochMilli()));
+  }
+
+  private static Optional<List<WithdrawalRecord>> listed(@Nullable List<@Nullable WithdrawalRecord> answer) {
+    if (answer == null || answer.stream().anyMatch(Objects::isNull)) {
+      return Optional.empty();
+    }
+    return Optional.of(answer.stream().map(Objects::requireNonNull).toList());
   }
 
   private static boolean namesAnother(List<WithdrawalRecord> records, WithdrawalOrder order) {

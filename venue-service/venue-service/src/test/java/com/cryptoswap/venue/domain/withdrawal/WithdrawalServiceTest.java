@@ -12,13 +12,10 @@ import static com.cryptoswap.venue.test.fixtures.WithdrawalFixtures.attemptedWit
 import static com.cryptoswap.venue.test.fixtures.WithdrawalFixtures.newWithdrawal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.never;
 
 import com.cryptoswap.venue.domain.exceptions.SendNotTakenException;
 import com.cryptoswap.venue.domain.exceptions.VenueRefusedException;
@@ -94,7 +91,8 @@ class WithdrawalServiceTest {
       then(venue).should(inOrder).send(withdrawal.order());
       then(commandHandler).should(inOrder).accept(attempted, VENUE_WITHDRAWAL_REFERENCE);
       then(venue).shouldHaveNoMoreInteractions();
-      then(commandHandler).should(never()).unclaim(any(), anyBoolean());
+      then(commandHandler).should().record(WITHDRAW_ETH);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @Test
@@ -108,8 +106,10 @@ class WithdrawalServiceTest {
       service(CLAIM_ENDED_CLOCK).handle(WITHDRAW_ETH);
 
       // then
+      then(commandHandler).should().record(WITHDRAW_ETH);
+      then(commandHandler).should().recordSendAttempt(withdrawal);
       then(commandHandler).should().failSend(attempted, SOME_REFUSAL);
-      then(commandHandler).should(never()).unclaim(any(), anyBoolean());
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @Test
@@ -151,7 +151,9 @@ class WithdrawalServiceTest {
       // when / then
       assertThatThrownBy(() -> service(CLAIM_ENDED_CLOCK).handle(WITHDRAW_ETH))
         .isInstanceOf(WithdrawalUnsettledException.class);
-      then(commandHandler).should(never()).unclaim(any(), anyBoolean());
+      then(commandHandler).should().record(WITHDRAW_ETH);
+      then(commandHandler).should().recordSendAttempt(withdrawal);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @Test
@@ -165,7 +167,10 @@ class WithdrawalServiceTest {
 
       // when / then
       assertThatThrownBy(() -> service(CLAIM_ENDED_CLOCK).handle(WITHDRAW_ETH)).isSameAs(lost);
-      then(commandHandler).should(never()).unclaim(any(), anyBoolean());
+      then(commandHandler).should().record(WITHDRAW_ETH);
+      then(commandHandler).should().recordSendAttempt(withdrawal);
+      then(commandHandler).should().accept(attempted, VENUE_WITHDRAWAL_REFERENCE);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @Test
@@ -291,8 +296,9 @@ class WithdrawalServiceTest {
         .isInstanceOf(WithdrawalUnsettledException.class)
         .hasMessage("The Venue has not settled withdrawal %s: %s".formatted(withdrawal.publicId(),
           WithdrawalService.RESEND_REFUSED.formatted(SOME_REFUSAL)));
-      then(commandHandler).should(never()).failSend(any(), any());
-      then(commandHandler).should(never()).unclaim(any(), anyBoolean());
+      then(commandHandler).should().record(WITHDRAW_ETH);
+      then(commandHandler).should().recordSendAttempt(withdrawal);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     @Test

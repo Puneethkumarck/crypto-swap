@@ -64,18 +64,19 @@ spring:
         placeVenueOrderDeadLetters-in-0:
           destination: ${application.event-routing.inbound.PlaceVenueOrderCommand}-dlq
           group: ${application.resource-name-prefix}venue-service-dead-letters
-        # A record is tried five times in all, with waits of 1, 3, 9 and 27 s: 40 s, longer than
-        # application.withdrawal.claim, so a redelivery after a send whose outcome is unknown (the
-        # claim kept) or after a delivery died reaches the look-up instead of the dead-letter topic
-        # (ADR-0022). One that can never succeed is dead-lettered at once.
+        # A record is tried five times in all, with waits of 2, 6, 18 and 54 s. A send whose outcome is
+        # unknown restarts application.withdrawal.claim just before it and keeps it, on any attempt
+        # but the last; the last wait alone is longer than the claim, so the attempt after such a send,
+        # or after a delivery died, reaches the look-up instead of the dead-letter topic (ADR-0022).
+        # One that can never succeed is dead-lettered at once.
         withdraw-in-0:
           destination: ${application.event-routing.inbound.WithdrawCommand}
           group: ${application.resource-name-prefix}venue-service
           consumer:
             max-attempts: 5
-            back-off-initial-interval: 1000
+            back-off-initial-interval: 2000
             back-off-multiplier: 3.0
-            back-off-max-interval: 30000
+            back-off-max-interval: 60000
             retryable-exceptions:
               com.cryptoswap.venue.application.stream.NonRetryableMessageException: false
               org.springframework.messaging.converter.MessageConversionException: false
@@ -170,7 +171,7 @@ application:
   # whose outcome is unknown, so Binance's history has had that long to list the send before the
   # next delivery looks it up (ADR-0022). It outlasts the Binance calls one delivery makes (the
   # history look-up and the send: two calls of 2 s connect and 5 s read). The withdraw binding's
-  # retries must span longer than it (above). WithdrawalRetryBudgetTest pins both limits.
+  # last wait must be longer than it (above). WithdrawalRetryBudgetTest pins both limits.
   withdrawal:
     claim: ${WITHDRAWAL_CLAIM:30s}
   # How often the outbox.records gauge is read from the database.
