@@ -38,6 +38,10 @@ class GuestEstimateBusinessTest extends BusinessTest {
   private static final Refusal SANITISED_ERROR = new Refusal(500, Optional.of(apiError(
     HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error")));
 
+  // The retryable 503: the reason phrase and nothing of the Venue or venue-service.
+  private static final ApiError UNAVAILABLE_ERROR = apiError(HttpStatus.SERVICE_UNAVAILABLE,
+    VenueUnavailableException.CODE, "Service Unavailable");
+
   // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
 
@@ -184,19 +188,32 @@ class GuestEstimateBusinessTest extends BusinessTest {
     assertThat(Refusal.of(actual)).isEqualTo(SANITISED_ERROR);
   }
 
-  // venue-service slower than venue-service-client reads (13 s): exchange-service answers its 500
-  // before exchange-service-client stops reading, so the caller learns what happened rather than
-  // timing out. Neither client's timeouts are shortened here.
+  // venue-service slower than venue-service-client reads (13 s): exchange-service answers its
+  // retryable 503 (ADR-0019) before exchange-service-client stops reading, so the caller learns what
+  // happened rather than timing out. Neither client's timeouts are shortened here.
   @Test
   void shouldAnswerASlowVenueServiceBeforeTheClientTimesOut() {
     // given
     venueService.stubQuoteLate(BTC_ETH_QUOTE, Duration.ofSeconds(14));
 
     // when
-    var actual = catchThrowableOfType(ExchangeServiceException.class,
+    var actual = catchThrowableOfType(VenueUnavailableException.class,
       () -> exchangeServiceClient.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
 
     // then
-    assertThat(Refusal.of(actual)).isEqualTo(SANITISED_ERROR);
+    assertThat(actual.error()).isEqualTo(UNAVAILABLE_ERROR);
+  }
+
+  @Test
+  void shouldAnswerASlowVenueServiceForTheLimitsBeforeTheClientTimesOut() {
+    // given
+    venueService.stubQuoteLate(BTC_ETH_QUOTE, Duration.ofSeconds(14));
+
+    // when
+    var actual = catchThrowableOfType(VenueUnavailableException.class,
+      () -> exchangeServiceClient.limits(Asset.BTC, Asset.ETH));
+
+    // then
+    assertThat(actual.error()).isEqualTo(UNAVAILABLE_ERROR);
   }
 }

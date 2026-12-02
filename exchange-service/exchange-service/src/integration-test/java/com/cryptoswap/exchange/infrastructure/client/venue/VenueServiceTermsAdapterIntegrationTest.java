@@ -91,6 +91,8 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
       .hasMessage("venue-service refused the quote query with 422");
   }
 
+  // ADR-0019: venue-service failing is an unavailable vendor, retryable and answered 503, so it is not
+  // an InternalException, which always answers 500.
   @Test
   void shouldReportAServerErrorAsRetryable() {
     // given
@@ -100,6 +102,7 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
     assertThatThrownBy(() -> adapter.terms(BTC_ETH))
       .isInstanceOf(VenueServiceServerException.class)
       .isInstanceOf(RetryableException.class)
+      .isNotInstanceOf(InternalException.class)
       .hasMessage("venue-service answered 500");
   }
 
@@ -111,6 +114,8 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH))
       .isInstanceOf(VenueServiceServerException.class)
+      .isInstanceOf(RetryableException.class)
+      .isNotInstanceOf(InternalException.class)
       .hasMessage("venue-service gave no answer");
   }
 
