@@ -68,6 +68,8 @@ public class BitGoStubs {
   public static final String OUR_WEBHOOK_URL = "https://custody.crypto-swap.invalid/webhooks/bitgo/transfers";
   public static final WebhooksCall BTC_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_WALLET_ID, false);
   public static final WebhooksCall ETH_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_WALLET_ID, true);
+  public static final WebhooksCall BTC_HOLDING_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_HOLDING.walletId(), false);
+  public static final WebhooksCall ETH_HOLDING_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_HOLDING.walletId(), true);
 
   private static final String REDIRECT_TARGET = "/redirected/sendcoins";
 
@@ -328,6 +330,14 @@ public class BitGoStubs {
     stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false));
     stubAddWebhook(new AddWebhookCall(ETH_WEBHOOKS, 0, true));
     stubAddWebhook(new AddWebhookCall(ETH_WEBHOOKS, 12, true));
+    stubAddWebhook(new AddWebhookCall(BTC_HOLDING_WEBHOOKS, 0, false));
+    stubAddWebhook(new AddWebhookCall(ETH_HOLDING_WEBHOOKS, 0, true));
+  }
+
+  // Each holding wallet lists the one webhook it needs, at first sight.
+  public void stubHoldingWalletsWithTheirWebhooks() {
+    stubListWebhooks(BTC_HOLDING_WEBHOOKS, List.of(ourWebhook(0, false)));
+    stubListWebhooks(ETH_HOLDING_WEBHOOKS, List.of(ourWebhook(0, true)));
   }
 
   // The webhooks added to the wallet, in order. Only a body naming our route, the transfer type and

@@ -22,7 +22,8 @@ public class AddWebhookStubDefinition extends StubDefinition<AddWebhookCall, Bit
     return post(urlEqualTo(ListWebhooksStubDefinition.path(call.wallet())))
       .withHeader("Authorization", equalTo("Bearer " + BitGoStubs.ACCESS_TOKEN))
       .withRequestBody(equalToJson("""
-        {"type": "transfer", "url": "%s", "numConfirmations": %d, "allToken": %s, "label": "crypto-swap transfers"}
+        {"type": "transfer", "url": "%s", "numConfirmations": %d, "allToken": %s, "label": "crypto-swap transfers",
+         "listenToFailureStates": true}
         """.formatted(BitGoStubs.OUR_WEBHOOK_URL, call.numConfirmations(), call.allToken())));
   }
 }
