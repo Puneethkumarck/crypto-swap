@@ -108,6 +108,120 @@ h1 {
   color: #4a4a4a;
 }
 
+/* The form stays mounted, hidden, while the review or the created Exchange is shown; display: grid would show it. */
+.exchange-form[hidden] {
+  display: none;
+}
+
+.exchange-form__detail {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.exchange-form__detail + .exchange-form__detail {
+  margin-top: 0.75rem;
+}
+
+.exchange-form__hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #4a4a4a;
+  overflow-wrap: anywhere;
+}
+
+.exchange-form__message p,
+.exchange-form__message ul {
+  margin: 0;
+}
+
+.exchange-form button,
+.review button,
+.copy-button {
+  justify-self: start;
+  padding: 0.5rem 1rem;
+  font: inherit;
+}
+
+.qr-scanner {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.qr-scanner__video {
+  width: 100%;
+  max-width: 20rem;
+  border-radius: 0.25rem;
+  background: #1a1a1a;
+}
+
+.review,
+.created,
+.deposit {
+  display: grid;
+  gap: 1rem;
+  max-width: 36rem;
+  margin-top: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.review h2,
+.created h2,
+.deposit h2 {
+  margin: 0;
+}
+
+.review__details,
+.deposit__details {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.review__details dt,
+.deposit__details dt {
+  font-size: 0.875rem;
+  color: #4a4a4a;
+}
+
+.review__details dd,
+.deposit__details dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0;
+  min-width: 0;
+}
+
+.review__details code,
+.deposit__value,
+.created__link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.created__save,
+.deposit__warning {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #b26a00;
+  background: #fff4e0;
+}
+
+.qr-code {
+  width: 100%;
+  max-width: 14rem;
+  height: auto;
+}
+
 .prose {
   max-width: 44rem;
   overflow-wrap: anywhere;

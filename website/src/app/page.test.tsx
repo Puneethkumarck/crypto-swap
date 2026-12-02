@@ -41,6 +41,18 @@ describe("HomePage", () => {
     expect(fake.fetch).not.toHaveBeenCalled();
   });
 
+  it("makes no action secret while the server renders the page", async () => {
+    const randomValues = vi.spyOn(crypto, "getRandomValues");
+    const randomUuid = vi.spyOn(crypto, "randomUUID");
+
+    const html = renderToStaticMarkup(await HomePage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).not.toContain("secret");
+    expect(randomValues).not.toHaveBeenCalled();
+    expect(randomUuid).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
   it("opens the form with the pair a link names, in any letter case", async () => {
     await openHomePage({ send: "usdt", receive: "Btc" });
 
