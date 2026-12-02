@@ -263,13 +263,24 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(expiredExchange()));
 
       // when
+      handler.expire(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStillAnswerWhenTheLateDepositWindowEndsWhenAlreadyExpired() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(expiredExchange()));
+
+      // when
       var actual = handler.expire(SOME_EXCHANGE_ID);
 
       // then
       assertThat(actual).isEqualTo(SOME_LATE_DEPOSIT_DEADLINE);
-      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
-      then(exchanges).shouldHaveNoMoreInteractions();
-      then(eventPublisher).shouldHaveNoInteractions();
     }
 
     @Test

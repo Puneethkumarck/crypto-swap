@@ -99,9 +99,9 @@ class ExchangeWorkflowExpiryRaceTest {
   void shouldApplyADepositThatArrivesWhileTheExchangeExpiresAfterTheExpiry() {
     // given
     activities.signalBeforeExpiring(() -> signal(seenDeposit(2)));
+    sleepUntil(deadline.plusSeconds(1));
 
     // when
-    sleepUntil(deadline.plusSeconds(1));
     var actual = outcomeOnceCompleted();
 
     // then

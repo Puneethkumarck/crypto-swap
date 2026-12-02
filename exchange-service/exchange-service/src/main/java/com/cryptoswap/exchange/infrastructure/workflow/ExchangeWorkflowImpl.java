@@ -14,8 +14,8 @@ import org.jspecify.annotations.Nullable;
 // first. At the deadline an Activity expires the Exchange and answers when its late-deposit window ends; the
 // Workflow then waits for a deposit until then, and completes, the Exchange still Expired, if none comes. Once a
 // deposit is recorded the deadlines no longer apply, and it waits until the deposit has its confirmations.
-// Signals received while the expiry runs stay queued and are applied after it. Deposit signals are applied one at a time, in the order received, each through an Activity,
-// and a redelivered or stale one is skipped. Workflow code is deterministic and takes its time from Temporal
+// Signals received while the expiry runs stay queued and are applied after it. Deposit signals are applied one at a
+// time, in the order received, each through an Activity, and a redelivered or stale one is skipped. Workflow code is deterministic and takes its time from Temporal
 // (ADR-0011, ADR-0024).
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 

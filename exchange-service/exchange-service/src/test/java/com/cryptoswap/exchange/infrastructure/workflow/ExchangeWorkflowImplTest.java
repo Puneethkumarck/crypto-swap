@@ -8,7 +8,6 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.withSettings;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
@@ -145,9 +144,8 @@ class ExchangeWorkflowImplTest {
       environment.sleep(Duration.ofHours(24).plus(LATE_DEPOSIT_WINDOW).plusSeconds(1));
 
       // then
-      assertThat(new Progress(status(), expiries()))
-        .isEqualTo(new Progress(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED, 1));
-      then(activities).should(never()).recordDeposit(Mockito.any(), Mockito.any());
+      assertThat(new Ending(status(), expiries(), depositsRecorded()))
+        .isEqualTo(new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED, 1, 0));
     }
   }
 
@@ -236,10 +234,10 @@ class ExchangeWorkflowImplTest {
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
       start(now().plus(Duration.ofHours(24)));
       environment.sleep(Duration.ofHours(24).plus(Duration.ofDays(3)));
+      signal(seenDeposit(0));
       InOrder inOrder = Mockito.inOrder(activities);
 
       // when
-      signal(seenDeposit(0));
       environment.sleep(Duration.ofDays(5));
 
       // then
@@ -254,9 +252,9 @@ class ExchangeWorkflowImplTest {
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
       start(now().plus(Duration.ofHours(24)));
       environment.sleep(Duration.ofHours(24).plus(Duration.ofDays(1)));
+      signal(seenDeposit(2));
 
       // when
-      signal(seenDeposit(2));
       environment.sleep(Duration.ofMinutes(1));
 
       // then
@@ -303,8 +301,16 @@ class ExchangeWorkflowImplTest {
   }
 
   private long expiries() {
+    return invocationsOf("expire");
+  }
+
+  private long depositsRecorded() {
+    return invocationsOf("recordDeposit");
+  }
+
+  private long invocationsOf(String method) {
     return Mockito.mockingDetails(activities).getInvocations().stream()
-      .filter(invocation -> invocation.getMethod().getName().equals("expire"))
+      .filter(invocation -> invocation.getMethod().getName().equals(method))
       .count();
   }
 
@@ -318,6 +324,9 @@ class ExchangeWorkflowImplTest {
   }
 
   private record Progress(WorkflowExecutionStatus status, long expiries) {
+  }
+
+  private record Ending(WorkflowExecutionStatus status, long expiries, long depositsRecorded) {
   }
 
   private record Expiries(long beforeDeadline, long atDeadline) {
