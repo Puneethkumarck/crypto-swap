@@ -1,0 +1,123 @@
+# Spec Delta
+
+## Purpose
+
+How exchange-service takes custody-service's deposit notifications to an Exchange's Workflow, records the deposit, and holds the Exchange in Confirming until the deposit has the confirmations its Asset needs (ADR-0014, ADR-0024).
+
+## ADDED Requirements
+
+### Requirement: Deposit notifications reach the Exchange's Workflow as signals
+exchange-service SHALL consume custody-service's deposit notifications from `custody.deposit-notifications.v1` and SHALL signal the Workflow whose ID is the notification's Exchange ID with the deposit it reports. The consumer SHALL change no record itself; the Workflow's Activity does (ADR-0024).
+
+#### Scenario: Notification for an Exchange
+- **WHEN** a deposit notification carrying an Exchange's ID is consumed while that Exchange's Workflow runs
+- **THEN** that Workflow receives the deposit's transfer ID, transaction hash, amount, Asset and confirmations
+
+#### Scenario: Notification with no Exchange ID
+- **WHEN** a deposit notification carries no Exchange ID, because no Exchange held the Deposit Address
+- **THEN** no Workflow is signalled, nothing is recorded and the record is not dead-lettered
+
+#### Scenario: Workflow already closed
+- **WHEN** a deposit notification names an Exchange whose Workflow has closed
+- **THEN** the notification is logged and dropped, changes nothing and is not dead-lettered
+
+#### Scenario: Workflow not started yet
+- **WHEN** a deposit notification names an Exchange whose Workflow has not started yet, because its start lags creation
+- **THEN** the notification is delivered again, and is applied once the Workflow has started
+
+### Requirement: The consumer has bounded retries and a dead-letter topic
+The deposit notification consumer SHALL try a record a bounded number of times and then send it to the dead-letter topic `custody.deposit-notifications.v1-dlq`, keyed as it was read. A record no redelivery can fix, such as one that is not the contract's JSON or that lacks a field the deposit needs, SHALL go there at once. Every record on the dead-letter topic SHALL be logged at ERROR and counted on `messaging.dlq.messages`, tagged with the topic, which the alert watches.
+
+#### Scenario: Unreadable record
+- **WHEN** a record on the deposit notification topic is not JSON
+- **THEN** it is sent to `custody.deposit-notifications.v1-dlq` without being retried, and `messaging.dlq.messages` for that topic rises by one
+
+#### Scenario: Record missing its transaction hash
+- **WHEN** a deposit notification for an Exchange has no transaction hash
+- **THEN** it is sent to the dead-letter topic without being retried and no Workflow is signalled
+
+#### Scenario: Retries spent
+- **WHEN** a deposit notification keeps failing for a reason another delivery could fix, such as a Workflow that never starts
+- **THEN** it is tried a bounded number of times and then sent to the dead-letter topic
+
+### Requirement: The first deposit moves the Exchange to Confirming
+When the Workflow of a Waiting Exchange receives a deposit in the Asset the Exchange expects, an Activity SHALL record the deposit on the Exchange (transfer ID, transaction hash, amount received, confirmations reached and required) and SHALL move the Exchange to Status Confirming, in one transaction with the Status change's outbox entry.
+
+#### Scenario: Deposit seen
+- **WHEN** a deposit notification reports 0.5 BTC with 0 confirmations for a Waiting Exchange that sends BTC
+- **THEN** the Exchange reads as Confirming, with the deposit's transaction hash, 0.5 BTC received, 0 confirmations reached and 2 needed
+
+#### Scenario: Amount differs from the amount to send
+- **WHEN** the deposit's amount differs from the Exchange's amount to send
+- **THEN** the Exchange records the amount actually received and moves to Confirming
+
+#### Scenario: Deposit after the deadline
+- **WHEN** a deposit notification arrives after the Exchange's deposit deadline has passed and its Workflow has ended its wait
+- **THEN** the Exchange stays Waiting and nothing is recorded (late deposits are #29)
+
+### Requirement: Required confirmations are configuration per Asset
+The confirmations each Asset's deposit needs SHALL be read from `DEPOSIT_CONFIRMATIONS_BTC`, `DEPOSIT_CONFIRMATIONS_ETH`, `DEPOSIT_CONFIRMATIONS_USDT_ERC20` and `DEPOSIT_CONFIRMATIONS_USDC_ERC20`, the variables custody-service reads, with the same defaults: 2, 12, 12 and 12. The service SHALL refuse to start when an Asset has no count or a count below 1. The count is fixed on the deposit when it is first recorded.
+
+#### Scenario: Defaults
+- **WHEN** none of the variables is set
+- **THEN** a BTC deposit needs 2 confirmations and an ETH, USDT or USDC deposit needs 12
+
+#### Scenario: Set by the environment
+- **WHEN** `DEPOSIT_CONFIRMATIONS_ETH` is 20
+- **THEN** an ETH deposit needs 20 confirmations
+
+#### Scenario: Invalid count
+- **WHEN** `DEPOSIT_CONFIRMATIONS_BTC` is 0
+- **THEN** the service does not start
+
+### Requirement: The Exchange stays in Confirming until the confirmations are reached
+A later notification for the recorded transfer with more confirmations SHALL update the confirmations reached. While they are below the required count the Exchange SHALL stay in Confirming. Once they reach it, the Exchange SHALL record that its deposit is confirmed, still in Status Confirming until screening (#21), and its Workflow SHALL wait for no more deposit notifications.
+
+#### Scenario: Confirmations rise
+- **WHEN** an Exchange in Confirming with 0 of 12 confirmations receives a notification of the same transfer with 5
+- **THEN** it reads as Confirming with 5 of 12 confirmations and publishes no Status change
+
+#### Scenario: Confirmations reached
+- **WHEN** an Exchange in Confirming with 5 of 12 confirmations receives a notification of the same transfer with 12
+- **THEN** it reads as Confirming with 12 of 12 confirmations, its deposit is confirmed, and no Status change is published
+
+#### Scenario: Reached at first sight
+- **WHEN** a Waiting Exchange's first deposit notification already has the required confirmations
+- **THEN** the Exchange moves to Confirming with its deposit confirmed, and one Status change to Confirming is published
+
+#### Scenario: Notification after confirmation
+- **WHEN** a notification with more confirmations arrives after the deposit is confirmed
+- **THEN** nothing changes
+
+### Requirement: A redelivered notification changes state once
+A notification for the recorded transfer whose confirmations are not above those recorded SHALL change nothing and publish nothing, whether the consumer, the signal or the Activity runs again.
+
+#### Scenario: Same notification twice
+- **WHEN** the same deposit notification is consumed twice
+- **THEN** the Exchange moves to Confirming once, its Stage history holds one Confirming Stage, and one Status change is published
+
+#### Scenario: Stale notification
+- **WHEN** a notification with 3 confirmations arrives after one with 5 was applied
+- **THEN** the Exchange keeps 5 confirmations
+
+#### Scenario: Activity run twice
+- **WHEN** the Activity that records a deposit runs again with the same deposit
+- **THEN** the Exchange and the outbox are as after its first run
+
+### Requirement: Deposits that do not fit the Exchange change nothing yet
+A deposit in an Asset other than the one the Exchange expects, or a second transfer to an Exchange that has recorded a deposit, SHALL be logged and SHALL change nothing. Moving such an Exchange to Verifying is #39.
+
+#### Scenario: Wrong Asset
+- **WHEN** a Waiting Exchange that sends USDT receives a deposit notification in USDC
+- **THEN** the Exchange stays Waiting and records no deposit
+
+#### Scenario: Second transfer
+- **WHEN** an Exchange in Confirming receives a notification for another transfer
+- **THEN** its recorded deposit and Status do not change
+
+### Requirement: Business tests play deposit notifications as events
+The business tests SHALL publish deposit notifications on the deposit notification topic as custody-service would, and SHALL assert on what exchange-service's public API answers and on the records on the Status topic.
+
+#### Scenario: Waiting to Confirming end to end
+- **WHEN** a business test creates an Exchange and publishes a deposit notification for it
+- **THEN** the public API answers Confirming with the deposit, and the Status topic carries a Confirming record keyed by the Exchange ID
