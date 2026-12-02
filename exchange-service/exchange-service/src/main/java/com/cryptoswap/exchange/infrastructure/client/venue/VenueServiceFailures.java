@@ -17,8 +17,8 @@ final class VenueServiceFailures {
   private VenueServiceFailures() {
   }
 
-  // Status 0 is no answer at all.
-  static RuntimeException translate(VenueServiceException exception,
+  // Status 0 is no answer at all. The query names what was asked, for a refusal's message.
+  static RuntimeException translate(String query, VenueServiceException exception,
     Function<Throwable, RuntimeException> unusableAnswer) {
     var status = exception.status();
     if (status <= 0 || status >= SERVER_ERROR) {
@@ -26,7 +26,7 @@ final class VenueServiceFailures {
     }
     if (status >= CLIENT_ERROR) {
       var error = exception.error();
-      return VenueServiceClientException.refused(status, error.map(ApiError::code).orElse(null),
+      return VenueServiceClientException.refused(query, status, error.map(ApiError::code).orElse(null),
         error.map(ApiError::message).orElse(null), exception);
     }
     return unusableAnswer.apply(exception);

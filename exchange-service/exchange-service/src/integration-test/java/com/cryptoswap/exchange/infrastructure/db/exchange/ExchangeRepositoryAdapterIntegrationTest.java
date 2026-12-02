@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -82,6 +83,34 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(confirming);
+    }
+
+    @Test
+    void shouldReadBackASweepWithItsHashAndFee() {
+      // given
+      var swept = sweptExchange();
+      exchanges.save(swept);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(swept);
+    }
+
+    @Test
+    void shouldStoreTheSweepFeeAsJsonText() {
+      // given
+      exchanges.save(sweptExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(sweep, '$.networkFee')) from exchange where public_id = ?", String.class,
+        SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("0.0001");
     }
 
     @Test

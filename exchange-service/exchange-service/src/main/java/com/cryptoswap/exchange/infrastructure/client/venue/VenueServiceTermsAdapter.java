@@ -47,6 +47,6 @@ class VenueServiceTermsAdapter implements VenueTermsProvider {
   }
 
   private static RuntimeException translate(VenueServiceException exception) {
-    return VenueServiceFailures.translate(exception, VenueServiceResponseException::notAQuote);
+    return VenueServiceFailures.translate("quote query", exception, VenueServiceResponseException::notAQuote);
   }
 }

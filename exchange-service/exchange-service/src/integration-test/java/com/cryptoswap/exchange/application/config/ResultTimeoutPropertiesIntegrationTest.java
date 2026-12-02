@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,12 +23,17 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
-// How long the Exchange Workflow waits for ledger-service's Posting result and for a deposit screening decision is
-// configuration (ADR-0024), 30 minutes each by default; the service starts only with positive timeouts.
+// How long the Exchange Workflow waits for ledger-service's Posting result, a deposit screening decision, the sweep's
+// result and the Venue's credit is configuration (ADR-0024): 30 minutes, 30 minutes, 2 hours and 2 hours by default;
+// the service starts only with positive timeouts.
 class ResultTimeoutPropertiesIntegrationTest {
 
   private static final String POSTING_TIMEOUT = "application.exchange.posting-timeout";
   private static final String SCREENING_TIMEOUT = "application.exchange.screening-timeout";
+  private static final String SWEEP_TIMEOUT = "application.exchange.sweep-timeout";
+  private static final String VENUE_CREDIT_TIMEOUT = "application.exchange.venue-credit-timeout";
+  private static final List<String> TIMEOUTS = List.of(POSTING_TIMEOUT, SCREENING_TIMEOUT, SWEEP_TIMEOUT,
+    VENUE_CREDIT_TIMEOUT);
 
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({DepositConfirmationsProperties.class, ExchangeProperties.class})
@@ -44,12 +52,16 @@ class ResultTimeoutPropertiesIntegrationTest {
   @Test
   void shouldWaitTheConfiguredTimeouts() {
     // given
-    var configured = runner.withPropertyValues(POSTING_TIMEOUT + "=PT10M", SCREENING_TIMEOUT + "=PT45M");
+    var configured = runner.withPropertyValues(POSTING_TIMEOUT + "=PT10M", SCREENING_TIMEOUT + "=PT45M",
+      SWEEP_TIMEOUT + "=PT3H", VENUE_CREDIT_TIMEOUT + "=PT4H");
 
     // when / then
     configured.run(context -> {
       assertThat(context.getBean(PostingTimeout.class)).isEqualTo(new PostingTimeout(Duration.ofMinutes(10)));
       assertThat(context.getBean(ScreeningTimeout.class)).isEqualTo(new ScreeningTimeout(Duration.ofMinutes(45)));
+      assertThat(context.getBean(SweepTimeout.class)).isEqualTo(new SweepTimeout(Duration.ofHours(3)));
+      assertThat(context.getBean(VenueCreditTimeout.class))
+        .isEqualTo(new VenueCreditTimeout(Duration.ofHours(4)));
     });
   }
 
@@ -57,8 +69,8 @@ class ResultTimeoutPropertiesIntegrationTest {
   @MethodSource("timeoutsThatAreNotPositive")
   void shouldNotStartWithATimeoutThatIsNotPositive(String property, String timeout) {
     // given
-    var configured = runner.withPropertyValues(POSTING_TIMEOUT + "=PT30M", SCREENING_TIMEOUT + "=PT30M",
-      property + "=" + timeout);
+    var configured = runner.withPropertyValues(allTimeoutsBut(property))
+      .withPropertyValues(property + "=" + timeout);
 
     // when / then
     configured.run(context -> assertThat(context).hasFailed());
@@ -66,9 +78,9 @@ class ResultTimeoutPropertiesIntegrationTest {
 
   @ParameterizedTest
   @MethodSource("eachTimeout")
-  void shouldNotStartWithoutATimeout(String property, String other) {
+  void shouldNotStartWithoutATimeout(String property) {
     // given
-    var configured = runner.withPropertyValues(other + "=PT30M");
+    var configured = runner.withPropertyValues(allTimeoutsBut(property));
 
     // when / then
     configured.run(context -> assertThat(context).hasFailed());
@@ -86,17 +98,24 @@ class ResultTimeoutPropertiesIntegrationTest {
   }
 
   static Stream<Arguments> timeoutsThatAreNotPositive() {
-    return Stream.of(POSTING_TIMEOUT, SCREENING_TIMEOUT)
+    return TIMEOUTS.stream()
       .flatMap(property -> Stream.of("PT0S", "-PT1M", "abc").map(timeout -> Arguments.of(property, timeout)));
   }
 
-  static Stream<Arguments> eachTimeout() {
-    return Stream.of(Arguments.of(POSTING_TIMEOUT, SCREENING_TIMEOUT),
-      Arguments.of(SCREENING_TIMEOUT, POSTING_TIMEOUT));
+  static Stream<String> eachTimeout() {
+    return TIMEOUTS.stream();
+  }
+
+  // Every timeout but the one named, each at a valid value.
+  private static String[] allTimeoutsBut(String property) {
+    return TIMEOUTS.stream().filter(timeout -> !timeout.equals(property)).map(timeout -> timeout + "=PT30M")
+      .toArray(String[]::new);
   }
 
   static Stream<Arguments> eachVariable() {
     return Stream.of(Arguments.of(POSTING_TIMEOUT, "${EXCHANGE_POSTING_TIMEOUT:PT30M}"),
-      Arguments.of(SCREENING_TIMEOUT, "${EXCHANGE_SCREENING_TIMEOUT:PT30M}"));
+      Arguments.of(SCREENING_TIMEOUT, "${EXCHANGE_SCREENING_TIMEOUT:PT30M}"),
+      Arguments.of(SWEEP_TIMEOUT, "${EXCHANGE_SWEEP_TIMEOUT:PT2H}"),
+      Arguments.of(VENUE_CREDIT_TIMEOUT, "${EXCHANGE_VENUE_CREDIT_TIMEOUT:PT2H}"));
   }
 }

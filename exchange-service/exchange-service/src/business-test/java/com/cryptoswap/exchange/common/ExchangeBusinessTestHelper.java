@@ -1,17 +1,28 @@
 package com.cryptoswap.exchange.common;
 
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.failed;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningDecision;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPosting;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRequest;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.watchRequest;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.posted;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.refused;
+import static com.cryptoswap.venue.api.model.DepositWatchContractFixtures.creditedFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.DepositNotification;
+import com.cryptoswap.custody.api.model.RequestTransferCommand;
+import com.cryptoswap.custody.api.model.TransferSettledEvent;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.client.ExchangeServiceClient;
@@ -24,6 +35,7 @@ import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowNotFoundException;
 import tools.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -90,6 +102,29 @@ public class ExchangeBusinessTestHelper {
       objectMapper.writeValueAsString(depositScreeningDecision(created.exchangeId(), decision)));
   }
 
+  // custody-service's result for the Exchange's sweep of its 0.5 BTC deposit to the Venue: confirmed on chain with
+  // the hash and a fee of 0.0001 BTC.
+  public void publishSweepCompleted(ExchangeResponse created) {
+    publishTransferResult(completed(sweepOf(created), SOME_SWEEP_HASH, new BigDecimal("0.0001"), AssetCode.BTC));
+  }
+
+  // custody-service's result for the Exchange's sweep: refused, nothing sent.
+  public void publishSweepFailed(ExchangeResponse created) {
+    publishTransferResult(failed(sweepOf(created), "400 InsufficientBalance"));
+  }
+
+  // venue-service's report that the Venue credited the Exchange's sweep.
+  public void publishCredited(ExchangeResponse created) {
+    otherServices.send(context.venueCredits(), created.exchangeId().toString(),
+      objectMapper.writeValueAsString(creditedFor(watchRequest(created.exchangeId(),
+        com.cryptoswap.venue.api.model.Asset.BTC, SOME_SWEEP_HASH), "0.5")));
+  }
+
+  // ledger-service's result for the Exchange's sweep Posting: recorded.
+  public void publishSweepPosted(ExchangeResponse created) {
+    publishPostingResult(posted(sweepPosting(created.exchangeId(), Asset.BTC, "0.5", Asset.BTC, "0.0001")));
+  }
+
   public void awaitAnswer(ExchangeResponse expected) {
     awaitAnswer(expected, PATIENCE);
   }
@@ -117,6 +152,16 @@ public class ExchangeBusinessTestHelper {
   public static Predicate<ConsumerRecord<String, String>> keyedBy(ExchangeResponse created) {
     var key = created.exchangeId().toString();
     return record -> key.equals(record.key());
+  }
+
+  // The sweep request custody-service receives for the Exchange's 0.5 BTC deposit.
+  public static RequestTransferCommand sweepOf(ExchangeResponse created) {
+    return sweepRequest(created.exchangeId(), AssetCode.BTC, "0.5", SOME_FUNDING_ADDRESS);
+  }
+
+  private void publishTransferResult(TransferSettledEvent result) {
+    otherServices.send(context.transferResults(), String.valueOf(result.exchangeId()),
+      objectMapper.writeValueAsString(result));
   }
 
   private void publishPostingResult(PostingProcessedEvent result) {

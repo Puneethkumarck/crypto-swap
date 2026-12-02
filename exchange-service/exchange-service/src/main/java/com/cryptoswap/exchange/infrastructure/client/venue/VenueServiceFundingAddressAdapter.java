@@ -28,7 +28,8 @@ class VenueServiceFundingAddressAdapter implements FundingAddressProvider {
     } catch (com.cryptoswap.venue.client.VenueUnavailableException e) {
       throw VenueUnavailableException.reported(e);
     } catch (VenueServiceException e) {
-      throw VenueServiceFailures.translate(e, VenueServiceResponseException::notAFundingAddress);
+      throw VenueServiceFailures.translate("funding address query", e,
+        VenueServiceResponseException::notAFundingAddress);
     }
     var answered = mapper.toDomain(answer.asset());
     if (answered != asset) {

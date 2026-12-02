@@ -1,9 +1,11 @@
 package com.cryptoswap.exchange.common;
 
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
+import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.venue.api.model.WatchDepositCommand;
 import lombok.Builder;
 import java.util.Objects;
 import org.springframework.core.env.Environment;
@@ -16,7 +18,11 @@ public record TestContext(
   String postingRequests,
   String postingResults,
   String screeningRequests,
-  String screeningResults) {
+  String screeningResults,
+  String transferRequests,
+  String transferResults,
+  String watchRequests,
+  String venueCredits) {
 
   public static TestContext of(Environment environment, EventRouting routing) {
     return TestContext.builder()
@@ -25,6 +31,10 @@ public record TestContext(
       .postingResults(routing.inbound().get("posting-result"))
       .screeningRequests(routing.outputFor(DepositScreeningRequest.class).destination())
       .screeningResults(routing.inbound().get("deposit-screening-result"))
+      .transferRequests(routing.outputFor(RequestTransferCommand.class).destination())
+      .transferResults(routing.inbound().get("transfer-result"))
+      .watchRequests(routing.outputFor(WatchDepositCommand.class).destination())
+      .venueCredits(routing.inbound().get("venue-credit"))
       .build();
   }
 }

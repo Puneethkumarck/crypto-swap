@@ -7,6 +7,11 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRequest;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.watchRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.then;
@@ -14,17 +19,21 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.atLeast;
 
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
+import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.venue.api.model.WatchDepositCommand;
 import io.grpc.StatusRuntimeException;
 import io.namastack.outbox.retry.OutboxRetryPolicy;
 import io.temporal.api.common.v1.WorkflowExecution;
@@ -60,6 +69,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   private final String statusTopic;
   private final String postingTopic;
   private final String screeningTopic;
+  private final String transferTopic;
+  private final String watchTopic;
 
   @MockitoSpyBean
   private TemporalWorkflowStarter workflowStarter;
@@ -77,6 +88,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     this.statusTopic = routing.outputFor(ExchangeStatusChangedEvent.class).destination();
     this.postingTopic = routing.outputFor(PostingRequestedEvent.class).destination();
     this.screeningTopic = routing.outputFor(DepositScreeningRequest.class).destination();
+    this.transferTopic = routing.outputFor(RequestTransferCommand.class).destination();
+    this.watchTopic = routing.outputFor(WatchDepositCommand.class).destination();
   }
 
   @Test
@@ -176,6 +189,58 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(depositScreeningRequest(created.exchangeId(), depositAddress, SOME_TRANSACTION_HASH, "0.5",
           com.cryptoswap.compliance.api.model.Asset.BTC));
     }
+  }
+
+  @Test
+  void shouldPublishTheSweepRequestOnCustodyServicesRequestTopicKeyedByTheExchangeId() {
+    // given
+    var created = screenedClear();
+    var key = created.toString();
+
+    // when
+    commandHandler.requestSweep(created, SOME_FUNDING_ADDRESS);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, transferTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+        .usingRecursiveComparison()
+        .isEqualTo(sweepRequest(created, AssetCode.BTC, "0.5", SOME_FUNDING_ADDRESS));
+    }
+  }
+
+  @Test
+  void shouldPublishTheWatchRequestOnVenueServicesCommandTopicKeyedByTheExchangeId() {
+    // given
+    var created = screenedClear();
+    commandHandler.requestSweep(created, SOME_FUNDING_ADDRESS);
+    commandHandler.applySweep(created, COMPLETED_SWEEP);
+    var key = created.toString();
+
+    // when
+    commandHandler.requestVenueCredit(created);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, watchTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), WatchDepositCommand.class))
+        .isEqualTo(watchRequest(created, com.cryptoswap.venue.api.model.Asset.BTC, SOME_SWEEP_HASH));
+    }
+  }
+
+  // A created Exchange whose 0.5 BTC deposit is confirmed, recorded and screened clear, as the Workflow's Activities
+  // leave it.
+  private UUID screenedClear() {
+    var created = uniqueNewExchange();
+    commandHandler.create(created);
+    commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
+    commandHandler.requestPosting(created.exchangeId());
+    commandHandler.applyPosting(created.exchangeId(), PostingOutcome.POSTED);
+    commandHandler.requestScreening(created.exchangeId());
+    commandHandler.applyScreening(created.exchangeId(), ScreeningDecision.PROCEED);
+    return created.exchangeId();
   }
 
   @Test

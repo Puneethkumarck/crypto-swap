@@ -33,6 +33,7 @@ class LateDepositWindowPropertiesIntegrationTest {
     .withUserConfiguration(WindowConfiguration.class)
     .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.creation-timeout=15s",
       "application.exchange.posting-timeout=PT30M", "application.exchange.screening-timeout=PT30M",
+      "application.exchange.sweep-timeout=PT2H", "application.exchange.venue-credit-timeout=PT2H",
       "application.deposit-confirmations.required.BTC=2", "application.deposit-confirmations.required.ETH=12",
       "application.deposit-confirmations.required.USDT=12", "application.deposit-confirmations.required.USDC=12");
 
