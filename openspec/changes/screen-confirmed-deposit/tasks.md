@@ -43,4 +43,4 @@ Each task is done test-first: the named test is written and seen to fail, then t
 ## 8. Documentation and checks
 
 - [x] 8.1 Update the exchange-service paragraph of `docs/agents/harness.md` (screening request and result, deposit Posting, screening timeout, `delayed`/`verifyingReason`) and remove the `TODO(#21)` comments; verify with `grep -rn 'TODO(#21)'` finding nothing
-- [ ] 8.2 Run `make check` and verify it exits 0
+- [x] 8.2 Run `make check` and verify it exits 0
