@@ -26,7 +26,7 @@
 
 ## 4. Form fields and scanning
 
-- [x] 4.1 Add a `QrScanner` component with an injectable `scan` prop. The default uses `getUserMedia`, a canvas and `decodeQr`, and stops the camera when done or cancelled. Test it with a fake `scan`: a scanned value, a camera refusal showing the paste message, and cancel. Verify with Vitest.
+- [x] 4.1 Add a `QrScanner` component with an injectable `scan` prop. The default uses `getUserMedia`, a canvas and `decodeQr`, and stops the camera when done or cancelled. Test it with a fake `scan`: a scanned value, a camera refusal showing the paste message, a code holding no address showing its own paste message, and cancel. Verify with Vitest.
 - [x] 4.2 Extend `ExchangeForm` test-first:
   - the Recipient Address with paste trimming and scanning, the optional Refund Address, the optional email with its notice, and the Review button;
   - the review checks, shown inline;

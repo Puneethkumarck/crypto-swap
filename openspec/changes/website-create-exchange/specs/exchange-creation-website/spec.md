@@ -51,6 +51,10 @@ The Recipient Address field SHALL offer a scan button that reads a QR code with 
 - **WHEN** the Guest scans `ethereum:0xTokenContract@1/transfer?address=0xRecipient&uint256=1000000`
 - **THEN** the Recipient Address field holds `0xRecipient`, not the token contract
 
+#### Scenario: Code holds no address
+- **WHEN** the Recipient Address field holds `bc1qtyped` and the Guest scans `ethereum:0xTokenContract/transfer?uint256=1000000` or `bitcoin:?amount=0.5`
+- **THEN** the field still holds `bc1qtyped`, the camera stops, and the form says beside the field that the QR code holds no address and to paste the address instead
+
 #### Scenario: Camera not available
 - **WHEN** the browser has no camera or the Guest refuses access to it
 - **THEN** the form says beside the Recipient Address field that the camera cannot be used and to paste the address instead, and the field can still be typed in

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { CAMERA_UNAVAILABLE, QrScanner, scanWithCamera, type Scan } from "./QrScanner";
+import { CAMERA_UNAVAILABLE, NO_ADDRESS_IN_CODE, QrScanner, scanWithCamera, type Scan } from "./QrScanner";
 
 describe("QrScanner", () => {
   afterEach(() => {
@@ -24,6 +24,20 @@ describe("QrScanner", () => {
     expect(onScanned).toHaveBeenCalledWith("bc1qrecipient");
     expect(signal?.aborted).toBe(true);
   });
+
+  it.each(["ethereum:0xTokenContract/transfer?uint256=1000000", "bitcoin:?amount=0.5"])(
+    "says the code holds no address and hands nothing over for %s",
+    async (code) => {
+      const onScanned = vi.fn();
+      render(<QrScanner onScanned={onScanned} scan={() => Promise.resolve(code)} />);
+
+      startScanning();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(NO_ADDRESS_IN_CODE);
+      expect(onScanned).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("Camera")).not.toBeInTheDocument();
+    },
+  );
 
   it("shows the camera while scanning", () => {
     render(<QrScanner onScanned={vi.fn()} scan={() => new Promise<string>(() => {})} />);

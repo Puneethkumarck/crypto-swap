@@ -10,6 +10,7 @@ import { decodeQr } from "./qr-code";
 export type Scan = (video: HTMLVideoElement | null, signal: AbortSignal) => Promise<string>;
 
 export const CAMERA_UNAVAILABLE = "The camera cannot be used here. Paste the address instead.";
+export const NO_ADDRESS_IN_CODE = "That QR code holds no address. Paste the address instead.";
 
 export function QrScanner({
   onScanned,
@@ -22,7 +23,8 @@ export function QrScanner({
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [scanning, setScanning] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // Why the last scan put nothing into the field: the camera could not be used, or the code held no address.
+  const [failure, setFailure] = useState<string | null>(null);
   // The latest callback, so a parent's re-render does not restart the camera.
   const scanned = useRef(onScanned);
   useEffect(() => {
@@ -38,13 +40,18 @@ export function QrScanner({
       (text) => {
         if (!controller.signal.aborted) {
           setScanning(false);
-          scanned.current(addressFromQr(text));
+          const address = addressFromQr(text);
+          if (address) {
+            scanned.current(address);
+          } else {
+            setFailure(NO_ADDRESS_IN_CODE);
+          }
         }
       },
       () => {
         if (!controller.signal.aborted) {
           setScanning(false);
-          setFailed(true);
+          setFailure(CAMERA_UNAVAILABLE);
         }
       },
     );
@@ -52,7 +59,7 @@ export function QrScanner({
   }, [scanning, scan]);
 
   const start = () => {
-    setFailed(false);
+    setFailure(null);
     setScanning(true);
   };
 
@@ -70,9 +77,9 @@ export function QrScanner({
           Scan QR code
         </button>
       )}
-      {failed && (
+      {failure && (
         <p className="exchange-form__message" role="alert">
-          {CAMERA_UNAVAILABLE}
+          {failure}
         </p>
       )}
     </div>
