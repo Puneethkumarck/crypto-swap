@@ -29,7 +29,7 @@ custody-service SHALL use a signed webhook's body only to choose which transfer 
 - **THEN** the deposit notification carries the vendor API's hash, amount and confirmations, not the body's
 
 #### Scenario: Webhook for a wallet or coin that is not ours
-- **WHEN** a signed webhook names a wallet or coin that no configured Asset uses
+- **WHEN** a signed webhook names a wallet that is neither a configured Deposit Address wallet nor a configured holding wallet, or a coin that no configured Asset uses in that wallet
 - **THEN** it is answered 200, the vendor is not called and nothing is published
 
 #### Scenario: Webhook of another type
@@ -50,7 +50,7 @@ custody-service SHALL use a signed webhook's body only to choose which transfer 
 
 #### Scenario: Only incoming, live transfers
 - **WHEN** the vendor's transfer is a send, or its state is neither unconfirmed nor confirmed (for example failed, replaced or removed)
-- **THEN** the webhook is answered 200 and nothing is published
+- **THEN** no deposit notification is published; a send out of our wallet is handed to the transfers (custody-transfers), and the webhook is answered as they handle it
 
 #### Scenario: Vendor unavailable while fetching
 - **WHEN** the vendor times out, cannot be reached, answers 5xx or limits us (429, 418) while the transfer is fetched
@@ -131,3 +131,14 @@ custody-service SHALL write each deposit notification through its outbox in the 
 #### Scenario: Sending keeps failing
 - **WHEN** the outbox cannot send a notification after its bounded retries
 - **THEN** the record is marked failed, logged at ERROR with its record ID and key, and counted in the `outbox.records.failed` metric, and the `outbox.records` gauge reports it under status `FAILED` for alerting
+
+### Requirement: A receive into a holding wallet is never a deposit
+custody-service SHALL accept a signed transfer webhook from a configured holding wallet and fetch the transfer from that wallet, and SHALL never publish a deposit notification for coins received into a holding wallet.
+
+#### Scenario: Move to the holding wallet arrives
+- **WHEN** a signed webhook from the Ethereum holding wallet names a transfer the vendor's API reports as a confirmed receive of 100 USDT
+- **THEN** it is answered 200, the transfer is fetched from the holding wallet, and no deposit notification is published
+
+#### Scenario: Send out of the holding wallet
+- **WHEN** a signed webhook from a holding wallet names a send out of it
+- **THEN** the transfer is fetched from the holding wallet and handed to the transfers (custody-transfers)
