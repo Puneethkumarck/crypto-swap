@@ -49,4 +49,5 @@ Being a `RetryableException`, a `WalletResponseException` is rethrown by `Payloa
 ## Risks / Trade-offs
 
 - [A broken answer that is a lasting fault (BitGo changes a field) now costs five attempts and about 40 s before the request is dead-lettered, instead of none] → Same budget as a 503, within `max.poll.interval.ms` (`TransferRetryBudgetTest`); the dead letter still reaches the operator, and the ERROR log names the request.
-- [The webhook route answers 503 for a lasting fault, so BitGo keeps delivering] → BitGo's own retry schedule bounds it; that is what ADR-0019 chose for an unusable answer.
+- [The webhook route answers 503 for a lasting fault, so BitGo keeps delivering] → Unchanged in kind: BitGo already delivered again on the sanitised 500, since any answer but 2xx is a failed delivery to it; only the status and code it sees change.
+- `TransferConfirmationService` also injects the Wallet, but only for `holdingAddressOf`, which calls no vendor, so it meets no `WalletResponseException`.
