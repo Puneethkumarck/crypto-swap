@@ -58,6 +58,7 @@ export type EstimateResponse = {
 };
 
 export type ExchangeResponse = {
+    delayed?: boolean;
     deposit?: DepositResponse;
     depositAddress?: string;
     depositDeadline?: string;
@@ -68,6 +69,7 @@ export type ExchangeResponse = {
     sendAmount?: CryptoAmountResponse;
     side?: 'SEND' | 'RECEIVE';
     status?: 'WAITING' | 'CONFIRMING' | 'EXCHANGING' | 'SENDING' | 'FINISHED' | 'AWAITING_APPROVAL' | 'VERIFYING' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'EXPIRED';
+    verifyingReason?: 'DEPOSIT_SCREENING';
 };
 
 export type LimitsResponse = {

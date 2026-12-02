@@ -5,6 +5,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getExchange, listAssets, type Asset, type Deposit, type Exchange, type Result } from "@/api/guest-api";
 import { assetLabel } from "@/exchange/asset-label";
 import { EstimateNotice } from "@/site/guest-warnings";
+import { SUPPORT_EMAIL } from "@/support/support-email";
+import { supportMailto } from "@/support/support-mailto";
 
 import { formatDeadline } from "./deadline";
 import { explorerLink } from "./explorer-link";
@@ -134,6 +136,14 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
           The Status could not be refreshed just now. This page keeps trying.
         </p>
       )}
+      {exchange.delayed && (
+        <p className="exchange-status__note" role="status">
+          This Exchange is taking longer than usual. Our team has been told and is looking into it.
+        </p>
+      )}
+      {exchange.status === "VERIFYING" && (
+        <VerifyingNotice exchangeId={exchange.exchangeId} reason={exchange.verifyingReason} />
+      )}
       <EstimateNotice className="exchange-status__note" />
       {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
       {exchange.deposit && (
@@ -148,6 +158,27 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
         you created it, or the link in our email.
       </p>
     </div>
+  );
+}
+
+// Why an Exchange in Verifying is held, by the reason exchange-service answers, and how to reach support. It names no
+// screening vendor, result or figure: the Guest is told what to do, not what was found.
+const VERIFYING_REASONS: Record<string, string> = {
+  DEPOSIT_SCREENING: "Your deposit is held for a compliance review before anything moves.",
+};
+const REVIEW = "Your Exchange is held for a review before anything moves.";
+
+function VerifyingNotice({ exchangeId, reason }: { exchangeId: string; reason: string | undefined }) {
+  const mailto = supportMailto(SUPPORT_EMAIL, { message: "My Exchange is held for a review.", exchangeId });
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-verifying">
+      <h2 id="exchange-status-verifying">Held for review</h2>
+      <p className="exchange-status__note">{(reason && VERIFYING_REASONS[reason]) ?? REVIEW}</p>
+      <p className="exchange-status__note">
+        Support may ask you for verification. Write to support at <a href={mailto}>{SUPPORT_EMAIL}</a>, quoting your
+        Exchange ID {exchangeId}.
+      </p>
+    </section>
   );
 }
 
