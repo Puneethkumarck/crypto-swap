@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -184,6 +185,25 @@ class InternalDepositAddressControllerIntegrationTest extends RestControllerAbst
   void shouldAnswerAnUnavailableVendorWithServiceUnavailable() throws Exception {
     // given
     bitGo.stubCreateAddress(BTC_ADDRESS_CALL, HttpStatus.SERVICE_UNAVAILABLE);
+    var expected = new ApiError("CSW-CUS-0006", "Service Unavailable",
+      "A service custody-service depends on is unavailable; try again later",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of()));
+
+    // when
+    var result = assign(SOME_EXCHANGE_ID, AssetCode.BTC);
+
+    // then
+    assertApiError(result, 503, expected);
+    assertThat(pool(AssetCode.BTC)).isEqualTo(new DepositAddressPoolResponse(AssetCode.BTC, 2, 2));
+  }
+
+  // ADR-0019: an address answered without the address, or with a body that cannot be read, is unavailable; the
+  // reserved slot is released.
+  @ParameterizedTest
+  @ValueSource(strings = {"{}", "not json"})
+  void shouldAnswerABrokenVendorAnswerWithServiceUnavailable(String answer) throws Exception {
+    // given
+    bitGo.stubCreateAddressAnswering(BTC_ADDRESS_CALL, HttpStatus.OK, answer);
     var expected = new ApiError("CSW-CUS-0006", "Service Unavailable",
       "A service custody-service depends on is unavailable; try again later",
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of()));

@@ -56,9 +56,13 @@ custody-service SHALL use a signed webhook's body only to choose which transfer 
 - **WHEN** the vendor times out, cannot be reached, answers 5xx or limits us (429, 418) while the transfer is fetched
 - **THEN** the webhook is answered 503 with error code `CSW-CUS-0006`, nothing is recorded, and the vendor may deliver it again (ADR-0019)
 
+#### Scenario: Broken fetch settled on redelivery
+- **WHEN** a webhook about a deposit is answered 503 because the vendor's answer to the fetch could not be read, and the vendor delivers it again once the fetch answers with the transfer
+- **THEN** the redelivery is answered 200 and the deposit is published once
+
 #### Scenario: Vendor refuses or breaks the fetch
-- **WHEN** the vendor answers the fetch with another 4xx, or with a transfer that lacks its hash or confirmations
-- **THEN** the webhook is answered with a sanitised 500 and error code `CSW-CUS-0004`, and nothing is recorded (ADR-0019)
+- **WHEN** the vendor answers the fetch with another 4xx, with 2xx and a body that cannot be read or a transfer that lacks a field custody-service needs (its ID, hash or confirmations), or with 3xx
+- **THEN** a 4xx is answered with a sanitised 500 and error code `CSW-CUS-0004`; an answer that cannot be used is answered 503 with error code `CSW-CUS-0006`, and the vendor may deliver it again; in both nothing is recorded (ADR-0019)
 
 ### Requirement: A deposit is published when first seen and as it gains confirmations
 For each address of our wallet that a fetched incoming transfer credits, custody-service SHALL publish a deposit notification the first time that transfer and address are seen, and again each time the vendor reports more confirmations than the last notification carried.

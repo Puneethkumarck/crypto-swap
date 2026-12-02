@@ -223,10 +223,10 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         + "is for an operator transferId=" + transferId);
   }
 
-  // A failed read is answered as the webhook's own transfer read is (ADR-0019; custody-service
-  // answers an unreadable vendor answer with 500), so BitGo delivers it again.
+  // A failed read is answered as the webhook's own transfer read is (ADR-0019: a refusal with a
+  // sanitised 500, an answer that cannot be used with 503), so BitGo delivers it again.
   @ParameterizedTest
-  @CsvSource({"404, , 500", "403, , 500", "200, not json, 500"})
+  @CsvSource({"404, , 500", "403, , 500", "200, not json, 503"})
   void shouldAnswerAnErrorAndChangeNothingWhenTheReplacementsReadFails(int status, String body, int expected)
     throws Exception {
     // given
@@ -243,6 +243,33 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(answer).isEqualTo(expected);
     assertThat(results.readFor(QUIET)).isEmpty();
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
+  }
+
+  // ADR-0019: BitGo delivers a webhook answered 503 again, and the redelivery settles the transfer once.
+  @Test
+  void shouldAnswerUnavailableForAnUnreadableReplacementAndCompleteOnceOnRedelivery() throws Exception {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    var transferId = accepted(command);
+    var replacementRead = new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID);
+    var replaced = replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, transferId,
+      REPLACEMENT_ID, REPLACEMENT_HASH);
+    bitGo.stubGetTransferAnswering(replacementRead, HttpStatus.OK, "not json");
+    var whileBroken = webhookReports(replaced);
+    var nothingYet = results.readFor(QUIET);
+    bitGo.stubGetTransfer(replacementRead, sentTransfer(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID, REPLACEMENT_HASH,
+      CONFIRMED, REPLACEMENT_FEE, transferId));
+
+    // when
+    var redelivered = webhookReports(replaced);
+
+    // then
+    assertThat(List.of(whileBroken, redelivered)).containsExactly(503, 200);
+    assertThat(nothingYet).isEmpty();
+    assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+      .isEqualTo(withVendorTransfer(completedEvent(command, AssetCode.ETH, VENUE_ADDRESS,
+        new BigDecimal("0.00063")), REPLACEMENT_ID, REPLACEMENT_HASH));
+    assertThat(results.readFor(QUIET)).isEmpty();
   }
 
   @Test
