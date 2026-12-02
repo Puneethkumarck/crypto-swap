@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
 
 // The Exchange is created in Waiting. The Workflow waits for a deposit or the deposit deadline, whichever comes
 // first; once a deposit is recorded the deadline no longer applies, and it waits until the deposit has its
-// confirmations. Deposit signals are applied one at a time, in the order received, each through an Activity;
-// a redelivered or stale one is skipped. Workflow code is deterministic and takes its time from Temporal
+// confirmations. Deposit signals are applied one at a time, in the order received, each through an Activity,
+// and a redelivered or stale one is skipped. Workflow code is deterministic and takes its time from Temporal
 // (ADR-0011, ADR-0024).
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
