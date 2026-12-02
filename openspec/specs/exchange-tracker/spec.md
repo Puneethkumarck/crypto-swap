@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-tracker Specification
 
 ## Purpose
 
 The Guest's way back to an Exchange after closing the page: a tracker that opens an Exchange's status page by its Exchange ID or private link, and lists the Exchanges created in this browser.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The tracker opens an Exchange by its Exchange ID
 The website SHALL serve a tracker at `/track` with a field for an Exchange ID. Submitting an Exchange ID SHALL open its status page at `/exchanges/{exchangeId}`. Spaces and line breaks around the entry SHALL be removed. An entry that is not an Exchange ID or a private link SHALL be refused beside the field, with nothing opened.
