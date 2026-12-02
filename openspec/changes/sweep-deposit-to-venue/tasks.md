@@ -27,5 +27,5 @@
 
 ## 5. Business tests and docs
 
-- [ ] 5.1 Add the venue-service funding-address stub and helper steps to `ExchangeBusinessTestHelper` (sweep request, custody result, watch request, credit, sweep Posting), update `ExchangeDepositScreeningBusinessTest`'s clear-deposit case to Exchanging, and add `ExchangeSweepBusinessTest` for the swept-and-credited path and the failed sweep
-- [ ] 5.2 Update the exchange-service row of `docs/agents/harness.md` for the sweep, the credit, the sweep Posting, the new topics and timeouts; verify `make check-changed` exits 0
+- [x] 5.1 Add the venue-service funding-address stub and helper steps to `ExchangeBusinessTestHelper` (sweep request, custody result, watch request, credit, sweep Posting), update `ExchangeDepositScreeningBusinessTest`'s clear-deposit case to Exchanging, and add `ExchangeSweepBusinessTest` for the swept-and-credited path and the failed sweep
+- [x] 5.2 Update the exchange-service row of `docs/agents/harness.md` for the sweep, the credit, the sweep Posting, the new topics and timeouts; verify `make check-changed` exits 0

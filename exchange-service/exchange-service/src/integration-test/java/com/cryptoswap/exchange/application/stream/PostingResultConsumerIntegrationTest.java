@@ -31,8 +31,10 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowNotFoundException;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -121,8 +123,7 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
     producer.send(topic, key, "not json");
 
     // then
-    assertThat(deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE)).hasSize(1);
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    assertThat(deadLetteredAndCounted(key, before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
@@ -130,12 +131,13 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
   void shouldDeadLetterAResultWithNoOutcomeWithoutSignalling() {
     // given
     var exchangeId = UUID.randomUUID();
+    var before = deadLettersCounted();
 
     // when
     send(new PostingProcessedEvent(exchangeId, postingReference(exchangeId), null, null, null));
 
     // then
-    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
@@ -143,12 +145,13 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
   void shouldDeadLetterAResultWhoseWorkflowNeverStartsOnceItsRetriesAreSpent() {
     // given
     var exchangeId = UUID.randomUUID();
+    var before = deadLettersCounted();
 
     // when
     send(posted(depositReceivedPosting(exchangeId, "0.5", Asset.BTC)));
 
     // then
-    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).should(times(5)).depositPosted(exchangeId, postingReference(exchangeId), PostingOutcome.POSTED);
   }
 
@@ -156,6 +159,14 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
   private void send(PostingProcessedEvent result) {
     producer.send(topic, Objects.requireNonNull(result.exchangeId()).toString(),
       objectMapper.writeValueAsString(result));
+  }
+
+  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
+  // no test's count lands after the next test has read the counter.
+  private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
+    var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    return records;
   }
 
   private double deadLettersCounted() {

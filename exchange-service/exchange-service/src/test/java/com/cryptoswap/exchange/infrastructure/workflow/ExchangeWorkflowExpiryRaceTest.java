@@ -115,7 +115,8 @@ class ExchangeWorkflowExpiryRaceTest {
     var actual = outcomeOfADeposit();
 
     // then
-    assertThat(actual).isEqualTo(new Outcome(ON_TIME, List.of(Exchange.Status.CONFIRMING, Exchange.Status.VERIFYING), 1));
+    assertThat(actual)
+      .isEqualTo(new Outcome(ON_TIME, List.of(Exchange.Status.CONFIRMING, Exchange.Status.VERIFYING), 1));
   }
 
   @Test

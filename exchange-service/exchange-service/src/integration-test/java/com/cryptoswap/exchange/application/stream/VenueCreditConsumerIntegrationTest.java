@@ -35,8 +35,10 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowNotFoundException;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,8 +114,7 @@ class VenueCreditConsumerIntegrationTest extends FullContextIntegrationTest {
     producer.send(topic, key, "not json");
 
     // then
-    assertThat(deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE)).hasSize(1);
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    assertThat(deadLetteredAndCounted(key, before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
@@ -122,19 +123,28 @@ class VenueCreditConsumerIntegrationTest extends FullContextIntegrationTest {
     // given
     var exchangeId = UUID.randomUUID();
     var credit = creditedFor(watchRequest(exchangeId, Asset.BTC, SOME_SWEEP_HASH), "0.5");
+    var before = deadLettersCounted();
 
     // when
     send(new DepositCreditedEvent(credit.depositWatchId(), exchangeId, null, credit.asset(), credit.transactionHash(),
       credit.amount(), credit.creditedAt()));
 
     // then
-    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
   private void send(DepositCreditedEvent report) {
     producer.send(topic, Objects.requireNonNull(report.exchangeId()).toString(),
       objectMapper.writeValueAsString(report));
+  }
+
+  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
+  // no test's count lands after the next test has read the counter.
+  private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
+    var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    return records;
   }
 
   private double deadLettersCounted() {

@@ -38,8 +38,10 @@ import io.temporal.client.WorkflowNotFoundException;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,12 +117,13 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
     var returned = new RequestTransferCommand("return-" + depositAddress, TransferPurpose.RETURN_DEPOSIT, null,
       AssetCode.BTC, new BigDecimal("0.01"), SOME_FUNDING_ADDRESS, "vendor-transfer-1", depositAddress);
     send(depositAddress, failed(returned, "400 InsufficientBalance"));
+    var before = deadLettersCounted();
 
     // when
     producer.send(topic, depositAddress, "not json");
 
     // then
-    assertThat(deadLetters.await(record -> depositAddress.equals(record.key()), 1, PATIENCE)).singleElement()
+    assertThat(deadLetteredAndCounted(depositAddress, before)).singleElement()
       .extracting(record -> record.value()).isEqualTo("not json");
     then(signals).shouldHaveNoInteractions();
   }
@@ -135,8 +138,7 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
     producer.send(topic, key, "not json");
 
     // then
-    assertThat(deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE)).hasSize(1);
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    assertThat(deadLetteredAndCounted(key, before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
@@ -144,17 +146,26 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
   void shouldDeadLetterACompletedResultWithoutAHashWithoutSignalling() {
     // given
     var exchangeId = UUID.randomUUID();
+    var before = deadLettersCounted();
 
     // when
     send(exchangeId.toString(), completed(sweepOf(exchangeId), null, null, null));
 
     // then
-    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
   private void send(String key, TransferSettledEvent result) {
     producer.send(topic, key, objectMapper.writeValueAsString(result));
+  }
+
+  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
+  // no test's count lands after the next test has read the counter.
+  private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
+    var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    return records;
   }
 
   private double deadLettersCounted() {

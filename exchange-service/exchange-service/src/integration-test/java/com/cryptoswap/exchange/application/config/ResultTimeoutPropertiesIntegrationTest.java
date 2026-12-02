@@ -24,8 +24,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
 // How long the Exchange Workflow waits for ledger-service's Posting result, a deposit screening decision, the sweep's
-// result and the Venue's credit is configuration (ADR-0024): 30 minutes, 30 minutes, 2 hours and 2 hours by default;
-// the service starts only with positive timeouts.
+// result and the Venue's credit is configuration (ADR-0024): 30 minutes, 30 minutes, 2 hours and 2 hours by default,
+// and the service starts only with positive timeouts.
 class ResultTimeoutPropertiesIntegrationTest {
 
   private static final String POSTING_TIMEOUT = "application.exchange.posting-timeout";
