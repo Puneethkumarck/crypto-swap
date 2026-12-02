@@ -38,9 +38,9 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
 
 // A Guest creates an Exchange of 0.5 BTC for ETH through exchange-service-client and reads it back.
-// venue-service quotes the guest-estimate spec's worked example; custody-service and compliance-service
-// are stubs that answer for whichever Exchange ID creation makes, with the timeouts the service ships;
-// the Exchange Workflow runs on the Temporal dev server.
+// venue-service quotes the guest-estimate spec's worked example. custody-service and compliance-service
+// are stubs that answer for whichever Exchange ID creation makes, with the timeouts the service ships,
+// and the Exchange Workflow runs on the Temporal dev server.
 class ExchangeCreationBusinessTest extends BusinessTest {
 
   private static final ValidateAddressRequest VALIDATE_RECIPIENT = new ValidateAddressRequest(AssetCode.ETH,
