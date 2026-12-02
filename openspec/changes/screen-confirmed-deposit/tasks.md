@@ -40,7 +40,15 @@ Each task is done test-first: the named test is written and seen to fail, then t
 - [x] 7.1 Regenerate the website's API client from the new OpenAPI document and verify `generated-client-drift.test.ts` passes
 - [x] 7.2 Show the Verifying notice with its reason and the support email link carrying the Exchange ID, and the taking-longer notice when `delayed` is true, on the status page; verify with `ExchangeStatus.test.tsx` cases for each scenario of the exchange-status-page delta
 
-## 8. Documentation and checks
+## 8. Review fixes: the Posting as a triplet
 
-- [x] 8.1 Update the exchange-service paragraph of `docs/agents/harness.md` (screening request and result, deposit Posting, screening timeout, `delayed`/`verifyingReason`) and remove the `TODO(#21)` comments; verify with `grep -rn 'TODO(#21)'` finding nothing
-- [x] 8.2 Run `make check` and verify it exits 0
+- [x] 8.1 Move the Posting off `DEPOSIT_CONFIRMING → DEPOSIT_CONFIRMED` onto `DEPOSIT_CONFIRMED → DEPOSIT_POSTING_TRIGGERED` (`DepositPostingRequested`, reference `{exchangeId}:DEPOSIT_POSTING_TRIGGERED`), add `DEPOSIT_POSTING_COMPLETED` and `DEPOSIT_POSTING_FAILED` with `postingSteps`, `failPosting`, `awaitsPosting`, `isDelayed` in `DEPOSIT_POSTING_FAILED`, and `DEPOSIT_POSTING_COMPLETED → DEPOSIT_SCREENING_TRIGGERED`; verify with `ExchangeTest` (Stage-to-Status, transitions, actions, the Posting steps)
+- [x] 8.2 Add `ExchangeCommandHandler.requestPosting`, `applyPosting` (a refusal logged at ERROR) and `postingTimedOut`, and `posting-timeout` (`EXCHANGE_POSTING_TIMEOUT`, `PT30M`, refused when not positive); verify with `ExchangeCommandHandlerTest`, `PostingTimeoutTest` and `ResultTimeoutPropertiesIntegrationTest`
+- [x] 8.3 Add the `postingResult` binding, `PostingResultMapper`, `DepositPostedHandler`, `ExchangeWorkflowSignals.depositPosted` and the dead-letter topic; verify with `PostingResultMapperTest`, `DepositPostedHandlerTest`, `TemporalExchangeWorkflowSignalsTest` and `PostingResultConsumerIntegrationTest`
+- [x] 8.4 Add `PostingActivities` and the Posting wait to `ExchangeWorkflowImpl` before screening; verify on the time-skipping environment in `ExchangeWorkflowImplTest` (recorded, refused, redelivered, another reference, timeout, late result) and in `TemporalExchangeWorkflowSignalsIntegrationTest`
+- [x] 8.5 Take contract fixtures from the `-api` modules (`testFixtures` of `ledger-service-api`; `PostingFixtures.posted`/`refused`; `DepositScreeningFixtures.decisionOn`), give the references one fixture each (`postingReference`, `screeningReference`), and move the business tests' shared steps to `ExchangeBusinessTestHelper` and `TestContext`; extend `ExchangeDepositScreeningBusinessTest` with the recorded and refused Posting
+
+## 9. Documentation and checks
+
+- [x] 9.1 Update the exchange-service paragraph of `docs/agents/harness.md` (screening request and result, deposit Posting, screening timeout, `delayed`/`verifyingReason`) and remove the `TODO(#21)` comments; verify with `grep -rn 'TODO(#21)'` finding nothing
+- [x] 9.2 Run `make check` and verify it exits 0

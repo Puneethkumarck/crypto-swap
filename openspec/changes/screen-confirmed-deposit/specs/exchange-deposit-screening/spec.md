@@ -2,19 +2,23 @@
 
 ## Purpose
 
-How exchange-service has an Exchange's confirmed deposit screened by compliance-service before any coin moves, waits for the decision as a signal to the Exchange Workflow, and moves the Exchange on or holds it in Verifying (ADR-0014, ADR-0024).
+How exchange-service has an Exchange's confirmed deposit, once recorded in the Ledger (exchange-deposit), screened by compliance-service before any coin moves, waits for the decision as a signal to the Exchange Workflow, and moves the Exchange on or holds it in Verifying (ADR-0014, ADR-0024).
 
 ## ADDED Requirements
 
-### Requirement: A confirmed deposit is sent for screening
-Once an Exchange's deposit has the confirmations its Asset needs, an Activity of its Workflow SHALL move the Exchange to `DEPOSIT_SCREENING_TRIGGERED` and SHALL publish a deposit screening request, in one transaction through the outbox, keyed by the Exchange ID. The request SHALL carry the Exchange ID, the reference `{exchangeId}:DEPOSIT_SCREENING_TRIGGERED`, the Asset, the Deposit Address, the transaction hash and the amount received.
+### Requirement: A recorded deposit is sent for screening
+Once ledger-service has recorded an Exchange's confirmed deposit (exchange-deposit), an Activity of its Workflow SHALL move the Exchange to `DEPOSIT_SCREENING_TRIGGERED` and SHALL publish a deposit screening request, in one transaction through the outbox, keyed by the Exchange ID. The request SHALL carry the Exchange ID, the reference `{exchangeId}:DEPOSIT_SCREENING_TRIGGERED`, the Asset, the Deposit Address, the transaction hash and the amount received.
 
 #### Scenario: Screening requested
-- **WHEN** a BTC Exchange's deposit of 0.5 BTC reaches its 2 confirmations
+- **WHEN** a BTC Exchange's deposit of 0.5 BTC reaches its 2 confirmations and ledger-service records its Posting
 - **THEN** one deposit screening request is published on compliance-service's request topic, keyed by the Exchange ID, with the reference `{exchangeId}:DEPOSIT_SCREENING_TRIGGERED`, BTC, the Deposit Address, the deposit's transaction hash and 0.5, and the Exchange reads as Confirming
 
 #### Scenario: Not yet confirmed
 - **WHEN** an Exchange's deposit has 1 of 2 confirmations
+- **THEN** no deposit screening request is published
+
+#### Scenario: Not yet recorded
+- **WHEN** an Exchange's deposit is confirmed and its Posting result has not arrived, or was refused
 - **THEN** no deposit screening request is published
 
 #### Scenario: Activity run twice
@@ -115,9 +119,9 @@ The wait for a screening result SHALL end after `application.exchange.screening-
 The business tests SHALL read the deposit screening request exchange-service publishes, publish compliance-service's result on its result topic as compliance-service would, and assert on what the public API answers and on the records on the Status topic.
 
 #### Scenario: Clear deposit end to end
-- **WHEN** a business test confirms an Exchange's deposit, reads its screening request and publishes proceed for its reference
+- **WHEN** a business test confirms an Exchange's deposit, publishes ledger-service's recorded result, reads its screening request and publishes proceed for its reference
 - **THEN** the public API answers Confirming and the Status topic carries no Verifying record
 
 #### Scenario: Flagged deposit end to end
-- **WHEN** a business test confirms an Exchange's deposit, reads its screening request and publishes hold for its reference
+- **WHEN** a business test confirms an Exchange's deposit, publishes ledger-service's recorded result, reads its screening request and publishes hold for its reference
 - **THEN** the public API answers Verifying with the reason `DEPOSIT_SCREENING`, and the Status topic carries a Verifying record keyed by the Exchange ID
