@@ -179,3 +179,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Guest-facing copy must not state a figure that is configuration
 
 #16, 2026-12-01. The Exchange expiry and the Estimate drift threshold are configuration (#3, story 77), even where an ADR gives an example value, so copy that says "24 hours" or "2%" goes stale when an operator changes them and costs a review round. Describe the behaviour and point to what the Exchange's own pages show, or read the figure from the same configuration the service uses.
+
+### A 404 is "not found" only when exchange-service's error code says so
+
+#14, 2026-12-02. exchange-service answers a 404 for an unknown route too (`CSW-EXC-0003`), and an ingress or proxy can answer one with no body at all, so a website page that shows "no such Exchange" on any 404 tells a Guest their Exchange is gone when the API is merely misrouted. Match the code (`CSW-EXC-0019` for an unknown Exchange, see `website/src/api/guest-api.ts`) and treat every other 404 as a failed read; review found this twice on #14.
+
+### A page that polls must not chain an independent read onto the polled one
+
+#14, 2026-12-02. On the status page, reading the Assets together with the Exchange let a slow Assets answer delay both the shown Status and the next poll. Give each read its own loop with one request in flight at a time, and test it with a fake answer that never arrives (`service.on(path, () => new Promise(() => {}))`, see `website/src/exchange-status/ExchangeStatus.test.tsx`).
