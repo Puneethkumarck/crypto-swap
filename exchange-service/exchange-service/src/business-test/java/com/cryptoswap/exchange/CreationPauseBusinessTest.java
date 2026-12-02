@@ -167,7 +167,8 @@ class CreationPauseBusinessTest extends BusinessTest {
     var actual = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
 
     // then
-    assertThat(refused.httpStatus()).isEqualTo(409);
+    assertThat(Refusal.of(refused)).isEqualTo(new Refusal(409, Optional.of(apiError(HttpStatus.CONFLICT,
+      ErrorCodes.CREATION_PAUSED, PAUSED_MESSAGE))));
     assertThat(actual).isEqualTo(exchangeResponse(actual.exchangeId(), actual.depositDeadline()));
     assertThat(custodyService.assignedExchangeIds()).containsExactly(actual.exchangeId());
   }

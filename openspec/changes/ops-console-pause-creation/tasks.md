@@ -21,8 +21,8 @@
 
 ## 4. Ops Console API
 
-- [x] 4.1 `OpsRoutes`, `CreationPauseRequest`, `CreationPauseResponse`, `OperatorActionResponse`, `SubjectType` in `exchange-service-api` with `OpsFixtures`; verify with `CreationPauseRequestTest` (both or neither side, reason rules) and `make fast` (japicmp additions only under `make check`)
-- [x] 4.2 `CreationPauseController` (list, pause, resume) and `OperatorActionController` (read with paging and validation), their mappers, `@Secured(Roles.OPERATOR)`, the operator from the principal; `CONCURRENT_CHANGE` handling; verify with `CreationPauseControllerIntegrationTest` and `OperatorActionControllerIntegrationTest` (every spec scenario of `creation-pause` and `operator-audit-trail` at the route, 401 without a key) and the mappers' unit tests
+- [x] 4.1 `OpsRoutes`, `CreationPauseRequest`, `CreationPauseResponse`, `OperatorActionResponse`, `OperatorActionType`, `SubjectType` in `exchange-service-api` with `OpsFixtures`; verify with `CreationPauseRequestTest` (both or neither side, reason rules) and `make fast` (japicmp additions only under `make check`)
+- [x] 4.2 `CreationPauseController` (list, pause, resume) and `OperatorActionController` (read with paging and validation), their mappers, `@Secured(Roles.OPERATOR)`, the operator from the principal; `CONCURRENT_CHANGE` handling; verify with `CreationPauseControllerIntegrationTest` and `OperatorActionControllerIntegrationTest` (every spec scenario of `creation-pause` and `operator-audit-trail` at the route, 401 without a key), `CreationPauseFailureIntegrationTest` (a failed record keeps no pause; a lost race is 409 `CSW-EXC-0022`) and the mappers' unit tests
 
 ## 5. Creation refused while paused
 

@@ -177,20 +177,23 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
       assertNotAdmitted(result);
     }
 
-    @Test
-    void shouldAnswerNotFoundForAnUnmappedOpsPathWithAKey() throws Exception {
+    // /ops/v1/** matches /ops/v1 itself, so a key admits it and no controller maps it.
+    @ParameterizedTest
+    @ValueSource(strings = {"/ops/v1/exchanges", "/ops/v1"})
+    void shouldAnswerNotFoundForAnUnmappedOpsPathWithAKey(String path) throws Exception {
       // when
-      var result = mockMvc.perform(get("/ops/v1/exchanges").header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY)))
-        .andReturn();
+      var result = mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))).andReturn();
 
       // then
-      assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.ROUTE_NOT_FOUND, "No static resource ops/v1/exchanges.");
+      assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.ROUTE_NOT_FOUND,
+        "No static resource %s.".formatted(path.substring(1)));
     }
 
-    @Test
-    void shouldRefuseAnUnmappedOpsPathWithoutAKey() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"/ops/v1/exchanges", "/ops/v1"})
+    void shouldRefuseAnUnmappedOpsPathWithoutAKey(String path) throws Exception {
       // when
-      var result = mockMvc.perform(get("/ops/v1/exchanges")).andReturn();
+      var result = mockMvc.perform(get(path)).andReturn();
 
       // then
       assertNotAdmitted(result);

@@ -26,8 +26,13 @@ import com.cryptoswap.exchange.test.fixtures.InvalidCreationPauseRequestProvider
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -282,6 +287,49 @@ class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(actual).extracting(CreationPauseResponse::send, CreationPauseResponse::receive).containsExactly(
         tuple(null, null), tuple(Asset.BTC, Asset.ETH),
         tuple(Asset.ETH, Asset.BTC));
+    }
+  }
+
+  @Nested
+  class WhenRacing {
+
+    // Both operators wait at the barrier, so their first pauses of the pair reach the service together.
+    // One is kept; the other is answered 204 (it found the pair paused) or 409 (it lost the race).
+    @Test
+    void shouldKeepOneOfTwoFirstPausesSentAtOnce() throws Exception {
+      // given
+      var barrier = new CyclicBarrier(2);
+      Callable<Integer> alice = () -> pauseAfter(barrier, ALICE_KEY);
+      Callable<Integer> bob = () -> pauseAfter(barrier, BOB_KEY);
+
+      // when
+      var statuses = race(alice, bob);
+
+      // then
+      assertThat(statuses).contains(HttpStatus.NO_CONTENT.value())
+        .allMatch(status -> status == HttpStatus.NO_CONTENT.value() || status == HttpStatus.CONFLICT.value());
+      assertThat(list()).hasSize(1);
+      assertThat(actionsRecorded()).isEqualTo(1);
+    }
+
+    private int pauseAfter(CyclicBarrier barrier, String key) throws Exception {
+      barrier.await(10, TimeUnit.SECONDS);
+      var result = send(OpsRoutes.PAUSE_CREATION, key, PAUSE_BTC_ETH);
+      if (result.getResponse().getStatus() == HttpStatus.CONFLICT.value()) {
+        assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.CONCURRENT_CHANGE,
+          "The creation pause of BTC-ETH was changed at the same moment; send the change again");
+      }
+      return result.getResponse().getStatus();
+    }
+
+    private List<Integer> race(Callable<Integer> first, Callable<Integer> second) throws Exception {
+      try (var executor = Executors.newFixedThreadPool(2)) {
+        var statuses = new ArrayList<Integer>();
+        for (var answer : executor.invokeAll(List.of(first, second), 30, TimeUnit.SECONDS)) {
+          statuses.add(answer.get());
+        }
+        return statuses;
+      }
     }
   }
 
