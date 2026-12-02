@@ -7,6 +7,8 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositConfirmed;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
@@ -50,16 +52,23 @@ public record Exchange(
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
 
   // Our position in the lifecycle, each Stage with its Status. A deposit seen and gaining confirmations is
-  // DEPOSIT_CONFIRMING; one with the confirmations its Asset needs, not yet screened (#21), is DEPOSIT_CONFIRMED.
+  // DEPOSIT_CONFIRMING; one with the confirmations its Asset needs is DEPOSIT_CONFIRMED. Its screening is a triplet
+  // (Architecture standard): requested, then a decision arrived (COMPLETED) or none in time, so the Exchange waits
+  // for an operator (FAILED). A deposit the decision holds is DEPOSIT_HELD, in Verifying, until an operator's
+  // review (#38).
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED,
+    DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD;
 
-    // The Status a Guest sees; every Stage has exactly one (ADR-0011).
+    // The Status a Guest sees; every Stage has exactly one (ADR-0011). Screening keeps the Exchange in Confirming
+    // until the sweep (#24) moves it on.
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
-        case DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED -> Status.CONFIRMING;
+        case DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED,
+          DEPOSIT_SCREENING_FAILED -> Status.CONFIRMING;
+        case DEPOSIT_HELD -> Status.VERIFYING;
       };
     }
   }
@@ -83,12 +92,19 @@ public record Exchange(
     }
   }
 
-  // Every Stage change the record allows (#29 adds the expiry). A change that moves the Status publishes it on the
-  // Status topic (ADR-0006); one within a Status publishes nothing.
+  // Every Stage change the record allows (#29 adds the expiry, #40 the operator's retry of a failed screening). A
+  // change that moves the Status publishes it on the Status topic (ADR-0006). A confirmed deposit asks the Ledger to
+  // record it, and a triggered screening asks compliance-service for it (ADR-0024); a late decision is still applied
+  // after a timeout. Every other change publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
-    .withTransition(Stage.DEPOSIT_CONFIRMING, Stage.DEPOSIT_CONFIRMED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_CONFIRMING, Stage.DEPOSIT_CONFIRMED, Exchange::depositConfirmed)
+    .withTransition(Stage.DEPOSIT_CONFIRMED, Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange::screeningRequested)
+    .withTransition(Stage.DEPOSIT_SCREENING_TRIGGERED, Stage.DEPOSIT_SCREENING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_SCREENING_TRIGGERED, Stage.DEPOSIT_SCREENING_FAILED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_SCREENING_FAILED, Stage.DEPOSIT_SCREENING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.DEPOSIT_HELD, Exchange::statusChanged)
     .build();
 
   public Exchange {
@@ -200,7 +216,8 @@ public record Exchange(
       case DEPOSIT_CONFIRMING -> seen.confirmations() > Objects.requireNonNull(deposit).confirmations()
         ? DepositFit.FITS
         : DepositFit.NOT_NEWER;
-      case DEPOSIT_CONFIRMED -> DepositFit.ALREADY_CONFIRMED;
+      case DEPOSIT_CONFIRMED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED,
+        DEPOSIT_HELD -> DepositFit.ALREADY_CONFIRMED;
     };
   }
 
@@ -209,8 +226,62 @@ public record Exchange(
     return switch (getCurrentState()) {
       case AWAITING_DEPOSIT -> DepositProgress.WAITING;
       case DEPOSIT_CONFIRMING -> DepositProgress.CONFIRMING;
-      case DEPOSIT_CONFIRMED -> DepositProgress.CONFIRMED;
+      case DEPOSIT_CONFIRMED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED,
+        DEPOSIT_HELD -> DepositProgress.CONFIRMED;
     };
+  }
+
+  // Asks compliance-service to screen the confirmed deposit, under the reference of this Stage.
+  public ExchangeChangeResult requestScreening(Clock clock) {
+    return changeStage(Stage.DEPOSIT_SCREENING_TRIGGERED, clock.instant());
+  }
+
+  // The steps a screening decision takes this Exchange through, for the ExchangeStateUpdater: a decision arrived,
+  // and unless it is proceed, the deposit is held for an operator's review. A refuse is held too: nothing moves
+  // without review (#38), and refunds are #30. None once the Exchange has left the screening step, so a decision
+  // applied again changes nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> screeningSteps(ScreeningDecision decision, Clock clock) {
+    if (!awaitsScreening()) {
+      return List.of();
+    }
+    var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
+    steps.add(exchange -> exchange.changeStage(Stage.DEPOSIT_SCREENING_COMPLETED, clock.instant()));
+    if (decision != ScreeningDecision.PROCEED) {
+      steps.add(exchange -> exchange.changeStage(Stage.DEPOSIT_HELD, clock.instant()));
+    }
+    return List.copyOf(steps);
+  }
+
+  // No decision came in time: the screening step failed and the Exchange waits for an operator (ADR-0024).
+  public ExchangeChangeResult failScreening(Clock clock) {
+    return changeStage(Stage.DEPOSIT_SCREENING_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for a screening decision, requested or timed out.
+  public boolean awaitsScreening() {
+    var stage = getCurrentState();
+    return stage == Stage.DEPOSIT_SCREENING_TRIGGERED || stage == Stage.DEPOSIT_SCREENING_FAILED;
+  }
+
+  // Whether the Exchange has ever been in the Stage, so a change already made is recognised when it is asked again.
+  public boolean hasBeen(Stage stage) {
+    return stageHistory.stream().anyMatch(entry -> entry.stage() == stage);
+  }
+
+  // The idempotent reference of the request a Stage change publishes: the Exchange ID and that Stage (#3).
+  public String referenceOf(Stage stage) {
+    return publicId + ":" + stage.name();
+  }
+
+  // Whether the Exchange waits for an operator because a step took longer than it should; the Guest is told
+  // (ADR-0024).
+  public boolean isDelayed() {
+    return getCurrentState() == Stage.DEPOSIT_SCREENING_FAILED;
+  }
+
+  // Why the Exchange is in Verifying, or null outside it.
+  public @Nullable VerifyingReason verifyingReason() {
+    return getCurrentState() == Stage.DEPOSIT_HELD ? VerifyingReason.DEPOSIT_SCREENING : null;
   }
 
   // A random Exchange ID, never time-based (ADR-0012).
@@ -245,5 +316,25 @@ public record Exchange(
   private static StateChangedEvent statusChanged(Exchange changed) {
     return new ExchangeStatusChanged(changed.publicId(), changed.status(),
       changed.stageHistory().getLast().changedAt().toInstant());
+  }
+
+  // The action of the deposit's confirmation: the amount received, for the Ledger.
+  private static StateChangedEvent depositConfirmed(Exchange changed) {
+    var deposit = changed.confirmedDeposit();
+    return new DepositConfirmed(changed.publicId(), changed.referenceOf(Stage.DEPOSIT_CONFIRMED), deposit.amount());
+  }
+
+  // The action of the screening's trigger: the deposit, for compliance-service.
+  private static StateChangedEvent screeningRequested(Exchange changed) {
+    var deposit = changed.confirmedDeposit();
+    return new DepositScreeningRequested(changed.publicId(), changed.referenceOf(Stage.DEPOSIT_SCREENING_TRIGGERED),
+      changed.depositAddress(), deposit.transactionHash(), deposit.amount());
+  }
+
+  private Deposit confirmedDeposit() {
+    if (deposit == null || !deposit.isConfirmed()) {
+      throw new IllegalStateException("Exchange %s has no deposit with its confirmations".formatted(publicId));
+    }
+    return deposit;
   }
 }

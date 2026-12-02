@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -14,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 
 // Signals an Exchange's Workflow under its Exchange ID (ADR-0024). Temporal refuses a signal with the same
@@ -38,19 +40,29 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
 
   @Override
   public void depositSeen(UUID exchangeId, SeenDeposit deposit) {
-    var workflowId = exchangeId.toString();
+    signal(exchangeId, workflow -> workflow.depositSeen(mapper.toSignal(deposit)),
+      "Deposit transferId=%s confirmations=%d".formatted(deposit.transferId(), deposit.confirmations()));
+  }
+
+  @Override
+  public void depositScreened(UUID exchangeId, String reference, ScreeningDecision decision) {
+    signal(exchangeId, workflow -> workflow.depositScreened(new ScreeningSignal(reference, decision)),
+      "Deposit screening decision reference=%s decision=%s".formatted(reference, decision));
+  }
+
+  // Sends the signal to the Exchange's Workflow; what names the signal in the log lines.
+  private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what) {
     try {
-      client.newWorkflowStub(ExchangeWorkflow.class, workflowId).depositSeen(mapper.toSignal(deposit));
-      log.info("Deposit signalled exchangeId={} transferId={} confirmations={}", exchangeId, deposit.transferId(),
-        deposit.confirmations());
+      signal.accept(client.newWorkflowStub(ExchangeWorkflow.class, exchangeId.toString()));
+      log.info("Signalled exchangeId={} signal=[{}]", exchangeId, what);
     } catch (WorkflowNotFoundException e) {
-      dropIfClosed(exchangeId, deposit, e);
+      dropIfClosed(exchangeId, what, e);
     } catch (WorkflowServiceException e) {
       throw ExchangeWorkflowUnavailableException.of(exchangeId, e);
     }
   }
 
-  private void dropIfClosed(UUID exchangeId, SeenDeposit deposit, WorkflowNotFoundException refused) {
+  private void dropIfClosed(UUID exchangeId, String what, WorkflowNotFoundException refused) {
     WorkflowExecutionStatus status;
     try {
       status = client.newUntypedWorkflowStub(exchangeId.toString()).describe().getStatus();
@@ -62,7 +74,7 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
     if (!CLOSED.contains(status)) {
       throw ExchangeWorkflowNotStartedException.of(exchangeId, refused);
     }
-    log.info("Deposit dropped: the Exchange Workflow has closed exchangeId={} transferId={} status={}", exchangeId,
-      deposit.transferId(), status);
+    log.info("Signal dropped: the Exchange Workflow has closed exchangeId={} status={} signal=[{}]", exchangeId,
+      status, what);
   }
 }

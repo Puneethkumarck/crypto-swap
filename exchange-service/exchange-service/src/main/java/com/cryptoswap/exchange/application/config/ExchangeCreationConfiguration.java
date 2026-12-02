@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.config;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +20,12 @@ public class ExchangeCreationConfiguration {
   @Bean
   DepositWindow depositWindow(ExchangeProperties properties) {
     return new DepositWindow(properties.depositWindow());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  ScreeningTimeout screeningTimeout(ExchangeProperties properties) {
+    return new ScreeningTimeout(properties.screeningTimeout());
   }
 
   // Refuses to start when an Asset has no count.

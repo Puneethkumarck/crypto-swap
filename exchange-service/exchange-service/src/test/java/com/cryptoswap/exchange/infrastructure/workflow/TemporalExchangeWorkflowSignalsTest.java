@@ -4,11 +4,14 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.grpc.Status;
 import io.temporal.api.common.v1.WorkflowExecution;
@@ -116,6 +119,42 @@ class TemporalExchangeWorkflowSignalsTest {
 
     // when / then
     assertThatCode(() -> signals.depositSeen(SOME_EXCHANGE_ID, seenDeposit(1)))
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldSignalTheScreeningDecisionUnderItsReference() {
+    // when
+    signals.depositScreened(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, ScreeningDecision.HOLD);
+
+    // then
+    then(workflow).should().depositScreened(new ScreeningSignal(SOME_SCREENING_REFERENCE, ScreeningDecision.HOLD));
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForAScreeningDecision() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow)
+      .depositScreened(new ScreeningSignal(SOME_SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+
+    // when / then
+    assertThatThrownBy(
+      () -> signals.depositScreened(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, ScreeningDecision.PROCEED))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldDropTheScreeningDecisionOfAClosedWorkflow() {
+    // given
+    willThrow(NOT_FOUND).given(workflow)
+      .depositScreened(new ScreeningSignal(SOME_SCREENING_REFERENCE, ScreeningDecision.HOLD));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+
+    // when / then
+    assertThatCode(() -> signals.depositScreened(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, ScreeningDecision.HOLD))
       .doesNotThrowAnyException();
   }
 

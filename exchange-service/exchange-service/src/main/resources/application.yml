@@ -94,6 +94,10 @@ application:
     # A creation answers within this budget, a 503 past it (Tomcat notices within a second);
     # exchange-service-client reads for 17 s, so change both together.
     creation-timeout: 15s
+    # How long the Exchange Workflow waits for compliance-service's deposit screening decision before the Exchange
+    # stops for an operator (ADR-0024). compliance-service answers within seconds, and answers hold when its vendor
+    # is unavailable, so this catches a request or a decision lost between the services.
+    screening-timeout: ${EXCHANGE_SCREENING_TIMEOUT:PT30M}
   # The confirmations each Asset's deposit needs before the Exchange moves on: the variables and defaults
   # custody-service reads (#18), so both services agree.
   deposit-confirmations:

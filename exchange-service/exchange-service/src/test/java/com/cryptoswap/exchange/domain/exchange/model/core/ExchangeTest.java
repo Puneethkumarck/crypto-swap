@@ -27,6 +27,15 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPO
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -35,6 +44,8 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositConfirmed;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
@@ -193,7 +204,11 @@ class ExchangeTest {
       // given
       var expected = Map.of(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Status.WAITING,
         Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Status.CONFIRMING);
+        Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Status.CONFIRMING,
+        Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange.Status.CONFIRMING,
+        Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Status.CONFIRMING,
+        Exchange.Stage.DEPOSIT_SCREENING_FAILED, Exchange.Status.CONFIRMING,
+        Exchange.Stage.DEPOSIT_HELD, Exchange.Status.VERIFYING);
 
       // when
       var actual = Arrays.stream(Exchange.Stage.values())
@@ -221,7 +236,13 @@ class ExchangeTest {
     // other way round, fails the test.
     private static final Set<StateMachine.Transition<Exchange.Stage>> LISTED = Set.of(
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.DEPOSIT_CONFIRMING),
-      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED));
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED,
+        Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange.Stage.DEPOSIT_SCREENING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD));
 
     @Test
     void shouldListExactlyTheAllowedStageChanges() {
@@ -253,9 +274,10 @@ class ExchangeTest {
       assertThat(refused).isEqualTo(notListed);
     }
 
-    // A Stage change publishes the new Status exactly when it moves the Status (ADR-0006).
+    // A Stage change publishes the new Status exactly when it moves the Status (ADR-0006); the deposit's confirmation
+    // and the screening's trigger publish their requests instead (ADR-0024), within Confirming.
     @Test
-    void shouldPublishTheStatusExactlyWhenAStageChangeMovesIt() {
+    void shouldPublishTheStatusWhenAStageChangeMovesItAndTheRequestsOfConfirmationAndScreening() {
       // given
       var expected = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
       LISTED.forEach(transition -> {
@@ -265,6 +287,12 @@ class ExchangeTest {
           : new ExchangeStatusChanged(changed.publicId(), changed.status(),
             changed.stageHistory().getLast().changedAt().toInstant()));
       });
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED),
+        new DepositConfirmed(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC)));
+      expected.put(
+        new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
+        new DepositScreeningRequested(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, SOME_DEPOSIT_ADDRESS,
+          SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC)));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -292,6 +320,10 @@ class ExchangeTest {
         case AWAITING_DEPOSIT -> createdExchange();
         case DEPOSIT_CONFIRMING -> confirmingExchange();
         case DEPOSIT_CONFIRMED -> confirmedExchange();
+        case DEPOSIT_SCREENING_TRIGGERED -> screeningExchange();
+        case DEPOSIT_SCREENING_COMPLETED -> screenedExchange();
+        case DEPOSIT_SCREENING_FAILED -> screeningFailedExchange();
+        case DEPOSIT_HELD -> heldExchange();
       };
     }
 
@@ -344,7 +376,8 @@ class ExchangeTest {
       var expected = List.of(
         new ExchangeChangeResult(confirming,
           new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.CONFIRMING, SOME_DEPOSIT_TIME)),
-        new ExchangeChangeResult(confirmed, null));
+        new ExchangeChangeResult(confirmed,
+          new DepositConfirmed(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC))));
 
       // when
       var actual = depositSeen(created, seenDeposit(3), REQUIRED_CONFIRMATIONS);
@@ -380,7 +413,8 @@ class ExchangeTest {
       var history = new ArrayList<>(confirming.stageHistory());
       history.add(StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME));
       var expected = List.of(new ExchangeChangeResult(raised, null),
-        new ExchangeChangeResult(raised.toBuilder().stageHistory(List.copyOf(history)).build(), null));
+        new ExchangeChangeResult(raised.toBuilder().stageHistory(List.copyOf(history)).build(),
+          new DepositConfirmed(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC))));
 
       // when
       var actual = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS);
@@ -484,6 +518,167 @@ class ExchangeTest {
   }
 
   @Nested
+  class WhenScreening {
+
+    @Test
+    void shouldRequestTheScreeningOfTheConfirmedDeposit() {
+      // given
+      var confirmed = confirmedExchange();
+      var history = new ArrayList<>(confirmed.stageHistory());
+      history.add(StageHistory.newStage(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED, SOME_SCREENING_TIME));
+      var expected = new ExchangeChangeResult(confirmed.toBuilder().stageHistory(List.copyOf(history)).build(),
+        new DepositScreeningRequested(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, SOME_DEPOSIT_ADDRESS,
+          SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC)));
+
+      // when
+      var actual = confirmed.requestScreening(SOME_SCREENING_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseToRequestScreeningWithoutAConfirmedDeposit() {
+      // given
+      var withoutDeposit = confirmedExchange().toBuilder().deposit(null).build();
+
+      // when / then
+      assertThatThrownBy(() -> withoutDeposit.requestScreening(SOME_SCREENING_CLOCK))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no deposit with its confirmations".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldCompleteScreeningOnProceedWithinConfirming() {
+      // given
+      var screening = screeningExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(screening, Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
+        null));
+
+      // when
+      var actual = screened(screening, ScreeningDecision.PROCEED);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+    void shouldCompleteScreeningAndHoldTheDepositInVerifying(ScreeningDecision decision) {
+      // given
+      var screening = screeningExchange();
+      var expected = List.of(
+        new ExchangeChangeResult(withStages(screening, Exchange.Stage.DEPOSIT_SCREENING_COMPLETED), null),
+        new ExchangeChangeResult(
+          withStages(screening, Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD),
+          new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.VERIFYING, SOME_SCREENING_TIME)));
+
+      // when
+      var actual = screened(screening, decision);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldApplyADecisionThatArrivesAfterTheTimeout() {
+      // given
+      var failed = screeningFailedExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(failed, Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
+        null));
+
+      // when
+      var actual = screened(failed, ScreeningDecision.PROCEED);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_SCREENING_TRIGGERED", "DEPOSIT_SCREENING_FAILED"},
+      mode = EnumSource.Mode.EXCLUDE)
+    void shouldTakeNoStepForADecisionOutsideTheScreeningStep(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).screeningSteps(ScreeningDecision.HOLD, SOME_SCREENING_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldFailScreeningWithinConfirmingWhenNoDecisionCameInTime() {
+      // given
+      var screening = screeningExchange();
+      var expected = new ExchangeChangeResult(withStages(screening, Exchange.Stage.DEPOSIT_SCREENING_FAILED), null);
+
+      // when
+      var actual = screening.failScreening(SOME_SCREENING_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldAwaitScreeningOnlyWhenRequestedOrTimedOut(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).awaitsScreening();
+
+      // then
+      assertThat(actual).isEqualTo(stage == Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED
+        || stage == Exchange.Stage.DEPOSIT_SCREENING_FAILED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldBeDelayedOnlyWhileWaitingForAnOperator(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).isDelayed();
+
+      // then
+      assertThat(actual).isEqualTo(stage == Exchange.Stage.DEPOSIT_SCREENING_FAILED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldGiveAVerifyingReasonOnlyWhenTheDepositIsHeld(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).verifyingReason();
+
+      // then
+      assertThat(actual).isEqualTo(stage == Exchange.Stage.DEPOSIT_HELD ? VerifyingReason.DEPOSIT_SCREENING : null);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldKnowTheStagesAHeldExchangeHasBeenIn(Exchange.Stage stage) {
+      // when
+      var actual = heldExchange().hasBeen(stage);
+
+      // then
+      assertThat(actual).isEqualTo(stage != Exchange.Stage.DEPOSIT_SCREENING_FAILED);
+    }
+
+    @Test
+    void shouldDeriveAReferenceFromTheExchangeIdAndTheStage() {
+      // when
+      var actual = createdExchange().referenceOf(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_SCREENING_REFERENCE);
+    }
+
+    // The Exchange with these Stages added to its history at the fixtures' screening time.
+    private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
+      var history = new ArrayList<>(exchange.stageHistory());
+      for (var stage : stages) {
+        history.add(StageHistory.newStage(stage, SOME_SCREENING_TIME));
+      }
+      return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
+    }
+  }
+
+  @Nested
   class DepositFitTests {
 
     @Test
@@ -547,6 +742,17 @@ class ExchangeTest {
     }
 
     @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_SCREENING_TRIGGERED", "DEPOSIT_SCREENING_COMPLETED",
+      "DEPOSIT_SCREENING_FAILED", "DEPOSIT_HELD"})
+    void shouldNameAReportDuringOrAfterScreeningAfterConfirmation(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).fitOf(seenDeposit(5));
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.ALREADY_CONFIRMED);
+    }
+
+    @ParameterizedTest
     @EnumSource(DepositFit.class)
     void shouldCallOnlyAWrongAssetAndAnotherTransferIrregular(DepositFit fit) {
       // when
@@ -582,6 +788,17 @@ class ExchangeTest {
     void shouldBeConfirmedOnceTheyReachIt() {
       // when
       var actual = confirmedExchange().depositProgress();
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.CONFIRMED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_SCREENING_TRIGGERED", "DEPOSIT_SCREENING_COMPLETED",
+      "DEPOSIT_SCREENING_FAILED", "DEPOSIT_HELD"})
+    void shouldStayConfirmedDuringAndAfterScreening(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).depositProgress();
 
       // then
       assertThat(actual).isEqualTo(DepositProgress.CONFIRMED);

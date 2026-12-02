@@ -14,4 +14,8 @@ public interface ExchangeWorkflow {
   // A deposit custody-service reported for this Exchange.
   @SignalMethod
   void depositSeen(DepositSignal deposit);
+
+  // A deposit screening decision compliance-service published for this Exchange.
+  @SignalMethod
+  void depositScreened(ScreeningSignal result);
 }
