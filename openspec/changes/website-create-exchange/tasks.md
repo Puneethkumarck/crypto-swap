@@ -2,12 +2,12 @@
 
 ## 1. Dependencies
 
-- [ ] 1.1 Install `qrcode-generator@2.0.4` and `jsqr@1.4.0` with `npm install --save-exact` from `website/`, using the downloaded Node. Verify that `package.json` pins them exactly, `package-lock.json` is updated, and `package-versions.test.ts` passes.
+- [x] 1.1 Install `qrcode-generator@2.0.4` and `jsqr@1.4.0` with `npm install --save-exact` from `website/`, using the downloaded Node. Verify that `package.json` pins them exactly, `package-lock.json` is updated, and `package-versions.test.ts` passes.
 
 ## 2. Guest API: create an Exchange
 
-- [ ] 2.1 Extend `src/test/fake-exchange-service.ts` so that a responder sees the method, headers and JSON body, and the fake records them. Verify that the existing tests still pass.
-- [ ] 2.2 Write the tests first in `guest-api.test.ts`, then add `createExchange` to `src/api/guest-api.ts` and make the module `'use client'`. Verify the tests cover:
+- [x] 2.1 Extend `src/test/fake-exchange-service.ts` so that a responder sees the method, headers and JSON body, and the fake records them. Verify that the existing tests still pass.
+- [x] 2.2 Write the tests first in `guest-api.test.ts`, then add `createExchange` to `src/api/guest-api.ts` and make the module `'use client'`. Verify the tests cover:
   - the request body and the `Idempotency-Key` header;
   - a 201 and a 200 narrowed to `Exchange`;
   - an answer missing a field becoming `failed`;
@@ -18,11 +18,11 @@
 
 ## 3. Pure helpers
 
-- [ ] 3.1 Write `src/exchange/qr-address.ts` (`addressFromQr`) test-first, with the spec's samples: plain address, `bitcoin:` with `?amount=`, an upper-case scheme, `ethereum:` with `@1`, the ERC-20 transfer URI and surrounding whitespace. Verify with Vitest.
-- [ ] 3.2 Write `src/exchange/qr-code.ts` test-first. It holds `qrMatrix(text)` over `qrcode-generator` and `decodeQr(pixels, width, height)` over `jsqr`. Verify that a test rasterises the matrix of `bc1qdeposit` and decodes it back.
-- [ ] 3.3 Write `src/exchange/creation-secrets.ts` (`'use client'`) test-first. `newAttempt()` gives a version 4 UUID key and a 43-character base64url secret, and is different each call. Verify with Vitest.
-- [ ] 3.4 Write `src/exchange/exchange-store.ts` (`'use client'`) test-first. `keepExchange(exchange, secret)` merges into `crypto-swap.exchanges`, survives unparsable stored text, and returns false without throwing when storage throws. Verify with Vitest.
-- [ ] 3.5 Write `src/exchange/details.ts` test-first. It checks the entries: Recipient Address required, at most 128 characters per address, the email shape, whitespace trimmed. Verify with Vitest.
+- [x] 3.1 Write `src/exchange/qr-address.ts` (`addressFromQr`) test-first, with the spec's samples: plain address, `bitcoin:` with `?amount=`, an upper-case scheme, `ethereum:` with `@1`, the ERC-20 transfer URI and surrounding whitespace. Verify with Vitest.
+- [x] 3.2 Write `src/exchange/qr-code.ts` test-first. It holds `qrMatrix(text)` over `qrcode-generator` and `decodeQr(pixels, width, height)` over `jsqr`. Verify that a test rasterises the matrix of `bc1qdeposit` and decodes it back.
+- [x] 3.3 Write `src/exchange/creation-secrets.ts` (`'use client'`) test-first. `newAttempt()` gives a version 4 UUID key and a 43-character base64url secret, and is different each call. Verify with Vitest.
+- [x] 3.4 Write `src/exchange/exchange-store.ts` (`'use client'`) test-first. `keepExchange(exchange, secret)` merges into `crypto-swap.exchanges`, survives unparsable stored text, and returns false without throwing when storage throws. Verify with Vitest.
+- [x] 3.5 Write `src/exchange/details.ts` test-first. It checks the entries: Recipient Address required, at most 128 characters per address, the email shape, whitespace trimmed. Verify with Vitest.
 
 ## 4. Form fields and scanning
 

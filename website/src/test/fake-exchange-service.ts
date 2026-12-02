@@ -4,7 +4,8 @@ import { vi } from "vitest";
 // and every request is recorded. Install it with vi.stubGlobal("fetch", fake.fetch).
 
 export type FakeAnswer = { status: number; body?: unknown } | "no answer";
-type Responder = (query: URLSearchParams) => FakeAnswer | Promise<FakeAnswer>;
+export type FakeCall = { url: URL; method: string; headers: Headers; body: unknown };
+type Responder = (query: URLSearchParams, call: FakeCall) => FakeAnswer | Promise<FakeAnswer>;
 
 export const ASSETS = [
   { asset: "BTC", network: "BITCOIN", decimals: 8 },
@@ -37,8 +38,29 @@ export function estimateBody(
   };
 }
 
-export function apiError(status: number, code: string, message: string): FakeAnswer {
-  return { status, body: { code, message, status: String(status) } };
+export const EXCHANGE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+// exchange-service's answer to a creation of 0.5 BTC sent for ETH (exchange-creation spec).
+export function exchangeBody(overrides: Record<string, unknown> = {}) {
+  return {
+    exchangeId: EXCHANGE_ID,
+    status: "WAITING",
+    send: "BTC",
+    receive: "ETH",
+    side: "SEND",
+    sendAmount: { value: "0.5", asset: "BTC" },
+    receiveAmount: { value: "9.93905", asset: "ETH" },
+    depositAddress: "bc1qdeposit",
+    depositDeadline: "2026-12-03T10:00:00Z",
+    ...overrides,
+  };
+}
+
+export function apiError(status: number, code: string, message: string, errors?: Record<string, string[]>): FakeAnswer {
+  return {
+    status,
+    body: { code, message, status: String(status), ...(errors ? { details: { errors } } : {}) },
+  };
 }
 
 export function fakeExchangeService() {
@@ -46,15 +68,18 @@ export function fakeExchangeService() {
     ["/v1/guest/assets", () => ({ status: 200, body: ASSETS })],
     ["/v1/guest/pairs", () => ({ status: 200, body: PAIRS })],
     ["/v1/guest/limits", (q) => ({ status: 200, body: limitsBody(q.get("send") ?? "", q.get("receive") ?? "") })],
+    ["/v1/guest/exchanges", () => ({ status: 201, body: exchangeBody() })],
   ]);
-  const requests: URL[] = [];
+  const calls: FakeCall[] = [];
 
   const fetch = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
     const request = input instanceof Request ? input : new Request(input);
     const url = new URL(request.url);
-    requests.push(url);
+    const text = request.method === "GET" ? "" : await request.text();
+    const call: FakeCall = { url, method: request.method, headers: request.headers, body: text ? JSON.parse(text) : undefined };
+    calls.push(call);
     const responder = responders.get(url.pathname);
-    const answer: FakeAnswer = responder ? await responder(url.searchParams) : { status: 404 };
+    const answer: FakeAnswer = responder ? await responder(url.searchParams, call) : { status: 404 };
     if (request.signal.aborted) {
       throw new DOMException("The operation was aborted.", "AbortError");
     }
@@ -73,7 +98,13 @@ export function fakeExchangeService() {
       responders.set(path, responder);
     },
     requestsTo(path: string) {
-      return requests.filter((url) => url.pathname === path);
+      return calls.filter((call) => call.url.pathname === path).map((call) => call.url);
+    },
+    callsTo(path: string) {
+      return calls.filter((call) => call.url.pathname === path);
+    },
+    calls() {
+      return [...calls];
     },
   };
 }
