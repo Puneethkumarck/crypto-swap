@@ -45,4 +45,4 @@ Each task is done test-first, to the Testing standard's letter: `// given`, one 
 
 ## 9. Documentation and gate
 
-- [ ] 9.1 Update `docs/agents/harness.md` (exchange-service layout row, the binder in "Where the service build differs") and verify `make check` exits 0
+- [x] 9.1 Update `docs/agents/harness.md` (exchange-service layout row, the binder in "Where the service build differs") and verify `make check` exits 0
