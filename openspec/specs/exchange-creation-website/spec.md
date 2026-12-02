@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-creation-website Specification
 
 ## Purpose
 
 The Guest's path on the website from the exchange form to a created Exchange: the addresses and email they give, the review, creation with a browser-made action secret and idempotency key, the private link to save, and the deposit instructions.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The form takes the Guest's addresses and email
 Below the amounts, the exchange form SHALL have a Recipient Address field, an optional Refund Address field and an optional email field, and a Review button. The email field SHALL say that the email is used only for notices about this Exchange. Spaces and line breaks around a pasted address SHALL be removed.
