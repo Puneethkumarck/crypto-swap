@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_DEADLINE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
@@ -43,5 +44,17 @@ class DepositActivitiesImplTest {
 
     // then
     assertThat(actual).isEqualTo(DepositProgress.CONFIRMED);
+  }
+
+  @Test
+  void shouldExpireTheExchangeAndSayWhenItsLateDepositWindowEnds() {
+    // given
+    given(commandHandler.expire(SOME_EXCHANGE_ID)).willReturn(SOME_LATE_DEPOSIT_DEADLINE);
+
+    // when
+    var actual = activities.expire(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(SOME_LATE_DEPOSIT_DEADLINE);
   }
 }

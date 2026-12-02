@@ -17,6 +17,8 @@ const READ_ONLY_NOTICE =
   "To act on this Exchange, open the private link you saved when you created it, or the link in our email.";
 const DETECTION_NOTICE = "Detection can take a few minutes after you send";
 const CONFIRMATIONS_NOTICE = "The Exchange moves on once your deposit has the confirmations it needs.";
+const EXPIRED_NOTICE = "No deposit arrived before the deadline, so this Exchange has expired.";
+const NEW_EXCHANGE = "Start a new Exchange";
 const NOT_FOUND = "No Exchange was found for this Exchange ID.";
 const STALE = "The Status could not be refreshed just now. This page keeps trying.";
 // Long enough that a test ends before a second read unless it asks for one.
@@ -250,6 +252,39 @@ describe("ExchangeStatus", () => {
       expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
       expect(screen.queryByText("Send by")).not.toBeInTheDocument();
       expect(screen.queryByText(DETECTION_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Expired", () => {
+    it("says no deposit arrived and links to a new Exchange on the same pair", async () => {
+      answers(exchange({ status: "EXPIRED" }));
+
+      open();
+
+      await screen.findByText("Expired");
+      expect(screen.getByText(EXPIRED_NOTICE)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: NEW_EXCHANGE })).toHaveAttribute("href", "/?send=btc&receive=eth");
+      expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
+    });
+
+    it("offers no new Exchange while the Exchange is Waiting", async () => {
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("Waiting");
+      expect(screen.queryByRole("link", { name: NEW_EXCHANGE })).not.toBeInTheDocument();
+      expect(screen.queryByText(EXPIRED_NOTICE)).not.toBeInTheDocument();
+    });
+
+    it("keeps asking, and shows Confirming once a late deposit arrives", async () => {
+      answers(exchange({ status: "EXPIRED" }), exchange({ status: "CONFIRMING" }));
+
+      open(EXCHANGE_ID, 0);
+
+      await screen.findByText("Expired");
+      expect(await screen.findByText("Confirming")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: NEW_EXCHANGE })).not.toBeInTheDocument();
     });
   });
 

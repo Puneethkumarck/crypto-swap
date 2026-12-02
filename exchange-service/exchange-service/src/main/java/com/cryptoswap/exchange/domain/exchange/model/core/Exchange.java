@@ -51,15 +51,18 @@ public record Exchange(
 
   // Our position in the lifecycle, each Stage with its Status. A deposit seen and gaining confirmations is
   // DEPOSIT_CONFIRMING; one with the confirmations its Asset needs, not yet screened (#21), is DEPOSIT_CONFIRMED.
+  // An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the
+  // late-deposit window.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
         case DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED -> Status.CONFIRMING;
+        case EXPIRED -> Status.EXPIRED;
       };
     }
   }
@@ -83,12 +86,14 @@ public record Exchange(
     }
   }
 
-  // Every Stage change the record allows (#29 adds the expiry). A change that moves the Status publishes it on the
-  // Status topic (ADR-0006); one within a Status publishes nothing.
+  // Every Stage change the record allows. A change that moves the Status publishes it on the Status topic
+  // (ADR-0006); one within a Status publishes nothing. A late deposit takes an Expired Exchange to Confirming.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_CONFIRMING, Stage.DEPOSIT_CONFIRMED, StateMachine.noAction())
+    .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
+    .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
 
   public Exchange {
@@ -162,6 +167,26 @@ public record Exchange(
     return List.copyOf(steps);
   }
 
+  // The step the expiry timer takes this Exchange through, for the ExchangeStateUpdater: a Waiting Exchange
+  // expires. None in any other Stage, so a repeated expiry, or one after a deposit, changes nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> expirySteps(Clock clock) {
+    if (getCurrentState() != Stage.AWAITING_DEPOSIT) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.expire(clock));
+  }
+
+  // Moves to Expired: no deposit arrived by the deadline.
+  public ExchangeChangeResult expire(Clock clock) {
+    return changeStage(Stage.EXPIRED, clock.instant());
+  }
+
+  // When the late-deposit window ends. It is measured from the deposit deadline, so it does not move however late
+  // the expiry ran.
+  public Instant lateDepositDeadline(LateDepositWindow window) {
+    return depositDeadline.plus(window.duration());
+  }
+
   // Records the first deposit seen, with the confirmations its Asset needs now, and moves to Confirming.
   public ExchangeChangeResult recordDeposit(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
     var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build();
@@ -187,7 +212,7 @@ public record Exchange(
 
   // Whether a reported deposit changes this Exchange, and if not, why: another Asset than the one it expects,
   // another transfer than the one recorded, no more confirmations than recorded, a deposit already confirmed, or
-  // a Stage that waits for no deposit.
+  // a Stage that waits for no deposit. An Expired Exchange takes a first deposit as a Waiting one does.
   public DepositFit fitOf(SeenDeposit seen) {
     if (seen.amount().asset() != pair.send()) {
       return DepositFit.WRONG_ASSET;
@@ -196,7 +221,7 @@ public record Exchange(
       return DepositFit.OTHER_TRANSFER;
     }
     return switch (getCurrentState()) {
-      case AWAITING_DEPOSIT -> DepositFit.FITS;
+      case AWAITING_DEPOSIT, EXPIRED -> DepositFit.FITS;
       case DEPOSIT_CONFIRMING -> seen.confirmations() > Objects.requireNonNull(deposit).confirmations()
         ? DepositFit.FITS
         : DepositFit.NOT_NEWER;
@@ -207,7 +232,7 @@ public record Exchange(
   // How far the deposit has come, for the Exchange Workflow.
   public DepositProgress depositProgress() {
     return switch (getCurrentState()) {
-      case AWAITING_DEPOSIT -> DepositProgress.WAITING;
+      case AWAITING_DEPOSIT, EXPIRED -> DepositProgress.WAITING;
       case DEPOSIT_CONFIRMING -> DepositProgress.CONFIRMING;
       case DEPOSIT_CONFIRMED -> DepositProgress.CONFIRMED;
     };

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { getExchange, listAssets, type Asset, type Deposit, type Exchange, type Result } from "@/api/guest-api";
@@ -136,6 +137,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       )}
       <EstimateNotice className="exchange-status__note" />
       {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
+      {exchange.status === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
       {exchange.deposit && (
         <DepositProgress
           deposit={exchange.deposit}
@@ -178,6 +180,21 @@ function DepositInstructions({ exchange, assets }: { exchange: Exchange; assets:
           The deposit instructions cannot be shown right now. This page keeps trying.
         </p>
       )}
+    </section>
+  );
+}
+
+// No deposit arrived before the deadline. The link leaves this Exchange for the exchange form, with the same pair
+// chosen; it is not an action on this Exchange, so it needs no action secret.
+function ExpiredNotice({ exchange }: { exchange: Exchange }) {
+  const query = new URLSearchParams({ send: exchange.send.toLowerCase(), receive: exchange.receive.toLowerCase() });
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-expired">
+      <h2 id="exchange-status-expired">This Exchange has expired</h2>
+      <p className="exchange-status__note">No deposit arrived before the deadline, so this Exchange has expired.</p>
+      <p>
+        <Link href={`/?${query.toString()}`}>Start a new Exchange</Link>
+      </p>
     </section>
   );
 }

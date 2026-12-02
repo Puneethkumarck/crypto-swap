@@ -1,6 +1,9 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
 import com.cryptoswap.exchange.application.config.TemporalProperties;
 import io.temporal.api.common.v1.WorkflowExecution;
@@ -24,10 +27,16 @@ class TemporalWorkflowStarterTest {
   private TestWorkflowEnvironment environment;
   private TemporalWorkflowStarter starter;
 
+  // The expiry answers that the late-deposit window has already ended, so a Workflow with no deposit closes at its
+  // deadline.
   @BeforeEach
   void startEnvironment() {
     environment = TestWorkflowEnvironment.newInstance();
-    environment.newWorker(TASK_QUEUE).registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
+    var activities = mock(DepositActivities.class, withSettings().withoutAnnotations());
+    given(activities.expire(EXCHANGE_ID)).willReturn(Instant.EPOCH);
+    var worker = environment.newWorker(TASK_QUEUE);
+    worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
+    worker.registerActivitiesImplementations(activities);
     environment.start();
     starter = new TemporalWorkflowStarter(environment.getWorkflowClient(),
       new TemporalProperties("in-process", environment.getNamespace(), TASK_QUEUE));

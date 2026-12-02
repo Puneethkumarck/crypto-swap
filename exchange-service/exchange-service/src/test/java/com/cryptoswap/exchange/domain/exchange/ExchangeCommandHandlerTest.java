@@ -14,7 +14,11 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANG
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXPIRY_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_DEADLINE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -53,7 +57,8 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS,
         new ExchangeStateUpdater(), SOME_CLOCK);
     }
 
@@ -91,7 +96,8 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS,
         new ExchangeStateUpdater(), SOME_DEPOSIT_CLOCK);
     }
 
@@ -205,6 +211,88 @@ class ExchangeCommandHandlerTest {
 
       // when / then
       assertThatThrownBy(() -> handler.recordDeposit(SOME_EXCHANGE_ID, seenDeposit(0)))
+        .isInstanceOf(ExchangeNotFoundException.class)
+        .hasMessage("No Exchange has the Exchange ID %s".formatted(SOME_EXCHANGE_ID));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenExpiring {
+
+    @BeforeEach
+    void setUp() {
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new ExchangeStateUpdater(), SOME_EXPIRY_CLOCK);
+    }
+
+    @Test
+    void shouldSaveTheExchangeInExpiredAndPublishItsStatus() {
+      // given
+      var created = createdExchange();
+      var change = created.expire(SOME_EXPIRY_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(created));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.expire(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
+    }
+
+    @Test
+    void shouldAnswerWhenTheLateDepositWindowEnds() {
+      // given
+      var created = createdExchange();
+      var change = created.expire(SOME_EXPIRY_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(created));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.expire(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_LATE_DEPOSIT_DEADLINE);
+    }
+
+    @Test
+    void shouldWriteNothingWhenAlreadyExpired() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(expiredExchange()));
+
+      // when
+      var actual = handler.expire(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_LATE_DEPOSIT_DEADLINE);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingOnceADepositIsRecorded() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmingExchange()));
+
+      // when
+      handler.expire(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldSayWhenNoExchangeHasTheId() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+      // when / then
+      assertThatThrownBy(() -> handler.expire(SOME_EXCHANGE_ID))
         .isInstanceOf(ExchangeNotFoundException.class)
         .hasMessage("No Exchange has the Exchange ID %s".formatted(SOME_EXCHANGE_ID));
       then(eventPublisher).shouldHaveNoInteractions();
