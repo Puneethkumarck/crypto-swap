@@ -3,9 +3,14 @@ package com.cryptoswap.exchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import com.cryptoswap.exchange.api.model.GuestRoutes;
+import com.cryptoswap.exchange.application.controller.guest.argumentresolver.IdempotencyKeyHeader;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.HeaderParameter;
+import io.swagger.v3.oas.models.responses.ApiResponse;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
@@ -17,6 +22,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
+import org.springdoc.core.customizers.OperationCustomizer;
+import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -53,6 +60,29 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
     OpenAPI guestApi() {
       return new OpenAPI().info(new Info().title("crypto-swap guest API").version("v1")
         .description("What a Guest needs before creating an Exchange, with no account (ADR-0012)."));
+    }
+
+    // What springdoc cannot read from the code. The Idempotency-Key is read by IdempotencyKeyArgumentResolver,
+    // not @RequestHeader, so it is described here as the required header it is. The creation sets its status
+    // at run time: 201 for a new Exchange and 200 for a replay (GuestExchangeController), both with the
+    // Exchange.
+    @Bean
+    OperationCustomizer guestRouteDetails() {
+      SpringDocUtils.getConfig().addAnnotationsToIgnore(IdempotencyKeyHeader.class);
+      return (operation, handlerMethod) -> {
+        for (var parameter : handlerMethod.getMethodParameters()) {
+          if (parameter.hasParameterAnnotation(IdempotencyKeyHeader.class)) {
+            operation.addParametersItem(new HeaderParameter().name(GuestRoutes.IDEMPOTENCY_KEY_HEADER).required(true)
+              .schema(new StringSchema()));
+          }
+        }
+        if ("createExchange".equals(operation.getOperationId())) {
+          var replayed = operation.getResponses().get("200");
+          operation.getResponses().addApiResponse("201", new ApiResponse().description("Created")
+            .content(replayed.getContent()));
+        }
+        return operation;
+      };
     }
   }
 
@@ -91,6 +121,25 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
       .containsExactlyInAnyOrder("/v1/guest/assets",
         "/v1/guest/pairs", "/v1/guest/limits", "/v1/guest/estimates", "/v1/guest/exchanges",
         "/v1/guest/exchanges/{exchangeId}");
+  }
+
+  @Test
+  void shouldDescribeTheCreationsKeyAndBothAnswers() throws Exception {
+    // when
+    var document = STABLE_JSON.readTree(generate());
+
+    // then
+    var creation = document.at("/paths/~1v1~1guest~1exchanges/post");
+    assertThat(new CreationDescription(creation.at("/parameters/0/in").asString(),
+      creation.at("/parameters/0/name").asString(), creation.at("/parameters/0/required").asBoolean(),
+      creation.at("/responses/200/content/application~1json/schema/$ref").asString(),
+      creation.at("/responses/201/content/application~1json/schema/$ref").asString()))
+      .isEqualTo(new CreationDescription("header", GuestRoutes.IDEMPOTENCY_KEY_HEADER, true,
+        "#/components/schemas/ExchangeResponse", "#/components/schemas/ExchangeResponse"));
+  }
+
+  private record CreationDescription(String keyIn, String keyName, boolean keyRequired, String replayed,
+    String created) {
   }
 
   // The server address springdoc derives from the request is left out: it says nothing about the API.

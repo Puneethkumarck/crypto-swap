@@ -4,10 +4,12 @@ import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.application.config.ExchangeProperties;
+import com.cryptoswap.exchange.application.controller.guest.argumentresolver.IdempotencyKeyHeader;
 import com.cryptoswap.exchange.application.controller.guest.mapper.GuestMapper;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCreationService;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import java.time.Duration;
 import java.util.UUID;
 import jakarta.validation.Valid;
@@ -18,7 +20,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.async.WebAsyncTask;
 
@@ -46,7 +47,7 @@ class GuestExchangeController {
 
   @PostMapping(path = GuestRoutes.EXCHANGES, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   WebAsyncTask<ResponseEntity<ExchangeResponse>> createExchange(
-    @RequestHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+    @IdempotencyKeyHeader IdempotencyKey idempotencyKey,
     @Valid @RequestBody CreateExchangeRequest request) {
     var command = mapper.toCommand(idempotencyKey, request);
     var task = new WebAsyncTask<>(creationTimeout.toMillis(), () -> {

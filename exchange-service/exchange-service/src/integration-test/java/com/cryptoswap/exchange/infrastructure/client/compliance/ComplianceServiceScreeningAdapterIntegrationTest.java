@@ -1,11 +1,11 @@
 package com.cryptoswap.exchange.infrastructure.client.compliance;
 
+import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.complianceApiError;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.cryptoswap.compliance.api.model.ApiError;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
@@ -16,7 +16,6 @@ import com.cryptoswap.exchange.domain.exchange.RecipientScreening;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,11 +33,6 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
   ComplianceServiceScreeningAdapterIntegrationTest(ObjectMapper objectMapper, RecipientScreening screening) {
     super(objectMapper);
     this.screening = screening;
-  }
-
-  private static ApiError apiError(String code, String status) {
-    return new ApiError(code, status, status, new ApiError.Detail("https://errors.test/compliance/" + code,
-      Map.of()));
   }
 
   @ParameterizedTest
@@ -71,7 +65,8 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
   @Test
   void shouldBeUnavailableWhenComplianceServiceFails() {
     // given
-    complianceService.stubScreeningError(SCREEN_RECIPIENT, 500, apiError("CSW-COM-0500", "Internal Server Error"));
+    complianceService.stubScreeningError(SCREEN_RECIPIENT, 500,
+      complianceApiError("CSW-COM-0500", "Internal Server Error"));
 
     // when / then
     assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
@@ -93,7 +88,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
   @Test
   void shouldFailWhenComplianceServiceRefusesTheCall() {
     // given
-    complianceService.stubScreeningError(SCREEN_RECIPIENT, 400, apiError("CSW-COM-0001", "Bad Request"));
+    complianceService.stubScreeningError(SCREEN_RECIPIENT, 400, complianceApiError("CSW-COM-0001", "Bad Request"));
 
     // when / then
     assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))

@@ -7,6 +7,9 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIP
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
@@ -17,7 +20,6 @@ import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
-import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
@@ -28,6 +30,7 @@ import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvide
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -48,11 +51,6 @@ import org.springframework.test.web.servlet.MvcResult;
 // are stubs that answer for whichever Exchange ID creation makes. Each test uses its own key, as the
 // database is shared by the tests of this context.
 class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest {
-
-  private static final ValidateAddressRequest VALIDATE_RECIPIENT = new ValidateAddressRequest(AssetCode.ETH,
-    SOME_RECIPIENT_ADDRESS);
-  private static final ValidateAddressRequest VALIDATE_REFUND = new ValidateAddressRequest(AssetCode.BTC,
-    SOME_REFUND_ADDRESS);
 
   private final JdbcTemplate jdbcTemplate;
   private String key;
@@ -285,14 +283,13 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
     @ParameterizedTest
     @ArgumentsSource(InvalidCreateExchangeRequestProvider.class)
-    void shouldRefuseAMalformedRequestAskingNoOne(String field, CreateExchangeRequest request) throws Exception {
+    void shouldRefuseAMalformedRequestNamingTheFieldAndAskingNoOne(CreateExchangeRequest request,
+      Map<String, List<String>> errors) throws Exception {
       // when
       var result = create(key, request);
 
       // then
-      assertThat(new Refusal(result.getResponse().getStatus(), responseReader.read(result,
-        com.cryptoswap.exchange.api.model.ApiError.class).code()))
-        .isEqualTo(new Refusal(HttpStatus.BAD_REQUEST.value(), ErrorCodes.INVALID_REQUEST));
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid", errors);
       assertThat(venueService.quoteQueries()).isZero();
     }
   }
@@ -432,12 +429,5 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     var count = jdbcTemplate.queryForObject("select count(*) from exchange where idempotency_key = ?",
       Integer.class, key);
     return count == null ? 0 : count;
-  }
-
-  private static AddressValidationResponse valid(ValidateAddressRequest request) {
-    return new AddressValidationResponse(request.asset(), request.address(), true, null, null);
-  }
-
-  private record Refusal(int status, String code) {
   }
 }

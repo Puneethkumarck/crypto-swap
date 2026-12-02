@@ -201,6 +201,10 @@ export type CreateExchangeResponses = {
      * OK
      */
     200: ExchangeResponse;
+    /**
+     * Created
+     */
+    201: ExchangeResponse;
 };
 
 export type CreateExchangeResponse = CreateExchangeResponses[keyof CreateExchangeResponses];

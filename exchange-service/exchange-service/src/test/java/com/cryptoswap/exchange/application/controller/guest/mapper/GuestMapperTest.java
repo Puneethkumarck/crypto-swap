@@ -12,17 +12,15 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.CREATE_EXCHANGE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
-import com.cryptoswap.exchange.api.model.GuestExchangeFixtures;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
-import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -126,7 +124,7 @@ class GuestMapperTest {
   @Test
   void shouldMapARequestToACreationOnTheWebChannelWithTheSecretHashed() {
     // when
-    var actual = mapper.toCommand(GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY, CREATE_EXCHANGE_REQUEST);
+    var actual = mapper.toCommand(SOME_IDEMPOTENCY_KEY, CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(actual).isEqualTo(CREATE_EXCHANGE);
@@ -138,17 +136,9 @@ class GuestMapperTest {
     var request = createExchangeRequestBuilder().refundAddress(null).email(null).build();
 
     // when
-    var actual = mapper.toCommand(GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY, request);
+    var actual = mapper.toCommand(SOME_IDEMPOTENCY_KEY, request);
 
     // then
     assertThat(actual).isEqualTo(createExchangeBuilder().refundAddress(null).email(null).build());
-  }
-
-  @Test
-  void shouldRefuseAKeyThatIsNotARandomUuid() {
-    // when / then
-    assertThatThrownBy(() -> mapper.toCommand("not-a-uuid", CREATE_EXCHANGE_REQUEST))
-      .isInstanceOf(InvalidIdempotencyKeyException.class)
-      .hasMessage("The Idempotency-Key header must be a random (version 4) UUID");
   }
 }

@@ -20,7 +20,7 @@ public record CreateExchangeRequest(
   @NotBlank @Size(max = 64) String amount,
   @NotBlank @Size(max = 128) String recipientAddress,
   @Nullable @Size(min = 1, max = 128) String refundAddress,
-  @Nullable @Email @Size(max = 254) String email,
+  @Nullable @Email @Size(min = 1, max = 254) String email,
   @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{43,128}") String actionSecret) {
 
   // Never the action secret, so a log line cannot carry it.

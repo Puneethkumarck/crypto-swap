@@ -66,7 +66,8 @@ application:
       url: ${COMPLIANCE_SERVICE_URL}
 
 # The transactional outbox (Architecture standard). A Workflow start is retried until it succeeds
-# (ADR-0024): waits double up to a minute, for about a week, before the record is FAILED and alerted.
+# (ADR-0024): waits double up to a minute, and max-retries is the largest Namastack takes
+# (Integer.MAX_VALUE, thousands of years at one a minute), so no record is ever given up.
 namastack:
   outbox:
     polling:
@@ -76,7 +77,7 @@ namastack:
         interval: 2s
     retry:
       policy: exponential
-      max-retries: 10080
+      max-retries: 2147483647
       jitter: 200ms
       exponential:
         initial-delay: 1s

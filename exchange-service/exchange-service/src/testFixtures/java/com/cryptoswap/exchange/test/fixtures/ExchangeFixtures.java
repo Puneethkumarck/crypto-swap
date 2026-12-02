@@ -77,6 +77,13 @@ public final class ExchangeFixtures {
     return createdExchange(exchangeId, SOME_IDEMPOTENCY_KEY);
   }
 
+  // CREATE_EXCHANGE as a new Exchange under its own Exchange ID and key, so tests sharing a database do not
+  // meet.
+  public static NewExchange uniqueNewExchange() {
+    var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).build();
+    return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS);
+  }
+
   // The same Exchange under another Exchange ID and idempotency key.
   public static Exchange createdExchange(UUID exchangeId, IdempotencyKey key) {
     var request = createExchangeBuilder().idempotencyKey(key).build();

@@ -101,7 +101,7 @@ That can exceed `exchange-service-client`'s 17 s read timeout (learnings: a budg
   - `ExchangeWorkflow`, `ExchangeWorkflowImpl` and `ExchangeWorkflowStart`
   - `TemporalWorkflowStarter`, which starts with `WorkflowIdReusePolicy.REJECT_DUPLICATE` and catches `WorkflowExecutionAlreadyStarted` as done
   - `TemporalConfiguration`, which builds the service stubs, the client, the worker factory and a `SmartLifecycle` that starts the worker. It reads `application.temporal.*` from an `application.config` properties record.
-- `infrastructure.stream.ExchangeOutboxHandler` is the one `@OutboxHandler`. It routes `ExchangeWorkflowStart` to the starter and throws on failure, so Namastack retries with backoff. Its fallback logs and counts `outbox.records.failed`, as venue-service does. No Kafka route exists yet, so it needs no `EventRouting` and no Spring Cloud Stream.
+- `infrastructure.stream.ExchangeOutboxHandler` is the one `@OutboxHandler`. It routes `ExchangeWorkflowStart` to the starter and throws on failure, so Namastack retries with backoff, doubling up to a minute. `max-retries` is `Integer.MAX_VALUE`, the largest Namastack takes, so a start is never given up (ADR-0024). Its fallback logs and counts `outbox.records.failed`, as venue-service does, and runs only if a configuration lowers that cap. No Kafka route exists yet, so it needs no `EventRouting` and no Spring Cloud Stream.
 - The Workflow computes `Duration.between(Workflow.currentTimeMillis(), depositDeadline)` and sleeps when the result is positive.
 
 ### Errors and codes

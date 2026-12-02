@@ -68,11 +68,10 @@ public interface GuestMapper {
 
   ExchangeStatus toResponse(Exchange.Status status);
 
-  // The request as the domain takes it: a creation on the web channel (ADR-0006), its key a random UUID
-  // (ADR-0012), its amount checked against its Asset, and the action secret replaced by its hash, so
-  // the secret goes no further than this method (ADR-0009).
-  default CreateExchange toCommand(String idempotencyKey, CreateExchangeRequest request) {
-    var key = IdempotencyKey.parse(idempotencyKey);
+  // The request as the domain takes it: a creation on the web channel (ADR-0006), its key the random
+  // UUID IdempotencyKeyArgumentResolver read (ADR-0012), its amount checked against its Asset, and the
+  // action secret replaced by its hash, so the secret goes no further than this method (ADR-0009).
+  default CreateExchange toCommand(IdempotencyKey key, CreateExchangeRequest request) {
     var pair = new Pair(toDomain(request.send()), toDomain(request.receive()));
     return CreateExchange.builder()
       .channel(Channel.WEB)

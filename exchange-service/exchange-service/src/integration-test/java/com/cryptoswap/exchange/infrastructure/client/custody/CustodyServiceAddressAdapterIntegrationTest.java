@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.client.custody;
 
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.custodyApiError;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
@@ -8,10 +10,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
-import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
-import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
@@ -21,7 +21,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.stubs.custody.DepositAddressAssignment;
 import tools.jackson.databind.ObjectMapper;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -32,8 +31,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegrationTest {
 
-  private static final ValidateAddressRequest VALIDATE_RECIPIENT = new ValidateAddressRequest(AssetCode.ETH,
-    SOME_RECIPIENT_ADDRESS);
   private static final DepositAddressAssignment ASSIGN_BTC = DepositAddressAssignment.of(SOME_EXCHANGE_ID,
     AssetCode.BTC);
 
@@ -46,10 +43,6 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
     super(objectMapper);
     this.addressValidator = addressValidator;
     this.depositAddresses = depositAddresses;
-  }
-
-  private static ApiError apiError(String code, String status) {
-    return new ApiError(code, status, status, new ApiError.Detail("https://errors.test/custody/" + code, Map.of()));
   }
 
   @Nested
@@ -110,7 +103,8 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
     @Test
     void shouldBeUnavailableWhenTheCustodyVendorIs() {
       // given
-      custodyService.stubValidationError(VALIDATE_RECIPIENT, 503, apiError("CSW-CUS-0006", "Service Unavailable"));
+      custodyService.stubValidationError(VALIDATE_RECIPIENT, 503,
+        custodyApiError("CSW-CUS-0006", "Service Unavailable"));
 
       // when / then
       assertThatThrownBy(() -> addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS))
@@ -121,7 +115,8 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
     @Test
     void shouldBeUnavailableWhenCustodyServiceFails() {
       // given
-      custodyService.stubValidationError(VALIDATE_RECIPIENT, 500, apiError("CSW-CUS-0004", "Internal Server Error"));
+      custodyService.stubValidationError(VALIDATE_RECIPIENT, 500,
+        custodyApiError("CSW-CUS-0004", "Internal Server Error"));
 
       // when / then
       assertThatThrownBy(() -> addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS))
@@ -143,7 +138,7 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
     @Test
     void shouldFailWhenCustodyServiceRefusesTheCall() {
       // given
-      custodyService.stubValidationError(VALIDATE_RECIPIENT, 400, apiError("CSW-CUS-0001", "Bad Request"));
+      custodyService.stubValidationError(VALIDATE_RECIPIENT, 400, custodyApiError("CSW-CUS-0001", "Bad Request"));
 
       // when / then
       assertThatThrownBy(() -> addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS))
@@ -195,7 +190,7 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
     @Test
     void shouldFailWhenThePoolIsEmpty() {
       // given
-      custodyService.stubAssignmentError(ASSIGN_BTC, 409, apiError("CSW-CUS-0002", "Conflict"));
+      custodyService.stubAssignmentError(ASSIGN_BTC, 409, custodyApiError("CSW-CUS-0002", "Conflict"));
 
       // when / then
       assertThatThrownBy(() -> depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC))
@@ -206,7 +201,7 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
     @Test
     void shouldBeUnavailableWhenCustodyServiceIs() {
       // given
-      custodyService.stubAssignmentError(ASSIGN_BTC, 503, apiError("CSW-CUS-0006", "Service Unavailable"));
+      custodyService.stubAssignmentError(ASSIGN_BTC, 503, custodyApiError("CSW-CUS-0006", "Service Unavailable"));
 
       // when / then
       assertThatThrownBy(() -> depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC))

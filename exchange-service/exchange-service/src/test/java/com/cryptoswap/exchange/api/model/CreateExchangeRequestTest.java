@@ -6,6 +6,9 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExch
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvider;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -37,13 +40,15 @@ class CreateExchangeRequestTest {
 
   @ParameterizedTest
   @ArgumentsSource(InvalidCreateExchangeRequestProvider.class)
-  void shouldRefuseTheFieldAtFault(String field, CreateExchangeRequest request) {
+  void shouldRefuseTheFieldAtFault(CreateExchangeRequest request, Map<String, List<String>> errors) {
     // when
-    var actual = validator.validate(request).stream().map(ConstraintViolation::getPropertyPath)
-      .map(Object::toString).toList();
+    var actual = validator.validate(request).stream().collect(Collectors.groupingBy(
+      violation -> violation.getPropertyPath().toString(),
+      Collectors.collectingAndThen(Collectors.mapping(ConstraintViolation::getMessage, Collectors.toList()),
+        messages -> messages.stream().sorted().toList())));
 
     // then
-    assertThat(actual).containsOnly(field);
+    assertThat(actual).isEqualTo(errors);
   }
 
   @Test

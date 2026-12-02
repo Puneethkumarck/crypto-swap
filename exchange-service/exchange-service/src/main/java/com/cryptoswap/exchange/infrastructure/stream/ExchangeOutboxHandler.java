@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 
 // The one relay of exchange-service's outbox. Namastack calls it after the entry's transaction commits,
 // and a failure throws, so the entry is tried again with backoff (ADR-0024: the relay retries a Workflow
-// start until it succeeds) and, when the retries are spent, counted and logged by the fallback.
+// start until it succeeds). max-retries is Integer.MAX_VALUE, so the fallback, which counts and logs an
+// entry whose retries are spent, is only a guard against a configuration that lowers it.
 @Slf4j
 @Component
 @RequiredArgsConstructor

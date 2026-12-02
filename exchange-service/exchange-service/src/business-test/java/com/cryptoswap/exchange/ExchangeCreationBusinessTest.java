@@ -3,10 +3,12 @@ package com.cryptoswap.exchange;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -16,7 +18,6 @@ import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
-import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
@@ -43,10 +44,6 @@ import org.springframework.http.HttpStatus;
 // and the Exchange Workflow runs on the Temporal dev server.
 class ExchangeCreationBusinessTest extends BusinessTest {
 
-  private static final ValidateAddressRequest VALIDATE_RECIPIENT = new ValidateAddressRequest(AssetCode.ETH,
-    SOME_RECIPIENT_ADDRESS);
-  private static final ValidateAddressRequest VALIDATE_REFUND = new ValidateAddressRequest(AssetCode.BTC,
-    SOME_REFUND_ADDRESS);
   private static final Duration DEPOSIT_WINDOW = Duration.ofHours(24);
 
   private final WorkflowClient workflowClient;
@@ -256,10 +253,6 @@ class ExchangeCreationBusinessTest extends BusinessTest {
     complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
       SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
     custodyService.stubAssignmentForAnyExchange(AssetCode.BTC, SOME_DEPOSIT_ADDRESS);
-  }
-
-  private static AddressValidationResponse valid(ValidateAddressRequest request) {
-    return new AddressValidationResponse(request.asset(), request.address(), true, null, null);
   }
 
   private WorkflowExecutionStatus workflowStatus(UUID exchangeId) {

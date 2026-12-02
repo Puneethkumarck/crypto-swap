@@ -18,6 +18,10 @@ import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.exc.MismatchedInputException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,6 +29,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -118,6 +123,21 @@ class GlobalExceptionHandler {
       exception.getMessage(), exception);
     var status = HttpStatus.SERVICE_UNAVAILABLE;
     return answer(status, ErrorCodes.SERVICE_UNAVAILABLE, status.getReasonPhrase());
+  }
+
+  // A request body that breaks its constraints: each field at fault is named with its messages, sorted.
+  @ExceptionHandler(MethodArgumentNotValidException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleInvalidBody(MethodArgumentNotValidException exception) {
+    var errors = new TreeMap<String, List<String>>();
+    exception.getBindingResult().getFieldErrors().forEach(error -> errors
+      .computeIfAbsent(error.getField(), field -> new ArrayList<>())
+      .add(String.valueOf(error.getDefaultMessage())));
+    errors.replaceAll((field, messages) -> messages.stream().sorted().toList());
+    log.info("Refused a request code={} fields={}", ErrorCodes.INVALID_REQUEST, errors.keySet());
+    var status = HttpStatus.BAD_REQUEST;
+    return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+      .body(apiErrors.of(ErrorCodes.INVALID_REQUEST, status, "The request is invalid", Map.copyOf(errors)));
   }
 
   // A request body that is not JSON, or names an Asset, side or field type the contract does not have.
