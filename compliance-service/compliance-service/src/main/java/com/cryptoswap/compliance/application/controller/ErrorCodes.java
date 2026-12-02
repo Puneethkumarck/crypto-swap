@@ -26,6 +26,8 @@ public final class ErrorCodes {
   // The screening provider refused a request built from our own configuration; answered as a sanitised 500
   // (ADR-0019).
   public static final String SCREENING_PROVIDER_REFUSED = code(7);
+  // An idempotency key on record for another review decision or KYC document link of the Exchange; answered 422.
+  public static final String IDEMPOTENCY_KEY_REUSED = code(8);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

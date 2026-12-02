@@ -61,6 +61,9 @@ dependencies {
 
   // Outbound HTTP: the Venue's API
   implementation "org.springframework.cloud:spring-cloud-starter-openfeign"
+  // The JDK HTTP client: Feign's default HttpURLConnection client sends a POST again by itself when
+  // the connection ends before an answer, which could place an order twice.
+  implementation "io.github.openfeign:feign-java11"
 
   // Messaging: Kafka through Spring Cloud Stream, sent from the transactional outbox (ADR-0014)
   implementation "org.springframework.cloud:spring-cloud-stream"

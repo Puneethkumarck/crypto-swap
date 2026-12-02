@@ -1,5 +1,7 @@
 package com.cryptoswap.venue.test.stubs.binance;
 
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.AccountTradeResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.AccountTradesRequest;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.AllCoins;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.CoinConfigResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositAddressRequest;
@@ -7,7 +9,11 @@ import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositAddressR
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositHistoryRequest;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.DepositRecordResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.ExchangeInfoResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.FillResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.NetworkResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.NewOrderRequest;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.OrderResponse;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.QueryOrderRequest;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.SymbolResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.TickerPriceResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.TradeFeeResponse;
@@ -17,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 
 // Binance's endpoints as venue-service calls them, one StubDefinition each, with answers
 // shaped like Binance's documented responses.
@@ -71,6 +78,9 @@ public class BinanceStubs {
   private final CapitalConfigStubDefinition capitalConfig;
   private final DepositAddressStubDefinition depositAddress;
   private final DepositHistoryStubDefinition depositHistory;
+  private final NewOrderStubDefinition newOrder;
+  private final QueryOrderStubDefinition queryOrder;
+  private final AccountTradesStubDefinition accountTrades;
 
   public BinanceStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.tickerPrice = new TickerPriceStubDefinition(objectMapper, server);
@@ -79,6 +89,9 @@ public class BinanceStubs {
     this.capitalConfig = new CapitalConfigStubDefinition(objectMapper, server);
     this.depositAddress = new DepositAddressStubDefinition(objectMapper, server);
     this.depositHistory = new DepositHistoryStubDefinition(objectMapper, server);
+    this.newOrder = new NewOrderStubDefinition(objectMapper, server);
+    this.queryOrder = new QueryOrderStubDefinition(objectMapper, server);
+    this.accountTrades = new AccountTradesStubDefinition(objectMapper, server);
   }
 
   public TickerPriceStubDefinition tickerPrice() {
@@ -103,6 +116,99 @@ public class BinanceStubs {
 
   public DepositHistoryStubDefinition depositHistory() {
     return depositHistory;
+  }
+
+  public NewOrderStubDefinition newOrder() {
+    return newOrder;
+  }
+
+  public QueryOrderStubDefinition queryOrder() {
+    return queryOrder;
+  }
+
+  public AccountTradesStubDefinition accountTrades() {
+    return accountTrades;
+  }
+
+  // Binance's order ID in the order answers.
+  public static final long ORDER_ID = 12569099453L;
+  // Binance's NEW_ORDER_REJECTED and a filter failure.
+  public static final int NEW_ORDER_REJECTED = -2010;
+  public static final int FILTER_FAILURE = -1013;
+
+  // The order is placed, and Binance answers it as the order given.
+  public void stubOrder(NewOrderRequest request, OrderResponse answer) {
+    newOrder.respondsWith(request, answer);
+  }
+
+  // A SELL of the quantity, filled in two trades with their commissions in the quote Asset.
+  public void stubFilledSale(Market market, String quantity, String proceeds) {
+    stubOrder(sell(market, quantity), placed(market, "SELL", "FILLED", quantity, proceeds,
+      fill("3000.00000000", "0.25000000", "0.75000000", market.quote()),
+      fill("3001.00000000", "0.25000000", "0.75012500", market.quote())));
+  }
+
+  // Binance limits the first placement (429), then places the order and answers it as the order given.
+  public void stubOrderTakenOnTheSecondTry(NewOrderRequest request, OrderResponse answer) {
+    newOrder.refusesOnceThenRespondsWith(request, HttpStatus.TOO_MANY_REQUESTS, answer);
+  }
+
+  // Binance refuses the order with 400 and the code.
+  public void stubRejectedOrder(NewOrderRequest request, int code) {
+    newOrder.refuses(request, code, code == NEW_ORDER_REJECTED
+      ? "Account has insufficient balance for requested action."
+      : "Filter failure: LOT_SIZE");
+  }
+
+  // Binance holds this order under the client order ID, with its trades.
+  public void stubFoundOrder(String symbol, String clientOrderId, OrderResponse answer,
+    List<AccountTradeResponse> trades) {
+    queryOrder.respondsWith(new QueryOrderRequest(symbol, clientOrderId), answer);
+    accountTrades.respondsWith(new AccountTradesRequest(symbol, answer.orderId()), trades);
+  }
+
+  // Binance holds no order under any client order ID no stub names.
+  public void stubNoOtherOrders() {
+    queryOrder.findsNothingForOtherOrders();
+  }
+
+  // A MARKET SELL of the quantity, or a MARKET BUY spending quoteOrderQty.
+  public static NewOrderRequest sell(Market market, String quantity) {
+    return new NewOrderRequest(market.symbol(), "SELL", quantity, null);
+  }
+
+  public static NewOrderRequest buy(Market market, String quoteOrderQty) {
+    return new NewOrderRequest(market.symbol(), "BUY", null, quoteOrderQty);
+  }
+
+  // A placement's answer, shaped like Binance's FULL response; clientOrderId echoes the request's.
+  public static OrderResponse placed(Market market, String side, String status, String executedQty,
+    String cummulativeQuoteQty, FillResponse... fills) {
+    return order(market, NewOrderStubDefinition.CLIENT_ORDER_ID, side, status, executedQty, cummulativeQuoteQty,
+      List.of(fills));
+  }
+
+  // A query's answer: an order carries no fills.
+  public static OrderResponse found(Market market, String clientOrderId, String side, String status,
+    String executedQty, String cummulativeQuoteQty) {
+    return order(market, clientOrderId, side, status, executedQty, cummulativeQuoteQty, null);
+  }
+
+  public static FillResponse fill(String price, String qty, String commission, String commissionAsset) {
+    return new FillResponse(price, qty, commission, commissionAsset, 1650422481L);
+  }
+
+  public static AccountTradeResponse trade(Market market, String price, String qty, String quoteQty,
+    String commission, String commissionAsset) {
+    return new AccountTradeResponse(market.symbol(), 28457L, ORDER_ID, -1L, price, qty, quoteQty, commission,
+      commissionAsset, 1764547260000L, false, false, true);
+  }
+
+  private static OrderResponse order(Market market, String clientOrderId, String side, String status,
+    String executedQty, String cummulativeQuoteQty, @Nullable List<FillResponse> fills) {
+    return new OrderResponse(market.symbol(), ORDER_ID, -1L, clientOrderId, 1764547260000L, "0.00000000",
+      "SELL".equals(side) ? executedQty : "0.00000000", executedQty, "0.00000000", cummulativeQuoteQty, status,
+      "GTC", "MARKET", side, 1764547260000L, "EXPIRE_MAKER", fills);
   }
 
   // Each Asset's deposit address on its own network, as Binance answers it.

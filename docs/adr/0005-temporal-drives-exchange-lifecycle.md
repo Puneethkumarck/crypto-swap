@@ -4,4 +4,6 @@ Each Exchange runs as one Temporal Workflow whose Workflow ID is the Exchange ID
 
 ADR-0008 refines this: the Exchange record and the Ledger are in separate services' databases, and the custody vendor's webhook reaches the Workflow through custody-service.
 
-ADR-0010 refines this: the Exchange record is in MySQL, not Postgres. Temporal is a departure from the Architecture Standard, which drives every lifecycle by state machine; ADR-0011 keeps that state machine as the fallback for a lifecycle that does not need Temporal. Not decided yet: whether an Activity reaches another service by an HTTP call (ADR-0008) or by Kafka request and result events (ADR-0014).
+ADR-0010 refines this: the Exchange record is in MySQL, not Postgres. Temporal is a departure from the Architecture Standard, which drives every lifecycle by state machine; ADR-0011 keeps that state machine as the fallback for a lifecycle that does not need Temporal.
+
+ADR-0024 refines this: an Activity reaches another service by publishing a Kafka request event through the outbox, and the result reaches the Workflow as a signal. The Workflow is started through the outbox, and each wait for a result has a timeout after which an operator takes over.

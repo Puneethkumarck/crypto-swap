@@ -1,6 +1,9 @@
 package com.cryptoswap.compliance.application.controller;
 
 import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.api.model.IdempotencyKey;
+import com.cryptoswap.compliance.application.controller.record.argumentresolver.InvalidIdempotencyKeyException;
+import com.cryptoswap.compliance.domain.exceptions.IdempotencyException;
 import com.cryptoswap.compliance.domain.exceptions.ScreeningProviderClientException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +18,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -52,6 +56,29 @@ class GlobalExceptionHandler {
     log.info("Invalid path variable: {}", exception.getMessage(), exception);
     return answer(HttpStatus.BAD_REQUEST, apiErrors.of(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST,
       "The request is invalid", Map.of(exception.getName(), List.of("is not a valid value"))));
+  }
+
+  @ExceptionHandler(MissingRequestHeaderException.class)
+  ResponseEntity<ApiError> handleMissingHeader(MissingRequestHeaderException exception) {
+    log.info("Missing header: {}", exception.getMessage(), exception);
+    return answer(HttpStatus.BAD_REQUEST, apiErrors.of(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST,
+      "The request is invalid", Map.of(exception.getHeaderName(), List.of("is required"))));
+  }
+
+  @ExceptionHandler(InvalidIdempotencyKeyException.class)
+  ResponseEntity<ApiError> handleInvalidIdempotencyKey(InvalidIdempotencyKeyException exception) {
+    log.info("Invalid header: {}", exception.getMessage(), exception);
+    return answer(HttpStatus.BAD_REQUEST, apiErrors.of(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST,
+      "The request is invalid", Map.of(IdempotencyKey.HEADER, List.of(IdempotencyKey.MESSAGE))));
+  }
+
+  // The Architecture standard: the same idempotency key with a different payload is answered 422.
+  @ExceptionHandler(IdempotencyException.class)
+  ResponseEntity<ApiError> handleReusedIdempotencyKey(IdempotencyException exception) {
+    log.info("Idempotency key reused: {}", exception.getMessage(), exception);
+    var status = HttpStatus.UNPROCESSABLE_CONTENT;
+    return answer(status, apiErrors.of(ErrorCodes.IDEMPOTENCY_KEY_REUSED, status,
+      String.valueOf(exception.getMessage())));
   }
 
   // ADR-0019: our own configuration was refused by the vendor; the body names no vendor and carries no vendor text.

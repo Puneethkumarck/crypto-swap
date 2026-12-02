@@ -11,6 +11,13 @@ public final class VenueTopics {
   // DepositCreditedEvent, published by venue-service.
   public static final String DEPOSIT_WATCH_STATUS_NOTIFICATIONS = "venue-deposit-watch-status-notifications";
 
+  // PlaceVenueOrderCommand, owned by venue-service, which consumes it.
+  public static final String PLACE_ORDER_COMMANDS = "venue-place-order-commands";
+  // Where a PlaceVenueOrderCommand that cannot be processed ends up; a record here raises an alert.
+  public static final String PLACE_ORDER_COMMANDS_DLQ = PLACE_ORDER_COMMANDS + "-dlq";
+  // VenueOrderSettledEvent, published by venue-service.
+  public static final String VENUE_ORDER_STATUS_NOTIFICATIONS = "venue-venue-order-status-notifications";
+
   private VenueTopics() {
   }
 }

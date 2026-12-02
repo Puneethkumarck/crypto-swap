@@ -9,7 +9,9 @@ import java.util.UUID;
 public record ComplianceRecordResponse(
   UUID exchangeId,
   List<RecipientAddressScreening> recipientAddressScreenings,
-  List<DepositScreening> depositScreenings) {
+  List<DepositScreening> depositScreenings,
+  List<ReviewDecision> reviewDecisions,
+  List<KycDocument> kycDocuments) {
 
   public record RecipientAddressScreening(
     Asset asset,
@@ -28,5 +30,19 @@ public record ComplianceRecordResponse(
     ScreeningResult result,
     Decision decision,
     Instant screenedAt) {
+  }
+
+  public record ReviewDecision(
+    String idempotencyKey,
+    ReviewOutcome outcome,
+    String operator,
+    Instant decidedAt) {
+  }
+
+  public record KycDocument(
+    String idempotencyKey,
+    String documentReference,
+    String operator,
+    Instant linkedAt) {
   }
 }
