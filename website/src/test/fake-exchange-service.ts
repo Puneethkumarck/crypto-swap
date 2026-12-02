@@ -42,6 +42,18 @@ export function estimateBody(
   };
 }
 
+// The 0.5 BTC deposit of that Exchange, as exchange-service answers it in Confirming: 1 of the 2 confirmations
+// a BTC deposit needs.
+export function depositBody(overrides: Record<string, unknown> = {}) {
+  return {
+    transactionHash: "9f2c",
+    amount: { value: "0.5", asset: "BTC" },
+    confirmations: 1,
+    requiredConfirmations: 2,
+    ...overrides,
+  };
+}
+
 // exchange-service's answer to a creation of 0.5 BTC sent for ETH, and to a read of that Exchange.
 export function exchangeBody(overrides: Record<string, unknown> = {}) {
   return {

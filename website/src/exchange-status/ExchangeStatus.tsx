@@ -2,11 +2,12 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 
-import { getExchange, listAssets, type Asset, type Exchange, type Result } from "@/api/guest-api";
+import { getExchange, listAssets, type Asset, type Deposit, type Exchange, type Result } from "@/api/guest-api";
 import { assetLabel } from "@/exchange/asset-label";
 import { EstimateNotice } from "@/site/guest-warnings";
 
 import { formatDeadline } from "./deadline";
+import { explorerLink } from "./explorer-link";
 import { isFinalStatus, statusLabel } from "./status-label";
 
 // The read-only status page of one Exchange, reached by its Exchange ID (ADR-0009). It reads the Exchange from
@@ -135,6 +136,13 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       )}
       <EstimateNotice className="exchange-status__note" />
       {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
+      {exchange.deposit && (
+        <DepositProgress
+          deposit={exchange.deposit}
+          confirming={exchange.status === "CONFIRMING"}
+          network={assets?.find((asset) => asset.code === exchange.deposit?.amount.asset)?.network}
+        />
+      )}
       <p className="exchange-status__note">
         This page only shows how the Exchange is going. To act on this Exchange, open the private link you saved when
         you created it, or the link in our email.
@@ -169,6 +177,43 @@ function DepositInstructions({ exchange, assets }: { exchange: Exchange; assets:
         <p className="exchange-status__note" role="status">
           The deposit instructions cannot be shown right now. This page keeps trying.
         </p>
+      )}
+    </section>
+  );
+}
+
+// The deposit exchange-service has seen. The confirmations are shown only while they are what the Exchange waits
+// for, as exchange-service counts them: the page states no count of its own.
+function DepositProgress({
+  deposit,
+  confirming,
+  network,
+}: {
+  deposit: Deposit;
+  confirming: boolean;
+  network: string | undefined;
+}) {
+  const link = network && explorerLink(network, deposit.transactionHash);
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-received">
+      <h2 id="exchange-status-received">Your deposit</h2>
+      <dl className="exchange-status__details">
+        <Detail term="Amount received">{`${deposit.amount.value} ${deposit.amount.asset}`}</Detail>
+        <Detail term="Transaction">
+          {link ? (
+            <a href={link} target="_blank" rel="noopener noreferrer">
+              <code>{deposit.transactionHash}</code>
+            </a>
+          ) : (
+            <code>{deposit.transactionHash}</code>
+          )}
+        </Detail>
+        {confirming && (
+          <Detail term="Confirmations">{`${deposit.confirmations} of ${deposit.requiredConfirmations}`}</Detail>
+        )}
+      </dl>
+      {confirming && (
+        <p className="exchange-status__note">The Exchange moves on once your deposit has the confirmations it needs.</p>
       )}
     </section>
   );

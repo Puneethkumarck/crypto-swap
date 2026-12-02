@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.SOME_STATUS_CHANGE_TIME;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,7 +13,6 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
-import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
@@ -41,8 +42,8 @@ class ExchangeOutboxHandlerTest {
   private static final String TOPIC = "status";
   private static final ExchangeWorkflowStart START = new ExchangeWorkflowStart(SOME_EXCHANGE_ID,
     SOME_DEPOSIT_DEADLINE);
-  private static final ExchangeStatusChangedEvent STATUS_CHANGED = new ExchangeStatusChangedEvent(SOME_EXCHANGE_ID,
-    ExchangeStatus.CONFIRMING, Instant.parse("2026-12-02T11:15:30.123456Z"));
+  private static final ExchangeStatusChangedEvent STATUS_CHANGED = confirmingStatusChanged(SOME_EXCHANGE_ID,
+    SOME_STATUS_CHANGE_TIME);
   private static final String STATUS_CHANGED_JSON = """
     {"exchangeId":"%s","status":"CONFIRMING","changedAt":"2026-12-02T11:15:30.123456Z"}"""
     .formatted(SOME_EXCHANGE_ID);

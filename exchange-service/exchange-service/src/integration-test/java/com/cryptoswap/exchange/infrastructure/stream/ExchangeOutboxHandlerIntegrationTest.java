@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestamps;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
@@ -9,7 +10,6 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.atLeast;
 
-import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
@@ -117,7 +117,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
       var changedAt = queryHandler.get(created.exchangeId()).stageHistory().getLast().changedAt().toInstant();
       assertThat(published).singleElement()
         .extracting(record -> objectMapper.readValue(record.value(), ExchangeStatusChangedEvent.class))
-        .isEqualTo(new ExchangeStatusChangedEvent(created.exchangeId(), ExchangeStatus.CONFIRMING, changedAt));
+        .isEqualTo(confirmingStatusChanged(created.exchangeId(), changedAt));
     }
   }
 

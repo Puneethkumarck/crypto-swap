@@ -1,7 +1,15 @@
 package com.cryptoswap.exchange;
 
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
+import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.client.ExchangeServiceClient;
 import com.cryptoswap.exchange.client.ExchangeServiceClients;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
@@ -53,5 +61,16 @@ public abstract class BusinessTest {
   @BeforeEach
   void resetStubs() {
     WireMockHolder.server().resetAll();
+  }
+
+  // venue-service quotes the guest-estimate spec's worked example, both addresses are valid, screening lets the
+  // Recipient Address through, and custody-service assigns a Deposit Address to whichever Exchange ID asks.
+  protected void givenEveryCheckPasses() {
+    venueService.stubQuote(BTC_ETH_QUOTE);
+    custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+    custodyService.stubValidation(valid(VALIDATE_REFUND));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
+      SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
+    custodyService.stubAssignmentForAnyExchange(AssetCode.BTC, SOME_DEPOSIT_ADDRESS);
   }
 }

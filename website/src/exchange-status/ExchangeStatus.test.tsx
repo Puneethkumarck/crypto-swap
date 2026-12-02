@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 
 import {
   apiError,
+  depositBody,
   EXCHANGE_ID,
   exchangeBody,
   EXCHANGES,
@@ -15,6 +16,7 @@ const ESTIMATE_NOTICE = "The Estimate is not a guarantee.";
 const READ_ONLY_NOTICE =
   "To act on this Exchange, open the private link you saved when you created it, or the link in our email.";
 const DETECTION_NOTICE = "Detection can take a few minutes after you send";
+const CONFIRMATIONS_NOTICE = "The Exchange moves on once your deposit has the confirmations it needs.";
 const NOT_FOUND = "No Exchange was found for this Exchange ID.";
 const STALE = "The Status could not be refreshed just now. This page keeps trying.";
 // Long enough that a test ends before a second read unless it asks for one.
@@ -156,6 +158,85 @@ describe("ExchangeStatus", () => {
 
       await screen.findByText("The deposit instructions cannot be shown right now. This page keeps trying.");
       expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Confirming", () => {
+    const confirming = (deposit: Record<string, unknown>, overrides: Record<string, unknown> = {}) =>
+      exchange({ status: "CONFIRMING", deposit: depositBody(deposit), ...overrides });
+
+    it("shows the amount received, the transaction linked to its explorer and the confirmations reached and needed", async () => {
+      answers(confirming({ confirmations: 3, requiredConfirmations: 12 }));
+
+      open();
+
+      const transaction = await screen.findByRole("link", { name: "9f2c" });
+      expect(transaction).toHaveAttribute("href", "https://mempool.space/tx/9f2c");
+      expect(transaction).toHaveAttribute("target", "_blank");
+      expect(transaction).toHaveAttribute("rel", "noopener noreferrer");
+      expect(detail("Amount received")).toBe("0.5 BTC");
+      expect(detail("Confirmations")).toBe("3 of 12");
+      expect(screen.getByText(CONFIRMATIONS_NOTICE, { exact: false })).toBeInTheDocument();
+      expect(detail("Status")).toBe("Confirming");
+    });
+
+    it("shows the confirmations reached while the Exchange is still Confirming", async () => {
+      answers(confirming({ confirmations: 12, requiredConfirmations: 12 }));
+
+      open();
+
+      await screen.findByRole("link", { name: "9f2c" });
+      expect(detail("Confirmations")).toBe("12 of 12");
+      expect(detail("Status")).toBe("Confirming");
+    });
+
+    it("links a token deposit to the explorer of its network", async () => {
+      answers(
+        confirming(
+          { transactionHash: "0xab12", amount: { value: "500", asset: "USDT" } },
+          { send: "USDT", receive: "BTC", sendAmount: { value: "500", asset: "USDT" } },
+        ),
+      );
+
+      open();
+
+      expect(await screen.findByRole("link", { name: "0xab12" })).toHaveAttribute(
+        "href",
+        "https://etherscan.io/tx/0xab12",
+      );
+      expect(detail("Amount received")).toBe("500 USDT");
+    });
+
+    it("shows the Status and no confirmations when exchange-service answers no deposit", async () => {
+      answers(exchange({ status: "CONFIRMING" }));
+
+      open();
+
+      await screen.findByText("Confirming");
+      expect(screen.queryByText("Confirmations")).not.toBeInTheDocument();
+      expect(screen.queryByText("Amount received")).not.toBeInTheDocument();
+    });
+
+    it("shows the transaction without a link until the Assets name its network", async () => {
+      service.on("/v1/guest/assets", () => new Promise<FakeAnswer>(() => {}));
+      answers(confirming({}));
+
+      open();
+
+      expect(await screen.findByText("9f2c")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "9f2c" })).not.toBeInTheDocument();
+      expect(detail("Confirmations")).toBe("1 of 2");
+    });
+
+    it.each(["EXCHANGING", "FINISHED"])("shows the deposit without its confirmations in %s", async (status) => {
+      answers(confirming({ confirmations: 2, requiredConfirmations: 2 }, { status }));
+
+      open();
+
+      await screen.findByRole("link", { name: "9f2c" });
+      expect(detail("Amount received")).toBe("0.5 BTC");
+      expect(screen.queryByText("Confirmations")).not.toBeInTheDocument();
+      expect(screen.queryByText(CONFIRMATIONS_NOTICE, { exact: false })).not.toBeInTheDocument();
     });
   });
 

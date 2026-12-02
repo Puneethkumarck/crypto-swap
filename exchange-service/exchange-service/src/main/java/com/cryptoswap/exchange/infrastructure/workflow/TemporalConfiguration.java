@@ -8,6 +8,7 @@ import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.worker.WorkerFactory;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -47,8 +48,10 @@ class TemporalConfiguration {
     return new TemporalWorkerLifecycle(factory);
   }
 
-  // Starts the worker with the context and stops it, waiting for tasks in flight, when the context closes.
-  static final class TemporalWorkerLifecycle implements SmartLifecycle {
+  // Starts the worker with the context, and shuts it down, waiting for tasks in flight, when the context closes. A
+  // context can be stopped and started again before it closes (a test framework pauses one it is not using), and a
+  // WorkerFactory cannot start again once shut down, so a stop only pauses polling.
+  static final class TemporalWorkerLifecycle implements SmartLifecycle, DisposableBean {
 
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
 
@@ -61,15 +64,24 @@ class TemporalConfiguration {
 
     @Override
     public void start() {
-      factory.start();
+      if (factory.isStarted()) {
+        factory.resumePolling();
+      } else {
+        factory.start();
+      }
       running = true;
     }
 
     @Override
     public void stop() {
+      factory.suspendPolling();
+      running = false;
+    }
+
+    @Override
+    public void destroy() {
       factory.shutdown();
       factory.awaitTermination(SHUTDOWN_WAIT.toMillis(), TimeUnit.MILLISECONDS);
-      running = false;
     }
 
     @Override
