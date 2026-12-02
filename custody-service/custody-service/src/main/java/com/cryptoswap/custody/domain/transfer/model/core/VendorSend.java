@@ -3,10 +3,11 @@ package com.cryptoswap.custody.domain.transfer.model.core;
 import java.util.Objects;
 
 // What the custody vendor answered about a send. Any other answer (unavailable, not taken,
-// unconfirmed, replaced) is an exception, since the send may still happen.
+// unconfirmed) is an exception, since the send may still happen.
 public sealed interface VendorSend {
 
-  // Sent: the vendor accepted it with its transfer ID and hash.
+  // Sent: the vendor accepted it with its transfer ID and hash, and may report it confirmed. A
+  // replaced send is reported as the transfer that replaced it.
   record Sent(SentTransfer transfer) implements VendorSend {
 
     public Sent {
@@ -36,6 +37,15 @@ public sealed interface VendorSend {
   record MovedNoCoins(String reason) implements VendorSend {
 
     public MovedNoCoins {
+      Objects.requireNonNull(reason, "reason");
+    }
+  }
+
+  // The vendor reports the send replaced, and the transfer that replaced it cannot be read: the
+  // coins may have moved under a hash only an operator can find, so it stays in flight.
+  record ReplacedUnresolved(String reason) implements VendorSend {
+
+    public ReplacedUnresolved {
       Objects.requireNonNull(reason, "reason");
     }
   }

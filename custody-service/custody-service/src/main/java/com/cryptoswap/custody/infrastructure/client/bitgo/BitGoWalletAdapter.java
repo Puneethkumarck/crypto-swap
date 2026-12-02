@@ -13,6 +13,7 @@ import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
+import com.cryptoswap.custody.domain.transfer.model.core.OutgoingTransfer;
 import com.cryptoswap.custody.domain.transfer.model.core.SentTransfer;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferOrder;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
@@ -20,6 +21,7 @@ import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import com.cryptoswap.custody.domain.wallet.model.core.TransferWebhook;
 import com.cryptoswap.custody.domain.wallet.model.core.TransferWebhook.Condition;
+import com.cryptoswap.custody.domain.wallet.model.core.VendorTransfer;
 import com.cryptoswap.custody.domain.wallet.model.core.WalletAccount;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
@@ -56,15 +58,19 @@ public class BitGoWalletAdapter implements Wallet {
   private static final int TOO_MANY_REQUESTS = 429;
   private static final int I_AM_A_TEAPOT = 418;
   static final String RECEIVE = "receive";
+  static final String SEND = "send";
+  static final String CONFIRMED = "confirmed";
   // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
   static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
   // Sends BitGo reports in these states did not move coins: rejected (its approval was refused, so
   // it was never signed), failed (it could not be broadcast) and removed (dropped from the mempool
   // without being mined). They are reported as nothing sent.
   static final Set<String> DEAD_STATES = Set.of("rejected", "failed", "removed");
-  // A send BitGo replaced by another transaction (a fee bump) moves coins under another hash, which
-  // only an operator can match to the request; it stays in flight (#85).
+  // A send BitGo replaced by another transaction (a fee bump) moves coins under the replacement's
+  // hash; the replacement is followed, at most MAX_REPLACEMENTS times (#85).
   static final String REPLACED = "replaced";
+  static final int MAX_REPLACEMENTS = 3;
+  static final String UNRESOLVED_REPLACEMENT = "BitGo reports the send replaced, and %s";
   static final String REFUSED_SEND = "The custody vendor refused the send with status %d";
   static final String REFUSED_SEND_NAMED = "The custody vendor refused the send with status %d (%s)";
   static final String DEAD_SEND = "The custody vendor reports the send as %s";
@@ -150,17 +156,20 @@ public class BitGoWalletAdapter implements Wallet {
     return webhookReader.read(body, signature);
   }
 
-  // The fetch is built from our configuration for the notice's Asset and its validated transfer
-  // ID. The credits are the entries for addresses of that wallet that gain value, in the Asset
-  // whose BitGo coin the transfer is in: USDC sent to an address handed out for USDT is USDC.
+  // The fetch is built from our configuration for the notice's Asset and wallet and its validated
+  // transfer ID. A send is reported with what BitGo says of it. Of a receive into the Deposit
+  // Address wallet, the credits are the entries for addresses of that wallet that gain value, in
+  // the Asset whose BitGo coin the transfer is in: USDC sent to an address handed out for USDT is
+  // USDC. A receive into a holding wallet credits nothing.
   @Override
-  public IncomingTransfer fetchTransfer(TransferNotice notice) {
+  public VendorTransfer fetchTransfer(TransferNotice notice) {
     var asset = notice.asset();
     var wallet = walletOf(asset);
     var coin = wallet.transferCoinOrCoin();
+    var walletId = sourceOf(wallet, notice.wallet()).walletId();
     BitGoTransferResponse response;
     try {
-      response = client.getTransfer(coin, wallet.walletId(), notice.transferId());
+      response = client.getTransfer(coin, walletId, notice.transferId());
     } catch (FeignException e) {
       if (isUnavailable(e)) {
         log.error("BitGo failed to report a transfer asset={} coin={} transferId={} status={}", asset, coin,
@@ -179,7 +188,33 @@ public class BitGoWalletAdapter implements Wallet {
     if (response == null) {
       throw broken(notice, "no transfer");
     }
-    return toIncomingTransfer(notice, wallet, response);
+    if (!notice.transferId().equals(response.id())) {
+      throw broken(notice, "another transfer's ID");
+    }
+    if (SEND.equals(response.type())) {
+      return new VendorTransfer.Send(toOutgoingTransfer(asset, coin, walletId, response, notice.transferId()));
+    }
+    if (notice.wallet() == WalletSource.HOLDING) {
+      log.info("BitGo transfer into a holding wallet is not a deposit transferId={} type={} state={}",
+        notice.transferId(), response.type(), response.state());
+      return new VendorTransfer.Receive(new IncomingTransfer(notice.transferId(),
+        Objects.requireNonNullElse(response.txid(), ""),
+        Math.max(0, Objects.requireNonNullElse(response.confirmations(),
+          0)),
+        RECEIVE.equals(response.type()), false, List.of()));
+    }
+    return new VendorTransfer.Receive(toIncomingTransfer(notice, wallet, response));
+  }
+
+  // A send out of one of our wallets, with what BitGo reports about it.
+  private OutgoingTransfer toOutgoingTransfer(Asset asset, String coin, String walletId,
+    BitGoTransferResponse response, String transferId) {
+    var report = reportOf(asset, coin, walletId, transferId, response, response.txid(), null);
+    if (report == null) {
+      log.info("BitGo send has no transaction hash yet transferId={} state={}", transferId, response.state());
+    }
+    return new OutgoingTransfer(transferId, response.txid(), response.sequenceId(),
+      response.referencesUnder(BitGoTransferResponse.REPLACES), report);
   }
 
   // A send from the order's wallet under its dedupe key, as BitGo's sequenceId. The Asset's
@@ -237,7 +272,9 @@ public class BitGoWalletAdapter implements Wallet {
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the send");
     }
     var transfer = response.transfer();
-    return answerOf(order, asset, transfer, transfer.txid() != null ? transfer.txid() : response.txid());
+    return answerOf(order, asset, source.walletId(), transfer, transfer.txid() != null
+      ? transfer.txid()
+      : response.txid());
   }
 
   // The send BitGo holds under the order's dedupe key; empty when it has none (404).
@@ -266,7 +303,7 @@ public class BitGoWalletAdapter implements Wallet {
     if (transfer == null) {
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer in the answer to the look-up");
     }
-    return Optional.of(answerOf(order, asset, transfer, transfer.txid()));
+    return Optional.of(answerOf(order, asset, source.walletId(), transfer, transfer.txid()));
   }
 
   // Bitcoin: the rate per kB for feeEstimateSize bytes, rounded up to a satoshi. Ethereum: the gas
@@ -315,29 +352,86 @@ public class BitGoWalletAdapter implements Wallet {
     return CryptoAmount.ofBaseUnits(fee, feeAsset);
   }
 
-  // A send in a dead state is refused; a replaced one is left for an operator; any other is sent once
-  // BitGo names its transfer and hash.
-  private VendorSend answerOf(TransferOrder order, Asset asset, BitGoTransferResponse transfer,
+  // What BitGo answered about the order's send; one it has not named with a transfer ID and hash
+  // yet is unconfirmed.
+  private VendorSend answerOf(TransferOrder order, Asset asset, String walletId, BitGoTransferResponse transfer,
     @Nullable String txid) {
-    var state = transfer.state();
-    if (state != null && DEAD_STATES.contains(state)) {
-      log.error("BitGo reports a send that did not go out asset={} sequenceId={} state={}", asset,
-        order.dedupeKey(), state);
-      return new VendorSend.MovedNoCoins(DEAD_SEND.formatted(state));
-    }
-    if (REPLACED.equals(state)) {
-      log.error("BitGo reports a send replaced by another transaction asset={} sequenceId={} transferId={}", asset,
-        order.dedupeKey(), transfer.id());
-      throw TransferUnconfirmedException.of(order.dedupeKey(), "BitGo reports the send as replaced");
-    }
-    var vendorTransferId = transfer.id();
-    if (vendorTransferId == null || vendorTransferId.isBlank() || txid == null || txid.isBlank()) {
+    var coin = walletOf(asset).transferCoinOrCoin();
+    var report = reportOf(asset, coin, walletId, order.dedupeKey(), transfer, txid, destinationOf(order));
+    if (report == null) {
       log.error("BitGo has not confirmed a send with its transfer ID and hash asset={} sequenceId={} state={}",
         asset, order.dedupeKey(), transfer.state());
       throw TransferUnconfirmedException.of(order.dedupeKey(), "no transfer ID or transaction hash yet");
     }
-    return new VendorSend.Sent(new SentTransfer(vendorTransferId, txid, destinationOf(order),
-      feeOf(order, asset, transfer)));
+    return report;
+  }
+
+  // What BitGo reports about a send, which label names in the logs. A send in a dead state moved no
+  // coins. A replaced one is followed through replacedBy to the transfer that replaced it, read from
+  // the same wallet, at most MAX_REPLACEMENTS times; when that cannot be done it is unresolved, and
+  // when BitGo is unavailable meanwhile it throws WalletServerException. Any other send is sent once
+  // BitGo names its transfer ID and hash, and confirmed in state confirmed; null until then.
+  private @Nullable VendorSend reportOf(Asset asset, String coin, String walletId, String label,
+    BitGoTransferResponse transfer, @Nullable String txid, @Nullable String destination) {
+    var current = transfer;
+    var currentTxid = txid;
+    var replacements = 0;
+    while (REPLACED.equals(current.state())) {
+      if (replacements == MAX_REPLACEMENTS) {
+        return unresolved(asset, label, "it was replaced more than %d times".formatted(MAX_REPLACEMENTS));
+      }
+      var named = current.referencesUnder(BitGoTransferResponse.REPLACED_BY);
+      if (named.isEmpty()) {
+        return unresolved(asset, label, "BitGo names no transfer that replaced it");
+      }
+      var replacement = fetchReplacement(asset, coin, walletId, label, named.getFirst());
+      if (replacement == null) {
+        return unresolved(asset, label, "the transfer that replaced it cannot be read");
+      }
+      log.warn("BitGo reports a send replaced; following the transfer that replaced it asset={} send={} "
+        + "replacedTransferId={} replacementId={} state={}", asset, label, current.id(), replacement.id(),
+        replacement.state());
+      current = replacement;
+      currentTxid = replacement.txid();
+      replacements++;
+    }
+    var state = current.state();
+    if (state != null && DEAD_STATES.contains(state)) {
+      if (replacements > 0) {
+        return unresolved(asset, label, "the transfer that replaced it is " + state);
+      }
+      log.error("BitGo reports a send that did not go out asset={} send={} state={}", asset, label, state);
+      return new VendorSend.MovedNoCoins(DEAD_SEND.formatted(state));
+    }
+    var vendorTransferId = current.id();
+    if (vendorTransferId == null || vendorTransferId.isBlank() || currentTxid == null || currentTxid.isBlank()) {
+      return null;
+    }
+    return new VendorSend.Sent(new SentTransfer(vendorTransferId, currentTxid, destination,
+      feeOf(label, asset, current), CONFIRMED.equals(state)));
+  }
+
+  // The transfer that replaced a send, or null when BitGo refuses or breaks the read.
+  private @Nullable BitGoTransferResponse fetchReplacement(Asset asset, String coin, String walletId, String label,
+    String replacementId) {
+    try {
+      return client.getTransfer(coin, walletId, replacementId);
+    } catch (FeignException e) {
+      if (isUnavailable(e)) {
+        log.error("BitGo failed to report the transfer that replaced a send asset={} send={} replacementId={} "
+          + "status={}", asset, label, replacementId, e.status());
+        throw WalletServerException.whileFetchingTransfer(asset, e);
+      }
+      log.error("BitGo could not report the transfer that replaced a send asset={} send={} replacementId={} "
+        + "status={}", asset, label, replacementId, e.status());
+      return null;
+    }
+  }
+
+  private static VendorSend unresolved(Asset asset, String label, String why) {
+    log.error("BitGo reports a send replaced, and the transfer that moved its coins cannot be found; an operator "
+      + "must match it asset={} send={} reason={}", asset, label, why);
+    return new VendorSend.ReplacedUnresolved(UNRESOLVED_REPLACEMENT.formatted(why));
   }
 
   // The address a send of the order goes to: its own, or the holding wallet's for a move to it.
@@ -384,7 +478,7 @@ public class BitGoWalletAdapter implements Wallet {
 
   // The fee BitGo reports, in base units of the Asset the fee is paid in; none when it reports
   // none, since the coins have moved either way.
-  private static @Nullable CryptoAmount feeOf(TransferOrder order, Asset asset, BitGoTransferResponse transfer) {
+  private static @Nullable CryptoAmount feeOf(String label, Asset asset, BitGoTransferResponse transfer) {
     var feeString = transfer.feeString();
     try {
       if (feeString != null) {
@@ -394,10 +488,9 @@ public class BitGoWalletAdapter implements Wallet {
         }
       }
     } catch (NumberFormatException e) {
-      log.debug("BitGo fee is not a whole number sequenceId={}", order.dedupeKey(), e);
+      log.debug("BitGo fee is not a whole number send={}", label, e);
     }
-    log.warn("BitGo reported no usable fee for a send asset={} sequenceId={} feeString={}", asset,
-      order.dedupeKey(), feeString);
+    log.warn("BitGo reported no usable fee for a send asset={} send={} feeString={}", asset, label, feeString);
     return null;
   }
 
@@ -435,6 +528,17 @@ public class BitGoWalletAdapter implements Wallet {
   public WalletAccount accountOf(Asset asset) {
     var wallet = walletOf(asset);
     return new WalletAccount(wallet.coin(), wallet.walletId());
+  }
+
+  @Override
+  public WalletAccount holdingAccountOf(Asset asset) {
+    var wallet = walletOf(asset);
+    return new WalletAccount(wallet.coin(), wallet.holding().walletId());
+  }
+
+  @Override
+  public String holdingAddressOf(Asset asset) {
+    return walletOf(asset).holding().address();
   }
 
   // Ours: a transfer webhook calling our route, its URL compared as an address (WebhookUrls). A
@@ -502,7 +606,7 @@ public class BitGoWalletAdapter implements Wallet {
   @Override
   public void addTransferWebhook(WalletAccount account, int confirmations) {
     var request = new BitGoAddWebhookRequest(TRANSFER, properties.transferWebhookUrl(), confirmations,
-      holdsTokens(account), WEBHOOK_LABEL);
+      holdsTokens(account), WEBHOOK_LABEL, true);
     try {
       client.addWebhook(account.coin(), account.walletId(), request);
     } catch (FeignException e) {
@@ -544,19 +648,18 @@ public class BitGoWalletAdapter implements Wallet {
     }
   }
 
-  // A wallet that holds an ERC-20 token Asset: its webhooks must fire for token transfers too.
+  // A wallet, of Deposit Addresses or holding, that holds an ERC-20 token Asset: its webhooks must
+  // fire for token transfers too.
   private boolean holdsTokens(WalletAccount account) {
     return properties.wallets().values().stream()
-      .anyMatch(wallet -> wallet.walletId().equals(account.walletId()) && wallet.coin().equals(account.coin())
+      .anyMatch(wallet -> (wallet.walletId().equals(account.walletId())
+        || wallet.holding().walletId().equals(account.walletId())) && wallet.coin().equals(account.coin())
         && !wallet.transferCoinOrCoin().equals(wallet.coin()));
   }
 
   private IncomingTransfer toIncomingTransfer(TransferNotice notice, BitGoWallet wallet,
     BitGoTransferResponse response) {
     var transferId = notice.transferId();
-    if (!transferId.equals(response.id())) {
-      throw broken(notice, "another transfer's ID");
-    }
     var incoming = RECEIVE.equals(response.type());
     var live = response.state() != null && LIVE_STATES.contains(response.state());
     if (!incoming || !live) {

@@ -3,11 +3,15 @@ package com.cryptoswap.custody.infrastructure.db.transfer;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_DURATION;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_ENDED_CLOCK;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CONFIRM_CLOCK;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLED_AT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLE_CLOCK;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CONFIRMED;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.acceptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.anotherReturnRequest;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
@@ -138,13 +142,68 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
   void shouldSaveAChangedTransferOverItsEarlierVersion() {
     // given
     var inFlight = transfers.save(newTransfer(SWEEP_REQUEST));
-    var completed = inFlight.complete(SOME_SENT, SETTLE_CLOCK).transfer();
+    var completed = inFlight.report(SOME_CONFIRMED, SETTLE_CLOCK).transfer();
 
     // when
     var saved = transfers.save(completed);
 
     // then
     assertThat(transfers.findByReference(SWEEP_REQUEST.idempotencyReference())).contains(saved);
+  }
+
+  @Test
+  void shouldFindATransferByTheVendorTransferIdOrHashOfItsSend() {
+    // given
+    var accepted = transfers.save(acceptedTransfer(SWEEP_REQUEST));
+    transfers.save(newTransfer(requestTransferBuilder().idempotencyReference("other").build()));
+
+    // when
+    var actual = List.of(transfers.findBySentReference(SOME_SENT.vendorTransferId()),
+      transfers.findBySentReference(SOME_SENT.transactionHash()), transfers.findBySentReference("unknown"));
+
+    // then
+    assertThat(actual).containsExactly(Optional.of(accepted), Optional.of(accepted), Optional.empty());
+  }
+
+  @Test
+  void shouldFindOnlyAcceptedSendsPastTheTimeNoOperatorWasAlertedOf() {
+    // given
+    var overdue = transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("overdue").build()));
+    transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("alerted").build())
+      .markOverdueAlerted(CONFIRM_CLOCK).transfer());
+    transfers.save(completedTransfer(requestTransferBuilder().idempotencyReference("completed").build()));
+    transfers.save(newTransfer(requestTransferBuilder().idempotencyReference("in-flight").build()));
+
+    // when
+    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 10);
+
+    // then
+    assertThat(actual).containsExactly(overdue);
+  }
+
+  @Test
+  void shouldNotFindASendAcceptedAtOrAfterTheTime() {
+    // given
+    transfers.save(acceptedTransfer(SWEEP_REQUEST));
+
+    // when
+    var actual = transfers.findOverdue(SETTLED_AT, 10);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldFindNoMoreOverdueSendsThanTheLimit() {
+    // given
+    transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("first").build()));
+    transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("second").build()));
+
+    // when
+    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 1);
+
+    // then
+    assertThat(actual).hasSize(1);
   }
 
   @Test

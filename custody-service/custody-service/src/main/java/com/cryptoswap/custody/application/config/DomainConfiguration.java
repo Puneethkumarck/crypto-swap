@@ -4,6 +4,7 @@ import com.cryptoswap.custody.domain.depositaddress.Pause;
 import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
 import com.cryptoswap.custody.domain.depositaddress.model.core.ReservationTimings;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressWaitException;
+import com.cryptoswap.custody.domain.transfer.model.core.ConfirmationDeadline;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferClaim;
 import com.cryptoswap.custody.domain.webhook.model.core.ConfirmationThresholds;
 import java.time.Clock;
@@ -33,6 +34,11 @@ public class DomainConfiguration {
   @Bean
   TransferClaim transferClaim(TransferProperties properties) {
     return new TransferClaim(properties.claim());
+  }
+
+  @Bean
+  ConfirmationDeadline confirmationDeadline(TransferProperties properties) {
+    return new ConfirmationDeadline(properties.confirmationDeadline());
   }
 
   @Bean

@@ -8,12 +8,14 @@ import com.cryptoswap.custody.domain.transfer.model.TransferChangeResult;
 import com.cryptoswap.custody.domain.transfer.model.core.SentTransfer;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferClaim;
+import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
 import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import com.cryptoswap.custody.domain.transfer.model.events.TransferSettled;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,8 +55,8 @@ public class TransferCommandHandler {
         request.idempotencyReference(), transfer.publicId());
       throw IdempotencyException.referenceUsedForAnotherTransfer(request.idempotencyReference());
     }
-    if (!transfer.isInFlight()) {
-      log.info("Transfer already settled transferId={} reference={} status={}", transfer.publicId(),
+    if (!transfer.awaitsSend()) {
+      log.info("Transfer already answered by the vendor transferId={} reference={} status={}", transfer.publicId(),
         transfer.idempotencyReference(), transfer.getCurrentState());
       return transfer;
     }
@@ -66,17 +68,80 @@ public class TransferCommandHandler {
     return repository.save(transfer.claim(clock, claim.duration()).transfer());
   }
 
-  // Settles the transfer as this delivery last saved it, so the save fails on its version when
-  // another delivery took the claim since. A send the vendor accepted for a transfer already
-  // published as failed is logged at ERROR: coins left custody after its failed result.
+  // Records the vendor's answer to this delivery's send or look-up on the transfer as this delivery
+  // last saved it, so the save fails on its version when another delivery took the claim since: the
+  // send accepted, and completed too when the vendor reports it confirmed already. A transfer a
+  // webhook took from the vendor meanwhile is left as it is. A send the vendor accepted for a
+  // transfer already published as failed is logged at ERROR: coins left custody after its failed
+  // result.
   @Transactional
-  public void complete(Transfer held, SentTransfer sent) {
-    settle(held, transfer -> transfer.complete(sent, clock), true);
+  public void accept(Transfer held, SentTransfer sent) {
+    settle(held, transfer -> transfer.report(sent, clock), true);
   }
 
   @Transactional
   public void fail(Transfer held, String reason) {
     settle(held, transfer -> transfer.fail(reason, clock), false);
+  }
+
+  // Records what the vendor reports about the transfer's send, in a webhook, on the transfer as it
+  // is now, saved under its version: a webhook takes no claim, so a delivery that holds one finds
+  // its own save refused and tries again. Sent accepts or completes it, or records the transfer
+  // that replaced its send; MovedNoCoins fails it, on chain once it was accepted. Once its result
+  // is published nothing more is, and a report that contradicts the result is logged at ERROR for
+  // an operator, as is a replaced send whose replacement cannot be read.
+  @Transactional
+  public void report(UUID publicId, VendorSend report) {
+    var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
+    var open = current.awaitsSend() || current.isAccepted();
+    switch (report) {
+      case VendorSend.Sent sent when open -> {
+        var result = current.report(sent.transfer(), clock);
+        if (result.transfer().equals(current)) {
+          log.info("Transfer reported again as it is transferId={} status={}", publicId, current.getCurrentState());
+          return;
+        }
+        save(current, result);
+      }
+      case VendorSend.Sent sent when current.isFailed() -> log.error("Transfer sent by the vendor after its failed "
+        + "result was published transferId={} reference={} exchangeId={} vendorTransferId={}", publicId,
+        current.idempotencyReference(), current.exchangeId(), sent.transfer().vendorTransferId());
+      case VendorSend.Sent sent -> log.info("Transfer already completed transferId={} vendorTransferId={} "
+        + "confirmed={}", publicId, sent.transfer().vendorTransferId(), sent.transfer().confirmed());
+      case VendorSend.MovedNoCoins dead when current.awaitsSend() -> {
+        log.error("Transfer sent by the vendor moved no coins transferId={} reference={} reason={}", publicId,
+          current.idempotencyReference(), dead.reason());
+        save(current, current.fail(dead.reason(), clock));
+      }
+      case VendorSend.MovedNoCoins dead when current.isAccepted() ->
+        save(current, current.failOnChain(dead.reason(), clock));
+      case VendorSend.MovedNoCoins dead when !current.isFailed() -> log.error("Transfer undone on chain after its "
+        + "completed result was published; nothing more is published, an operator must check it transferId={} "
+        + "reference={} exchangeId={} vendorTransferId={} reason={}", publicId, current.idempotencyReference(),
+        current.exchangeId(), current.vendorTransferId(), dead.reason());
+      case VendorSend.MovedNoCoins dead -> log.info("Transfer already failed transferId={} reason={}", publicId,
+        dead.reason());
+      case VendorSend.ReplacedUnresolved replaced -> log.error("Transfer send replaced by a transfer that cannot be "
+        + "read; it is left as it is for an operator transferId={} reference={} status={} reason={}", publicId,
+        current.idempotencyReference(), current.getCurrentState(), replaced.reason());
+      case VendorSend.Refused refused -> log.warn("Transfer reported refused by a webhook; ignored transferId={}",
+        publicId);
+      case VendorSend.RefusedUnderItsKey refused -> log.warn("Transfer reported refused by a webhook; ignored "
+        + "transferId={}", publicId);
+      case VendorSend.AwaitingApproval awaiting -> log.warn("Transfer reported awaiting approval by a webhook; "
+        + "ignored transferId={}", publicId);
+    }
+  }
+
+  // Records that an operator was alerted that the accepted send has not confirmed in time, and
+  // alerts: an ERROR, logged once the record is saved.
+  @Transactional
+  public void alertOverdue(Transfer overdue) {
+    var saved = repository.save(overdue.markOverdueAlerted(clock).transfer());
+    log.error("Transfer accepted by the vendor has not confirmed on chain in time; it stays in flight, an operator "
+      + "must check it transferId={} reference={} exchangeId={} vendorTransferId={} transactionHash={} "
+      + "acceptedAt={}", saved.publicId(), saved.idempotencyReference(), saved.exchangeId(), saved.vendorTransferId(),
+      saved.transactionHash(), saved.acceptedAt());
   }
 
   // Holds the deposit a return will send back. Throws DepositReturnedException when another return
@@ -113,7 +178,7 @@ public class TransferCommandHandler {
   @Transactional
   public void unclaim(Transfer held, boolean forgetSendAttempt) {
     repository.findByPublicId(held.publicId())
-      .filter(Transfer::isInFlight)
+      .filter(Transfer::awaitsSend)
       .filter(current -> Objects.equals(current.claimedUntil(), held.claimedUntil()))
       .ifPresent(current -> {
         var unclaimed = current.unclaim().transfer();
@@ -124,33 +189,56 @@ public class TransferCommandHandler {
   private void settle(Transfer held, Function<Transfer, TransferChangeResult> change, boolean sent) {
     var publicId = held.publicId();
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
-    if (!current.isInFlight()) {
-      if (sent && current.getCurrentState() == Transfer.Status.SEND_FAILED) {
+    if (!current.awaitsSend()) {
+      if (sent && current.isFailed()) {
         log.error("Transfer sent by the vendor after its failed result was published transferId={} reference={} "
           + "exchangeId={}", publicId, current.idempotencyReference(), current.exchangeId());
       } else {
-        log.info("Transfer already settled transferId={} status={}", publicId, current.getCurrentState());
+        log.info("Transfer already answered by the vendor transferId={} status={}", publicId,
+          current.getCurrentState());
       }
       return;
     }
-    var from = current.getCurrentState();
-    var result = change.apply(held);
+    save(current, change.apply(held));
+  }
+
+  // Saves the change and publishes its event in the same commit, logging the transition.
+  private Transfer save(Transfer before, TransferChangeResult result) {
     var saved = repository.save(result.transfer());
     if (result.event() instanceof TransferSettled settled) {
       publisher.publish(settled);
     }
-    if (saved.getCurrentState() == Transfer.Status.SEND_COMPLETED) {
-      log.info("Transfer sent transferId={} reference={} exchangeId={} from={} to={} vendorTransferId={} "
-        + "transactionHash={}", saved.publicId(), saved.idempotencyReference(), saved.exchangeId(), from,
-        saved.getCurrentState(), saved.vendorTransferId(), saved.transactionHash());
-      if (saved.networkFee() == null) {
-        // Published without a fee rather than held back: the coins have moved. #85 fills it in.
-        log.warn("Transfer sent without a network fee from the vendor transferId={} reference={} vendorTransferId={}",
-          saved.publicId(), saved.idempotencyReference(), saved.vendorTransferId());
-      }
-    } else {
-      log.warn("Transfer failed transferId={} reference={} exchangeId={} from={} to={} reason={}", saved.publicId(),
-        saved.idempotencyReference(), saved.exchangeId(), from, saved.getCurrentState(), saved.failureReason());
+    var from = before.getCurrentState();
+    var to = saved.getCurrentState();
+    if (from == to) {
+      log.warn("Transfer send replaced; the transfer that replaced it is recorded transferId={} reference={} "
+        + "vendorTransferId={} transactionHash={}", saved.publicId(), saved.idempotencyReference(),
+        saved.vendorTransferId(), saved.transactionHash());
+      return saved;
     }
+    switch (to) {
+      case SEND_COMPLETED -> log.info("Transfer accepted by the vendor, waiting for its confirmation transferId={} "
+        + "reference={} exchangeId={} from={} to={} vendorTransferId={} transactionHash={}", saved.publicId(),
+        saved.idempotencyReference(), saved.exchangeId(), from, to, saved.vendorTransferId(),
+        saved.transactionHash());
+      case CONFIRMATION_COMPLETED -> {
+        log.info("Transfer confirmed on chain transferId={} reference={} exchangeId={} from={} to={} "
+          + "vendorTransferId={} transactionHash={}", saved.publicId(), saved.idempotencyReference(),
+          saved.exchangeId(), from, to, saved.vendorTransferId(), saved.transactionHash());
+        if (saved.networkFee() == null) {
+          // Published without a fee rather than held back: the coins have moved.
+          log.warn("Transfer confirmed without a network fee from the vendor transferId={} reference={} "
+            + "vendorTransferId={}", saved.publicId(), saved.idempotencyReference(), saved.vendorTransferId());
+        }
+      }
+      case CONFIRMATION_FAILED -> log.error("Transfer accepted by the vendor failed on chain; an operator must check "
+        + "it transferId={} reference={} exchangeId={} from={} to={} vendorTransferId={} reason={}",
+        saved.publicId(), saved.idempotencyReference(), saved.exchangeId(), from, to, saved.vendorTransferId(),
+        saved.failureReason());
+      case SEND_FAILED -> log.warn("Transfer failed transferId={} reference={} exchangeId={} from={} to={} reason={}",
+        saved.publicId(), saved.idempotencyReference(), saved.exchangeId(), from, to, saved.failureReason());
+      case SEND_TRIGGERED -> log.info("Transfer changed transferId={} status={}", saved.publicId(), to);
+    }
+    return saved;
   }
 }

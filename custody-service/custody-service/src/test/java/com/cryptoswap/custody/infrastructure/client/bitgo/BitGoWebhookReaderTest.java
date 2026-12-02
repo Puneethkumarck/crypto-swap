@@ -14,6 +14,7 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.exceptions.InvalidWebhookException;
 import com.cryptoswap.custody.domain.exceptions.WebhookSignatureException;
+import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,7 +43,21 @@ class BitGoWebhookReaderTest {
     var actual = reader.read(bytes(body), sign(body));
 
     // then
-    assertThat(actual).contains(new TransferNotice(asset, SOME_TRANSFER_ID));
+    assertThat(actual).contains(new TransferNotice(asset, SOME_TRANSFER_ID, WalletSource.DEPOSITS));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"btc, BTC", "eth, ETH", "usdt, USDT_ERC20", "usdc, USDC_ERC20"})
+  void shouldReadWhichTransferOfAHoldingWalletASignedWebhookNames(String coin, Asset asset) {
+    // given
+    var wallet = asset == Asset.BTC ? BitGoStubs.BTC_HOLDING.walletId() : BitGoStubs.ETH_HOLDING.walletId();
+    var body = transferNotification(wallet, coin, SOME_TRANSFER_ID, SOME_TX_HASH, "confirmed");
+
+    // when
+    var actual = reader.read(bytes(body), sign(body));
+
+    // then
+    assertThat(actual).contains(new TransferNotice(asset, SOME_TRANSFER_ID, WalletSource.HOLDING));
   }
 
   @Test
@@ -54,7 +69,7 @@ class BitGoWebhookReaderTest {
     var actual = reader.read(bytes(body), sign(body).toUpperCase(Locale.ROOT));
 
     // then
-    assertThat(actual).contains(new TransferNotice(Asset.ETH, SOME_TRANSFER_ID));
+    assertThat(actual).contains(new TransferNotice(Asset.ETH, SOME_TRANSFER_ID, WalletSource.DEPOSITS));
   }
 
   @Test

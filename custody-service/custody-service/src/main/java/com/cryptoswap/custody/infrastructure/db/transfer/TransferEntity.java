@@ -75,7 +75,7 @@ public class TransferEntity {
 
   // The last entry of the history, kept in its own column for queries by status.
   @Enumerated(EnumType.STRING)
-  @Column(name = "status", nullable = false, length = 16)
+  @Column(name = "status", nullable = false, length = 32)
   private Transfer.@Nullable Status status;
 
   @Column(name = "requested_at", nullable = false)
@@ -108,6 +108,12 @@ public class TransferEntity {
 
   @Column(name = "failure_reason", length = Transfer.MAX_REASON_LENGTH)
   private @Nullable String failureReason;
+
+  @Column(name = "accepted_at")
+  private @Nullable Instant acceptedAt;
+
+  @Column(name = "overdue_alerted_at")
+  private @Nullable Instant overdueAlertedAt;
 
   @Column(name = "settled_at")
   private @Nullable Instant settledAt;

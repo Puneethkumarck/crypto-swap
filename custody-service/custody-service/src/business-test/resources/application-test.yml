@@ -52,6 +52,8 @@ application:
   schedule:
     transfer-webhook-reconciliation:
       enabled: false
+    transfer-confirmation-overdue:
+      enabled: false
   clients:
     bitgo:
       url: http://supplied-by-wiremock

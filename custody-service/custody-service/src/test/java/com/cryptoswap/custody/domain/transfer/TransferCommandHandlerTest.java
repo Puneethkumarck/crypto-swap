@@ -2,39 +2,55 @@ package com.cryptoswap.custody.domain.transfer;
 
 import static com.cryptoswap.custody.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.OTHER_TX_HASH;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_DURATION;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_ENDED_CLOCK;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CONFIRM_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.REQUEST_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLE_CLOCK;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CHAIN_FAILURE;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CLAIM;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CONFIRMED;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.acceptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedOnChainTransfer;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTransferBuilder;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.lenient;
 
 import com.cryptoswap.custody.domain.EventPublisher;
 import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import com.cryptoswap.custody.domain.exceptions.TransferNotFoundException;
 import com.cryptoswap.custody.domain.exceptions.TransferRaceException;
+import com.cryptoswap.custody.domain.transfer.model.TransferChangeResult;
 import com.cryptoswap.custody.domain.transfer.model.core.SentTransfer;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferPurpose;
+import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
 import com.cryptoswap.custody.domain.transfer.model.events.TransferSettled;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -123,15 +139,31 @@ class TransferCommandHandlerTest {
   }
 
   @Test
-  void shouldCompleteTheTransferAndPublishItsResult() {
+  void shouldAcceptTheSendWithoutPublishingAResult() {
     // given
     var inFlight = newTransfer(SWEEP_REQUEST);
-    var result = inFlight.complete(SOME_SENT, SETTLE_CLOCK);
+    var accepted = inFlight.report(SOME_SENT, SETTLE_CLOCK).transfer();
+    given(repository.findByPublicId(inFlight.publicId())).willReturn(Optional.of(inFlight));
+    given(repository.save(accepted)).willReturn(accepted);
+
+    // when
+    handlerAt(SETTLE_CLOCK).accept(inFlight, SOME_SENT);
+
+    // then
+    then(repository).should().save(accepted);
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldCompleteASendTheVendorReportsConfirmedAndPublishItsResult() {
+    // given
+    var inFlight = newTransfer(SWEEP_REQUEST);
+    var result = inFlight.report(SOME_CONFIRMED, SETTLE_CLOCK);
     given(repository.findByPublicId(inFlight.publicId())).willReturn(Optional.of(inFlight));
     given(repository.save(result.transfer())).willReturn(result.transfer());
 
     // when
-    handlerAt(SETTLE_CLOCK).complete(inFlight, SOME_SENT);
+    handlerAt(SETTLE_CLOCK).accept(inFlight, SOME_CONFIRMED);
 
     // then
     then(repository).should().save(result.transfer());
@@ -139,22 +171,39 @@ class TransferCommandHandlerTest {
   }
 
   @Test
-  @ExtendWith(OutputCaptureExtension.class)
-  void shouldPublishASendWithoutAFeeAndWarnOfIt(CapturedOutput output) {
+  void shouldLeaveATransferAWebhookAlreadyAccepted() {
     // given
-    var inFlight = newTransfer(SWEEP_REQUEST);
-    var withoutFee = new SentTransfer(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), VENUE_ADDRESS, null);
-    var result = inFlight.complete(withoutFee, SETTLE_CLOCK);
-    given(repository.findByPublicId(inFlight.publicId())).willReturn(Optional.of(inFlight));
+    var held = newTransfer(SWEEP_REQUEST);
+    var accepted = held.report(SOME_SENT, SETTLE_CLOCK).transfer();
+    given(repository.findByPublicId(held.publicId())).willReturn(Optional.of(accepted));
+
+    // when
+    handlerAt(SETTLE_CLOCK).accept(held, SOME_SENT);
+
+    // then
+    then(repository).should().findByPublicId(held.publicId());
+    then(repository).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldPublishAConfirmedSendWithoutAFeeAndWarnOfIt(CapturedOutput output) {
+    // given
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var withoutFee = new SentTransfer(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), VENUE_ADDRESS, null,
+      true);
+    var result = accepted.report(withoutFee, CONFIRM_CLOCK);
+    given(repository.findByPublicId(accepted.publicId())).willReturn(Optional.of(accepted));
     given(repository.save(result.transfer())).willReturn(result.transfer());
 
     // when
-    handlerAt(SETTLE_CLOCK).complete(inFlight, withoutFee);
+    handlerAt(CONFIRM_CLOCK).report(accepted.publicId(), new VendorSend.Sent(withoutFee));
 
     // then
     then(publisher).should().publish((TransferSettled) result.event());
-    assertThat(output.getAll()).containsPattern("WARN .*Transfer sent without a network fee from the vendor "
-      + "transferId=" + inFlight.publicId());
+    assertThat(output.getAll()).containsPattern("WARN .*Transfer confirmed without a network fee from the vendor "
+      + "transferId=" + accepted.publicId());
   }
 
   @Test
@@ -177,7 +226,7 @@ class TransferCommandHandlerTest {
   void shouldNotSettleATransferTwice() {
     // given
     var held = newTransfer(SWEEP_REQUEST);
-    var settled = held.complete(SOME_SENT, SETTLE_CLOCK).transfer();
+    var settled = held.report(SOME_CONFIRMED, SETTLE_CLOCK).transfer();
     given(repository.findByPublicId(settled.publicId())).willReturn(Optional.of(settled));
 
     // when
@@ -196,9 +245,140 @@ class TransferCommandHandlerTest {
     given(repository.findByPublicId(unknown.publicId())).willReturn(Optional.empty());
 
     // when / then
-    assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).complete(unknown, SOME_SENT))
+    assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).accept(unknown, SOME_SENT))
       .isInstanceOf(TransferNotFoundException.class)
       .hasMessage("No transfer %s is recorded".formatted(unknown.publicId()));
+  }
+
+  @Test
+  void shouldRefuseAReportOfAnUnknownTransfer() {
+    // given
+    var unknown = newTransfer(SWEEP_REQUEST);
+    given(repository.findByPublicId(unknown.publicId())).willReturn(Optional.empty());
+
+    // when / then
+    assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).report(unknown.publicId(), new VendorSend.Sent(SOME_CONFIRMED)))
+      .isInstanceOf(TransferNotFoundException.class)
+      .hasMessage("No transfer %s is recorded".formatted(unknown.publicId()));
+  }
+
+  // A webhook settles the transfer as it is now, and saves under its version.
+  @ParameterizedTest
+  @MethodSource("changingReports")
+  void shouldRecordWhatTheVendorReportsAboutTheSend(Transfer current, VendorSend report,
+    TransferChangeResult expected) {
+    // given
+    given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
+    given(repository.save(expected.transfer())).willReturn(expected.transfer());
+
+    // when
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), report);
+
+    // then
+    then(repository).should().save(expected.transfer());
+    if (expected.event() instanceof TransferSettled settled) {
+      then(publisher).should().publish(settled);
+    } else {
+      then(publisher).shouldHaveNoInteractions();
+    }
+  }
+
+  private static Stream<Arguments> changingReports() {
+    var inFlight = attemptedTransfer(SWEEP_REQUEST);
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var replacement = new SentTransfer(OTHER_TRANSFER_ID, OTHER_TX_HASH, VENUE_ADDRESS, null, false);
+    return Stream.of(
+      Arguments.of(inFlight, new VendorSend.Sent(SOME_SENT), inFlight.report(SOME_SENT, CONFIRM_CLOCK)),
+      Arguments.of(inFlight, new VendorSend.Sent(SOME_CONFIRMED), inFlight.report(SOME_CONFIRMED, CONFIRM_CLOCK)),
+      Arguments.of(inFlight, new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE),
+        inFlight.fail(SOME_CHAIN_FAILURE, CONFIRM_CLOCK)),
+      Arguments.of(accepted, new VendorSend.Sent(SOME_CONFIRMED), accepted.report(SOME_CONFIRMED, CONFIRM_CLOCK)),
+      Arguments.of(accepted, new VendorSend.Sent(replacement), accepted.report(replacement, CONFIRM_CLOCK)),
+      Arguments.of(accepted, new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE),
+        accepted.failOnChain(SOME_CHAIN_FAILURE, CONFIRM_CLOCK)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("reportsThatChangeNothing")
+  void shouldChangeNothingForAReportThatAddsNothing(Transfer current, VendorSend report) {
+    // given
+    given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
+
+    // when
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), report);
+
+    // then
+    then(repository).should().findByPublicId(current.publicId());
+    then(repository).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  private static Stream<Arguments> reportsThatChangeNothing() {
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var completed = completedTransfer(SWEEP_REQUEST);
+    var failed = failedOnChainTransfer(SWEEP_REQUEST);
+    var unresolved = new VendorSend.ReplacedUnresolved("BitGo reports the send replaced, and it cannot be read");
+    return Stream.of(
+      Arguments.of(accepted, new VendorSend.Sent(SOME_SENT)),
+      Arguments.of(accepted, unresolved),
+      Arguments.of(completed, new VendorSend.Sent(SOME_CONFIRMED)),
+      Arguments.of(completed, new VendorSend.MovedNoCoins("The custody vendor reports the send as removed")),
+      Arguments.of(completed, unresolved),
+      Arguments.of(failed, new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE)),
+      Arguments.of(failed, new VendorSend.Sent(SOME_CONFIRMED)),
+      Arguments.of(accepted, new VendorSend.Refused(SOME_REFUSAL)),
+      Arguments.of(accepted, new VendorSend.RefusedUnderItsKey(SOME_REFUSAL)),
+      Arguments.of(accepted, new VendorSend.AwaitingApproval("approval-1")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("reportsAnOperatorMustSee")
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldLogAtErrorAReportAnOperatorMustSee(Transfer current, VendorSend report, String logged,
+    CapturedOutput output) {
+    // given
+    given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
+    lenient().when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    // when
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), report);
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*" + logged + ".*transferId=" + current.publicId());
+  }
+
+  private static Stream<Arguments> reportsAnOperatorMustSee() {
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var completed = completedTransfer(SWEEP_REQUEST);
+    var unresolved = new VendorSend.ReplacedUnresolved("BitGo reports the send replaced, and it cannot be read");
+    return Stream.of(
+      Arguments.of(accepted, new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE), "Transfer accepted by the vendor failed "
+        + "on chain"),
+      Arguments.of(attemptedTransfer(SWEEP_REQUEST), new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE),
+        "Transfer sent by the vendor moved no coins"),
+      Arguments.of(completed, new VendorSend.MovedNoCoins("The custody vendor reports the send as removed"),
+        "Transfer undone on chain after its completed result was published"),
+      Arguments.of(accepted, unresolved, "Transfer send replaced by a transfer that cannot be read"),
+      Arguments.of(failedTransfer(SWEEP_REQUEST), new VendorSend.Sent(SOME_CONFIRMED),
+        "Transfer sent by the vendor after its failed result was published"));
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldRecordAndAlertAnOverdueSend(CapturedOutput output) {
+    // given
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var alerted = accepted.markOverdueAlerted(CONFIRM_CLOCK).transfer();
+    given(repository.save(alerted)).willReturn(alerted);
+
+    // when
+    handlerAt(CONFIRM_CLOCK).alertOverdue(accepted);
+
+    // then
+    then(repository).should().save(alerted);
+    then(publisher).shouldHaveNoInteractions();
+    assertThat(output.getAll()).containsPattern("ERROR .*Transfer accepted by the vendor has not confirmed on chain "
+      + "in time.*transferId=" + accepted.publicId());
   }
 
   @Test
@@ -295,7 +475,7 @@ class TransferCommandHandlerTest {
     given(repository.findByPublicId(held.publicId())).willReturn(Optional.of(failed));
 
     // when
-    handlerAt(SETTLE_CLOCK).complete(held, SOME_SENT);
+    handlerAt(SETTLE_CLOCK).accept(held, SOME_SENT);
 
     // then
     then(repository).should().findByPublicId(held.publicId());

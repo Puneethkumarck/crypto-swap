@@ -156,6 +156,10 @@ application:
   # span longer than it (above).
   transfer:
     claim: ${TRANSFER_CLAIM:30s}
+    # A send BitGo accepted completes only when it confirms on chain (#85). One that has not
+    # confirmed this long after it was accepted is logged at ERROR, once, for an operator; it stays
+    # in flight.
+    confirmation-deadline: ${TRANSFER_CONFIRMATION_DEADLINE:PT2H}
   # The confirmations each Asset's deposit needs; exchange-service is to read the same variables
   # (#18). The defaults are the decided counts (#3); an environment may override them.
   deposit-confirmations:
@@ -166,12 +170,19 @@ application:
       USDC_ERC20: ${DEPOSIT_CONFIRMATIONS_USDC_ERC20:12}
   schedule:
     # Soon after start-up and then every 10 minutes, each BitGo wallet is given a transfer webhook
-    # at 0 confirmations and at each of its Assets' required counts. A failed run sets the
+    # at 0 confirmations and at each of its Assets' required counts, and each holding wallet one at
+    # 0 confirmations, which fires again when a send out of it confirms. A failed run sets the
     # transfer.webhooks.reconciliation.failed gauge to 1, a successful one to 0. Always on; only the
     # test profiles and application-local.yml set enabled: false.
     transfer-webhook-reconciliation:
       initial-delay: PT10S
       fixed-delay: PT10M
+    # Every 5 minutes, accepted sends past application.transfer.confirmation-deadline are logged at
+    # ERROR, once each. Always on; only the test profiles and application-local.yml set enabled:
+    # false.
+    transfer-confirmation-overdue:
+      initial-delay: PT1M
+      fixed-delay: PT5M
   clients:
     # BitGo Express, BitGo's local proxy. The access token stays in custody-service (ADR-0004).
     bitgo:

@@ -1,8 +1,8 @@
 package com.cryptoswap.custody.application.controller.webhook;
 
 import com.cryptoswap.custody.application.config.BitGoProperties;
-import com.cryptoswap.custody.domain.deposit.DepositNotificationService;
 import com.cryptoswap.custody.domain.exceptions.InvalidWebhookException;
+import com.cryptoswap.custody.domain.webhook.TransferNoticeService;
 import lombok.RequiredArgsConstructor;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,12 +25,12 @@ public class BitGoWebhookController {
   // A BitGo notification is well under 1 KiB.
   static final int MAX_BODY = 64 * 1024;
 
-  private final DepositNotificationService depositNotificationService;
+  private final TransferNoticeService transferNoticeService;
 
   @PostMapping(BitGoProperties.TRANSFER_WEBHOOK_PATH)
   public ResponseEntity<Void> transfer(HttpServletRequest request,
     @RequestHeader(name = SIGNATURE_HEADER, required = false) @Nullable String signature) throws IOException {
-    depositNotificationService.receive(boundedBody(request.getInputStream()), signature);
+    transferNoticeService.receive(boundedBody(request.getInputStream()), signature);
     return ResponseEntity.ok().build();
   }
 

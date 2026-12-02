@@ -6,6 +6,7 @@ import com.cryptoswap.custody.domain.transfer.TransferRepository;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.infrastructure.db.transfer.mapper.TransferEntityMapper;
 import lombok.RequiredArgsConstructor;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -13,6 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -39,6 +41,20 @@ public class TransferRepositoryAdapter implements TransferRepository {
   @Override
   public List<Transfer> findReturnsOf(String depositTransferId, String depositAddress) {
     return transfers.findByDepositTransferIdAndDepositAddress(depositTransferId, depositAddress).stream()
+      .map(mapper::toDomain)
+      .toList();
+  }
+
+  // A vendor transfer ID or a transaction hash names at most one send, so the first is taken.
+  @Override
+  public Optional<Transfer> findBySentReference(String reference) {
+    return transfers.findBySentReference(reference).stream().findFirst().map(mapper::toDomain);
+  }
+
+  @Override
+  public List<Transfer> findOverdue(Instant acceptedBefore, int limit) {
+    return transfers.findByStatusAndAcceptedAtBeforeAndOverdueAlertedAtIsNullOrderByAcceptedAt(
+      Transfer.Status.SEND_COMPLETED, acceptedBefore, Limit.of(limit)).stream()
       .map(mapper::toDomain)
       .toList();
   }

@@ -5,6 +5,8 @@ import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_LEGACY_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.THIRD_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.OTHER_TX_HASH;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TX_HASH;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_COIN;
@@ -13,11 +15,13 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.CONFIRMED;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WALLET_ID;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.RECEIVE;
-import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.SEND;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.UNCONFIRMED;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDC_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDT_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.entry;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.replacedSend;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.replacementSend;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sentTransfer;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.transfer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,6 +34,11 @@ import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
+import com.cryptoswap.custody.domain.transfer.model.core.OutgoingTransfer;
+import com.cryptoswap.custody.domain.transfer.model.core.SentTransfer;
+import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
+import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
+import com.cryptoswap.custody.domain.wallet.model.core.VendorTransfer;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
@@ -46,12 +55,21 @@ import org.springframework.http.HttpStatus;
 
 class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
-  private static final TransferNotice ETH_NOTICE = new TransferNotice(Asset.ETH, SOME_TRANSFER_ID);
+  private static final TransferNotice ETH_NOTICE = new TransferNotice(Asset.ETH, SOME_TRANSFER_ID,
+    WalletSource.DEPOSITS);
   private static final GetTransferCall ETH_CALL = new GetTransferCall(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID);
   private static final String SENDER = "0x0000000000000000000000000000000000000001";
+  private static final String SOME_SEQUENCE_ID = "0193a7a2-5f4e-7c3d-9b1a-2e8f6d4c0b9a";
 
   private final BitGoWalletAdapter adapter;
   private final BitGoStubs bitGo;
+
+  // The transfer of a receive: deposits are received, never sent.
+  private IncomingTransfer received(TransferNotice notice) {
+    var fetched = adapter.fetchTransfer(notice);
+    assertThat(fetched).isInstanceOf(VendorTransfer.Receive.class);
+    return ((VendorTransfer.Receive) fetched).incoming();
+  }
 
   @Autowired
   BitGoTransferIntegrationTest(ObjectMapper objectMapper, BitGoWalletAdapter adapter) {
@@ -68,7 +86,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "500000000000000000"))));
 
     // when
-    var actual = adapter.fetchTransfer(ETH_NOTICE);
+    var actual = received(ETH_NOTICE);
 
     // then
     var expected = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 2, true, true,
@@ -85,7 +103,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         entry(THIRD_ETH_ADDRESS, ETH_WALLET_ID, "0"))));
 
     // when
-    var actual = adapter.fetchTransfer(ETH_NOTICE);
+    var actual = received(ETH_NOTICE);
 
     // then
     assertThat(actual.credits()).containsExactly(new Credit(SOME_ETH_ADDRESS, CryptoAmount.of("1", Asset.ETH)));
@@ -100,7 +118,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         entry(SOME_BTC_LEGACY_ADDRESS, BTC_WALLET_ID, "2500000000"))));
 
     // when
-    var actual = adapter.fetchTransfer(new TransferNotice(Asset.BTC, SOME_TRANSFER_ID));
+    var actual = received(new TransferNotice(Asset.BTC, SOME_TRANSFER_ID, WalletSource.DEPOSITS));
 
     // then
     assertThat(actual.credits()).containsExactly(
@@ -116,7 +134,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
       RECEIVE, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "250000000"))));
 
     // when
-    var actual = adapter.fetchTransfer(new TransferNotice(Asset.USDT_ERC20, SOME_TRANSFER_ID));
+    var actual = received(new TransferNotice(Asset.USDT_ERC20, SOME_TRANSFER_ID, WalletSource.DEPOSITS));
 
     // then
     assertThat(actual.credits())
@@ -131,7 +149,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
       RECEIVE, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "12500000"))));
 
     // when
-    var actual = adapter.fetchTransfer(new TransferNotice(Asset.USDT_ERC20, SOME_TRANSFER_ID));
+    var actual = received(new TransferNotice(Asset.USDT_ERC20, SOME_TRANSFER_ID, WalletSource.DEPOSITS));
 
     // then
     assertThat(actual.credits())
@@ -145,7 +163,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
       RECEIVE, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "1000000000000000000"))));
 
     // when
-    var actual = adapter.fetchTransfer(ETH_NOTICE);
+    var actual = received(ETH_NOTICE);
 
     // then
     assertThat(actual.credits()).isEmpty();
@@ -153,16 +171,222 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Test
-  void shouldReportASendAsNotIncoming() {
+  void shouldReportASendWithWhatBitGoSaysOfIt() {
     // given
-    bitGo.stubGetTransfer(ETH_CALL, transfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, 3, CONFIRMED,
-      SEND, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "1"))));
+    bitGo.stubGetTransfer(ETH_CALL, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, CONFIRMED,
+      "21000000000000", SOME_SEQUENCE_ID));
 
     // when
     var actual = adapter.fetchTransfer(ETH_NOTICE);
 
     // then
-    assertThat(actual.incoming()).isFalse();
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.Sent(new SentTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, null,
+        CryptoAmount.of("0.000021", Asset.ETH), true)))));
+  }
+
+  @Test
+  void shouldReportASendNotYetConfirmed() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, UNCONFIRMED,
+      "21000000000000", SOME_SEQUENCE_ID));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.Sent(new SentTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, null,
+        CryptoAmount.of("0.000021", Asset.ETH), false)))));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"failed", "rejected", "removed"})
+  void shouldReportASendThatMovedNoCoins(String state) {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, state, null,
+      SOME_SEQUENCE_ID));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.MovedNoCoins("The custody vendor reports the send as " + state))));
+  }
+
+  @Test
+  void shouldReportASendWithoutAHashYetWithNoReport() {
+    // given
+    bitGo.stubGetTransferAnswering(ETH_CALL, HttpStatus.OK,
+      "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"type\":\"send\",\"state\":\"signed\"}");
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, null, null, List.of(),
+      null)));
+  }
+
+  @Test
+  void shouldFollowAReplacedSendToTheTransferThatReplacedIt() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TRANSFER_ID), replacementSend(ETH_COIN,
+      ETH_WALLET_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH, CONFIRMED, "42000000000000", SOME_TRANSFER_ID, SOME_TX_HASH));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.Sent(new SentTransfer(OTHER_TRANSFER_ID, OTHER_TX_HASH, null,
+        CryptoAmount.of("0.000042", Asset.ETH), true)))));
+  }
+
+  @Test
+  void shouldFollowAReplacementByItsTransactionIdWhenNoTransferIdIsListed() {
+    // given
+    bitGo.stubGetTransferAnswering(ETH_CALL, HttpStatus.OK,
+      "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"type\":\"send\",\"state\":\"replaced\","
+        + "\"txid\":\"" + SOME_TX_HASH + "\",\"replacedBy\":[\"" + OTHER_TX_HASH + "\"]}");
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TX_HASH), replacementSend(ETH_COIN,
+      ETH_WALLET_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH, UNCONFIRMED, null, SOME_TRANSFER_ID, SOME_TX_HASH));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, null,
+      List.of(), new VendorSend.Sent(new SentTransfer(OTHER_TRANSFER_ID, OTHER_TX_HASH, null, null, false)))));
+  }
+
+  @Test
+  void shouldReportWhatAReplacementReplaces() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacementSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      UNCONFIRMED, null, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, null,
+      List.of(OTHER_TRANSFER_ID, OTHER_TX_HASH), new VendorSend.Sent(new SentTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+        null, null, false)))));
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus.class, names = {"NOT_FOUND", "FORBIDDEN"})
+  void shouldReportAReplacementBitGoRefusesToReadAsUnresolved(HttpStatus status) {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TRANSFER_ID), status);
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.ReplacedUnresolved(
+        "BitGo reports the send replaced, and the transfer that replaced it cannot be read"))));
+  }
+
+  @Test
+  void shouldReportAReplacedSendThatNamesNoReplacementAsUnresolved() {
+    // given
+    bitGo.stubGetTransferAnswering(ETH_CALL, HttpStatus.OK,
+      "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"type\":\"send\",\"state\":\"replaced\","
+        + "\"txid\":\"" + SOME_TX_HASH + "\"}");
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, null,
+      List.of(), new VendorSend.ReplacedUnresolved(
+        "BitGo reports the send replaced, and BitGo names no transfer that replaced it"))));
+  }
+
+  @Test
+  void shouldReportAReplacementThatMovedNoCoinsAsUnresolved() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TRANSFER_ID), replacementSend(ETH_COIN,
+      ETH_WALLET_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH, "failed", null, SOME_TRANSFER_ID, SOME_TX_HASH));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.ReplacedUnresolved(
+        "BitGo reports the send replaced, and the transfer that replaced it is failed"))));
+  }
+
+  @Test
+  void shouldStopFollowingReplacementsAfterTheBound() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TRANSFER_ID), replacedSend(ETH_COIN,
+      ETH_WALLET_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH, null, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.ReplacedUnresolved(
+        "BitGo reports the send replaced, and it was replaced more than 3 times"))));
+  }
+
+  @Test
+  void shouldReportBitGoUnavailableWhileTheReplacementIsRead() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TRANSFER_ID),
+      HttpStatus.SERVICE_UNAVAILABLE);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.fetchTransfer(ETH_NOTICE)).isInstanceOf(WalletServerException.class);
+  }
+
+  @Test
+  void shouldFetchATransferOfAHoldingWalletFromThatWallet() {
+    // given
+    var holdingWallet = BitGoStubs.ETH_HOLDING.walletId();
+    bitGo.stubGetTransfer(new GetTransferCall(USDT_COIN, holdingWallet, SOME_TRANSFER_ID), sentTransfer(USDT_COIN,
+      holdingWallet, SOME_TRANSFER_ID, SOME_TX_HASH, CONFIRMED, "21000000000000", SOME_SEQUENCE_ID));
+
+    // when
+    var actual = adapter.fetchTransfer(new TransferNotice(Asset.USDT_ERC20, SOME_TRANSFER_ID, WalletSource.HOLDING));
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, List.of(), new VendorSend.Sent(new SentTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, null,
+        CryptoAmount.of("0.000021", Asset.ETH), true)))));
+  }
+
+  @Test
+  void shouldReportAReceiveIntoAHoldingWalletWithNoCredit() {
+    // given
+    var holdingWallet = BitGoStubs.ETH_HOLDING.walletId();
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, holdingWallet, SOME_TRANSFER_ID), transfer(ETH_COIN,
+      holdingWallet, SOME_TRANSFER_ID, SOME_TX_HASH, 3, CONFIRMED, RECEIVE,
+      List.of(entry(BitGoStubs.ETH_HOLDING.address(), holdingWallet, "500000000000000000"))));
+
+    // when
+    var actual = adapter.fetchTransfer(new TransferNotice(Asset.ETH, SOME_TRANSFER_ID, WalletSource.HOLDING));
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Receive(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 3,
+      true, false, List.of())));
   }
 
   @ParameterizedTest
@@ -173,7 +397,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
       RECEIVE, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "1"))));
 
     // when
-    var actual = adapter.fetchTransfer(ETH_NOTICE);
+    var actual = received(ETH_NOTICE);
 
     // then
     assertThat(actual.live()).isFalse();
@@ -209,19 +433,6 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Test
-  void shouldReportASendWithoutAHashAsNotADepositRatherThanBroken() {
-    // given
-    bitGo.stubGetTransferAnswering(ETH_CALL, HttpStatus.OK,
-      "{\"id\":\"59cd72485007a239fb00282ed480da1f\",\"coin\":\"eth\",\"type\":\"send\",\"state\":\"failed\"}");
-
-    // when
-    var actual = adapter.fetchTransfer(ETH_NOTICE);
-
-    // then
-    assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, "", 0, false, false, List.of()));
-  }
-
-  @Test
   void shouldAddUpEntriesForTheSameAddress() {
     // given
     var call = new GetTransferCall(BTC_COIN, BTC_WALLET_ID, SOME_TRANSFER_ID);
@@ -230,7 +441,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         entry(SOME_BTC_BECH32_ADDRESS, BTC_WALLET_ID, "50000"))));
 
     // when
-    var actual = adapter.fetchTransfer(new TransferNotice(Asset.BTC, SOME_TRANSFER_ID));
+    var actual = received(new TransferNotice(Asset.BTC, SOME_TRANSFER_ID, WalletSource.DEPOSITS));
 
     // then
     assertThat(actual.credits())
@@ -245,7 +456,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         entry(SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT), ETH_WALLET_ID, "400000000000000000"))));
 
     // when
-    var actual = adapter.fetchTransfer(ETH_NOTICE);
+    var actual = received(ETH_NOTICE);
 
     // then
     assertThat(actual.credits()).containsExactly(new Credit(SOME_ETH_ADDRESS, CryptoAmount.of("0.5", Asset.ETH)));

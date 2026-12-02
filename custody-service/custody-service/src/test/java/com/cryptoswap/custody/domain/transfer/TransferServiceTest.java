@@ -97,7 +97,7 @@ class TransferServiceTest {
       var inOrder = inOrder(commandHandler, wallet);
       then(commandHandler).should(inOrder).recordSendAttempt(transfer);
       then(wallet).should(inOrder).send(transfer.order());
-      then(commandHandler).should(inOrder).complete(attempted, SOME_SENT);
+      then(commandHandler).should(inOrder).accept(attempted, SOME_SENT);
       then(wallet).shouldHaveNoMoreInteractions();
     }
 
@@ -210,7 +210,7 @@ class TransferServiceTest {
       service.handle(move);
 
       // then
-      then(commandHandler).should().complete(attempted, SOME_SENT);
+      then(commandHandler).should().accept(attempted, SOME_SENT);
       then(addressValidator).shouldHaveNoInteractions();
     }
 
@@ -292,7 +292,7 @@ class TransferServiceTest {
       // then
       then(wallet).should().findSent(transfer.order());
       then(wallet).shouldHaveNoMoreInteractions();
-      then(commandHandler).should().complete(transfer, SOME_SENT);
+      then(commandHandler).should().accept(transfer, SOME_SENT);
     }
 
     @Test
@@ -414,7 +414,7 @@ class TransferServiceTest {
       then(wallet).should(inOrder).findSent(transfer.order());
       then(commandHandler).should(inOrder).recordSendAttempt(transfer);
       then(wallet).should(inOrder).send(transfer.order());
-      then(commandHandler).should(inOrder).complete(attempted, SOME_SENT);
+      then(commandHandler).should(inOrder).accept(attempted, SOME_SENT);
     }
 
     // The checks here passed before the earlier send; one that fails now (the address check
@@ -481,7 +481,7 @@ class TransferServiceTest {
       then(commandHandler).should(inOrder).holdDeposit(transfer);
       then(commandHandler).should(inOrder).recordSendAttempt(held);
       then(wallet).should(inOrder).send(transfer.order());
-      then(commandHandler).should(inOrder).complete(attempted, SOME_SENT);
+      then(commandHandler).should(inOrder).accept(attempted, SOME_SENT);
     }
 
     @Test

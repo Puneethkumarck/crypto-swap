@@ -17,6 +17,8 @@ application:
   schedule:
     transfer-webhook-reconciliation:
       enabled: false
+    transfer-confirmation-overdue:
+      enabled: false
   clients:
     bitgo:
       url: ${BITGO_EXPRESS_URL:http://localhost:3080}
