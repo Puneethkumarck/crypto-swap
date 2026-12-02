@@ -17,7 +17,6 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sent;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sentTransfer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.cryptoswap.custody.application.config.BitGoProperties;
 import com.cryptoswap.custody.domain.common.model.Asset;
@@ -313,11 +312,9 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       // given
       bitGo.stubSendCoinsEmptyResponse(ETH_SWEEP_CALL);
 
-      // when
-      var thrown = catchThrowable(() -> adapter.send(ETH_SWEEP));
-
-      // then
-      assertThat(thrown).isExactlyInstanceOf(WalletServerException.class)
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isExactlyInstanceOf(WalletServerException.class)
         .hasMessage("The custody vendor could not send ETH");
       assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(KEY);
     }
@@ -329,11 +326,9 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       var unreachable = new BitGoWalletAdapter(bitGoClientAt(closedPortUrl()), properties, webhookReader,
         objectMapper);
 
-      // when
-      var thrown = catchThrowable(() -> unreachable.send(ETH_SWEEP));
-
-      // then
-      assertThat(thrown).isExactlyInstanceOf(SendNotTakenException.class)
+      // when / then
+      assertThatThrownBy(() -> unreachable.send(ETH_SWEEP))
+        .isExactlyInstanceOf(SendNotTakenException.class)
         .hasMessage("The custody vendor did not take the send of ETH");
     }
 

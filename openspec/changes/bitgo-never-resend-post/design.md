@@ -27,7 +27,7 @@ On the default client, a BitGo POST with a body already goes out once. Feign's `
 
 ## Risks / Trade-offs
 
-- [The JDK client's request timeout runs until the response headers arrive. A body that stalls after the headers is not cut by it, as `HttpURLConnection`'s read timeout would cut it.] → BitGo Express sends small JSON bodies at once. ADR-0022's claim already sizes for a delivery that dies holding it, and a stalled delivery is bounded by the consumer's `max.poll.interval.ms`. venue-service accepted the same trade-off in #25.
+- [The JDK client's request timeout may stop once the response headers arrive (not verified here). If so, a body that stalls after the headers is not cut by it, as `HttpURLConnection`'s read timeout would cut it.] → BitGo Express sends small JSON bodies at once, and ADR-0022's claim already covers a delivery that dies holding it. venue-service accepted the same trade-off in #25.
 - [Another process takes the closed port between the test closing it and the client connecting.] → The window is a few milliseconds on a random ephemeral port. The test would then fail, never pass falsely.
 - [The JDK client drops restricted headers (`Content-Length`, `Host`, `Connection`).] → It sets them itself. The existing integration tests of every BitGo call cover the request shapes, including a `DELETE` with a body.
 
