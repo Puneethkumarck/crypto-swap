@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-workflow Specification
 
 ## Purpose
 
 Defines the Exchange's internal Stage and Guest-facing Status, the table of Stage changes the Exchange record allows, and the Exchange Workflow on Temporal that drives the lifecycle from creation (ADR-0005, ADR-0011, ADR-0024).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Every Stage maps to exactly one Status
 The Exchange SHALL have an internal Stage and a Guest-facing Status. Every Stage SHALL map to exactly one Status. An Exchange is created in Stage `AWAITING_DEPOSIT`, whose Status is `WAITING`. The Status SHALL be one of `WAITING`, `CONFIRMING`, `EXCHANGING`, `SENDING`, `FINISHED`, `AWAITING_APPROVAL`, `VERIFYING`, `FAILED`, `REFUND_PENDING`, `REFUNDED` and `EXPIRED`. Only the Status SHALL leave exchange-service's guest routes.

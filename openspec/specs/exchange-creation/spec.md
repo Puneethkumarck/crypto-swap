@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-creation Specification
 
 ## Purpose
 
 Lets a Guest, with no account, create an Exchange and read it back by its Exchange ID, through exchange-service's public routes: the Deposit Address to send to, the amount to send, the Estimate and the deadline, made safe to retry.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Creating an Exchange
 exchange-service SHALL answer `POST /v1/guest/exchanges`, a public route with no credential (ADR-0012), by creating an Exchange. The request SHALL carry the send Asset, the receive Asset, the side the amount was entered on, the amount as a decimal string, a Recipient Address, an optional Refund Address, an optional email and the action secret the browser made. The answer SHALL be 201 with the Exchange ID, the Status `WAITING`, the pair and side, the amount to send, the Estimate (the amount the Guest will probably receive), the Deposit Address and the deadline for the deposit. The deadline SHALL be the creation time plus the configured deposit window (`application.exchange.deposit-window`, 24 hours by default), from the service's clock. The Exchange SHALL record the channel `web`.
