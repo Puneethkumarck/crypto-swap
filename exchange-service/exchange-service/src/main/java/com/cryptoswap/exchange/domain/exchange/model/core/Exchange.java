@@ -97,12 +97,13 @@ public record Exchange(
   // Every Stage change the record allows (#40 adds the operator's retries of a failed Posting or screening). A change
   // that moves the Status publishes it on the Status topic (ADR-0006). A triggered Posting asks ledger-service to
   // record the confirmed deposit, and a triggered screening asks compliance-service for it (ADR-0024); a late result
-  // is still applied after a timeout. A late deposit takes an Expired Exchange to Confirming. Every other change
-  // publishes nothing.
+  // is still applied after a timeout. A late deposit takes an Expired Exchange to Confirming, and a deposit dropped
+  // while it gains confirmations takes the Exchange back to Waiting (#76). Every other change publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_CONFIRMING, Stage.DEPOSIT_CONFIRMED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_CONFIRMING, Stage.AWAITING_DEPOSIT, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_CONFIRMED, Stage.DEPOSIT_POSTING_TRIGGERED, Exchange::postingRequested)
     .withTransition(Stage.DEPOSIT_POSTING_TRIGGERED, Stage.DEPOSIT_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_POSTING_TRIGGERED, Stage.DEPOSIT_POSTING_FAILED, StateMachine.noAction())
@@ -249,6 +250,31 @@ public record Exchange(
         DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD ->
         DepositFit.ALREADY_CONFIRMED;
     };
+  }
+
+  // What custody-service's drop of the transfer means for this Exchange (#76): only a recorded deposit of that
+  // transfer counts, and only while it gains confirmations does the drop change the Exchange.
+  public DropFit dropFitOf(String transferId) {
+    if (deposit == null || !deposit.transferId().equals(transferId)) {
+      return DropFit.NOT_RECORDED;
+    }
+    return getCurrentState() == Stage.DEPOSIT_CONFIRMING ? DropFit.RETURNS_TO_WAITING : DropFit.AFTER_CONFIRMATION;
+  }
+
+  // The steps custody-service's drop of the transfer takes this Exchange through, for the ExchangeStateUpdater: a
+  // deposit still gaining confirmations is forgotten and the Exchange returns to Waiting. None otherwise, so a drop
+  // applied again, or one after the confirmations, changes nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> dropSteps(String transferId, Clock clock) {
+    if (dropFitOf(transferId) != DropFit.RETURNS_TO_WAITING) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.returnToWaiting(clock));
+  }
+
+  // The deposit was dropped while it gained confirmations: the Exchange forgets it and waits for a deposit again,
+  // with the same Deposit Address and deadline (#76).
+  public ExchangeChangeResult returnToWaiting(Clock clock) {
+    return toBuilder().deposit(null).build().changeStage(Stage.AWAITING_DEPOSIT, clock.instant());
   }
 
   // How far the deposit has come, for the Exchange Workflow.

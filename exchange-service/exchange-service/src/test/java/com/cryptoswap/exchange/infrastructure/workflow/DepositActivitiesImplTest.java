@@ -47,6 +47,18 @@ class DepositActivitiesImplTest {
   }
 
   @Test
+  void shouldApplyTheDropAndSayHowFarTheDepositHasCome() {
+    // given
+    given(commandHandler.dropDeposit(SOME_EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.WAITING);
+
+    // when
+    var actual = activities.dropDeposit(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+
+    // then
+    assertThat(actual).isEqualTo(DepositProgress.WAITING);
+  }
+
+  @Test
   void shouldExpireTheExchangeAndSayWhenItsLateDepositWindowEnds() {
     // given
     given(commandHandler.expire(SOME_EXCHANGE_ID)).willReturn(SOME_LATE_DEPOSIT_DEADLINE);

@@ -32,6 +32,9 @@ public final class DepositFixtures {
   public static final String SOME_TRANSACTION_HASH = "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a9c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f";
   public static final Instant SOME_DEPOSIT_TIME = SOME_CREATION_TIME.plus(Duration.ofHours(1));
   public static final Clock SOME_DEPOSIT_CLOCK = Clock.fixed(SOME_DEPOSIT_TIME, ZoneOffset.UTC);
+  // When custody-service reports the deposit dropped (#76), while it gains confirmations.
+  public static final Instant SOME_DROP_TIME = SOME_DEPOSIT_TIME.plus(Duration.ofMinutes(30));
+  public static final Clock SOME_DROP_CLOCK = Clock.fixed(SOME_DROP_TIME, ZoneOffset.UTC);
   // custody-service's defaults: a BTC deposit needs 2 confirmations, the others 12.
   public static final RequiredConfirmations REQUIRED_CONFIRMATIONS = new RequiredConfirmations(
     Map.of(Asset.BTC, 2, Asset.ETH, 12, Asset.USDT, 12, Asset.USDC, 12));
@@ -60,6 +63,13 @@ public final class DepositFixtures {
   // The fixtures' Exchange once its deposit was seen with 1 of 2 confirmations, in Confirming.
   public static Exchange confirmingExchange() {
     return depositSeen(createdExchange(), seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
+  }
+
+  // The fixtures' Exchange once its deposit, with 1 of 2 confirmations, was dropped: Waiting again, with no deposit.
+  public static Exchange droppedExchange() {
+    var confirming = confirmingExchange();
+    return new ExchangeStateUpdater().apply(confirming, confirming.dropSteps(SOME_TRANSFER_ID, SOME_DROP_CLOCK))
+      .getLast().exchange();
   }
 
   // The fixtures' Exchange once its deposit has its 2 confirmations, still in Confirming.

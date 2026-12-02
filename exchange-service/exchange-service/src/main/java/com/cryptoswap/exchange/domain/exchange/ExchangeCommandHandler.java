@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
+import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
@@ -70,6 +71,40 @@ public class ExchangeCommandHandler {
     log.info("Deposit recorded exchangeId={} transferId={} confirmations={} stage={}", exchangeId,
       seen.transferId(), seen.confirmations(), saved.getCurrentState());
     return saved.depositProgress();
+  }
+
+  // Applies custody-service's drop of a deposit's transfer the Exchange Workflow received (#76): an Exchange whose
+  // deposit still gains confirmations forgets it and returns to Waiting, saved with its Status event. A drop of a
+  // deposit that has its confirmations changes nothing and is logged at ERROR for an operator; any other drop is
+  // logged and changes nothing, so running this again changes nothing. Returns how far the deposit has come. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
+    var exchange = find(exchangeId);
+    var fit = exchange.dropFitOf(transferId);
+    if (fit == DropFit.AFTER_CONFIRMATION) {
+      logDroppedAfterConfirmation(exchange, transferId);
+      return exchange.depositProgress();
+    }
+    var changes = stateUpdater.apply(exchange, exchange.dropSteps(transferId, clock));
+    if (changes.isEmpty()) {
+      log.info("Deposit drop changes nothing exchangeId={} transferId={} stage={} reason={}", exchangeId, transferId,
+        exchange.getCurrentState(), fit);
+      return exchange.depositProgress();
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    log.warn("Deposit dropped, the Exchange waits for a deposit again exchangeId={} transferId={}", exchangeId,
+      transferId);
+    return saved.depositProgress();
+  }
+
+  // A drop of a deposit that already has its confirmations: it may be in the Ledger and screened, so nothing is
+  // changed and an operator decides (#76).
+  private static void logDroppedAfterConfirmation(Exchange exchange, String transferId) {
+    log.error("Deposit dropped after its confirmations, nothing changed, the Exchange waits for an operator "
+      + "exchangeId={} transferId={} stage={}", exchange.publicId(), transferId, exchange.getCurrentState());
   }
 
   // Expires an Exchange whose deposit deadline passed (ADR-0024): a Waiting Exchange moves to Expired and is saved

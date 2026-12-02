@@ -23,6 +23,11 @@ class DepositActivitiesImpl implements DepositActivities {
   }
 
   @Override
+  public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
+    return commandHandler.dropDeposit(exchangeId, transferId);
+  }
+
+  @Override
   public Instant expire(UUID exchangeId) {
     return commandHandler.expire(exchangeId);
   }
