@@ -16,6 +16,7 @@ import {
   type Result,
   type Side,
 } from "@/api/guest-api";
+import { EstimateNotice } from "@/site/guest-warnings";
 
 import { checkAmount } from "./amount";
 import { assetLabel } from "./asset-label";
@@ -215,10 +216,7 @@ export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?:
       {limitsUnavailable && (
         <p className="exchange-form__status">This pair is not available right now. Try again later.</p>
       )}
-      <p className="exchange-form__notice">
-        The Estimate is not a guarantee. Rates float, so the amount you receive is set when your deposit is exchanged
-        and can be higher or lower than shown.
-      </p>
+      <EstimateNotice className="exchange-form__notice" />
     </form>
   );
 }
@@ -256,6 +254,7 @@ function failureMessage(failure: Failure): string | null {
         return failure.message;
       }
       return "The Estimate could not be worked out. Try again later.";
+    case "not found":
     case "failed":
       return "The Estimate could not be worked out. Try again later.";
   }

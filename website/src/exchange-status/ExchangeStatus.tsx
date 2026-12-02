@@ -1,0 +1,165 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+
+import { getExchange, listAssets, type Asset, type Exchange, type Result } from "@/api/guest-api";
+import { assetLabel } from "@/exchange/asset-label";
+import { EstimateNotice } from "@/site/guest-warnings";
+
+import { formatDeadline } from "./deadline";
+import { isFinalStatus, statusLabel } from "./status-label";
+
+// The read-only status page of one Exchange, reached by its Exchange ID (ADR-0009). It reads the Exchange from
+// the browser after the page loads, never while the server renders it, and reads it again after each answer
+// until nothing can change. It never touches the action secret: acting needs the saved private link.
+
+type View =
+  | { state: "loading" }
+  | { state: "not found" }
+  | { state: "unavailable" }
+  | { state: "shown"; exchange: Exchange; stale: boolean };
+
+const POLL_MS = 10_000;
+// Any UUID, in either letter case. Anything else names no Exchange, so it is never put in a request path.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: string; pollMs?: number }) {
+  const [view, setView] = useState<View>({ state: "loading" });
+  const [assets, setAssets] = useState<Asset[] | null>(null);
+  const wellFormed = UUID.test(exchangeId);
+
+  useEffect(() => {
+    if (!wellFormed) {
+      return;
+    }
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The Assets are read with the Exchange until they name its coin to send, then no more.
+    let known: Asset[] | null = null;
+    let send: string | null = null;
+
+    const read = async () => {
+      const namesSend = known?.some((asset) => asset.code === send) ?? false;
+      const [answer, listed] = await Promise.all([
+        getExchange(exchangeId, controller.signal),
+        namesSend ? null : listAssets(controller.signal),
+      ]);
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (listed?.ok) {
+        known = listed.value;
+        setAssets(listed.value);
+      }
+      if (answer.ok) {
+        send = answer.value.send;
+      }
+      if (!keepReading(answer)) {
+        return;
+      }
+      timer = setTimeout(() => void read(), pollMs);
+    };
+
+    const keepReading = (answer: Result<Exchange>): boolean => {
+      if (answer.ok) {
+        setView({ state: "shown", exchange: answer.value, stale: false });
+        return !isFinalStatus(answer.value.status);
+      }
+      if (answer.failure.kind === "not found") {
+        setView({ state: "not found" });
+        return false;
+      }
+      setView((shown) => (shown.state === "shown" ? { ...shown, stale: true } : { state: "unavailable" }));
+      return true;
+    };
+
+    void read();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [exchangeId, wellFormed, pollMs]);
+
+  if (!wellFormed || view.state === "not found") {
+    return (
+      <div className="exchange-status">
+        <p role="alert">
+          No Exchange was found for this Exchange ID. Check it against the private link you saved or our email.
+        </p>
+      </div>
+    );
+  }
+  if (view.state === "loading") {
+    return <p className="exchange-status__note">Loading this Exchange…</p>;
+  }
+  if (view.state === "unavailable") {
+    return (
+      <p className="exchange-status__note" role="status">
+        This Exchange cannot be shown right now. This page keeps trying.
+      </p>
+    );
+  }
+
+  const { exchange, stale } = view;
+  return (
+    <div className="exchange-status">
+      <dl className="exchange-status__details">
+        <Detail term="Exchange ID">{exchange.exchangeId}</Detail>
+        <Detail term="Status">{statusLabel(exchange.status)}</Detail>
+        <Detail term="You send">{`${exchange.sendAmount.value} ${exchange.sendAmount.asset}`}</Detail>
+        <Detail term="You get (Estimate)">{`${exchange.receiveAmount.value} ${exchange.receiveAmount.asset}`}</Detail>
+      </dl>
+      {stale && (
+        <p className="exchange-status__note" role="status">
+          The Status could not be refreshed just now. This page keeps trying.
+        </p>
+      )}
+      <EstimateNotice className="exchange-status__note" />
+      {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
+      <p className="exchange-status__note">
+        This page only shows how the Exchange is going. To act on this Exchange, open the private link you saved when
+        you created it, or the link in our email.
+      </p>
+    </div>
+  );
+}
+
+function DepositInstructions({ exchange, assets }: { exchange: Exchange; assets: Asset[] | null }) {
+  // A Deposit Address shown without its network invites a deposit on the wrong network, which may be lost.
+  const asset = assets?.find((candidate) => candidate.code === exchange.send);
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-deposit">
+      <h2 id="exchange-status-deposit">Send your deposit</h2>
+      {asset ? (
+        <>
+          <dl className="exchange-status__details">
+            <Detail term="Amount to send">{`${exchange.sendAmount.value} ${exchange.sendAmount.asset}`}</Detail>
+            <Detail term="Network">{assetLabel(asset)}</Detail>
+            <Detail term="Deposit Address">
+              <code>{exchange.depositAddress}</code>
+            </Detail>
+            <Detail term="Send by">
+              <time dateTime={exchange.depositDeadline}>{formatDeadline(exchange.depositDeadline)}</time>
+            </Detail>
+          </dl>
+          <p className="exchange-status__note">
+            Detection can take a few minutes after you send, so the Status may not change at once.
+          </p>
+        </>
+      ) : (
+        <p className="exchange-status__note" role="status">
+          The deposit instructions cannot be shown right now. This page keeps trying.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Detail({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{term}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}

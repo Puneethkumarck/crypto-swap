@@ -292,6 +292,17 @@ describe("ExchangeForm", () => {
       );
     });
 
+    it("says the Estimate could not be worked out when its route is not found", async () => {
+      service.on("/v1/guest/estimates", () => ({ status: 404 }));
+      await openForm();
+
+      type(sendAmount(), "0.5");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "The Estimate could not be worked out. Try again later.",
+      );
+    });
+
     it("shows no message and no Estimate once the field is emptied", async () => {
       await openForm();
       type(sendAmount(), "abc");
