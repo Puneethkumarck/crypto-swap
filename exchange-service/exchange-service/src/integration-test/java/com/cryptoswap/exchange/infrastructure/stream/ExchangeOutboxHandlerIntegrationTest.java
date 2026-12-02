@@ -1,6 +1,8 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestamps;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -8,10 +10,15 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.atLeast;
 
+import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
+import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
+import com.cryptoswap.exchange.test.KafkaTestTopic;
+import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import io.grpc.StatusRuntimeException;
 import io.namastack.outbox.retry.OutboxRetryPolicy;
 import io.temporal.api.common.v1.WorkflowExecution;
@@ -21,14 +28,17 @@ import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// The relay on the Temporal dev server: an Exchange whose record committed gets its Workflow, under
-// its Exchange ID, even when the first start fails, and the relay never stops trying (ADR-0024). Until
+// The relay on the Temporal dev server and the broker: an Exchange whose record committed gets its Workflow, under
+// its Exchange ID, even when the first start fails, and the relay never stops trying (ADR-0024); a Status change
+// reaches the Status topic keyed by the Exchange ID (ADR-0014). Until
 // the relay has run, Temporal knows no Workflow by that ID. The starter is spied on only to make a
 // start fail once; everything else runs for real.
 class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
@@ -38,17 +48,24 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   private final ExchangeCommandHandler commandHandler;
   private final WorkflowClient workflowClient;
   private final OutboxRetryPolicy retryPolicy;
+  private final ExchangeQueryHandler queryHandler;
+  private final String kafkaBrokers;
+  private final String statusTopic;
 
   @MockitoSpyBean
   private TemporalWorkflowStarter workflowStarter;
 
   @Autowired
   ExchangeOutboxHandlerIntegrationTest(ObjectMapper objectMapper, ExchangeCommandHandler commandHandler,
-    WorkflowClient workflowClient, @Qualifier("outboxRetryPolicy") OutboxRetryPolicy retryPolicy) {
+    WorkflowClient workflowClient, @Qualifier("outboxRetryPolicy") OutboxRetryPolicy retryPolicy,
+    ExchangeQueryHandler queryHandler, Environment environment, EventRouting routing) {
     super(objectMapper);
     this.commandHandler = commandHandler;
     this.workflowClient = workflowClient;
     this.retryPolicy = retryPolicy;
+    this.queryHandler = queryHandler;
+    this.kafkaBrokers = Objects.requireNonNull(environment.getProperty(TestcontainersConfiguration.KAFKA_BROKERS));
+    this.statusTopic = routing.outputFor(ExchangeStatusChangedEvent.class).destination();
   }
 
   @Test
@@ -82,6 +99,26 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
       .untilAsserted(() -> assertThat(status(created.exchangeId()))
         .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING));
     then(workflowStarter).should(atLeast(2)).start(argThatIsEqualIgnoringTimestamps(start));
+  }
+
+  @Test
+  void shouldPublishAStatusChangeOnTheStatusTopicKeyedByTheExchangeId() {
+    // given
+    var created = uniqueNewExchange();
+    commandHandler.create(created);
+    var key = created.exchangeId().toString();
+
+    // when
+    commandHandler.recordDeposit(created.exchangeId(), seenDeposit(0));
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, statusTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      var changedAt = queryHandler.get(created.exchangeId()).stageHistory().getLast().changedAt().toInstant();
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), ExchangeStatusChangedEvent.class))
+        .isEqualTo(confirmingStatusChanged(created.exchangeId(), changedAt));
+    }
   }
 
   @Test

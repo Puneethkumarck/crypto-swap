@@ -1,5 +1,15 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_RECEIVE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
@@ -26,20 +36,26 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ExchangeTest {
 
@@ -64,6 +80,7 @@ class ExchangeTest {
         .actionSecretHash(SOME_ACTION_SECRET_HASH)
         .depositAddress(SOME_DEPOSIT_ADDRESS)
         .depositDeadline(SOME_DEPOSIT_DEADLINE)
+        .deposit(null)
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
         .id(UUID.randomUUID())
@@ -174,7 +191,9 @@ class ExchangeTest {
     @Test
     void shouldMapEachStageToItsStatus() {
       // given
-      var expected = Map.of(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Status.WAITING);
+      var expected = Map.of(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Status.WAITING,
+        Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Status.CONFIRMING,
+        Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Status.CONFIRMING);
 
       // when
       var actual = Arrays.stream(Exchange.Stage.values())
@@ -200,7 +219,9 @@ class ExchangeTest {
 
     // The Stage changes the record allows; any change missing here and listed in the table, or the
     // other way round, fails the test.
-    private static final Set<StateMachine.Transition<Exchange.Stage>> LISTED = Set.of();
+    private static final Set<StateMachine.Transition<Exchange.Stage>> LISTED = Set.of(
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.DEPOSIT_CONFIRMING),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED));
 
     @Test
     void shouldListExactlyTheAllowedStageChanges() {
@@ -214,16 +235,45 @@ class ExchangeTest {
     @Test
     void shouldRefuseEveryStageChangeNotListed() {
       // given
-      var exchange = createdExchange();
-      var notListed = Arrays.stream(Exchange.Stage.values())
-        .filter(target -> !LISTED.contains(new StateMachine.Transition<>(exchange.getCurrentState(), target)))
-        .toList();
+      var notListed = new ArrayList<StateMachine.Transition<Exchange.Stage>>();
+      for (var from : Exchange.Stage.values()) {
+        for (var to : Exchange.Stage.values()) {
+          var transition = new StateMachine.Transition<>(from, to);
+          if (!LISTED.contains(transition)) {
+            notListed.add(transition);
+          }
+        }
+      }
 
       // when
-      var refused = notListed.stream().filter(target -> refuses(exchange, target)).toList();
+      var refused = notListed.stream().filter(transition -> refuses(inStage(transition.from()), transition.to()))
+        .toList();
 
       // then
       assertThat(refused).isEqualTo(notListed);
+    }
+
+    // A Stage change publishes the new Status exactly when it moves the Status (ADR-0006).
+    @Test
+    void shouldPublishTheStatusExactlyWhenAStageChangeMovesIt() {
+      // given
+      var expected = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
+      LISTED.forEach(transition -> {
+        var changed = inStage(transition.to());
+        expected.put(transition, transition.from().status() == transition.to().status()
+          ? null
+          : new ExchangeStatusChanged(changed.publicId(), changed.status(),
+            changed.stageHistory().getLast().changedAt().toInstant()));
+      });
+
+      // when
+      var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
+      LISTED.forEach(transition -> actual.put(transition,
+        Exchange.STATE_MACHINE.getTransitionAction(inStage(transition.from()), transition.to())
+          .apply(inStage(transition.to()))));
+
+      // then
+      assertThat(actual).isEqualTo(expected);
     }
 
     @Test
@@ -237,6 +287,14 @@ class ExchangeTest {
         .hasMessage("Exchange %s cannot move from AWAITING_DEPOSIT to AWAITING_DEPOSIT".formatted(SOME_EXCHANGE_ID));
     }
 
+    private static Exchange inStage(Exchange.Stage stage) {
+      return switch (stage) {
+        case AWAITING_DEPOSIT -> createdExchange();
+        case DEPOSIT_CONFIRMING -> confirmingExchange();
+        case DEPOSIT_CONFIRMED -> confirmedExchange();
+      };
+    }
+
     private static boolean refuses(Exchange exchange, Exchange.Stage target) {
       try {
         Exchange.STATE_MACHINE.getTransitionAction(exchange, target);
@@ -244,6 +302,298 @@ class ExchangeTest {
       } catch (ExchangeStateMachineException e) {
         return true;
       }
+    }
+  }
+
+  @Nested
+  class WhenDepositSeen {
+
+    @Test
+    void shouldRecordTheFirstDepositAndMoveToConfirming() {
+      // given
+      var created = createdExchange();
+      var confirming = created.toBuilder()
+        .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 0, 2))
+        .stageHistory(List.of(created.stageHistory().getFirst(),
+          StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME)))
+        .build();
+      var expected = List.of(new ExchangeChangeResult(confirming,
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.CONFIRMING, SOME_DEPOSIT_TIME)));
+
+      // when
+      var actual = depositSeen(created, seenDeposit(0), REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldConfirmAFirstDepositThatAlreadyHasItsConfirmations() {
+      // given
+      var created = createdExchange();
+      var confirming = created.toBuilder()
+        .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 3, 2))
+        .stageHistory(List.of(created.stageHistory().getFirst(),
+          StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME)))
+        .build();
+      var confirmed = confirming.toBuilder()
+        .stageHistory(List.of(created.stageHistory().getFirst(),
+          StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME),
+          StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME)))
+        .build();
+      var expected = List.of(
+        new ExchangeChangeResult(confirming,
+          new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.CONFIRMING, SOME_DEPOSIT_TIME)),
+        new ExchangeChangeResult(confirmed, null));
+
+      // when
+      var actual = depositSeen(created, seenDeposit(3), REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRaiseTheConfirmationsWithoutAStageChangeBelowTheCount() {
+      // given
+      var fiveForBtc = new RequiredConfirmations(Map.of(Asset.BTC, 5, Asset.ETH, 12, Asset.USDT, 12, Asset.USDC, 12));
+      var confirming = depositSeen(createdExchange(), seenDeposit(1), fiveForBtc).getLast()
+        .exchange();
+      var expected = List.of(new ExchangeChangeResult(confirming.toBuilder()
+        .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 3, 5))
+        .build(), null));
+
+      // when
+      var actual = depositSeen(confirming, seenDeposit(3), fiveForBtc);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldConfirmTheDepositWhenItsConfirmationsReachTheCount() {
+      // given
+      var confirming = confirmingExchange();
+      var raised = confirming.toBuilder()
+        .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 2, 2))
+        .build();
+      var history = new ArrayList<>(confirming.stageHistory());
+      history.add(StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME));
+      var expected = List.of(new ExchangeChangeResult(raised, null),
+        new ExchangeChangeResult(raised.toBuilder().stageHistory(List.copyOf(history)).build(), null));
+
+      // when
+      var actual = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldKeepTheCountRecordedAtFirstSight() {
+      // given
+      var confirming = confirmingExchange();
+      var twentyForBtc = new RequiredConfirmations(
+        Map.of(Asset.BTC, 20, Asset.ETH, 12, Asset.USDT, 12, Asset.USDC, 12));
+
+      // when
+      var actual = depositSeen(confirming, seenDeposit(2), twentyForBtc).getLast().exchange();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(Exchange.Stage.DEPOSIT_CONFIRMED);
+    }
+
+    @Test
+    void shouldRecordTheAmountReceivedWhenItDiffersFromTheAmountToSend() {
+      // given
+      var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.4", Asset.BTC), 0);
+      var expected = new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.4", Asset.BTC), 0, 2);
+
+      // when
+      var actual = depositSeen(createdExchange(), seen, REQUIRED_CONFIRMATIONS).getLast()
+        .exchange().deposit();
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void shouldChangeNothingForConfirmationsNotAboveThoseRecorded(int confirmations) {
+      // when
+      var actual = depositSeen(confirmingExchange(), seenDeposit(confirmations), REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldChangeNothingOnceTheDepositIsConfirmed() {
+      // when
+      var actual = depositSeen(confirmedExchange(), seenDeposit(3), REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldChangeNothingForADepositInAnotherAsset() {
+      // given
+      var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+
+      // when
+      var actual = depositSeen(createdExchange(), seen, REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRefuseToConfirmADepositWithoutItsConfirmations() {
+      // given
+      var confirming = confirmingExchange();
+
+      // when / then
+      assertThatThrownBy(() -> confirming.confirmDeposit(SOME_DEPOSIT_CLOCK))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no deposit with its confirmations".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldRefuseToRaiseTheConfirmationsWithoutADeposit() {
+      // given
+      var created = createdExchange();
+
+      // when / then
+      assertThatThrownBy(() -> created.raiseConfirmations(seenDeposit(1)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no deposit".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldChangeNothingForAnotherTransfer() {
+      // given
+      var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 2);
+
+      // when
+      var actual = depositSeen(confirmingExchange(), seen, REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class DepositFitTests {
+
+    @Test
+    void shouldFitAWaitingExchangeInItsAsset() {
+      // when
+      var actual = createdExchange().fitOf(seenDeposit(0));
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.FITS);
+    }
+
+    @Test
+    void shouldFitMoreConfirmationsOfTheRecordedTransfer() {
+      // when
+      var actual = confirmingExchange().fitOf(seenDeposit(2));
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.FITS);
+    }
+
+    @Test
+    void shouldNameAnotherAssetWrong() {
+      // given
+      var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+
+      // when
+      var actual = confirmingExchange().fitOf(seen);
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.WRONG_ASSET);
+    }
+
+    @Test
+    void shouldNameAnotherTransferOfAConfirmedDeposit() {
+      // given
+      var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 9);
+
+      // when
+      var actual = confirmedExchange().fitOf(seen);
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.OTHER_TRANSFER);
+    }
+
+    @Test
+    void shouldNameAReportWithNoMoreConfirmations() {
+      // when
+      var actual = confirmingExchange().fitOf(seenDeposit(1));
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.NOT_NEWER);
+    }
+
+    @Test
+    void shouldNameAReportAfterConfirmation() {
+      // when
+      var actual = confirmedExchange().fitOf(seenDeposit(5));
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.ALREADY_CONFIRMED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(DepositFit.class)
+    void shouldCallOnlyAWrongAssetAndAnotherTransferIrregular(DepositFit fit) {
+      // when
+      var actual = fit.isIrregular();
+
+      // then
+      assertThat(actual).isEqualTo(fit == DepositFit.WRONG_ASSET || fit == DepositFit.OTHER_TRANSFER);
+    }
+  }
+
+  @Nested
+  class DepositProgressTests {
+
+    @Test
+    void shouldBeWaitingBeforeADeposit() {
+      // when
+      var actual = createdExchange().depositProgress();
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.WAITING);
+    }
+
+    @Test
+    void shouldBeConfirmingWhileConfirmationsAreBelowTheCount() {
+      // when
+      var actual = confirmingExchange().depositProgress();
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.CONFIRMING);
+    }
+
+    @Test
+    void shouldBeConfirmedOnceTheyReachIt() {
+      // when
+      var actual = confirmedExchange().depositProgress();
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.CONFIRMED);
+    }
+
+    @Test
+    void shouldShowStatusConfirmingOnceConfirmed() {
+      // when
+      var actual = confirmedExchange().status();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Status.CONFIRMING);
     }
   }
 

@@ -7,14 +7,14 @@ Defines the Exchange's internal Stage and Guest-facing Status, the table of Stag
 ## Requirements
 
 ### Requirement: Every Stage maps to exactly one Status
-The Exchange SHALL have an internal Stage and a Guest-facing Status. Every Stage SHALL map to exactly one Status. An Exchange is created in Stage `AWAITING_DEPOSIT`, whose Status is `WAITING`. The Status SHALL be one of `WAITING`, `CONFIRMING`, `EXCHANGING`, `SENDING`, `FINISHED`, `AWAITING_APPROVAL`, `VERIFYING`, `FAILED`, `REFUND_PENDING`, `REFUNDED` and `EXPIRED`. Only the Status SHALL leave exchange-service's guest routes.
+The Exchange SHALL have an internal Stage and a Guest-facing Status. Every Stage SHALL map to exactly one Status. An Exchange is created in Stage `AWAITING_DEPOSIT`, whose Status is `WAITING`. `DEPOSIT_CONFIRMING` (a deposit is seen and gaining confirmations) and `DEPOSIT_CONFIRMED` (it has the confirmations its Asset needs, not yet screened) both map to `CONFIRMING`. The Status SHALL be one of `WAITING`, `CONFIRMING`, `EXCHANGING`, `SENDING`, `FINISHED`, `AWAITING_APPROVAL`, `VERIFYING`, `FAILED`, `REFUND_PENDING`, `REFUNDED` and `EXPIRED`. Only the Status SHALL leave exchange-service's guest routes.
 
 #### Scenario: Stage-to-Status test
 - **WHEN** the Stage-to-Status test runs over every Stage
-- **THEN** each Stage maps to exactly one Status, and `AWAITING_DEPOSIT` maps to `WAITING`
+- **THEN** each Stage maps to exactly one Status, `AWAITING_DEPOSIT` maps to `WAITING`, and `DEPOSIT_CONFIRMING` and `DEPOSIT_CONFIRMED` map to `CONFIRMING`
 
 ### Requirement: The Exchange record allows only listed Stage changes
-The Exchange aggregate SHALL hold its Stage changes in one state machine table and SHALL refuse any Stage change the table does not list, with a retryable exception. The record SHALL keep every Stage it has had, with the time from the injected clock. This change lists no transition out of `AWAITING_DEPOSIT`; #18 and #29 add them.
+The Exchange aggregate SHALL hold its Stage changes in one state machine table and SHALL refuse any Stage change the table does not list, with a retryable exception. The record SHALL keep every Stage it has had, with the time from the injected clock. The table lists `AWAITING_DEPOSIT` to `DEPOSIT_CONFIRMING` and `DEPOSIT_CONFIRMING` to `DEPOSIT_CONFIRMED`; #29 adds the expiry.
 
 #### Scenario: Transition test
 - **WHEN** the transition test tries every pair of Stages
@@ -23,6 +23,10 @@ The Exchange aggregate SHALL hold its Stage changes in one state machine table a
 #### Scenario: Stage history
 - **WHEN** an Exchange is created
 - **THEN** its Stage history holds one entry, `AWAITING_DEPOSIT`, at the creation time
+
+#### Scenario: Stage history after a confirmed deposit
+- **WHEN** an Exchange's first deposit already has the confirmations its Asset needs
+- **THEN** its Stage history holds `AWAITING_DEPOSIT`, `DEPOSIT_CONFIRMING` and `DEPOSIT_CONFIRMED`, in that order
 
 ### Requirement: The Exchange Workflow is started through the outbox
 Creating an Exchange SHALL write the Exchange record and a Workflow start entry to exchange-service's transactional outbox in one transaction, keyed by the Exchange ID (ADR-0024). After that transaction commits, the outbox relay SHALL start the Exchange Workflow on Temporal with the Exchange ID as its Workflow ID. The relay SHALL retry until the start succeeds. A start that finds a Workflow with that ID already started, whether running or closed, SHALL count as done and SHALL NOT start a second one. A creation that does not commit SHALL start no Workflow.
@@ -44,7 +48,7 @@ Creating an Exchange SHALL write the Exchange record and a Workflow start entry 
 - **THEN** no start entry is written and no Workflow is started
 
 ### Requirement: The Workflow starts in Waiting and arms the expiry timer
-The Exchange Workflow SHALL start with the Exchange in Status Waiting. It SHALL arm a durable timer that fires at the Exchange's deposit deadline, taken from the start entry rather than from when the start ran, so a start that lags creation does not move the deadline. Workflow code SHALL take its time from Temporal. What the Workflow does when the timer fires is #29.
+The Exchange Workflow SHALL start with the Exchange in Status Waiting. It SHALL wait for a deposit signal or for a durable timer that fires at the Exchange's deposit deadline, whichever comes first, the deadline taken from the start entry rather than from when the start ran, so a start that lags creation does not move the deadline. Once a deposit is seen, the deadline SHALL no longer end the Workflow's wait. Workflow code SHALL take its time from Temporal. What the Workflow does when the timer fires is #29.
 
 #### Scenario: Timer armed to the deadline
 - **WHEN** a Workflow starts for an Exchange whose deadline is 24 hours away, on Temporal's time-skipping test environment
@@ -57,3 +61,18 @@ The Exchange Workflow SHALL start with the Exchange in Status Waiting. It SHALL 
 #### Scenario: Deadline already passed
 - **WHEN** a Workflow starts after its Exchange's deadline
 - **THEN** its wait ends at once
+
+#### Scenario: Deposit before the deadline
+- **WHEN** a deposit is signalled 2 hours after the start of a Workflow whose deadline is 24 hours away, and its confirmations are not yet reached
+- **THEN** the Workflow is still running 30 hours after its start, waiting for confirmations
+
+### Requirement: The Workflow applies each deposit signal once, in order
+The Workflow SHALL apply deposit signals one at a time, in the order received, each through an Activity that records it. It SHALL ignore a signal for the transfer it last applied whose confirmations are not above those applied. It SHALL end its wait for deposits once an Activity reports the deposit confirmed; screening is #21.
+
+#### Scenario: Confirmations reached
+- **WHEN** a Workflow receives deposit signals with 0 and then 2 confirmations for a BTC Exchange
+- **THEN** its Activity records each, reports the deposit confirmed after the second, and the Workflow completes
+
+#### Scenario: Redelivered signal
+- **WHEN** a Workflow receives the same deposit signal twice
+- **THEN** its Activity runs once for it

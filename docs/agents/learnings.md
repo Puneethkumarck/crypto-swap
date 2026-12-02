@@ -207,3 +207,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A mitigation in design.md's Risks is a requirement: build and test it, or drop it
 
 #85, 2026-12-02. design.md said a redelivered request "also looks the send up and completes it if confirmed" as the backstop for a missed webhook, but nothing did, and the final review round reported it as missing. Reviewers read every Risks line against the code. Give each mitigation a task in `tasks.md` and a test, or move it to Non-Goals.
+
+### A multi-step change needs a `{Aggregate}StateUpdater`, and a nested value object is a JSON column
+
+#18, 2026-12-02. Reviewers check two rules a design can miss: an aggregate method returns one `{Aggregate}ChangeResult`, and a chain of changes runs through `{Aggregate}StateUpdater.apply(aggregate, steps)` in `domain.{aggregate}`, with each Stage change logged at INFO with its from and to (`ExchangeStateUpdater`, `Exchange.depositSteps`). A nested value object with no identity of its own is stored as one `@JdbcTypeCode(SqlTypes.JSON)` column, not `@Embedded` columns (`DepositJson`). Hibernate maps it with the Jackson on the classpath without any configuration; keep amounts as decimal strings inside it, because MySQL reads a JSON number back as a double. A value read from a consumer's record, such as an amount, also needs its domain guard (positive), so bad data is dead-lettered at once.

@@ -59,8 +59,9 @@ dependencies {
   implementation "org.springframework.boot:spring-boot-starter-security"
   runtimeOnly "io.micrometer:micrometer-registry-prometheus"
 
-  // Messaging: Kafka (ADR-0014)
-  implementation "org.springframework.boot:spring-boot-starter-kafka"
+  // Messaging: Kafka through Spring Cloud Stream's Kafka binder (ADR-0014), every event written through the outbox
+  implementation "org.springframework.cloud:spring-cloud-stream"
+  implementation "org.springframework.cloud:spring-cloud-stream-binder-kafka"
 
   // Called services; the root composite build supplies their clients
   implementation "com.cryptoswap.venue:venue-service-client"
@@ -92,6 +93,8 @@ dependencies {
   testFixturesApi "org.testcontainers:testcontainers-junit-jupiter"
   testFixturesApi "org.testcontainers:testcontainers-mysql"
   testFixturesApi "org.testcontainers:testcontainers-kafka"
+  // KafkaTestTopic and KafkaTestProducer play the other services on the broker.
+  testFixturesApi "org.apache.kafka:kafka-clients"
   testFixturesApi "org.wiremock:wiremock-standalone:$wiremockVersion"
   testFixturesApi "org.awaitility:awaitility"
 

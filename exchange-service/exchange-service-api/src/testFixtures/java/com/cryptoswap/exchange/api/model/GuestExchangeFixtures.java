@@ -39,6 +39,15 @@ public final class GuestExchangeFixtures {
   public static ExchangeResponse exchangeResponse(UUID exchangeId, Instant depositDeadline) {
     return new ExchangeResponse(exchangeId, ExchangeStatus.WAITING, Asset.BTC, Asset.ETH, Side.SEND,
       new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
-      SOME_DEPOSIT_ADDRESS, depositDeadline);
+      SOME_DEPOSIT_ADDRESS, depositDeadline, null);
+  }
+
+  // The same Exchange in Confirming, with its 0.5 BTC deposit at this many of its 2 confirmations.
+  public static ExchangeResponse confirmingExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, int confirmations) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.CONFIRMING, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), confirmations, 2));
   }
 }

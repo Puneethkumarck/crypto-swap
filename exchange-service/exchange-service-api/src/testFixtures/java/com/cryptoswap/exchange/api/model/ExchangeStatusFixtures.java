@@ -1,0 +1,19 @@
+package com.cryptoswap.exchange.api.model;
+
+import static lombok.AccessLevel.PRIVATE;
+
+import lombok.NoArgsConstructor;
+import java.time.Instant;
+import java.util.UUID;
+
+// The records exchange-service publishes on its Status topic.
+@NoArgsConstructor(access = PRIVATE)
+public final class ExchangeStatusFixtures {
+
+  public static final Instant SOME_STATUS_CHANGE_TIME = Instant.parse("2026-12-02T11:15:30.123456Z");
+
+  // An Exchange's move to Confirming once its deposit was seen.
+  public static ExchangeStatusChangedEvent confirmingStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.CONFIRMING, changedAt);
+  }
+}

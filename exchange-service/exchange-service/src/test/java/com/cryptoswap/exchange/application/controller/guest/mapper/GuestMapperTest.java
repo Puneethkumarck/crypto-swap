@@ -1,11 +1,14 @@
 package com.cryptoswap.exchange.application.controller.guest.mapper;
 
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_SEND_ESTIMATE_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_LIMITS;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
@@ -109,6 +112,19 @@ class GuestMapperTest {
 
     // then
     assertThat(actual).isEqualTo(exchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE));
+  }
+
+  @Test
+  void shouldMapAnExchangeInConfirmingWithItsDepositButNotItsTransferId() {
+    // given
+    var exchange = confirmingExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(
+      confirmingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH, 1));
   }
 
   @ParameterizedTest

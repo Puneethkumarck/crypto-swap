@@ -13,6 +13,9 @@ import org.testcontainers.mysql.MySQLContainer;
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
 
+  // The property the Kafka binder reads its brokers from; tests read the broker's address from it too.
+  public static final String KAFKA_BROKERS = "spring.cloud.stream.kafka.binder.brokers";
+
   // The Temporal frontend's port inside the container; Testcontainers maps it to a free host port.
   private static final int TEMPORAL_FRONTEND = 7233;
 
@@ -26,6 +29,13 @@ public class TestcontainersConfiguration {
   @ServiceConnection
   KafkaContainer kafkaContainer() {
     return new KafkaContainer(image("kafkaImage"));
+  }
+
+  // Spring Cloud Stream's Kafka binder reads its brokers from configuration, not from the connection details
+  // @ServiceConnection provides.
+  @Bean
+  DynamicPropertyRegistrar kafkaBinderBrokers(KafkaContainer kafkaContainer) {
+    return registry -> registry.add(KAFKA_BROKERS, kafkaContainer::getBootstrapServers);
   }
 
   // The Temporal dev server (ADR-0005, ADR-0024), with its default namespace.

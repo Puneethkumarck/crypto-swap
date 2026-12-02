@@ -5,13 +5,16 @@ import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
+import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
+import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.github.f4b6a3.uuid.UuidCreator;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -25,7 +28,8 @@ import org.mapstruct.Mapping;
 // stored as numbers, each with the Asset of its side; the stage column holds the current Stage, and
 // reading back, the history alone gives it. A creation request's row id is made here: the domain has
 // no use for it.
-@Mapper(builder = @Builder(disableBuilder = true), imports = {CryptoAmount.class, Objects.class, Pair.class,
+@Mapper(builder = @Builder(disableBuilder = true), imports = {BigDecimal.class, CryptoAmount.class, Objects.class,
+  Pair.class,
   UuidCreator.class})
 public interface ExchangeEntityMapper {
 
@@ -55,6 +59,14 @@ public interface ExchangeEntityMapper {
   StageHistoryEmbeddable toEmbeddable(StageHistory history);
 
   StageHistory toStageHistory(StageHistoryEmbeddable row);
+
+  @Mapping(target = "amount", expression = "java(deposit.amount().toPlainString())")
+  @Mapping(target = "asset", source = "amount.asset")
+  DepositJson toJson(Deposit deposit);
+
+  @Mapping(target = "withConfirmations", ignore = true)
+  @Mapping(target = "amount", expression = "java(new CryptoAmount(new BigDecimal(json.amount()), json.asset()))")
+  Deposit toDeposit(DepositJson json);
 
   default IdempotencyKey toIdempotencyKey(UUID value) {
     return new IdempotencyKey(value);
