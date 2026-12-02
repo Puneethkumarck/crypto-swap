@@ -65,6 +65,7 @@ custody-service SHALL treat a send the vendor reports `replaced` as moved by the
 #### Scenario: Vendor refuses or breaks the replacement's read
 - **WHEN** the vendor answers the replacement's read with a 4xx, with 2xx and a body that cannot be read or no transfer, or with 3xx
 - **THEN** the webhook is answered as a failed read of the webhook's own transfer is (ADR-0019): a 4xx with a sanitised 500 and error code `CSW-CUS-0004`, an answer that cannot be used with 503 and error code `CSW-CUS-0006`; nothing changes, and the vendor delivers it again
+- **AND** a redelivered request whose look-up meets a 4xx on the replacement's read stays in flight, is not sent again and is dead-lettered for an operator; one that meets an answer that cannot be used is tried again, as "Broken answer about a replacement found by the look-up" says
 
 #### Scenario: Broken replacement read settled on redelivery
 - **WHEN** a webhook about a replaced send is answered 503 because the replacement's read could not be used, and the vendor delivers it again once the replacement reads as `confirmed`

@@ -36,6 +36,7 @@ import com.cryptoswap.custody.domain.deposit.model.core.Deposit;
 import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.SendNotTakenException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
+import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
@@ -336,6 +337,24 @@ class TransferServiceTest {
       // given
       var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
       var failure = WalletResponseException.unexpectedResponse("no transfer that replaced a send of ETH");
+      given(wallet.findSent(transfer.order())).willThrow(failure);
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(failure);
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().unclaim(transfer, false);
+      then(commandHandler).shouldHaveNoMoreInteractions();
+    }
+
+    // ADR-0022: the vendor refusing the read of the send's replacement says nothing about whether coins moved, so
+    // the transfer stays in flight and the request goes on to an operator.
+    @Test
+    void shouldLeaveItInFlightWithoutSendingWhenTheVendorRefusesTheLookUp() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
+      var failure = WalletClientException.whileFetchingTransfer(Asset.ETH, new IllegalStateException("404"));
       given(wallet.findSent(transfer.order())).willThrow(failure);
 
       // when / then
