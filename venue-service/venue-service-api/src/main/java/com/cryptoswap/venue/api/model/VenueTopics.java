@@ -18,6 +18,13 @@ public final class VenueTopics {
   // VenueOrderSettledEvent, published by venue-service.
   public static final String VENUE_ORDER_STATUS_NOTIFICATIONS = "venue-venue-order-status-notifications";
 
+  // WithdrawCommand, owned by venue-service, which consumes it.
+  public static final String WITHDRAW_COMMANDS = "venue-withdraw-commands";
+  // Where a WithdrawCommand that cannot be processed ends up; a record here raises an alert.
+  public static final String WITHDRAW_COMMANDS_DLQ = WITHDRAW_COMMANDS + "-dlq";
+  // WithdrawalSettledEvent, published by venue-service.
+  public static final String WITHDRAWAL_STATUS_NOTIFICATIONS = "venue-withdrawal-status-notifications";
+
   private VenueTopics() {
   }
 }

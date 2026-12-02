@@ -9,12 +9,17 @@ import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.DepositCreditedEvent;
 import com.cryptoswap.venue.api.model.VenueOrderOutcome;
 import com.cryptoswap.venue.api.model.VenueOrderSettledEvent;
+import com.cryptoswap.venue.api.model.WithdrawalOutcome;
+import com.cryptoswap.venue.api.model.WithdrawalSettledEvent;
 import com.cryptoswap.venue.domain.depositwatch.model.events.DepositCredited;
 import com.cryptoswap.venue.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.venue.domain.venueorder.model.events.VenueOrderSettled;
+import com.cryptoswap.venue.domain.withdrawal.model.events.WithdrawalSettled;
 import com.cryptoswap.venue.infrastructure.stream.mapper.DepositEventMapperImpl;
 import com.cryptoswap.venue.infrastructure.stream.mapper.VenueOrderEventMapperImpl;
+import com.cryptoswap.venue.infrastructure.stream.mapper.WithdrawalEventMapperImpl;
 import com.cryptoswap.venue.test.fixtures.VenueOrderFixtures;
+import com.cryptoswap.venue.test.fixtures.WithdrawalFixtures;
 import io.namastack.outbox.Outbox;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -39,7 +44,26 @@ class OutboxEventPublisherTest {
 
   @BeforeEach
   void setUp() {
-    publisher = new OutboxEventPublisher(outbox, new DepositEventMapperImpl(), new VenueOrderEventMapperImpl());
+    publisher = new OutboxEventPublisher(outbox, new DepositEventMapperImpl(), new VenueOrderEventMapperImpl(),
+      new WithdrawalEventMapperImpl());
+  }
+
+  @Test
+  void shouldScheduleTheWithdrawalResultKeyedByTheExchangeId() {
+    // given
+    var withdrawal = WithdrawalFixtures.acceptedWithdrawal();
+    var event = (WithdrawalSettled) withdrawal.complete(WithdrawalFixtures.TRANSACTION_HASH, WithdrawalFixtures.FEE,
+      WithdrawalFixtures.SETTLE_CLOCK).event();
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(new WithdrawalSettledEvent(withdrawal.publicId(), withdrawal.exchangeId(),
+      withdrawal.idempotencyReference(), new CryptoAmountResponse("0.5", Asset.ETH),
+      WithdrawalFixtures.RECIPIENT_ADDRESS, WithdrawalOutcome.COMPLETED, WithdrawalFixtures.VENUE_WITHDRAWAL_REFERENCE,
+      WithdrawalFixtures.TRANSACTION_HASH, new CryptoAmountResponse("0.00123", Asset.ETH), null,
+      WithdrawalFixtures.SETTLED_AT), withdrawal.exchangeId().toString());
   }
 
   @Test

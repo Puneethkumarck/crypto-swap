@@ -8,6 +8,8 @@ import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.Excha
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.Order;
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.TickerPrice;
 import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.TradeFee;
+import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.WithdrawAnswer;
+import com.cryptoswap.venue.infrastructure.client.binance.BinanceResponses.WithdrawalRecord;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -45,6 +47,20 @@ interface BinanceClient {
   @Nullable
   List<@Nullable DepositRecord> depositHistory(@RequestParam("coin") String coin, @RequestParam("txId") String txId,
     @RequestParam("startTime") long startTime, @RequestParam("endTime") long endTime);
+
+  // Withdraws the amount of the coin on the network to the address; Binance answers its withdrawal ID.
+  @PostMapping(BinanceSigningInterceptor.SIGNED_PREFIX + "v1/capital/withdraw/apply")
+  @Nullable
+  WithdrawAnswer withdraw(@RequestParam("coin") String coin, @RequestParam("network") String network,
+    @RequestParam("address") String address, @RequestParam("amount") String amount,
+    @RequestParam("withdrawOrderId") String withdrawOrderId);
+
+  // The withdrawals under the withdrawOrderId; with one, the window must span less than 7 days.
+  @GetMapping(BinanceSigningInterceptor.SIGNED_PREFIX + "v1/capital/withdraw/history")
+  @Nullable
+  List<@Nullable WithdrawalRecord> withdrawHistory(@RequestParam("coin") String coin,
+    @RequestParam("withdrawOrderId") String withdrawOrderId, @RequestParam("startTime") long startTime,
+    @RequestParam("endTime") long endTime);
 
   // A MARKET order sells either quantity of the base Asset or quoteOrderQty of the quote Asset.
   @PostMapping(BinanceSigningInterceptor.ORDER_PATH)

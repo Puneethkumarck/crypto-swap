@@ -96,6 +96,24 @@ public final class BinanceResponses {
     @Nullable String commissionAsset) {
   }
 
+  // Binance's answer to a withdrawal it took: its own withdrawal ID.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record WithdrawAnswer(@Nullable String id) {
+  }
+
+  // One entry of the withdrawal history. Status 0 (email sent), 2 (awaiting approval) and 4
+  // (processing) are pending; 6 is completed, with txId and transactionFee; 1 (cancelled), 3
+  // (rejected) and 5 (failure) failed. info, Binance's text about a failure, is never read.
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record WithdrawalRecord(
+    @Nullable String id,
+    @Nullable String withdrawOrderId,
+    @Nullable String coin,
+    @Nullable Integer status,
+    @Nullable String txId,
+    @Nullable BigDecimal transactionFee) {
+  }
+
   // The body of a Binance error answer: a negative code and a text, which is never passed on.
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record ErrorAnswer(@Nullable Integer code, @Nullable String msg) {

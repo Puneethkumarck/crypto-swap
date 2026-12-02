@@ -6,6 +6,12 @@ import com.cryptoswap.venue.domain.exceptions.VenueServerException;
 import com.cryptoswap.venue.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.venue.domain.quote.model.core.Pair;
 import feign.FeignException;
+import lombok.extern.slf4j.Slf4j;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,12 +21,20 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 // What every Binance adapter shares: how a failed call is translated (ADR-0019), how a list in an
-// answer is read, Binance's network codes and the markets that cover our pairs.
+// answer is read, which refusals provably did nothing, Binance's network codes and the markets that
+// cover our pairs.
+@Slf4j
 final class BinanceCalls {
 
   static final String VENUE = "Binance";
+  static final int BAD_REQUEST = 400;
+  // Binance's INVALID_TIMESTAMP: the request is outside its receive window and was not executed.
+  static final int INVALID_TIMESTAMP = -1021;
   private static final int TOO_MANY_REQUESTS = 429;
   private static final int RATE_LIMIT_BAN = 418;
+  // A rate limit (429), a ban for exceeding one (418), and our credentials (401) or their
+  // permissions (403) refused: answers given before anything is executed.
+  private static final Set<Integer> NOT_TAKEN_STATUSES = Set.of(429, 418, 401, 403);
 
   // The six Binance markets that cover the 12 pairs.
   private static final List<Market> MARKETS = List.of(
@@ -75,6 +89,35 @@ final class BinanceCalls {
       return request.get();
     } catch (FeignException e) {
       throw translate(e);
+    }
+  }
+
+  // Only the listed refusals provably executed nothing: a rate limit, our credentials or permissions
+  // refused, or a stale timestamp. Any other 4xx may carry an unknown execution status (Binance's
+  // TIMEOUT -1007 and UNEXPECTED_RESP -1006), so it is not one. With no status, the request was sent
+  // only when a connection was made: a refused connection or an unknown host sent nothing, a timeout
+  // or a connection closed without an answer may have. The client sends a POST once and retries only
+  // a connection it could not make (BinanceFeignConfiguration), so a ConnectException never follows
+  // a write already sent. code is Binance's error code of a 400, or null.
+  static boolean isNotTaken(FeignException e, @Nullable Integer code) {
+    var status = e.status();
+    if (NOT_TAKEN_STATUSES.contains(status)) {
+      return true;
+    }
+    if (status == BAD_REQUEST) {
+      return Objects.equals(code, INVALID_TIMESTAMP);
+    }
+    return status <= 0 && (e.getCause() instanceof ConnectException || e.getCause() instanceof UnknownHostException
+      || e.getCause() instanceof NoRouteToHostException);
+  }
+
+  // Binance's error code in the body of a refusal, or null when the body has none.
+  static @Nullable Integer errorCodeOf(FeignException e, ObjectMapper objectMapper) {
+    try {
+      return objectMapper.readValue(e.contentUTF8(), BinanceResponses.ErrorAnswer.class).code();
+    } catch (JacksonException unreadable) {
+      log.debug("Binance refusal has no readable error code status={}", e.status(), unreadable);
+      return null;
     }
   }
 

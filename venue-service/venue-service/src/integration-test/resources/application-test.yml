@@ -10,6 +10,11 @@ spring:
             back-off-initial-interval: 400
             back-off-multiplier: 3.0
             back-off-max-interval: 12000
+        withdraw-in-0:
+          consumer:
+            back-off-initial-interval: 400
+            back-off-multiplier: 3.0
+            back-off-max-interval: 12000
     openfeign:
       client:
         config:
@@ -28,12 +33,17 @@ application:
   # read, and the placeVenueOrder binding's waits of 0.4, 1.2, 3.6 and 10.8 s (16 s) outlast it.
   venue-order:
     claim: 7s
+  # The same shape for withdrawals: a look-up and a send, and the withdraw binding's waits.
+  withdrawal:
+    claim: 7s
   funding-address:
     timeout: 2s
-  # The poll would call the Binance stub that the tests assert on; tests that need it call the
-  # domain service themselves.
+  # The polls would call the Binance stub that the tests assert on; tests that need them call the
+  # domain services themselves.
   schedule:
     deposit-credit-poll:
+      initial-delay: PT1H
+    withdrawal-confirmation-poll:
       initial-delay: PT1H
   api:
     error-docs-url: https://errors.test/venue
