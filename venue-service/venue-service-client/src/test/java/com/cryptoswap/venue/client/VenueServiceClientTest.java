@@ -260,6 +260,42 @@ class VenueServiceClientTest {
       .hasMessage("venue-service could not be reached");
   }
 
+  // Answer headers followed by a body that breaks off, or stalls past the read timeout, are no answer:
+  // the connection failed, as for a reset or timed-out one, and venue-service gave no quote it got wrong.
+  @Test
+  void shouldRaiseAnAnswerWhoseBodyBreaksOffAsAnUnreachableService() {
+    // given
+    server.stubFor(get(urlPathEqualTo(QUOTES)).willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+
+    // when / then
+    assertThatThrownBy(() -> client.quote(Asset.ETH, Asset.BTC))
+      .isInstanceOfSatisfying(VenueServiceException.class, exception -> assertThat(exception.status()).isZero())
+      .hasMessage("venue-service could not be reached");
+  }
+
+  @Test
+  void shouldRaiseASuccessfulAnswerOfBrokenJsonWithItsStatus() {
+    // given
+    server.stubFor(get(urlPathEqualTo(QUOTES)).willReturn(okJson("{\"send\": ")));
+
+    // when / then
+    assertThatThrownBy(() -> client.quote(Asset.ETH, Asset.BTC))
+      .isInstanceOfSatisfying(VenueServiceException.class, exception -> assertThat(exception.status()).isEqualTo(200))
+      .hasMessage("venue-service answered 200 without a quote");
+  }
+
+  @Test
+  void shouldRaiseAFundingAddressAnswerWhoseBodyBreaksOffAsAnUnreachableService() {
+    // given
+    server.stubFor(get(urlPathEqualTo(FUNDING_ADDRESSES))
+      .willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+
+    // when / then
+    assertThatThrownBy(() -> client.fundingAddress(Asset.ETH))
+      .isInstanceOfSatisfying(VenueServiceException.class, exception -> assertThat(exception.status()).isZero())
+      .hasMessage("venue-service could not be reached");
+  }
+
   private record Failure(int status, Optional<?> error) {
   }
 
