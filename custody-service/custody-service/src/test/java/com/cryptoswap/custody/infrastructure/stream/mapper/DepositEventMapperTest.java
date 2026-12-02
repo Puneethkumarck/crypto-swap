@@ -27,7 +27,8 @@ class DepositEventMapperTest {
   @Test
   void shouldCarryTheDepositIntoTheContract() {
     // given
-    var event = new DepositNotified(SOME_DEPOSIT_PUBLIC_ID, SOME_EXCHANGE_ID, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 2,
+    var event = new DepositNotified(SOME_DEPOSIT_PUBLIC_ID, SOME_EXCHANGE_ID, SOME_ETH_ADDRESS, SOME_TRANSFER_ID,
+      SOME_TX_HASH, 2,
       CryptoAmount.of("12.5", Asset.USDC_ERC20), FIRST_SEEN_AT);
 
     // when

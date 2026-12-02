@@ -28,3 +28,22 @@ The Exchange aggregate SHALL hold its Stage changes in one state machine table a
 #### Scenario: Stage history after a dropped deposit
 - **WHEN** an Exchange's deposit is dropped while it is gaining confirmations
 - **THEN** its Stage history holds `AWAITING_DEPOSIT`, `DEPOSIT_CONFIRMING` and `AWAITING_DEPOSIT`, in that order, and a Status change to Waiting is published
+
+### Requirement: The Workflow starts in Waiting and arms the expiry timer
+The Exchange Workflow SHALL start with the Exchange in Status Waiting. It SHALL wait for a deposit signal or for a durable timer that fires at the Exchange's deposit deadline, whichever comes first, the deadline taken from the start entry rather than from when the start ran, so a start that lags creation does not move the deadline. Once a deposit is recorded, the deadline SHALL no longer apply, unless a drop of that deposit returns the Exchange to Waiting; the deadline then applies again from the start (exchange-deposit). Workflow code SHALL take its time from Temporal.
+
+#### Scenario: Timer armed to the deadline
+- **WHEN** a Workflow starts for an Exchange whose deadline is 24 hours away, on Temporal's time-skipping test environment
+- **THEN** the Exchange is not expired 23 hours later and is expired 24 hours later
+
+#### Scenario: Start that lags creation
+- **WHEN** a Workflow starts 1 hour after its Exchange was created
+- **THEN** its timer fires at the Exchange's deadline, 23 hours after the start
+
+#### Scenario: Deadline already passed
+- **WHEN** a Workflow starts after its Exchange's deadline
+- **THEN** the Exchange is expired at once
+
+#### Scenario: Deposit before the deadline
+- **WHEN** a deposit is signalled 2 hours after the start of a Workflow whose deadline is 24 hours away, and its confirmations are not yet reached
+- **THEN** the Exchange is not expired, and the Workflow is still running 30 hours after its start, waiting for confirmations

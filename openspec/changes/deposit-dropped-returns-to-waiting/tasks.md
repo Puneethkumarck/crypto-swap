@@ -12,7 +12,7 @@
 ## 3. custody-service: telling and publishing a drop
 
 - [x] 3.1 Replace `IncomingTransfer.live` with `ReceiveState {LIVE, DROPPED, OTHER}` and map BitGo's states in `BitGoWalletAdapter`; verify with `IncomingTransferTest` and `BitGoTransferIntegrationTest` (`removed`, `failed`, `replaced` are DROPPED; another state or none is OTHER)
-- [x] 3.2 `DepositCommandHandler.drop`: find by transfer ID, lock pools, re-read, drop each SEEN deposit and publish; a live report of a dropped deposit publishes nothing and logs ERROR; `TransferNoticeService` routes a dropped receive into the Deposit Address wallet to it; verify with `DepositCommandHandlerTest` and `TransferNoticeServiceTest`
+- [x] 3.2 `DepositCommandHandler.record` drops a dropped transfer: find by transfer ID, lock pools, re-read, drop each SEEN deposit and publish; a live report of a dropped deposit publishes nothing and logs ERROR; `TransferNoticeService` hands a dropped receive into the Deposit Address wallet to it and never one into a holding wallet; verify with `DepositCommandHandlerTest` and `TransferNoticeServiceTest`
 - [x] 3.3 Outbox: publish `DepositDropped` as `DepositDroppedNotification` (mapper, publisher, `event-routing.outbound`), keyed by the Exchange ID or the Deposit Address; verify with an outbox integration test that the record arrives on the topic with its key
 - [x] 3.4 Webhook test over real HTTP (`DepositDropBusinessTest`): replayed and concurrent webhooks for a removed transfer publish one dropped notification
 - [x] 3.5 Business test playing BitGo webhooks: unconfirmed deposit, then `removed` delivered twice, one deposit and one dropped notification keyed by the Exchange ID

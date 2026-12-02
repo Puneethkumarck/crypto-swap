@@ -71,7 +71,8 @@ class DepositCommandHandlerTest {
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(SOME_ETH_ADDRESS))
       .willReturn(Optional.of(heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID)));
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId")))
+      .willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit));
@@ -95,7 +96,8 @@ class DepositCommandHandlerTest {
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, reported)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(reported))
       .willReturn(Optional.of(heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID)));
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId")))
+      .willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit(reported, eth("0.5"))));
@@ -112,7 +114,8 @@ class DepositCommandHandlerTest {
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(SOME_ETH_ADDRESS))
       .willReturn(Optional.of(freeAddress(Asset.ETH, SOME_ETH_ADDRESS)));
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId")))
+      .willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit(SOME_ETH_ADDRESS, eth("0.5"))));
@@ -130,7 +133,8 @@ class DepositCommandHandlerTest {
     var expectedDeposit = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 0, CONFIRM_CLOCK);
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(SOME_ETH_ADDRESS)).willReturn(Optional.empty());
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId")))
+      .willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit(SOME_ETH_ADDRESS, eth("0.5"))));

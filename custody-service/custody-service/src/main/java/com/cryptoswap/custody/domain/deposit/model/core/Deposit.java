@@ -142,12 +142,6 @@ public record Deposit(
     return getCurrentState() == Status.DROPPED;
   }
 
-  // The Kafka key of its notifications: the Exchange ID, or the address when no Exchange held it
-  // (ADR-0014).
-  public String key() {
-    return exchangeId != null ? exchangeId.toString() : address;
-  }
-
   @Override
   public UUID getIdentifier() {
     return publicId;

@@ -91,3 +91,16 @@ A drop of an Exchange's recorded deposit once it has its confirmations (any Stag
 #### Scenario: Drop after the Workflow closed
 - **WHEN** the drop of the recorded deposit's transfer arrives for an Exchange held in Verifying, whose Workflow has completed
 - **THEN** nothing changes, the notification is not dead-lettered, and an ERROR is logged for an operator
+
+## MODIFIED Requirements
+
+### Requirement: Deposits that do not fit the Exchange change nothing yet
+A deposit in an Asset other than the one the Exchange expects, or a second transfer to an Exchange that has recorded a deposit, SHALL be logged and SHALL change nothing. Moving such an Exchange to Verifying is #39. A second transfer seen while the recorded deposit gains confirmations is applied, with its latest confirmations, once a drop of the recorded deposit returns the Exchange to Waiting.
+
+#### Scenario: Wrong Asset
+- **WHEN** a Waiting Exchange that sends USDT receives a deposit notification in USDC
+- **THEN** the Exchange stays Waiting and records no deposit
+
+#### Scenario: Second transfer
+- **WHEN** an Exchange in Confirming receives a notification for another transfer
+- **THEN** its recorded deposit and Status do not change

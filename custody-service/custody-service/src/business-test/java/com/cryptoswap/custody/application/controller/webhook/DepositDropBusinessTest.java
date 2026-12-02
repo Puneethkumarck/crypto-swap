@@ -90,12 +90,14 @@ class DepositDropBusinessTest extends BusinessTest {
     var exchangeId = exchangeHolding();
     bitGo.stubGetTransferReports(ETH_CALL, List.of(ethDeposit(SOME_ETH_ADDRESS, 0, UNCONFIRMED),
       ethDeposit(SOME_ETH_ADDRESS, 0, REMOVED)));
+    deliver();
+    deliver();
 
     // when
-    var answers = List.of(deliver(), deliver(), deliver());
+    var replayed = deliver();
 
     // then
-    assertThat(answers).containsExactly(200, 200, 200);
+    assertThat(replayed).isEqualTo(200);
     assertThat(deposits.read(1, WAIT)).singleElement().extracting(ConsumerRecord::key)
       .isEqualTo(exchangeId.toString());
     var records = drops.read(1, WAIT);

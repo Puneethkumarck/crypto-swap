@@ -23,6 +23,10 @@ See proposal.md for why. Today:
 
 ## Decisions
 
+### Only a deposit still gaining confirmations returns the Exchange to Waiting (an interpretation for the reviewer)
+
+The issue says "an Exchange in Confirming" returns to Waiting and a drop "past Confirming" alerts. It was written before #21, which keeps Status Confirming through `DEPOSIT_CONFIRMED`, the Posting and the screening. Read by Status, a drop while the deposit's Posting is requested or recorded would return the Exchange to Waiting with the Ledger still owing the Guest coins custody never kept, which nothing reverses. This change reads the issue by its own reasoning ("No funds move before the required confirmations"): only Stage `DEPOSIT_CONFIRMING` returns to Waiting; from `DEPOSIT_CONFIRMED` on, the drop changes nothing and is logged at ERROR for an operator. No funds move either way. Rejected: the literal reading by Status, which would need a compensating Posting (#40's operator actions, or a new ADR) before it is safe. The pull request stays open for a human (it touches custody-service), who can overturn this reading.
+
 ### A separate topic and contract, with the Workflow tolerating the lack of order between topics
 
 `DepositDroppedNotification` on `custody.deposit-dropped-notifications.v1`, owned by custody-service in `custody-service-api` (ADR-0014: a notification topic is owned by its publisher; each topic name carries its contract's version, as `CustodyTopics` does). Fields: `exchangeId` (nullable), `depositAddress`, `transferId`, `transactionHash`, `asset`, `amount`, `droppedAt`.

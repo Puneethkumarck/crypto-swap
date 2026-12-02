@@ -6,6 +6,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TX_HASH;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.credit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.deposit;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CONFIRMED;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -63,6 +64,35 @@ class TransferNoticeServiceTest {
 
     // then
     then(deposits).should().record(transfer);
+    then(confirmations).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldHandADroppedReceiveIntoTheDepositWalletToTheDeposits() {
+    // given
+    var transfer = droppedTransfer();
+    given(wallet.readTransferNotice(BODY, SIGNATURE)).willReturn(Optional.of(ETH_NOTICE));
+    given(wallet.fetchTransfer(ETH_NOTICE)).willReturn(new VendorTransfer.Receive(transfer));
+
+    // when
+    service.receive(BODY, SIGNATURE);
+
+    // then
+    then(deposits).should().record(transfer);
+    then(confirmations).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldNeverDropADepositForAReceiveIntoAHoldingWallet() {
+    // given
+    given(wallet.readTransferNotice(BODY, SIGNATURE)).willReturn(Optional.of(HOLDING_NOTICE));
+    given(wallet.fetchTransfer(HOLDING_NOTICE)).willReturn(new VendorTransfer.Receive(droppedTransfer()));
+
+    // when
+    service.receive(BODY, SIGNATURE);
+
+    // then
+    then(deposits).shouldHaveNoInteractions();
     then(confirmations).shouldHaveNoInteractions();
   }
 
