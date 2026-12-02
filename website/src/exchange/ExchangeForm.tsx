@@ -1,6 +1,15 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import {
   getEstimate,
@@ -16,14 +25,33 @@ import {
   type Result,
   type Side,
 } from "@/api/guest-api";
+import { EstimateNotice } from "@/site/guest-warnings";
 
 import { checkAmount } from "./amount";
 import { assetLabel } from "./asset-label";
+import { checkDetails, trimAddress, type DetailErrors, type DetailField, type Details } from "./details";
+import { QrScanner, type Scan } from "./QrScanner";
 
-// The Guest's exchange form: the pair, an amount on either side and the live Estimate with the pair's limits.
+// The Guest's exchange form: the pair, an amount on either side and the live Estimate with the pair's limits, then
+// the Recipient Address, an optional Refund Address and an optional email. Review hands the whole draft up.
 // Every call to exchange-service is made from the browser after the page loads, never while it is built.
 
 export type RequestedPair = { send?: string; receive?: string };
+
+// Everything the Guest reviews before creating the Exchange.
+export type Draft = Details & { pair: Pair; side: Side; amount: string; estimate: Estimate; assets: Asset[] };
+
+// A refusal of the creation, shown where it belongs. `causes` adds the common reasons an address is refused.
+export type FieldError = { message: string; causes?: boolean };
+export type CreationErrors = {
+  fields?: Partial<Record<DetailField | "amount", FieldError>>;
+  form?: string;
+};
+
+export const ESTIMATE_NEEDED = "Enter an amount and wait for its Estimate before you review the Exchange.";
+export const EMAIL_NOTICE = "Optional. We use it only for notices about this Exchange.";
+const NO_ERRORS: CreationErrors = {};
+const EMPTY_DETAILS: Details = { recipientAddress: "", refundAddress: "", email: "" };
 
 type Catalog = { state: "loading" } | { state: "unavailable" } | { state: "ready"; assets: Asset[]; pairs: Pair[] };
 type Entered = { side: Side; text: string };
@@ -34,13 +62,44 @@ const DEFAULT_PAIR: Pair = { send: "BTC", receive: "ETH" };
 // Refusals whose message exchange-service writes for the Guest (guest-estimate spec): it names the limit or rule.
 const AMOUNT_REFUSALS = new Set(["CSW-EXC-0008", "CSW-EXC-0009", "CSW-EXC-0010", "CSW-EXC-0011"]);
 
-export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?: RequestedPair; debounceMs?: number }) {
+export function ExchangeForm({
+  requested = {},
+  debounceMs = 300,
+  onReview = () => {},
+  errors = NO_ERRORS,
+  hidden = false,
+  scan,
+}: {
+  requested?: RequestedPair;
+  debounceMs?: number;
+  onReview?: (draft: Draft) => void;
+  errors?: CreationErrors;
+  hidden?: boolean;
+  scan?: Scan;
+}) {
   const ids = useId();
   const [catalog, setCatalog] = useState<Catalog>({ state: "loading" });
   const [pair, setPair] = useState<Pair | null>(null);
   const [entered, setEntered] = useState<Entered>({ side: "SEND", text: "" });
   const [limits, setLimits] = useState<Answered<Limits> | null>(null);
   const [estimate, setEstimate] = useState<Answered<Estimate> | null>(null);
+  const [details, setDetails] = useState<Details>(EMPTY_DETAILS);
+  const [checked, setChecked] = useState<DetailErrors>({});
+  const [needsEstimate, setNeedsEstimate] = useState(false);
+  // A refusal of the creation stays shown until the Guest changes what it is about.
+  const [refusal, setRefusal] = useState<CreationErrors>(errors);
+  const [refusalSeen, setRefusalSeen] = useState<CreationErrors>(errors);
+  if (errors !== refusalSeen) {
+    setRefusalSeen(errors);
+    setRefusal(errors);
+  }
+
+  const setDetail = useCallback((field: DetailField, value: string) => {
+    setDetails((current) => ({ ...current, [field]: value }));
+    setChecked((current) => ({ ...current, [field]: undefined }));
+    setRefusal((current) => ({ ...current, fields: { ...current.fields, [field]: undefined } }));
+  }, []);
+  const onScanned = useCallback((address: string) => setDetail("recipientAddress", address), [setDetail]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -124,7 +183,13 @@ export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?:
 
   const answer = query && estimate?.key === query.key ? estimate.result : null;
   const shown = answer?.ok ? answer.value : null;
-  const message = check && !check.ok ? check.message : answer && !answer.ok ? failureMessage(answer.failure) : null;
+  const amountRefusal = refusal.fields?.amount?.message ?? null;
+  const message =
+    check && !check.ok
+      ? check.message
+      : answer && !answer.ok
+        ? failureMessage(answer.failure)
+        : (amountRefusal ?? null);
   const pairLimits = shown ?? (limits?.key === pairKey && limits.result.ok ? limits.result.value : null);
   const limitsUnavailable = !shown && limits?.key === pairKey && !limits.result.ok;
 
@@ -141,14 +206,44 @@ export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?:
     return side === "SEND" ? shown.sendAmount.value : shown.receiveAmount.value;
   };
 
-  const onAmount = (side: Side) => (event: ChangeEvent<HTMLInputElement>) =>
+  const forgetAmountRefusal = () => {
+    setNeedsEstimate(false);
+    setRefusal((current) => ({ ...current, form: undefined, fields: { ...current.fields, amount: undefined } }));
+  };
+
+  const onAmount = (side: Side) => (event: ChangeEvent<HTMLInputElement>) => {
+    forgetAmountRefusal();
     setEntered({ side, text: event.target.value });
+  };
 
-  const onSendAsset = (event: ChangeEvent<HTMLSelectElement>) =>
+  const onSendAsset = (event: ChangeEvent<HTMLSelectElement>) => {
+    forgetAmountRefusal();
     setPair(withSend(catalog.pairs, pair, event.target.value as AssetCode));
+  };
 
-  const onReceiveAsset = (event: ChangeEvent<HTMLSelectElement>) =>
+  const onReceiveAsset = (event: ChangeEvent<HTMLSelectElement>) => {
+    forgetAmountRefusal();
     setPair({ send: pair.send, receive: event.target.value as AssetCode });
+  };
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = { ...details, email: details.email.trim() };
+    const found = checkDetails(trimmed);
+    setChecked(found);
+    setRefusal((current) => ({ ...current, form: undefined }));
+    setNeedsEstimate(!shown);
+    if (shown && Object.keys(found).length === 0) {
+      onReview({ ...trimmed, pair, side: entered.side, amount: entered.text, estimate: shown, assets });
+    }
+  };
+
+  const fieldError = (field: DetailField): FieldError | null => {
+    const local = checked[field];
+    return local ? { message: local } : (refusal.fields?.[field] ?? null);
+  };
+  const formMessage = needsEstimate ? ESTIMATE_NEEDED : (refusal.form ?? null);
+  const formMessageId = `${ids}-form-message`;
 
   const messageId = `${ids}-message`;
   const sides: { side: Side; title: string; code: AssetCode; codes: AssetCode[]; onAsset: typeof onSendAsset }[] = [
@@ -157,7 +252,7 @@ export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?:
   ];
 
   return (
-    <form className="exchange-form" aria-label="Exchange" onSubmit={(event) => event.preventDefault()} noValidate>
+    <form className="exchange-form" aria-label="Exchange" onSubmit={onSubmit} noValidate hidden={hidden}>
       {sides.map(({ side, title, code, codes, onAsset }) => {
         const invalid = entered.side === side && message !== null;
         return (
@@ -215,11 +310,117 @@ export function ExchangeForm({ requested = {}, debounceMs = 300 }: { requested?:
       {limitsUnavailable && (
         <p className="exchange-form__status">This pair is not available right now. Try again later.</p>
       )}
-      <p className="exchange-form__notice">
-        The Estimate is not a guarantee. Rates float, so the amount you receive is set when your deposit is exchanged
-        and can be higher or lower than shown.
-      </p>
+      <EstimateNotice className="exchange-form__notice" />
+      <fieldset className="exchange-form__side">
+        <legend>Your details</legend>
+        <DetailInput
+          id={`${ids}-recipient`}
+          label="Recipient Address"
+          hint={`Your own ${assetOf(pair.receive) ? assetLabel(assetOf(pair.receive) as Asset) : pair.receive} address, which receives the coins you get.`}
+          value={details.recipientAddress}
+          onChange={(value) => setDetail("recipientAddress", trimAddress(value))}
+          error={fieldError("recipientAddress")}
+        >
+          {/* Not rendered while the form is hidden, so a camera left on stops when the review is shown. */}
+          {!hidden && <QrScanner onScanned={onScanned} scan={scan} />}
+        </DetailInput>
+        <DetailInput
+          id={`${ids}-refund`}
+          label="Refund Address (optional)"
+          hint={`Your own ${assetOf(pair.send) ? assetLabel(assetOf(pair.send) as Asset) : pair.send} address, where we return your deposit if the Exchange cannot complete.`}
+          value={details.refundAddress}
+          onChange={(value) => setDetail("refundAddress", trimAddress(value))}
+          error={fieldError("refundAddress")}
+        />
+        <DetailInput
+          id={`${ids}-email`}
+          label="Email (optional)"
+          hint={EMAIL_NOTICE}
+          type="email"
+          value={details.email}
+          onChange={(value) => setDetail("email", value)}
+          error={fieldError("email")}
+        />
+      </fieldset>
+      <button
+        type="submit"
+        className="exchange-form__submit"
+        aria-describedby={formMessage ? formMessageId : undefined}
+      >
+        Review
+      </button>
+      {formMessage && (
+        <p className="exchange-form__message" id={formMessageId} role="alert">
+          {formMessage}
+        </p>
+      )}
     </form>
+  );
+}
+
+export const ADDRESS_CAUSES = [
+  "It is an address for another coin or network, such as an Ethereum address for BTC.",
+  "A character was missing, changed or added when it was copied or typed.",
+  "It was cut short when it was copied.",
+];
+
+function DetailInput({
+  id,
+  label,
+  hint,
+  value,
+  onChange,
+  error,
+  type = "text",
+  children,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+  error: FieldError | null;
+  type?: "text" | "email";
+  children?: ReactNode;
+}) {
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  return (
+    <div className="exchange-form__detail">
+      <label className="exchange-form__field" htmlFor={id}>
+        <span className="exchange-form__label">{label}</span>
+      </label>
+      <input
+        id={id}
+        type={type}
+        autoComplete={type === "email" ? "email" : "off"}
+        spellCheck={false}
+        autoCapitalize="none"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+      />
+      <p className="exchange-form__hint" id={hintId}>
+        {hint}
+      </p>
+      {children}
+      {error && (
+        <div className="exchange-form__message" id={errorId} role="alert">
+          <p>{error.message}</p>
+          {error.causes && (
+            <>
+              <p>Common causes:</p>
+              <ul>
+                {ADDRESS_CAUSES.map((cause) => (
+                  <li key={cause}>{cause}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -256,6 +457,7 @@ function failureMessage(failure: Failure): string | null {
         return failure.message;
       }
       return "The Estimate could not be worked out. Try again later.";
+    case "not found":
     case "failed":
       return "The Estimate could not be worked out. Try again later.";
   }

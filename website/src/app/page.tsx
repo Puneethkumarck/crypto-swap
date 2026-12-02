@@ -1,4 +1,5 @@
-import { ExchangeForm, type RequestedPair } from "@/exchange/ExchangeForm";
+import type { RequestedPair } from "@/exchange/ExchangeForm";
+import { ExchangeFlow } from "@/exchange/ExchangeFlow";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -9,7 +10,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     <main className="page">
       <h1>crypto-swap</h1>
       <p>Exchange crypto without an account.</p>
-      <ExchangeForm requested={requestedPair(params)} />
+      <ExchangeFlow requested={requestedPair(params)} />
     </main>
   );
 }

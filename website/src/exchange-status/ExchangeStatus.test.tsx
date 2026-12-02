@@ -1,0 +1,392 @@
+import { render, screen, waitFor } from "@testing-library/react";
+
+import {
+  apiError,
+  EXCHANGE_ID,
+  exchangeBody,
+  EXCHANGES,
+  fakeExchangeService,
+  type FakeAnswer,
+} from "@/test/fake-exchange-service";
+
+import { ExchangeStatus } from "./ExchangeStatus";
+
+const ESTIMATE_NOTICE = "The Estimate is not a guarantee.";
+const READ_ONLY_NOTICE =
+  "To act on this Exchange, open the private link you saved when you created it, or the link in our email.";
+const DETECTION_NOTICE = "Detection can take a few minutes after you send";
+const NOT_FOUND = "No Exchange was found for this Exchange ID.";
+const STALE = "The Status could not be refreshed just now. This page keeps trying.";
+// Long enough that a test ends before a second read unless it asks for one.
+const NO_SECOND_READ = 60_000;
+
+describe("ExchangeStatus", () => {
+  let service: ReturnType<typeof fakeExchangeService>;
+
+  beforeEach(() => {
+    service = fakeExchangeService();
+    vi.stubGlobal("fetch", service.fetch);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Each read takes the next answer; the last one repeats.
+  function answers(...sequence: FakeAnswer[]) {
+    let next = 0;
+    service.on(EXCHANGES, () => sequence[Math.min(next++, sequence.length - 1)] as FakeAnswer);
+  }
+
+  const exchange = (overrides: Record<string, unknown> = {}): FakeAnswer => ({
+    status: 200,
+    body: exchangeBody(overrides),
+  });
+
+  function open(exchangeId = EXCHANGE_ID, pollMs = NO_SECOND_READ) {
+    return render(<ExchangeStatus exchangeId={exchangeId} pollMs={pollMs} />);
+  }
+
+  const detail = (term: string) => screen.getByText(term, { selector: "dt" }).nextElementSibling?.textContent;
+
+  describe("an Exchange that exists", () => {
+    it("asks exchange-service for the Exchange the page was opened with", async () => {
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("Waiting");
+      expect(service.exchangeReads().map((url) => url.pathname)).toEqual([`${EXCHANGES}${EXCHANGE_ID}`]);
+    });
+
+    it("shows the Exchange ID, its Status and the amounts with the Estimate notice", async () => {
+      answers(exchange({ status: "CONFIRMING" }));
+
+      open();
+
+      await screen.findByText("Confirming");
+      expect(detail("Exchange ID")).toBe(EXCHANGE_ID);
+      expect(detail("Status")).toBe("Confirming");
+      expect(detail("You send")).toBe("0.5 BTC");
+      expect(detail("You get (Estimate)")).toBe("9.93905 ETH");
+      expect(screen.getByText(ESTIMATE_NOTICE, { exact: false })).toBeInTheDocument();
+    });
+
+    it("names the Status as the Guest knows it", async () => {
+      answers(exchange({ status: "AWAITING_APPROVAL" }));
+
+      open();
+
+      expect(await screen.findByText("Awaiting Approval")).toBeInTheDocument();
+    });
+
+    it("shows a Status it does not know as exchange-service names it", async () => {
+      answers(exchange({ status: "ON_HOLD" }));
+
+      open();
+
+      await screen.findByText("ON_HOLD");
+      expect(detail("You send")).toBe("0.5 BTC");
+    });
+
+    it("says it is loading until the first answer arrives", () => {
+      answers(exchange());
+
+      open();
+
+      expect(screen.getByText("Loading this Exchange…")).toBeInTheDocument();
+    });
+  });
+
+  describe("Waiting", () => {
+    it("shows the deposit instructions with the network and the deadline in UTC", async () => {
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("bc1q-deposit");
+      expect(detail("Amount to send")).toBe("0.5 BTC");
+      expect(detail("Network")).toBe("BTC on Bitcoin");
+      expect(detail("Deposit Address")).toBe("bc1q-deposit");
+      expect(detail("Send by")).toBe("3 December 2026, 14:05 UTC");
+      expect(screen.getByText("3 December 2026, 14:05 UTC")).toHaveAttribute("dateTime", "2026-12-03T14:05:00Z");
+      expect(screen.getByText(DETECTION_NOTICE, { exact: false })).toBeInTheDocument();
+    });
+
+    it("names a token's network by its standard", async () => {
+      answers(
+        exchange({
+          send: "USDT",
+          receive: "BTC",
+          sendAmount: { value: "500", asset: "USDT" },
+          receiveAmount: { value: "0.0049", asset: "BTC" },
+          depositAddress: "0x52908400098527886E0F7030069857D2E4169EE7",
+        }),
+      );
+
+      open();
+
+      await screen.findByText("0x52908400098527886E0F7030069857D2E4169EE7");
+      expect(detail("Amount to send")).toBe("500 USDT");
+      expect(detail("Network")).toBe("USDT on ERC-20");
+    });
+
+    it("shows no Deposit Address when the network cannot be named", async () => {
+      service.on("/v1/guest/assets", () => apiError(503, "CSW-EXC-0012", "Service Unavailable"));
+      answers(exchange());
+
+      open();
+
+      expect(
+        await screen.findByText("The deposit instructions cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(detail("Status")).toBe("Waiting");
+      expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
+      expect(screen.queryByText("Deposit Address")).not.toBeInTheDocument();
+    });
+
+    it("shows no Deposit Address when the Assets do not list the coin to send", async () => {
+      service.on("/v1/guest/assets", () => ({
+        status: 200,
+        body: [{ asset: "ETH", network: "ETHEREUM", decimals: 18 }],
+      }));
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("The deposit instructions cannot be shown right now. This page keeps trying.");
+      expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("other Statuses", () => {
+    it.each(["CONFIRMING", "EXPIRED", "FINISHED", "ON_HOLD"])("shows no deposit instructions in %s", async (status) => {
+      answers(exchange({ status }));
+
+      open();
+
+      await screen.findByText("You send");
+      expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
+      expect(screen.queryByText("Send by")).not.toBeInTheDocument();
+      expect(screen.queryByText(DETECTION_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("read-only", () => {
+    it("offers no action and says the saved link or our email is needed to act", async () => {
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("Waiting");
+      expect(screen.getByText(READ_ONLY_NOTICE, { exact: false })).toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("not found", () => {
+    it("says no Exchange was found for an Exchange ID exchange-service does not know", async () => {
+      answers(apiError(404, "CSW-EXC-0019", "No Exchange has this Exchange ID"));
+
+      open();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(NOT_FOUND);
+      expect(screen.getByRole("alert")).toHaveTextContent("Check it against the private link you saved or our email.");
+      expect(screen.queryByText("Status")).not.toBeInTheDocument();
+      expect(screen.queryByText(READ_ONLY_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+
+    it.each(["abc", "0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5", "../assets", `${EXCHANGE_ID}x`])(
+      "says no Exchange was found for %s without asking exchange-service",
+      (exchangeId) => {
+        open(exchangeId);
+
+        expect(screen.getByRole("alert")).toHaveTextContent(NOT_FOUND);
+        expect(service.fetch).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps trying on a 404 that is not exchange-service's answer", async () => {
+      answers({ status: 404, body: "<html>Not Found</html>" });
+
+      open();
+
+      expect(
+        await screen.findByText("This Exchange cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps trying on a 404 whose code does not say the Exchange is unknown", async () => {
+      answers(apiError(404, "CSW-EXC-0003", "No route for this path"));
+
+      open();
+
+      expect(
+        await screen.findByText("This Exchange cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("asks for an Exchange ID written in capitals", async () => {
+      answers(exchange());
+
+      open(EXCHANGE_ID.toUpperCase());
+
+      await screen.findByText("Waiting");
+      expect(service.exchangeReads()).toHaveLength(1);
+    });
+  });
+
+  describe("polling", () => {
+    it("shows a new Status without a reload", async () => {
+      answers(exchange(), exchange({ status: "CONFIRMING" }));
+
+      open(EXCHANGE_ID, 0);
+
+      await screen.findByText("Waiting");
+      expect(await screen.findByText("Confirming")).toBeInTheDocument();
+    });
+
+    it.each(["FINISHED", "REFUNDED"])("asks no more once the Status is %s", async (status) => {
+      answers(exchange({ status }));
+
+      open(EXCHANGE_ID, 0);
+
+      await screen.findByText("You send");
+      await settle();
+      expect(service.exchangeReads()).toHaveLength(1);
+    });
+
+    it("keeps asking while the Exchange is Failed", async () => {
+      answers(exchange({ status: "FAILED" }));
+
+      open(EXCHANGE_ID, 0);
+
+      await waitFor(() => expect(service.exchangeReads().length).toBeGreaterThan(2));
+    });
+
+    it("asks no more once the Exchange is not found", async () => {
+      answers(apiError(404, "CSW-EXC-0019", "No Exchange has this Exchange ID"));
+
+      open(EXCHANGE_ID, 0);
+
+      await screen.findByRole("alert");
+      await settle();
+      expect(service.exchangeReads()).toHaveLength(1);
+    });
+
+    it("keeps the last Exchange and says the refresh failed when a later read fails", async () => {
+      answers(exchange(), apiError(503, "CSW-EXC-0020", "Service Unavailable"));
+
+      open(EXCHANGE_ID, 0);
+
+      expect(await screen.findByText(STALE)).toBeInTheDocument();
+      expect(detail("Status")).toBe("Waiting");
+      expect(detail("Deposit Address")).toBe("bc1q-deposit");
+      await waitFor(() => expect(service.exchangeReads().length).toBeGreaterThan(2));
+    });
+
+    it("stops saying the refresh failed once a read succeeds again", async () => {
+      answers(exchange(), "no answer", exchange({ status: "CONFIRMING" }));
+
+      open(EXCHANGE_ID, 0);
+
+      await screen.findByText("Confirming");
+      expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+    });
+
+    it("says the Exchange cannot be shown yet and asks again when the first read fails", async () => {
+      answers(apiError(503, "CSW-EXC-0020", "Service Unavailable"), exchange());
+
+      open(EXCHANGE_ID, 0);
+
+      expect(await screen.findByText("Waiting")).toBeInTheDocument();
+      expect(service.exchangeReads().length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("says the Exchange cannot be shown right now while no read has succeeded", async () => {
+      answers("no answer");
+
+      open();
+
+      expect(
+        await screen.findByText("This Exchange cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+    });
+
+    it("asks for the Assets again until they are known, then no more", async () => {
+      let assetReads = 0;
+      service.on("/v1/guest/assets", () =>
+        assetReads++ === 0
+          ? apiError(503, "CSW-EXC-0012", "Service Unavailable")
+          : { status: 200, body: [{ asset: "BTC", network: "BITCOIN", decimals: 8 }] },
+      );
+      answers(exchange());
+
+      open(EXCHANGE_ID, 0);
+
+      await screen.findByText("bc1q-deposit");
+      await waitFor(() => expect(service.exchangeReads().length).toBeGreaterThan(4));
+      expect(service.requestsTo("/v1/guest/assets")).toHaveLength(2);
+    });
+
+    it("shows the Status while the Assets have not answered", async () => {
+      service.on("/v1/guest/assets", () => new Promise<FakeAnswer>(() => {}));
+      answers(exchange());
+
+      open();
+
+      expect(
+        await screen.findByText("The deposit instructions cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(detail("Status")).toBe("Waiting");
+    });
+
+    it("keeps asking for the Exchange while the Assets have not answered, with one Assets read on its way", async () => {
+      service.on("/v1/guest/assets", () => new Promise<FakeAnswer>(() => {}));
+      answers(exchange(), exchange({ status: "CONFIRMING" }));
+
+      open(EXCHANGE_ID, 0);
+
+      expect(await screen.findByText("Confirming")).toBeInTheDocument();
+      expect(service.requestsTo("/v1/guest/assets")).toHaveLength(1);
+    });
+
+    it("never shows one Exchange under another Exchange ID", async () => {
+      const other = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+      service.on(EXCHANGES, (_query, url) =>
+        url.pathname.endsWith(EXCHANGE_ID) ? exchange() : apiError(503, "CSW-EXC-0020", "Service Unavailable"),
+      );
+      const page = open();
+      await screen.findByText("bc1q-deposit");
+
+      page.rerender(<ExchangeStatus exchangeId={other} pollMs={NO_SECOND_READ} />);
+
+      expect(
+        await screen.findByText("This Exchange cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
+      expect(screen.queryByText(EXCHANGE_ID)).not.toBeInTheDocument();
+    });
+
+    it("makes no read after the Guest leaves the page", async () => {
+      answers(exchange());
+      const page = open(EXCHANGE_ID, 0);
+      await screen.findByText("Waiting");
+
+      page.unmount();
+
+      const reads = service.exchangeReads().length;
+      await settle();
+      expect(service.exchangeReads()).toHaveLength(reads);
+    });
+  });
+});
+
+// Long enough for several reads at a 0 ms interval.
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 50));
+}

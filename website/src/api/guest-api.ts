@@ -1,15 +1,21 @@
+"use client";
+
 import {
   assets,
+  createExchange as postExchange,
   estimate,
+  exchange,
   limits,
   pairs,
   type AssetResponse,
   type CryptoAmountResponse,
   type EstimateResponse,
+  type ExchangeResponse,
 } from "./generated";
 
 // The website's only door to exchange-service: the generated client (ADR-0010), with every optional field
-// of the OpenAPI document narrowed to what the form needs. An answer missing a field is a failed answer.
+// of the OpenAPI document narrowed to what the pages need. An answer missing a field is a failed answer.
+// It names the action secret, which it sends straight to exchange-service, so it is browser code (ADR-0012).
 
 export type AssetCode = NonNullable<AssetResponse["asset"]>;
 export type Network = NonNullable<AssetResponse["network"]>;
@@ -21,9 +27,27 @@ export type CryptoAmount = { value: string; asset: AssetCode };
 export type Limits = { minimum: CryptoAmount; maximum: CryptoAmount };
 export type Estimate = Limits & { side: Side; sendAmount: CryptoAmount; receiveAmount: CryptoAmount };
 export type EstimateQuery = { pair: Pair; side: Side; amount: string };
+export type KnownStatus = NonNullable<ExchangeResponse["status"]>;
+// The Status is not checked against the document's enum, so a Status added to exchange-service first is
+// shown by its own name rather than failing the read.
+export type Exchange = Pair & {
+  exchangeId: string;
+  status: string;
+  side: Side;
+  sendAmount: CryptoAmount;
+  receiveAmount: CryptoAmount;
+  depositAddress: string;
+  depositDeadline: string;
+};
+// What the Guest asks for. An empty Refund Address or email was not given and is left out.
+export type CreationRequest = EstimateQuery & { recipientAddress: string; refundAddress?: string; email?: string };
+// Made once by the browser and sent again unchanged on every retry of the same request (ADR-0012).
+export type CreationAttempt = { idempotencyKey: string; actionSecret: string };
 
 export type Failure =
-  | { kind: "refused"; code: string; message: string }
+  // fields: the request fields exchange-service named as malformed, when it named any.
+  | { kind: "refused"; code: string; message: string; fields?: string[] }
+  | { kind: "not found" }
   | { kind: "unavailable" }
   | { kind: "failed" }
   | { kind: "aborted" };
@@ -31,6 +55,10 @@ export type Result<T> = { ok: true; value: T } | { ok: false; failure: Failure }
 
 type Answer = { data?: unknown; error?: unknown; response?: Response };
 
+const NOT_FOUND = 404;
+// The one answer that says no Exchange has the Exchange ID. exchange-service answers other 404s in the same body,
+// such as a route it does not have, and those say nothing about the Exchange.
+const UNKNOWN_EXCHANGE = "CSW-EXC-0019";
 const SERVICE_UNAVAILABLE = 503;
 const FAILED: Result<never> = { ok: false, failure: { kind: "failed" } };
 
@@ -64,6 +92,29 @@ export async function getEstimate(query: EstimateQuery, signal?: AbortSignal): P
   return read(answer, signal, (data) => toEstimate(data as EstimateResponse));
 }
 
+export async function createExchange(request: CreationRequest, attempt: CreationAttempt): Promise<Result<Exchange>> {
+  const answer = await postExchange({
+    baseUrl: baseUrl(),
+    headers: { "Idempotency-Key": attempt.idempotencyKey },
+    body: {
+      send: request.pair.send,
+      receive: request.pair.receive,
+      side: request.side,
+      amount: request.amount,
+      recipientAddress: request.recipientAddress,
+      ...(request.refundAddress ? { refundAddress: request.refundAddress } : {}),
+      ...(request.email ? { email: request.email } : {}),
+      actionSecret: attempt.actionSecret,
+    },
+  });
+  return read(answer, undefined, (data) => toExchange(data as ExchangeResponse));
+}
+
+export async function getExchange(exchangeId: string, signal?: AbortSignal): Promise<Result<Exchange>> {
+  const answer = await exchange({ baseUrl: baseUrl(), signal, path: { exchangeId } });
+  return read(answer, signal, (data) => toExchange(data as ExchangeResponse | undefined));
+}
+
 function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data: unknown) => T | undefined): Result<T> {
   if (signal?.aborted) {
     return { ok: false, failure: { kind: "aborted" } };
@@ -79,9 +130,28 @@ function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data:
   if (response.status === SERVICE_UNAVAILABLE) {
     return { ok: false, failure: { kind: "unavailable" } };
   }
-  const error = answer.error as { code?: unknown; message?: unknown } | undefined;
-  if (response.status < 500 && typeof error?.code === "string" && typeof error.message === "string") {
-    return { ok: false, failure: { kind: "refused", code: error.code, message: error.message } };
+  const error = answer.error as { code?: unknown; message?: unknown; details?: { errors?: unknown } } | undefined;
+  if (typeof error?.code !== "string" || typeof error.message !== "string") {
+    // An error without exchange-service's body, such as a 404 from a proxy or a page in between, says
+    // nothing about what was asked: not even whether the Exchange exists.
+    return FAILED;
+  }
+  if (response.status === NOT_FOUND) {
+    // Telling a Guest who may have deposited that their Exchange does not exist is worse than trying again.
+    return error.code === UNKNOWN_EXCHANGE ? { ok: false, failure: { kind: "not found" } } : FAILED;
+  }
+  if (response.status < 500) {
+    const errors = error.details?.errors;
+    const fields = errors && typeof errors === "object" ? Object.keys(errors) : [];
+    return {
+      ok: false,
+      failure: {
+        kind: "refused",
+        code: error.code,
+        message: error.message,
+        ...(fields.length > 0 ? { fields } : {}),
+      },
+    };
   }
   return FAILED;
 }
@@ -119,5 +189,26 @@ function toEstimate(data: EstimateResponse | undefined): Estimate | undefined {
   const receiveAmount = toAmount(data?.receiveAmount);
   return bounds && data?.side && sendAmount && receiveAmount
     ? { side: data.side, sendAmount, receiveAmount, ...bounds }
+    : undefined;
+}
+
+function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
+  const pair = toPair(data);
+  const sendAmount = toAmount(data?.sendAmount);
+  const receiveAmount = toAmount(data?.receiveAmount);
+  if (!data?.exchangeId || !data.status || !data.side || !data.depositAddress || !data.depositDeadline) {
+    return undefined;
+  }
+  return pair && sendAmount && receiveAmount
+    ? {
+        exchangeId: data.exchangeId,
+        status: data.status,
+        ...pair,
+        side: data.side,
+        sendAmount,
+        receiveAmount,
+        depositAddress: data.depositAddress,
+        depositDeadline: data.depositDeadline,
+      }
     : undefined;
 }

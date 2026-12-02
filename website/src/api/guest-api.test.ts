@@ -1,6 +1,13 @@
-import { apiError, estimateBody, fakeExchangeService } from "@/test/fake-exchange-service";
+import {
+  apiError,
+  estimateBody,
+  EXCHANGE_ID,
+  exchangeBody,
+  EXCHANGES,
+  fakeExchangeService,
+} from "@/test/fake-exchange-service";
 
-import { getEstimate, getLimits, listAssets, listPairs } from "./guest-api";
+import { createExchange, getEstimate, getExchange, getLimits, listAssets, listPairs } from "./guest-api";
 
 const BTC_ETH = { send: "BTC", receive: "ETH" } as const;
 
@@ -148,6 +155,71 @@ describe("guest API", () => {
     expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
   });
 
+  it("reads an Exchange by its Exchange ID", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody() }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        exchangeId: EXCHANGE_ID,
+        status: "WAITING",
+        send: "BTC",
+        receive: "ETH",
+        side: "SEND",
+        sendAmount: { value: "0.5", asset: "BTC" },
+        receiveAmount: { value: "9.93905", asset: "ETH" },
+        depositAddress: "bc1q-deposit",
+        depositDeadline: "2026-12-03T14:05:00Z",
+      },
+    });
+    expect(service.exchangeReads().map((url) => url.pathname)).toEqual([`${EXCHANGES}${EXCHANGE_ID}`]);
+  });
+
+  it("keeps a Status the document does not list", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ status: "ON_HOLD" }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.status).toBe("ON_HOLD");
+  });
+
+  it.each(["status", "depositAddress", "depositDeadline", "sendAmount", "receiveAmount", "exchangeId"])(
+    "reports an Exchange missing %s as failed",
+    async (field) => {
+      service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ [field]: undefined }) }));
+
+      const result = await getExchange(EXCHANGE_ID);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+    },
+  );
+
+  it("reports an unknown Exchange as not found", async () => {
+    service.on(EXCHANGES, () => apiError(404, "CSW-EXC-0019", "No Exchange has this Exchange ID"));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "not found" } });
+  });
+
+  it("reports a 404 with another code of exchange-service's as failed, not as not found", async () => {
+    service.on(EXCHANGES, () => apiError(404, "CSW-EXC-0003", "No route for this path"));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
+  it("reports a 404 without exchange-service's error body as failed", async () => {
+    service.on(EXCHANGES, () => ({ status: 404, body: "<html>Not Found</html>" }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
   it("reports a request the caller aborted as aborted", async () => {
     const controller = new AbortController();
     controller.abort();
@@ -155,5 +227,105 @@ describe("guest API", () => {
     const result = await getLimits(BTC_ETH, controller.signal);
 
     expect(result).toEqual({ ok: false, failure: { kind: "aborted" } });
+  });
+
+  describe("creating an Exchange", () => {
+    const ATTEMPT = {
+      idempotencyKey: "0f8fad5b-d9cb-469f-a165-70867728950e",
+      actionSecret: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    };
+    const REQUEST = { pair: BTC_ETH, side: "SEND", amount: "0.5", recipientAddress: "0xRecipient" } as const;
+    const EXCHANGE = {
+      exchangeId: EXCHANGE_ID,
+      status: "WAITING",
+      ...BTC_ETH,
+      side: "SEND",
+      sendAmount: { value: "0.5", asset: "BTC" },
+      receiveAmount: { value: "9.93905", asset: "ETH" },
+      depositAddress: "bc1q-deposit",
+      depositDeadline: "2026-12-03T14:05:00Z",
+    };
+
+    it("posts the request with the idempotency key and the action secret", async () => {
+      await createExchange({ ...REQUEST, refundAddress: "bc1qrefund", email: "guest@example.com" }, ATTEMPT);
+
+      const [call] = service.callsTo("/v1/guest/exchanges");
+      expect(call?.method).toBe("POST");
+      expect(call?.headers.get("Idempotency-Key")).toBe(ATTEMPT.idempotencyKey);
+      expect(call?.body).toEqual({
+        send: "BTC",
+        receive: "ETH",
+        side: "SEND",
+        amount: "0.5",
+        recipientAddress: "0xRecipient",
+        refundAddress: "bc1qrefund",
+        email: "guest@example.com",
+        actionSecret: ATTEMPT.actionSecret,
+      });
+    });
+
+    it("leaves out a Refund Address and an email that were not given", async () => {
+      await createExchange({ ...REQUEST, refundAddress: "", email: "" }, ATTEMPT);
+
+      expect(service.callsTo("/v1/guest/exchanges")[0]?.body).toEqual({
+        send: "BTC",
+        receive: "ETH",
+        side: "SEND",
+        amount: "0.5",
+        recipientAddress: "0xRecipient",
+        actionSecret: ATTEMPT.actionSecret,
+      });
+    });
+
+    it("returns the created Exchange", async () => {
+      const result = await createExchange(REQUEST, ATTEMPT);
+
+      expect(result).toEqual({ ok: true, value: EXCHANGE });
+    });
+
+    it("returns the Exchange of a replay answered 200 the same way", async () => {
+      service.on("/v1/guest/exchanges", () => ({ status: 200, body: exchangeBody() }));
+
+      const result = await createExchange(REQUEST, ATTEMPT);
+
+      expect(result).toEqual({ ok: true, value: EXCHANGE });
+    });
+
+    it("reports an answer missing the Deposit Address as failed", async () => {
+      service.on("/v1/guest/exchanges", () => ({ status: 201, body: exchangeBody({ depositAddress: undefined }) }));
+
+      const result = await createExchange(REQUEST, ATTEMPT);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+    });
+
+    it("reports an unavailable service as unavailable", async () => {
+      service.on("/v1/guest/exchanges", () => apiError(503, "CSW-EXC-0020", "Service Unavailable"));
+
+      const result = await createExchange(REQUEST, ATTEMPT);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "unavailable" } });
+    });
+
+    it("reports no answer as failed", async () => {
+      service.on("/v1/guest/exchanges", () => "no answer");
+
+      const result = await createExchange(REQUEST, ATTEMPT);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+    });
+
+    it("reports a malformed request with the fields exchange-service named", async () => {
+      service.on("/v1/guest/exchanges", () =>
+        apiError(400, "CSW-EXC-0001", "The request is invalid", { email: ["must be a well-formed email address"] }),
+      );
+
+      const result = await createExchange(REQUEST, ATTEMPT);
+
+      expect(result).toEqual({
+        ok: false,
+        failure: { kind: "refused", code: "CSW-EXC-0001", message: "The request is invalid", fields: ["email"] },
+      });
+    });
   });
 });
