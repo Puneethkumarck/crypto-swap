@@ -11,6 +11,7 @@ import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
 
 // compliance-service as exchange-service sees it at creation: the Recipient Address screening,
 // answered from compliance-service-api's own contract types.
@@ -31,6 +32,10 @@ public class ComplianceServiceStubs {
   // A creation makes its Exchange ID at random: decide for whichever Exchange asks.
   public void stubScreeningForAnyExchange(Asset asset, String address, Decision decision) {
     screening.respondsForAnyExchange(asset, address, decision);
+  }
+
+  public void stubScreeningForAnyExchangeLate(Asset asset, String address, Decision decision, Duration delay) {
+    screening.respondsForAnyExchange(asset, address, decision, delay);
   }
 
   public void stubScreeningFailureForAnyExchange(int status) {

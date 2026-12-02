@@ -18,6 +18,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
 
 // POST /internal/v1/screenings/recipient-address, matched on the Exchange ID, the Asset and the
 // address, with no credential (ADR-0017). A creation makes its Exchange ID at random, so a stub can
@@ -53,6 +54,11 @@ public class RecipientScreeningStubDefinition
 
   // Decides for the Asset and address, whichever Exchange asks.
   public void respondsForAnyExchange(Asset asset, String address, Decision decision) {
+    respondsForAnyExchange(asset, address, decision, Duration.ZERO);
+  }
+
+  // The same, answered after the delay.
+  public void respondsForAnyExchange(Asset asset, String address, Decision decision, Duration delay) {
     server.stubFor(post(urlPathEqualTo(PATH))
       .withRequestBody(matchingJsonPath("$.asset", equalTo(asset.name())))
       .withRequestBody(matchingJsonPath("$.address", equalTo(address)))
@@ -61,6 +67,7 @@ public class RecipientScreeningStubDefinition
         .withHeader("Content-Type", "application/json")
         .withBody("{\"exchangeId\":\"{{jsonPath request.body '$.exchangeId'}}\",\"decision\":\"%s\"}"
           .formatted(decision))
-        .withTransformers("response-template")));
+        .withTransformers("response-template")
+        .withFixedDelay((int) delay.toMillis())));
   }
 }

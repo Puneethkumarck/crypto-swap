@@ -1,5 +1,8 @@
 package com.cryptoswap.exchange.client;
 
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BELOW_MINIMUM_ERROR;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
@@ -8,11 +11,14 @@ import static com.cryptoswap.exchange.api.model.GuestFixtures.PAIRS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.VENUE_UNAVAILABLE_ERROR;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.jsonResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,11 +26,14 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
+import com.cryptoswap.exchange.api.model.GuestFixtures;
 import com.cryptoswap.exchange.api.model.Side;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.json.JsonMapper;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +48,11 @@ class ExchangeServiceClientTest {
 
   private static final String BASE_PATH = "/exchange";
   private static final String ESTIMATES = BASE_PATH + "/v1/guest/estimates";
+  private static final String EXCHANGES = BASE_PATH + "/v1/guest/exchanges";
+  private static final UUID EXCHANGE_ID = UUID.fromString("5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90");
+  private static final Instant DEPOSIT_DEADLINE = Instant.parse("2026-12-03T10:15:30.123456Z");
+  private static final ApiError SERVICE_UNAVAILABLE_ERROR = GuestFixtures.apiError("CSW-EXC-0020",
+    "Service Unavailable", "Service Unavailable");
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
 
@@ -241,5 +255,51 @@ class ExchangeServiceClientTest {
 
     // then
     assertThat(actual).isEqualTo(BTC_ETH_SEND_ESTIMATE_RESPONSE);
+  }
+
+  @Test
+  void shouldCreateAnExchangeWithTheKeyAndTheRequestAsJson() {
+    // given
+    var created = exchangeResponse(EXCHANGE_ID, DEPOSIT_DEADLINE);
+    SERVER.stubFor(post(urlPathEqualTo(EXCHANGES))
+      .withHeader("Idempotency-Key", equalTo(SOME_IDEMPOTENCY_KEY))
+      .withHeader("Content-Type", containing("application/json"))
+      .withHeader("Authorization", absent())
+      .withRequestBody(equalToJson(JSON.writeValueAsString(CREATE_EXCHANGE_REQUEST)))
+      .willReturn(jsonResponse(JSON.writeValueAsString(created), 201)));
+
+    // when
+    var actual = client.createExchange(SOME_IDEMPOTENCY_KEY, CREATE_EXCHANGE_REQUEST);
+
+    // then
+    assertThat(actual).isEqualTo(created);
+  }
+
+  @Test
+  void shouldReadAnExchangeByItsExchangeId() {
+    // given
+    var exchange = exchangeResponse(EXCHANGE_ID, DEPOSIT_DEADLINE);
+    SERVER.stubFor(get(urlPathEqualTo(EXCHANGES + "/" + EXCHANGE_ID))
+      .willReturn(okJson(JSON.writeValueAsString(exchange))));
+
+    // when
+    var actual = client.exchange(EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldRaiseTheServiceUnavailableAnswerAsItsOwnException() {
+    // given
+    SERVER.stubFor(post(urlPathEqualTo(EXCHANGES))
+      .willReturn(jsonResponse(JSON.writeValueAsString(SERVICE_UNAVAILABLE_ERROR), 503)));
+
+    // when
+    var actual = catchThrowableOfType(ServiceUnavailableException.class,
+      () -> client.createExchange(SOME_IDEMPOTENCY_KEY, CREATE_EXCHANGE_REQUEST));
+
+    // then
+    assertThat(actual.error()).isEqualTo(SERVICE_UNAVAILABLE_ERROR);
   }
 }
