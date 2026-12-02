@@ -514,36 +514,110 @@ class BinanceWithdrawalAdapterIntegrationTest extends FullContextIntegrationTest
 
     @ParameterizedTest
     @ValueSource(strings = {"", "null", "[null]"})
-    void shouldCountAnAnswerThatSaysNothing(String body) {
+    void shouldReportAnAnswerThatSaysNothingAsVenueWide(String body) {
       // given
       var order = halfAnEth();
       stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), body);
 
-      // when
-      var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
-
-      // then
-      assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Unusable(
-        "Binance gave no readable history for withdrawal " + order.withdrawOrderId()));
+      // when / then
+      assertThatThrownBy(() -> adapter(SOON_AFTER).status(order, FIRST_ATTEMPT))
+        .isExactlyInstanceOf(VenueUnavailableException.class)
+        .hasMessage("Binance gave no readable history for withdrawal " + order.withdrawOrderId());
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {"6 | \"not-a-number\"", "\"six\" | \"0.00123\""})
-    void shouldCountAnAnswerAboutThisWithdrawalThatCannotBeRead(String status, String fee) {
+    @ValueSource(strings = {"<html><body>Down for maintenance</body></html>", "{\"code\": -1000, \"msg\": \"x\"}",
+      "[{\"id\": \"x\", \"status\":", "[\"x\"]"})
+    void shouldReportAnAnswerThatCannotBeReadAsAListAsVenueWide(String body) {
       // given
       var order = halfAnEth();
-      var body = """
-        [{"id": "%s", "withdrawOrderId": "%s", "coin": "ETH", "status": %s, "txId": "%s", "transactionFee": %s}]
-        """.formatted(WITHDRAWAL_ID, order.withdrawOrderId(), status, WITHDRAWAL_TX_ID, fee);
       stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), body);
+
+      // when
+      var thrown = catchThrowable(() -> adapter(SOON_AFTER).status(order, FIRST_ATTEMPT));
+
+      // then
+      assertThat(thrown).isExactlyInstanceOf(VenueUnavailableException.class);
+    }
+
+    @Test
+    void shouldReportAMaintenancePageAsVenueWide() {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), "text/html",
+        "<html><body>Down for maintenance</body></html>");
+
+      // when
+      var thrown = catchThrowable(() -> adapter(SOON_AFTER).status(order, FIRST_ATTEMPT));
+
+      // then
+      assertThat(thrown).isExactlyInstanceOf(VenueUnavailableException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"six\"", "{}", "[]", "6.5", "true"})
+    void shouldCountAWithdrawalWhoseStatusCannotBeRead(String status) {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()),
+        historyListing(order, status, "\"0.00123\""));
 
       // when
       var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
 
       // then
       assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Unusable(
-        "Binance answered the history query for withdrawal %s with an answer that cannot be read"
-          .formatted(order.withdrawOrderId())));
+        "Binance lists withdrawal %s with a status that cannot be read".formatted(order.withdrawOrderId())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"not-a-number\"", "{}", "[]", "true"})
+    void shouldCountACompletedWithdrawalWhoseFeeCannotBeRead(String fee) {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()),
+        historyListing(order, "6", fee));
+
+      // when
+      var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
+
+      // then
+      assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Unusable(
+        "Binance reports withdrawal %s completed without its hash or fee".formatted(order.withdrawOrderId())));
+    }
+
+    @Test
+    void shouldReadAFeeGivenAsANumber() {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()),
+        historyListing(order, "6", "0.00123"));
+
+      // when
+      var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
+
+      // then
+      assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Completed(WITHDRAWAL_TX_ID, new BigDecimal("0.00123")));
+    }
+
+    @Test
+    void shouldReportAPendingWithdrawalWhoseFeeCannotBeReadAsPending() {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().answersWithBody(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()),
+        historyListing(order, "4", "\"not-a-number\""));
+
+      // when
+      var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
+
+      // then
+      assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Pending());
+    }
+
+    private static String historyListing(WithdrawalOrder order, String status, String fee) {
+      return """
+        [{"id": "%s", "withdrawOrderId": "%s", "coin": "ETH", "status": %s, "txId": "%s", "transactionFee": %s}]
+        """.formatted(WITHDRAWAL_ID, order.withdrawOrderId(), status, WITHDRAWAL_TX_ID, fee);
     }
 
     @ParameterizedTest

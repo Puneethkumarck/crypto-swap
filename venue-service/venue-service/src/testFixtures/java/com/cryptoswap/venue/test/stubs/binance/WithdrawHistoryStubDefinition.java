@@ -54,8 +54,13 @@ public class WithdrawHistoryStubDefinition
 
   // A 200 whose body is given as is, for an answer that is not the documented list.
   public void answersWithBody(WithdrawHistoryRequest request, String body) {
+    answersWithBody(request, "application/json", body);
+  }
+
+  // A 200 with this content type and body, such as a page put in front of Binance.
+  public void answersWithBody(WithdrawHistoryRequest request, String contentType, String body) {
     server.stubFor(requestMatcher(request).willReturn(aResponse().withStatus(HttpStatus.OK.value())
-      .withHeader("Content-Type", "application/json")
+      .withHeader("Content-Type", contentType)
       .withBody(body)));
   }
 

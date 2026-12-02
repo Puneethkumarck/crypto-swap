@@ -132,7 +132,7 @@ When Binance's history lists the withdrawal with status 1 (cancelled), 3 (reject
 - **THEN** a failed result is published whose reason names that status
 
 ### Requirement: Pending answers and Venue-wide failures count nothing
-A history answer with status 0 (email sent), 2 (awaiting approval) or 4 (processing), or that does not list the withdrawal yet, SHALL count nothing. A Venue-wide failure (a timeout, a 5xx, 429, 418, 401, 403, or a 400 not about the query's own parameters, such as -1021 or -1022) SHALL count against no withdrawal and end the run. A withdrawal has no deadline (ADR-0021).
+A history answer with status 0 (email sent), 2 (awaiting approval) or 4 (processing), or that does not list the withdrawal yet, SHALL count nothing. A Venue-wide failure (a timeout, a 5xx, 429, 418, 401, 403, a 400 not about the query's own parameters, such as -1021 or -1022, or a 2xx that names no withdrawal: an empty body, `null`, a null entry, or a body that cannot be read as a list of records) SHALL count against no withdrawal and end the run. A withdrawal has no deadline (ADR-0021).
 
 #### Scenario: Still processing
 - **WHEN** Binance lists the withdrawal with status 4 on every poll
@@ -146,11 +146,15 @@ A history answer with status 0 (email sent), 2 (awaiting approval) or 4 (process
 - **WHEN** Binance answers 503 to the history query of the first withdrawal in a run
 - **THEN** the run asks about no other withdrawal, nothing is counted, and the next run starts with that withdrawal
 
+#### Scenario: An answer that names no withdrawal
+- **WHEN** Binance answers the history query with 200 and an empty body, `null`, a list with a null entry, or a page that is not a list of records
+- **THEN** the run ends as for a Venue down and nothing is counted against the withdrawal
+
 ### Requirement: Failures specific to a withdrawal park it at the limit
 An answer about one withdrawal that cannot be used SHALL count against that withdrawal alone. At `application.schedule.withdrawal-confirmation-poll.max-attempts` the withdrawal SHALL be PARKED for an operator, logged at ERROR, and publish nothing (ADR-0021).
 
 #### Scenario: Answers that cannot be used
-- **WHEN** Binance lists the withdrawal with status 6 without a transaction hash or a usable fee, with an unknown status or in another coin, lists more than one withdrawal or one under another `withdrawOrderId`, or refuses its query with 400 and a code about the query's own parameters (-1100, -1102, -1105, -1127, -1128, -1130, -4047)
+- **WHEN** Binance lists the withdrawal with status 6 without a transaction hash or a usable fee, with an unknown status or one that cannot be read, or in another coin, lists more than one withdrawal or one under another `withdrawOrderId`, or refuses its query with 400 and a code about the query's own parameters (-1100, -1102, -1105, -1127, -1128, -1130, -4047)
 - **THEN** one failure is counted against that withdrawal and nothing is published
 
 #### Scenario: Completed without a hash
