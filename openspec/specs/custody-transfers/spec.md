@@ -30,7 +30,7 @@ custody-service SHALL consume transfer requests from its transfer request topic 
 - **THEN** it is dead-lettered at once, nothing is recorded and the vendor is not called
 
 ### Requirement: A request is recorded before it is sent and sent once
-custody-service SHALL record each request under its idempotent reference before asking the vendor to send, and SHALL give the vendor a dedupe key that is the same on every attempt for that request, so a redelivered or retried request is never sent twice. A delivery SHALL hold the transfer by a committed claim while it calls the vendor (ADR-0022); the claim SHALL outlast every vendor call one delivery can make, and the request's bounded retries SHALL span longer than the claim. Just before asking the vendor to send, custody-service SHALL commit that a send was attempted; a later delivery of a transfer whose send was attempted SHALL first ask the vendor for a send under its dedupe key.
+custody-service SHALL record each request under its idempotent reference before asking the vendor to send, and SHALL give the vendor a dedupe key that is the same on every attempt for that request, so a redelivered or retried request is never sent twice. A delivery SHALL hold the transfer by a committed claim while it calls the vendor (ADR-0022); the claim SHALL outlast every vendor call one delivery can make, and the request's bounded retries SHALL span longer than the claim. Just before asking the vendor to send, custody-service SHALL commit that a send was attempted; a later delivery of a transfer whose send was attempted SHALL first ask the vendor for a send under its dedupe key. The HTTP client SHALL send a send once and never resend it by itself.
 
 #### Scenario: Redelivered after it finished
 - **WHEN** a request that already has a result is delivered again
@@ -39,6 +39,19 @@ custody-service SHALL record each request under its idempotent reference before 
 #### Scenario: Redelivered while in flight
 - **WHEN** a request whose send was attempted but not confirmed (the process stopped, or the vendor did not answer) is delivered again
 - **THEN** custody-service first asks the vendor for a transfer with that request's dedupe key; when there is one, the result is published from it and nothing is sent
+
+#### Scenario: Connection closed without an answer
+- **WHEN** the vendor takes a send and closes the connection without answering
+- **THEN** the vendor receives the send once, the outcome is treated as unknown and never as not sent, and the send attempt is kept
+- **AND** the next attempt asks the vendor for the send under its dedupe key before it sends anything; when the vendor has it, the result is published from it and the send is never repeated
+
+#### Scenario: Answer whose body stalls
+- **WHEN** the vendor answers a send with a status and headers and then stops sending the body while the connection stays open, a gzipped body that stops before its gzip header included
+- **THEN** the call ends within the client's connect and read timeouts, the vendor receives the send once, the outcome is treated as unknown and never as not sent, and the send attempt is kept
+
+#### Scenario: Send answered with a redirect
+- **WHEN** the vendor, or a proxy in front of it, answers a send with a redirect (301, 302, 303, 307 or 308) and a Location
+- **THEN** the redirect is not followed and nothing is sent to its Location, the vendor receives the send once, and the outcome is treated as unknown and never as not sent or failed
 
 #### Scenario: Redelivered while a dead delivery's claim is live
 - **WHEN** a delivery died after asking the vendor to send and the request is delivered again before its claim ends
@@ -61,7 +74,7 @@ custody-service SHALL record each request under its idempotent reference before 
 - **THEN** the approval's ID is recorded, no result is published, and the vendor is never asked to send that request again: later deliveries only look the send up by its dedupe key, and the request is dead-lettered for an operator until the look-up finds the transfer
 
 #### Scenario: Vendor does not take the send
-- **WHEN** the vendor cannot be connected to, or limits us (429, 418), when asked for the first send of a request
+- **WHEN** the vendor cannot be connected to (the connection is refused), or limits us (429, 418), when asked for the first send of a request
 - **THEN** no result is published, the send attempt is forgotten, and the next attempt is a first attempt again
 
 #### Scenario: Retried after the vendor had not sent
@@ -71,6 +84,10 @@ custody-service SHALL record each request under its idempotent reference before 
 #### Scenario: Reference reused for another transfer
 - **WHEN** a request arrives with the idempotent reference of an earlier request but a different purpose, Exchange, Asset, amount or destination
 - **THEN** it is dead-lettered, the vendor is not called and nothing is published
+
+#### Scenario: Other vendor calls on the same client
+- **WHEN** custody-service issues or checks an address, reads a transfer, looks a send up by its dedupe key, estimates a fee, or lists, adds or removes a wallet's webhooks through the same HTTP client
+- **THEN** each call sends the same request and reads the vendor's answers and failures as before
 
 ### Requirement: Each request has one result
 custody-service SHALL publish exactly one result, completed or failed, for each recorded request once it settles; a request still in flight has none. A completed result SHALL carry the vendor's transfer ID, the transaction hash, the address the coins were sent to and the network fee paid, in the Asset the fee is paid in, when the vendor reported it. A failed result SHALL carry the reason, at most 255 characters. Completed means the vendor accepted the send; following it on chain is #85.
