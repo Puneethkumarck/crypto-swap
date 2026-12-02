@@ -24,4 +24,4 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Run `make check` and verify it exits 0
+- [x] 4.1 Run `make check` and verify it exits 0
