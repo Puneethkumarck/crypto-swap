@@ -1,5 +1,18 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: Another crypto-swap service is answered as a vendor
+Wherever exchange-service calls another crypto-swap service synchronously, a callee that cannot be reached, times out or answers 5xx SHALL give a 503 with an exchange-service `CSW-EXC-NNNN` code the caller may retry, and a callee's 4xx SHALL give a sanitised 500, logged at ERROR, never a 400 (ADR-0019). No body SHALL name the callee or carry its text. venue-service's quote is the only such call today.
+
+#### Scenario: A failing callee
+- **WHEN** a guest route needs an answer from another crypto-swap service and that service cannot be reached, times out or answers 5xx
+- **THEN** the route answers 503 with an exchange-service code the caller may retry, and the body names no service
+
+#### Scenario: A refusing callee
+- **WHEN** a guest route needs an answer from another crypto-swap service and that service answers 4xx
+- **THEN** the route answers 500 with the internal-error code and the reason phrase, logged at ERROR, never a 400
+
 ## MODIFIED Requirements
 
 ### Requirement: An unavailable Venue is reported as such
@@ -74,7 +87,7 @@ exchange-service SHALL have a business-test suite that starts it on a random por
 
 #### Scenario: Client outlasts venue-service's client
 - **WHEN** a consuming service sets no timeout for `exchange-service-client`
-- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes just over 15 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
+- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes just over 15 s), so the 503 caused by a slow venue-service reaches the caller before its own timeout
 
 #### Scenario: Slow venue-service through the client
 - **WHEN** a business test asks for an Estimate while the venue-service stub answers after 14 s, with neither client's timeout shortened

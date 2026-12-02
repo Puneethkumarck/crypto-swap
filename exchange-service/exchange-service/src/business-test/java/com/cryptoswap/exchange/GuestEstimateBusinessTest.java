@@ -151,8 +151,7 @@ class GuestEstimateBusinessTest extends BusinessTest {
       () -> exchangeServiceClient.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
 
     // then
-    assertThat(actual.error()).isEqualTo(apiError(HttpStatus.SERVICE_UNAVAILABLE, VenueUnavailableException.CODE,
-      "Service Unavailable"));
+    assertThat(actual.error()).isEqualTo(UNAVAILABLE_ERROR);
     assertThat(VenueUnavailableException.CODE).isEqualTo(ErrorCodes.VENUE_UNAVAILABLE);
   }
 

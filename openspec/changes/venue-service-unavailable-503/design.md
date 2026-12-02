@@ -18,7 +18,7 @@ The Architecture standard's error table names `{OtherService}ServerException ext
 **Non-Goals:**
 - A 200 whose body is not a usable quote stays a sanitised 500. ADR-0019's unavailable bullet also names "an answer we cannot use", but the issue and its decision comment name exactly three causes (unreachable, timeout, 5xx); widening it is left to a later issue.
 - No change to `exchange-service-client`: it already turns 503 `CSW-EXC-0012` into its retryable `VenueUnavailableException`.
-- Calls to custody-service or compliance-service: exchange-service has none today (its only service client is `venue-service-client`, and ADR-0024 has the Exchange Workflow ask other services through Kafka). The requirement is written for venue-service; no abstraction is built for calls that do not exist.
+- Calls to custody-service or compliance-service: ADR-0024 keeps synchronous calls at Exchange creation (the Deposit Address assignment and the Recipient Address check), but exchange-service makes none yet; its only service client is `venue-service-client`. The spec states the rule for any synchronous callee ("Another crypto-swap service is answered as a vendor") so the creation work inherits it; no abstraction is built for calls that do not exist.
 
 ## Decisions
 
