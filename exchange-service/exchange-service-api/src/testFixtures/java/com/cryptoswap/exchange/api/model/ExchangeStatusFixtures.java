@@ -16,4 +16,9 @@ public final class ExchangeStatusFixtures {
   public static ExchangeStatusChangedEvent confirmingStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.CONFIRMING, changedAt);
   }
+
+  // An Exchange's move to Verifying once screening held its deposit.
+  public static ExchangeStatusChangedEvent verifyingStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.VERIFYING, changedAt);
+  }
 }

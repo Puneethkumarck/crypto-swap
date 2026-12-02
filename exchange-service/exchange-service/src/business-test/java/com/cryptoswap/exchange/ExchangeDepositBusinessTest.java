@@ -87,8 +87,9 @@ class ExchangeDepositBusinessTest extends BusinessTest {
       .containsExactly(confirming(created));
   }
 
+  // Confirmed, the deposit waits for its screening (ExchangeDepositScreeningBusinessTest) still in Confirming.
   @Test
-  void shouldAnswerTheConfirmationsReachedOnceTheDepositHasThemAndStopWaiting() {
+  void shouldAnswerTheConfirmationsReachedOnceTheDepositHasThem() {
     // given
     var created = createdWithRunningWorkflow();
     publish(depositNotification(created.exchangeId(), 1));
@@ -99,8 +100,6 @@ class ExchangeDepositBusinessTest extends BusinessTest {
 
     // then
     awaitAnswer(confirmingExchangeResponse(created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, 2));
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(workflowStatus(created.exchangeId()))
-      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
     assertThat(statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirming(created));
