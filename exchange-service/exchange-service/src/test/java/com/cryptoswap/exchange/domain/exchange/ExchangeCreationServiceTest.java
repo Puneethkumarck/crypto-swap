@@ -21,8 +21,10 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.creationpause.CreationPauseQueryHandler;
 import com.cryptoswap.exchange.domain.estimate.Estimator;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
+import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
@@ -67,6 +69,8 @@ class ExchangeCreationServiceTest {
   private DepositAddressProvider depositAddresses;
   @Mock
   private ExchangeCommandHandler commandHandler;
+  @Mock
+  private CreationPauseQueryHandler creationPauses;
   @Captor
   private ArgumentCaptor<CreationRequest> candidate;
 
@@ -197,6 +201,38 @@ class ExchangeCreationServiceTest {
     }
 
     @Test
+    void shouldRefuseAPausedPairBeforeAskingAnyService() {
+      // given
+      given(creationPauses.isPaused(BTC_ETH)).willReturn(true);
+
+      // when / then
+      assertThatThrownBy(() -> service.create(CREATE_EXCHANGE))
+        .isExactlyInstanceOf(CreationPausedException.class)
+        .hasMessage("Creation of new Exchanges is paused for BTC to ETH; try again later");
+      then(estimator).shouldHaveNoInteractions();
+      then(addressValidator).shouldHaveNoInteractions();
+      then(recipientScreening).shouldHaveNoInteractions();
+      then(depositAddresses).shouldHaveNoInteractions();
+      then(commandHandler).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAskWhetherThePairIsPausedBeforeTheEstimate() {
+      // given
+      givenEveryCheckPasses();
+      given(commandHandler.create(NEW_EXCHANGE)).willReturn(createdExchange());
+
+      // when
+      service.create(CREATE_EXCHANGE);
+
+      // then
+      var order = inOrder(creationRequests, creationPauses, estimator);
+      then(creationRequests).should(order).bind(argThatIsEqualIgnoringTimestampsAnd(CANDIDATE, "exchangeId"));
+      then(creationPauses).should(order).isPaused(BTC_ETH);
+      then(estimator).should(order).estimate(BTC_ETH, CREATE_EXCHANGE.entered());
+    }
+
+    @Test
     void shouldAnswerTheExchangeAConcurrentCreationRecordedFirst() {
       // given
       var exchange = createdExchange();
@@ -238,6 +274,7 @@ class ExchangeCreationServiceTest {
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(CreationOutcome.replayed(exchange));
+      then(creationPauses).shouldHaveNoInteractions();
       then(estimator).shouldHaveNoInteractions();
       then(addressValidator).shouldHaveNoInteractions();
       then(recipientScreening).shouldHaveNoInteractions();

@@ -7,10 +7,13 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIP
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,6 +28,8 @@ import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.domain.common.model.Sha256;
+import com.cryptoswap.exchange.domain.creationpause.CreationPauseCommandHandler;
+import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvider;
 import tools.jackson.databind.ObjectMapper;
@@ -34,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -53,12 +59,15 @@ import org.springframework.test.web.servlet.MvcResult;
 class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest {
 
   private final JdbcTemplate jdbcTemplate;
+  private final CreationPauseCommandHandler pauses;
   private String key;
 
   @Autowired
-  GuestExchangeControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate) {
+  GuestExchangeControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate,
+    CreationPauseCommandHandler pauses) {
     super(objectMapper, mockMvc);
     this.jdbcTemplate = jdbcTemplate;
+    this.pauses = pauses;
   }
 
   @BeforeEach
@@ -317,6 +326,80 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
         "Required header 'Idempotency-Key' is not present.");
+    }
+  }
+
+  // #35: an operator's pause refuses new creations of the pair, and only those.
+  @Nested
+  class WhenThePairIsPaused {
+
+    private static final String PAUSED_MESSAGE = "Creation of new Exchanges is paused for BTC to ETH; try again later";
+
+    @AfterEach
+    void clearPauses() {
+      jdbcTemplate.update("delete from exchange_creation_pause");
+      jdbcTemplate.update("delete from exchange_operator_action");
+    }
+
+    @Test
+    void shouldRefuseCreationAndAskNoOtherService() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      pauses.pause(BTC_ETH_SCOPE, ALICE_USER, SOME_REASON);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.CREATION_PAUSED, PAUSED_MESSAGE);
+      assertThat(venueService.quoteQueries()).isZero();
+      assertThat(custodyService.validations(VALIDATE_RECIPIENT)).isZero();
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldRefuseCreationWhileAllPairsArePaused() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      pauses.pause(CreationScope.ALL, ALICE_USER, SOME_REASON);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.CREATION_PAUSED, PAUSED_MESSAGE);
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldAnswerAReplayOfAnExchangeCreatedBeforeThePause() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      var created = responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class);
+      pauses.pause(BTC_ETH_SCOPE, ALICE_USER, SOME_REASON);
+
+      // when
+      var replay = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertThat(replay.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(replay, ExchangeResponse.class)).isEqualTo(created);
+    }
+
+    @Test
+    void shouldCreateOnRetryOnceThePairIsResumed() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      pauses.pause(BTC_ETH_SCOPE, ALICE_USER, SOME_REASON);
+      create(key, CREATE_EXCHANGE_REQUEST);
+      pauses.resume(BTC_ETH_SCOPE, ALICE_USER, SOME_REASON);
+
+      // when
+      var retry = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertThat(retry.getResponse().getStatus()).isEqualTo(HttpStatus.CREATED.value());
+      assertThat(exchangesWithKey()).isEqualTo(1);
     }
   }
 

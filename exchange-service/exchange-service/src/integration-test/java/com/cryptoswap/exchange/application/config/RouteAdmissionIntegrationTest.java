@@ -1,6 +1,11 @@
 package com.cryptoswap.exchange.application.config;
 
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY_HASH;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_KEY;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.UNKNOWN_KEY;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,22 +15,26 @@ import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 // ADR-0012: only the guest routes are public, and they take no credential. ADR-0017 admits
-// /internal/v1/**, where exchange-service maps nothing yet. Every other path, the actuator
-// (ADR-0018) and custody-service's webhook path among them, is refused before it reaches a
-// controller. The routes exchange-service maps are pinned, so adding or widening one is a visible
-// change.
+// /internal/v1/**, where exchange-service maps nothing yet. ADR-0025 admits /ops/v1/** with an
+// operator's key, and the key admits nothing else. Every other path, the actuator (ADR-0018) and
+// custody-service's webhook path among them, is refused before it reaches a controller. The routes
+// exchange-service maps are pinned, so adding or widening one is a visible change.
 class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
+
+  private static final String OPS_LIST = "/ops/v1/creation-pauses";
 
   private final RequestMappingHandlerMapping handlerMapping;
 
@@ -37,7 +46,7 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
   }
 
   @Test
-  void shouldMapOnlyThePinnedGuestRoutes() {
+  void shouldMapOnlyThePinnedGuestAndOpsRoutes() {
     // when
     var actual = new ArrayList<String>();
     handlerMapping.getHandlerMethods().forEach((info, handler) -> {
@@ -49,16 +58,19 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     // then
     assertThat(actual).containsExactlyInAnyOrder("[GET] /v1/guest/assets", "[GET] /v1/guest/pairs",
       "[GET] /v1/guest/limits", "[GET] /v1/guest/estimates", "[POST] /v1/guest/exchanges",
-      "[GET] /v1/guest/exchanges/{exchangeId}");
+      "[GET] /v1/guest/exchanges/{exchangeId}", "[GET] /ops/v1/creation-pauses", "[POST] /ops/v1/creation-pauses/pause",
+      "[POST] /ops/v1/creation-pauses/resume", "[GET] /ops/v1/operator-actions");
   }
 
   @Test
   void shouldPinTheAdmittedLists() {
     // when
-    var admitted = List.of(SecurityConfiguration.PUBLIC_ROUTES, SecurityConfiguration.INTERNAL_ROUTES);
+    var admitted = List.of(SecurityConfiguration.PUBLIC_ROUTES, SecurityConfiguration.INTERNAL_ROUTES,
+      SecurityConfiguration.OPS_ROUTES);
 
     // then
-    assertThat(admitted).isEqualTo(List.of(List.of("/v1/guest/**"), List.of("/internal/v1/**")));
+    assertThat(admitted).isEqualTo(List.of(List.of("/v1/guest/**"), List.of("/internal/v1/**"),
+      List.of("/ops/v1/**")));
   }
 
   @Test
@@ -120,6 +132,80 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     // then
     assertApiError(result, HttpStatus.METHOD_NOT_ALLOWED, ErrorCodes.METHOD_NOT_ALLOWED,
       "Method 'POST' is not supported.");
+  }
+
+  @Nested
+  class OpsRoutes {
+
+    @Test
+    void shouldAdmitAnOperatorsKey() throws Exception {
+      // when
+      var result = mockMvc.perform(get(OPS_LIST).header(HttpHeaders.AUTHORIZATION, bearer(BOB_KEY))).andReturn();
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void shouldRefuseAnOpsRouteWithoutAKey() throws Exception {
+      // when
+      var result = mockMvc.perform(get(OPS_LIST)).andReturn();
+
+      // then
+      assertNotAdmitted(result);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Bearer " + UNKNOWN_KEY, "Bearer ", "Bearer", ALICE_KEY, "Basic b3BzLWFsaWNlOnNlY3JldA==",
+      "bearer " + ALICE_KEY, "Bearer " + ALICE_KEY_HASH})
+    void shouldRefuseAnUnknownOrMalformedKeyAsIfThereWereNone(String authorization) throws Exception {
+      // when
+      var result = mockMvc.perform(get(OPS_LIST).header(HttpHeaders.AUTHORIZATION, authorization)).andReturn();
+
+      // then
+      assertNotAdmitted(result);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/ops/v2/creation-pauses", "/ops/creation-pauses", "/v1/creation-pauses",
+      "/internal/creation-pauses", "/actuator/health", "/", "/error", "/ops/v1"})
+    void shouldRefuseAValidKeyOutsideTheOpsRoutes(String path) throws Exception {
+      // when
+      var result = mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))).andReturn();
+
+      // then
+      assertNotAdmitted(result);
+    }
+
+    @Test
+    void shouldAnswerNotFoundForAnUnmappedOpsPathWithAKey() throws Exception {
+      // when
+      var result = mockMvc.perform(get("/ops/v1/exchanges").header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY)))
+        .andReturn();
+
+      // then
+      assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.ROUTE_NOT_FOUND, "No static resource ops/v1/exchanges.");
+    }
+
+    @Test
+    void shouldRefuseAnUnmappedOpsPathWithoutAKey() throws Exception {
+      // when
+      var result = mockMvc.perform(get("/ops/v1/exchanges")).andReturn();
+
+      // then
+      assertNotAdmitted(result);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Bearer " + ALICE_KEY, "Bearer " + UNKNOWN_KEY, "Basic b3BzLWFsaWNlOnNlY3JldA==", "junk"})
+    void shouldServeAGuestRouteWhateverAuthorizationItCarries(String authorization) throws Exception {
+      // when
+      var result = mockMvc.perform(get("/v1/guest/assets").header(HttpHeaders.AUTHORIZATION, authorization))
+        .andReturn();
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(200);
+    }
   }
 
   private void assertNotAdmitted(MvcResult result) throws Exception {
