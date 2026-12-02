@@ -8,6 +8,8 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import com.cryptoswap.exchange.domain.statemachine.StateProvider;
 import com.github.f4b6a3.uuid.UuidCreator;
@@ -15,9 +17,11 @@ import lombok.Builder;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 // One Guest swap, from creation through deposit to payout. Its publicId is the Exchange ID, a random
@@ -41,18 +45,21 @@ public record Exchange(
   ActionSecretHash actionSecretHash,
   String depositAddress,
   Instant depositDeadline,
+  @Nullable Deposit deposit,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
 
-  // Our position in the lifecycle. #18 and #29 add the Stages after Waiting, each with its Status.
+  // Our position in the lifecycle, each Stage with its Status. A deposit seen and gaining confirmations is
+  // DEPOSIT_CONFIRMING; one with the confirmations its Asset needs, not yet screened (#21), is DEPOSIT_CONFIRMED.
   public enum Stage {
 
-    AWAITING_DEPOSIT;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
+        case DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED -> Status.CONFIRMING;
       };
     }
   }
@@ -76,9 +83,12 @@ public record Exchange(
     }
   }
 
-  // No Stage change is listed yet: #18 adds the deposit, #29 the expiry.
+  // Every Stage change the record allows (#29 adds the expiry). A change that moves the Status publishes it on the
+  // Status topic (ADR-0006); one within a Status publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
+    .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_CONFIRMING, Stage.DEPOSIT_CONFIRMED, StateMachine.noAction())
     .build();
 
   public Exchange {
@@ -123,10 +133,84 @@ public record Exchange(
       .actionSecretHash(request.actionSecretHash())
       .depositAddress(created.depositAddress())
       .depositDeadline(now.plus(window.duration()))
+      .deposit(null)
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
       .build();
     return new ExchangeChangeResult(exchange, new ExchangeCreated(exchange.publicId(), exchange.depositDeadline()));
+  }
+
+  // The steps a deposit custody-service reported takes this Exchange through, in order, for the
+  // ExchangeStateUpdater: the first deposit in the Asset the Exchange expects is recorded and moves it to
+  // Confirming, a later report of that transfer raises its confirmations, and once they reach the count recorded
+  // when the deposit was first seen, the deposit is confirmed. None when the report changes nothing (see fitOf).
+  public List<Function<Exchange, ExchangeChangeResult>> depositSteps(SeenDeposit seen, RequiredConfirmations required,
+    Clock clock) {
+    if (fitOf(seen) != DepositFit.FITS) {
+      return List.of();
+    }
+    var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
+    var needed = deposit == null ? required.of(seen.amount().asset()) : deposit.requiredConfirmations();
+    if (deposit == null) {
+      steps.add(exchange -> exchange.recordDeposit(seen, required, clock));
+    } else {
+      steps.add(exchange -> exchange.raiseConfirmations(seen));
+    }
+    if (seen.confirmations() >= needed) {
+      steps.add(exchange -> exchange.confirmDeposit(clock));
+    }
+    return List.copyOf(steps);
+  }
+
+  // Records the first deposit seen, with the confirmations its Asset needs now, and moves to Confirming.
+  public ExchangeChangeResult recordDeposit(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
+    var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build();
+    return recorded.changeStage(Stage.DEPOSIT_CONFIRMING, clock.instant());
+  }
+
+  // Raises the recorded deposit's confirmations to those reported, within Confirming.
+  public ExchangeChangeResult raiseConfirmations(SeenDeposit seen) {
+    if (deposit == null) {
+      throw new IllegalStateException("Exchange %s has no deposit".formatted(publicId));
+    }
+    return new ExchangeChangeResult(toBuilder().deposit(deposit.withConfirmations(seen.confirmations())).build(),
+      null);
+  }
+
+  // Confirms a deposit that has the confirmations it needs.
+  public ExchangeChangeResult confirmDeposit(Clock clock) {
+    if (deposit == null || !deposit.isConfirmed()) {
+      throw new IllegalStateException("Exchange %s has no deposit with its confirmations".formatted(publicId));
+    }
+    return changeStage(Stage.DEPOSIT_CONFIRMED, clock.instant());
+  }
+
+  // Whether a reported deposit changes this Exchange, and if not, why: another Asset than the one it expects,
+  // another transfer than the one recorded, no more confirmations than recorded, a deposit already confirmed, or
+  // a Stage that waits for no deposit.
+  public DepositFit fitOf(SeenDeposit seen) {
+    if (seen.amount().asset() != pair.send()) {
+      return DepositFit.WRONG_ASSET;
+    }
+    if (deposit != null && !deposit.transferId().equals(seen.transferId())) {
+      return DepositFit.OTHER_TRANSFER;
+    }
+    return switch (getCurrentState()) {
+      case AWAITING_DEPOSIT -> DepositFit.FITS;
+      case DEPOSIT_CONFIRMING -> seen.confirmations() > Objects.requireNonNull(deposit).confirmations()
+        ? DepositFit.FITS
+        : DepositFit.NOT_NEWER;
+      case DEPOSIT_CONFIRMED -> DepositFit.ALREADY_CONFIRMED;
+    };
+  }
+
+  // How far the deposit has come, for the Exchange Workflow.
+  public DepositProgress depositProgress() {
+    return switch (getCurrentState()) {
+      case AWAITING_DEPOSIT -> DepositProgress.WAITING;
+      case DEPOSIT_CONFIRMING -> DepositProgress.CONFIRMING;
+      case DEPOSIT_CONFIRMED -> DepositProgress.CONFIRMED;
+    };
   }
 
   // A random Exchange ID, never time-based (ADR-0012).
@@ -146,5 +230,20 @@ public record Exchange(
   @Override
   public Stage getCurrentState() {
     return stageHistory.getLast().stage();
+  }
+
+  // Moves to the next Stage, as the table allows, at the given time; the table's action gives the event.
+  private ExchangeChangeResult changeStage(Stage next, Instant at) {
+    var action = STATE_MACHINE.getTransitionAction(this, next);
+    var history = new ArrayList<>(stageHistory);
+    history.add(StageHistory.newStage(next, at));
+    var changed = toBuilder().stageHistory(List.copyOf(history)).build();
+    return new ExchangeChangeResult(changed, action.apply(changed));
+  }
+
+  // The action of a Stage change that moves the Status: the new Status, at the time of the change.
+  private static StateChangedEvent statusChanged(Exchange changed) {
+    return new ExchangeStatusChanged(changed.publicId(), changed.status(),
+      changed.stageHistory().getLast().changedAt().toInstant());
   }
 }

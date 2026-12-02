@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
 
@@ -9,4 +10,8 @@ public interface ExchangeWorkflow {
 
   @WorkflowMethod
   void run(ExchangeWorkflowStart start);
+
+  // A deposit custody-service reported for this Exchange.
+  @SignalMethod
+  void depositSeen(DepositSignal deposit);
 }

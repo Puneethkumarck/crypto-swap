@@ -1,5 +1,6 @@
 import {
   apiError,
+  depositBody,
   estimateBody,
   EXCHANGE_ID,
   exchangeBody,
@@ -176,6 +177,66 @@ describe("guest API", () => {
     });
     expect(service.exchangeReads().map((url) => url.pathname)).toEqual([`${EXCHANGES}${EXCHANGE_ID}`]);
   });
+
+  it("reads the deposit of an Exchange in Confirming", async () => {
+    service.on(EXCHANGES, () => ({
+      status: 200,
+      body: exchangeBody({ status: "CONFIRMING", deposit: depositBody() }),
+    }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        exchangeId: EXCHANGE_ID,
+        status: "CONFIRMING",
+        send: "BTC",
+        receive: "ETH",
+        side: "SEND",
+        sendAmount: { value: "0.5", asset: "BTC" },
+        receiveAmount: { value: "9.93905", asset: "ETH" },
+        depositAddress: "bc1q-deposit",
+        depositDeadline: "2026-12-03T14:05:00Z",
+        deposit: {
+          transactionHash: "9f2c",
+          amount: { value: "0.5", asset: "BTC" },
+          confirmations: 1,
+          requiredConfirmations: 2,
+        },
+      },
+    });
+  });
+
+  it("reads an Exchange with no deposit as having none", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody() }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && "deposit" in result.value).toBe(false);
+  });
+
+  it("reads a deposit with no confirmations yet", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ deposit: depositBody({ confirmations: 0 }) }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.deposit?.confirmations).toBe(0);
+  });
+
+  it.each(["transactionHash", "amount", "confirmations", "requiredConfirmations"])(
+    "reports a deposit missing %s as failed",
+    async (field) => {
+      service.on(EXCHANGES, () => ({
+        status: 200,
+        body: exchangeBody({ deposit: depositBody({ [field]: undefined }) }),
+      }));
+
+      const result = await getExchange(EXCHANGE_ID);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+    },
+  );
 
   it("keeps a Status the document does not list", async () => {
     service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ status: "ON_HOLD" }) }));

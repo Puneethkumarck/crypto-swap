@@ -1,18 +1,24 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.SOME_STATUS_CHANGE_TIME;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.then;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import io.namastack.outbox.Outbox;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -22,8 +28,12 @@ class OutboxEventPublisherTest {
   @Mock
   private Outbox outbox;
 
-  @InjectMocks
   private OutboxEventPublisher publisher;
+
+  @BeforeEach
+  void setUp() {
+    publisher = new OutboxEventPublisher(outbox, Mappers.getMapper(ExchangeEventMapper.class));
+  }
 
   @Test
   void shouldAskForTheWorkflowOfACreatedExchangeKeyedByItsExchangeId() {
@@ -32,6 +42,17 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(new ExchangeWorkflowStart(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldPublishAStatusChangeAsItsContractKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.CONFIRMING,
+      SOME_STATUS_CHANGE_TIME));
+
+    // then
+    then(outbox).should().schedule(confirmingStatusChanged(SOME_EXCHANGE_ID, SOME_STATUS_CHANGE_TIME),
       SOME_EXCHANGE_ID.toString());
   }
 

@@ -88,6 +88,10 @@ public class ExchangeEntity {
   @Column(name = "deposit_deadline", nullable = false)
   private @Nullable Instant depositDeadline;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "deposit")
+  private @Nullable DepositJson deposit;
+
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;
 

@@ -246,15 +246,6 @@ class ExchangeCreationBusinessTest extends BusinessTest {
     assertThat(actual.error().code()).isEqualTo(ServiceUnavailableException.CODE);
   }
 
-  private void givenEveryCheckPasses() {
-    venueService.stubQuote(BTC_ETH_QUOTE);
-    custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
-    custodyService.stubValidation(valid(VALIDATE_REFUND));
-    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
-      SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
-    custodyService.stubAssignmentForAnyExchange(AssetCode.BTC, SOME_DEPOSIT_ADDRESS);
-  }
-
   private WorkflowExecutionStatus workflowStatus(UUID exchangeId) {
     var request = DescribeWorkflowExecutionRequest.newBuilder()
       .setNamespace(workflowClient.getOptions().getNamespace())

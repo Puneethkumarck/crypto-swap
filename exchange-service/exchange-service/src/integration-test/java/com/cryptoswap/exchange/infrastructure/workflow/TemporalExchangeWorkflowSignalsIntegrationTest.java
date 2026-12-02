@@ -1,0 +1,93 @@
+package com.cryptoswap.exchange.infrastructure.workflow;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
+import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.test.FullContextIntegrationTest;
+import io.grpc.StatusRuntimeException;
+import io.temporal.api.enums.v1.WorkflowExecutionStatus;
+import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowNotFoundException;
+import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+// Signals on the Temporal dev server: a running Workflow records the deposit through its Activity, a closed one
+// takes nothing without failing, and one that has not started makes the caller try again (ADR-0024).
+class TemporalExchangeWorkflowSignalsIntegrationTest extends FullContextIntegrationTest {
+
+  private static final Duration WITHIN = Duration.ofSeconds(20);
+
+  private final ExchangeWorkflowSignals signals;
+  private final ExchangeCommandHandler commandHandler;
+  private final ExchangeQueryHandler queryHandler;
+  private final WorkflowClient workflowClient;
+
+  @Autowired
+  TemporalExchangeWorkflowSignalsIntegrationTest(ObjectMapper objectMapper, ExchangeWorkflowSignals signals,
+    ExchangeCommandHandler commandHandler, ExchangeQueryHandler queryHandler, WorkflowClient workflowClient) {
+    super(objectMapper);
+    this.signals = signals;
+    this.commandHandler = commandHandler;
+    this.queryHandler = queryHandler;
+    this.workflowClient = workflowClient;
+  }
+
+  @Test
+  void shouldHaveARunningWorkflowRecordTheDeposit() {
+    // given
+    var exchangeId = createdWithRunningWorkflow();
+
+    // when
+    signals.depositSeen(exchangeId, seenDeposit(0));
+
+    // then
+    await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
+      .isEqualTo(Exchange.Stage.DEPOSIT_CONFIRMING));
+  }
+
+  @Test
+  void shouldDropTheSignalOfAClosedWorkflowWithoutFailing() {
+    // given
+    var exchangeId = createdWithRunningWorkflow();
+    workflowClient.newUntypedWorkflowStub(exchangeId.toString()).terminate("closed for the test");
+
+    // when
+    signals.depositSeen(exchangeId, seenDeposit(0));
+
+    // then
+    assertThat(queryHandler.get(exchangeId).getCurrentState()).isEqualTo(Exchange.Stage.AWAITING_DEPOSIT);
+  }
+
+  @Test
+  void shouldSayAWorkflowHasNotStartedSoTheCallerTriesAgain() {
+    // given
+    var exchangeId = UUID.randomUUID();
+
+    // when / then
+    assertThatThrownBy(() -> signals.depositSeen(exchangeId, seenDeposit(0)))
+      .isInstanceOf(ExchangeWorkflowNotStartedException.class)
+      .hasMessage("The Workflow of Exchange %s has not started".formatted(exchangeId))
+      .hasCauseInstanceOf(WorkflowNotFoundException.class);
+  }
+
+  private UUID createdWithRunningWorkflow() {
+    var created = uniqueNewExchange();
+    commandHandler.create(created);
+    await().atMost(WITHIN).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
+      .ignoreExceptionsInstanceOf(WorkflowNotFoundException.class)
+      .until(() -> workflowClient.newUntypedWorkflowStub(created.exchangeId().toString()).describe()
+        .getStatus() == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    return created.exchangeId();
+  }
+}
