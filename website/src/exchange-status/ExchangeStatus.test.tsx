@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 
+import { STORAGE_KEY } from "@/exchange/exchange-store";
 import {
   apiError,
   depositBody,
@@ -15,6 +16,9 @@ import { ExchangeStatus } from "./ExchangeStatus";
 const ESTIMATE_NOTICE = "The Estimate is not a guarantee.";
 const READ_ONLY_NOTICE =
   "To act on this Exchange, open the private link you saved when you created it, or the link in our email.";
+const CAN_ACT_NOTICE = "You can act on this Exchange here when it asks for your answer";
+const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+const OTHER_SECRET = "B".repeat(43);
 const DETECTION_NOTICE = "Detection can take a few minutes after you send";
 const CONFIRMATIONS_NOTICE = "The Exchange moves on once your deposit has the confirmations it needs.";
 const NOT_FOUND = "No Exchange was found for this Exchange ID.";
@@ -32,7 +36,22 @@ describe("ExchangeStatus", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
   });
+
+  // The page's URL carries this fragment when it opens.
+  const openedAt = (fragment: string) => window.history.replaceState(null, "", `/exchanges/${EXCHANGE_ID}${fragment}`);
+
+  // This browser created the Exchange and kept this secret for it.
+  const keep = (exchangeId: string, actionSecret: string) =>
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        [exchangeId]: { exchange: exchangeBody({ exchangeId }), actionSecret, createdAt: "2026-12-02T10:00:00.000Z" },
+      }),
+    );
 
   // Each read takes the next answer; the last one repeats.
   function answers(...sequence: FakeAnswer[]) {
@@ -264,6 +283,109 @@ describe("ExchangeStatus", () => {
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
       expect(screen.queryByRole("form")).not.toBeInTheDocument();
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["an empty secret", "#secret="],
+      ["a malformed secret", "#secret=abc"],
+      ["another fragment", "#top"],
+    ])("stays read-only when the link carries %s", async (_case, fragment) => {
+      openedAt(fragment);
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("Waiting");
+      expect(screen.getByText(READ_ONLY_NOTICE, { exact: false })).toBeInTheDocument();
+      expect(screen.queryByText(CAN_ACT_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+
+    it("stays read-only when this browser kept a malformed secret", async () => {
+      keep(EXCHANGE_ID, "abc");
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("Waiting");
+      expect(screen.getByText(READ_ONLY_NOTICE, { exact: false })).toBeInTheDocument();
+    });
+
+    it("stays read-only when the browser refuses to read its storage", async () => {
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      });
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("Waiting");
+      expect(screen.getByText(READ_ONLY_NOTICE, { exact: false })).toBeInTheDocument();
+    });
+
+    it("stays read-only for another Exchange than the one this browser kept", async () => {
+      keep("7c9e6679-7425-40de-944b-e07fc1f90ae7", SECRET);
+      answers(exchange());
+
+      open();
+
+      await screen.findByText("Waiting");
+      expect(screen.getByText(READ_ONLY_NOTICE, { exact: false })).toBeInTheDocument();
+    });
+  });
+
+  describe("able to act", () => {
+    it("holds the secret of a private link opened in a browser that did not create the Exchange", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers(exchange());
+
+      open();
+
+      await screen.findByText(CAN_ACT_NOTICE, { exact: false });
+      expect(screen.getByText("Waiting")).toBeInTheDocument();
+      expect(screen.queryByText(READ_ONLY_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+
+    it("keeps nothing in the storage of a browser that did not create the Exchange", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers(exchange());
+
+      open();
+
+      await screen.findByText(CAN_ACT_NOTICE, { exact: false });
+      expect(window.localStorage.length).toBe(0);
+    });
+
+    it("holds the secret this browser kept for the Exchange when opened by its Exchange ID", async () => {
+      keep(EXCHANGE_ID, SECRET);
+      answers(exchange());
+
+      open();
+
+      await screen.findByText(CAN_ACT_NOTICE, { exact: false });
+      expect(screen.queryByText(READ_ONLY_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+
+    it("holds the secret of a link opened while the page is open", async () => {
+      answers(exchange());
+      open();
+      await screen.findByText(READ_ONLY_NOTICE, { exact: false });
+
+      window.location.hash = `#secret=${SECRET}`;
+
+      expect(await screen.findByText(CAN_ACT_NOTICE, { exact: false })).toBeInTheDocument();
+      expect(screen.queryByText(READ_ONLY_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+
+    it("sends the secret in no request", async () => {
+      openedAt(`#secret=${SECRET}`);
+      keep(EXCHANGE_ID, OTHER_SECRET);
+      answers(exchange());
+
+      open();
+
+      await screen.findByText(CAN_ACT_NOTICE, { exact: false });
+      const sent = service.calls().map((call) => JSON.stringify([call.url.href, [...call.headers], call.body]));
+      expect(sent.filter((request) => request.includes(SECRET) || request.includes(OTHER_SECRET))).toEqual([]);
     });
   });
 

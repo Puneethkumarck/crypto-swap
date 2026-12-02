@@ -1,9 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { STORAGE_KEY } from "@/exchange/exchange-store";
 import { EXCHANGE_ID, exchangeBody, EXCHANGES, fakeExchangeService } from "@/test/fake-exchange-service";
 
 import ExchangeStatusPage from "./page";
+
+const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+const KEPT_SECRET = "B".repeat(43);
 
 describe("ExchangeStatusPage", () => {
   let service: ReturnType<typeof fakeExchangeService>;
@@ -16,6 +20,8 @@ describe("ExchangeStatusPage", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
   });
 
   const openPage = (exchangeId: string) => ExchangeStatusPage({ params: Promise.resolve({ exchangeId }) });
@@ -25,6 +31,22 @@ describe("ExchangeStatusPage", () => {
 
     expect(html).toContain("Loading this Exchange…");
     expect(service.fetch).not.toHaveBeenCalled();
+  });
+
+  it("renders no action secret on the server, from the link or from this browser", async () => {
+    window.history.replaceState(null, "", `/exchanges/${EXCHANGE_ID}#secret=${SECRET}`);
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        [EXCHANGE_ID]: { exchange: exchangeBody(), actionSecret: KEPT_SECRET, createdAt: "2026-12-02T10:00:00.000Z" },
+      }),
+    );
+
+    const html = renderToStaticMarkup(await openPage(EXCHANGE_ID));
+
+    expect(html).toContain("Loading this Exchange…");
+    expect(html).not.toContain(SECRET);
+    expect(html).not.toContain(KEPT_SECRET);
   });
 
   it("shows the Exchange its URL names", async () => {

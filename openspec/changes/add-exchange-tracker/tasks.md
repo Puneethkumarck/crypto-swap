@@ -2,14 +2,14 @@
 
 ## 1. Private links and the kept Exchanges
 
-- [ ] 1.1 Add `website/src/exchange/private-link.ts` (`'use client'`) with `privateLinkPath`, `secretFromFragment` (well-formed 43-character base64url only) and `parseTrackerEntry` (Exchange ID, private link, status page address, anything else refused), test-first in `private-link.test.ts`; verify with `./gradlew :website:unitTest`
-- [ ] 1.2 Build the private link in `ExchangeFlow.tsx` with `privateLinkPath`; verify `ExchangeFlow.test.tsx` still passes unchanged
-- [ ] 1.3 Add `keptExchanges()` (newest first, malformed entries and unparsable text dropped, `null` when storage throws) and `keptActionSecret(exchangeId)` to `exchange-store.ts`, test-first in `exchange-store.test.ts`; verify with `./gradlew :website:unitTest`
+- [x] 1.1 Add `website/src/exchange/private-link.ts` (`'use client'`) with `privateLinkPath`, `secretFromFragment` (well-formed 43-character base64url only) and `parseTrackerEntry` (Exchange ID, private link, status page address, anything else refused), test-first in `private-link.test.ts`; verify with `./gradlew :website:unitTest`
+- [x] 1.2 Build the private link in `ExchangeFlow.tsx` with `privateLinkPath`; verify `ExchangeFlow.test.tsx` still passes unchanged
+- [x] 1.3 Add `keptExchanges()` (newest first, malformed entries and unparsable text dropped, `null` when storage throws) and `keptActionSecret(exchangeId)` to `exchange-store.ts`, test-first in `exchange-store.test.ts`; verify with `./gradlew :website:unitTest`
 
 ## 2. The status page holds the action secret
 
-- [ ] 2.1 Test-first in `ExchangeStatus.test.tsx`: a well-formed `#secret=` makes the page say the Guest can act and drop the read-only notice; a malformed or empty fragment stays read-only; a kept secret is used without a fragment; the fragment wins over a kept one; storage that throws stays read-only; opening the private link writes nothing to storage; no read request carries the secret. Implement in `ExchangeStatus.tsx`, reading the hash and storage in an effect with a `hashchange` listener; verify with `./gradlew :website:unitTest`
-- [ ] 2.2 Extend `src/app/exchanges/[exchangeId]/page.test.tsx` so the server render carries no secret while a fragment and a kept secret exist; verify with `./gradlew :website:unitTest`
+- [x] 2.1 Test-first in `ExchangeStatus.test.tsx`: a well-formed `#secret=` makes the page say the Guest can act and drop the read-only notice; a malformed or empty fragment stays read-only; a kept secret is used without a fragment; the fragment wins over a kept one; storage that throws stays read-only; opening the private link writes nothing to storage; no read request carries the secret. Implement in `ExchangeStatus.tsx` through a `useActionSecret` hook (tested in `use-action-secret.test.ts`) that reads the hash and storage only in the browser and follows `hashchange`; verify with `./gradlew :website:unitTest`
+- [x] 2.2 Extend `src/app/exchanges/[exchangeId]/page.test.tsx` so the server render carries no secret while a fragment and a kept secret exist; verify with `./gradlew :website:unitTest`
 
 ## 3. The tracker page
 

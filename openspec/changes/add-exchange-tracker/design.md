@@ -31,9 +31,9 @@ The website keeps each created Exchange as `{ exchange, actionSecret, createdAt 
 
 **Pasted links are parsed with `URL`**, any origin, path `/exchanges/{uuid}` (optionally with a trailing slash), fragment `secret=<well-formed>`; only the path and fragment are reused, so a link from another host still opens on this origin. A link whose fragment secret is malformed opens without it.
 
-**Reads happen in effects.** The status page and the tracker read `window.location.hash` and localStorage in `useEffect`, so the server render holds no secret and renders the loading state; a `hashchange` listener picks up a fragment changed while the page is open.
+**Reads happen only in the browser.** The status page reads `window.location.hash` and localStorage through `useSyncExternalStore` (hook `useActionSecret`), whose server snapshot is null, so the server render and hydration hold no secret; it subscribes to `hashchange`, so a fragment changed while the page is open is picked up. The tracker reads storage in `useEffect`, so its server render lists nothing.
 
-**Modules.** `src/exchange/private-link.ts` (`'use client'`): `privateLinkPath`, `secretFromFragment`, `parseTrackerEntry`. `exchange-store.ts` gains `keptExchanges()` (sorted newest first, validated, `null` when storage refuses) and `keptActionSecret(exchangeId)`. `src/tracker/ExchangeTracker.tsx` (`'use client'`) under the server route `src/app/track/page.tsx`, which never names the secret.
+**Modules.** `src/exchange/private-link.ts` (`'use client'`): `isExchangeId`, `isActionSecret`, `privateLinkPath`, `secretFromFragment`, `parseTrackerEntry`. `src/exchange-status/use-action-secret.ts` (`'use client'`). `exchange-store.ts` gains `keptExchanges()` (sorted newest first, validated, `null` when storage refuses) and `keptActionSecret(exchangeId)`. `src/tracker/ExchangeTracker.tsx` (`'use client'`) under the server route `src/app/track/page.tsx`, which never names the secret.
 
 ## Risks / Trade-offs
 

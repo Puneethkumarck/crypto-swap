@@ -1,7 +1,7 @@
 import type { Exchange } from "@/api/guest-api";
 import { EXCHANGE_ID } from "@/test/fake-exchange-service";
 
-import { keepExchange, STORAGE_KEY } from "./exchange-store";
+import { keepExchange, keptActionSecret, keptExchanges, STORAGE_KEY } from "./exchange-store";
 
 const EXCHANGE: Exchange = {
   exchangeId: EXCHANGE_ID,
@@ -60,5 +60,115 @@ describe("keepExchange", () => {
     });
 
     expect(keepExchange(EXCHANGE, SECRET, NOW)).toBe(false);
+  });
+});
+
+describe("keptExchanges", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  const store = (kept: unknown) => window.localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
+  const entry = (exchangeId: string, createdAt: string, overrides: Record<string, unknown> = {}) => ({
+    exchange: { ...EXCHANGE, exchangeId },
+    actionSecret: SECRET,
+    createdAt,
+    ...overrides,
+  });
+
+  it("lists the kept Exchanges newest first, without their action secrets", () => {
+    const older = entry("older", "2026-12-01T09:00:00.000Z");
+    const newer = entry("newer", "2026-12-02T09:00:00.000Z", {
+      exchange: { ...EXCHANGE, exchangeId: "newer", sendAmount: { value: "100", asset: "USDT" }, receive: "BTC" },
+    });
+    store({ older, newer });
+
+    expect(keptExchanges()).toEqual([
+      { exchangeId: "newer", sendAmount: { value: "100", asset: "USDT" }, receive: "BTC", createdAt: newer.createdAt },
+      { exchangeId: "older", sendAmount: { value: "0.5", asset: "BTC" }, receive: "ETH", createdAt: older.createdAt },
+    ]);
+  });
+
+  it("lists nothing when nothing is kept", () => {
+    expect(keptExchanges()).toEqual([]);
+  });
+
+  it.each([
+    ["text that is not JSON", "not json"],
+    ["a list", "[]"],
+    ["null", "null"],
+  ])("lists nothing for %s", (_case, text) => {
+    window.localStorage.setItem(STORAGE_KEY, text);
+
+    expect(keptExchanges()).toEqual([]);
+  });
+
+  it.each([
+    ["no Exchange", { actionSecret: SECRET, createdAt: "2026-12-02T09:00:00.000Z" }],
+    ["no action secret", entry("bad", "2026-12-02T09:00:00.000Z", { actionSecret: undefined })],
+    ["a malformed action secret", entry("bad", "2026-12-02T09:00:00.000Z", { actionSecret: "abc" })],
+    ["no creation time", entry("bad", "not a time")],
+    ["no amount sent", entry("bad", "2026-12-02T09:00:00.000Z", { exchange: { exchangeId: "bad", receive: "ETH" } })],
+    [
+      "no coin to get",
+      entry("bad", "2026-12-02T09:00:00.000Z", { exchange: { exchangeId: "bad", sendAmount: EXCHANGE.sendAmount } }),
+    ],
+    ["an Exchange ID other than its key", { ...entry("other", "2026-12-02T09:00:00.000Z") }],
+    ["a number", 7],
+  ])("leaves out an entry with %s and lists the others", (_case, bad) => {
+    const good = entry(EXCHANGE_ID, "2026-12-01T09:00:00.000Z");
+    store({ bad, [EXCHANGE_ID]: good });
+
+    expect(keptExchanges()?.map((listed) => listed.exchangeId)).toEqual([EXCHANGE_ID]);
+  });
+
+  it("reports a storage that refuses the read without throwing", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    });
+
+    expect(keptExchanges()).toBeNull();
+  });
+});
+
+describe("keptActionSecret", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("finds the action secret kept for the Exchange", () => {
+    keepExchange(EXCHANGE, SECRET, NOW);
+
+    expect(keptActionSecret(EXCHANGE_ID)).toBe(SECRET);
+  });
+
+  it("finds none for an Exchange this browser did not keep", () => {
+    keepExchange(EXCHANGE, SECRET, NOW);
+
+    expect(keptActionSecret("7c9e6679-7425-40de-944b-e07fc1f90ae7")).toBeNull();
+  });
+
+  it("finds none that is malformed", () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ [EXCHANGE_ID]: { exchange: EXCHANGE, actionSecret: "abc", createdAt: NOW.toISOString() } }),
+    );
+
+    expect(keptActionSecret(EXCHANGE_ID)).toBeNull();
+  });
+
+  it("finds none under a name every object inherits", () => {
+    expect(keptActionSecret("__proto__")).toBeNull();
+    expect(keptActionSecret("toString")).toBeNull();
+  });
+
+  it("finds none when storage refuses the read", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    });
+
+    expect(keptActionSecret(EXCHANGE_ID)).toBeNull();
   });
 });

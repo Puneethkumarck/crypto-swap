@@ -2,6 +2,8 @@
 
 import type { Exchange } from "@/api/guest-api";
 
+import { isActionSecret } from "./private-link";
+
 // The Exchanges this browser created, with their action secrets, kept in the browser's local storage and never
 // sent to the website's server (ADR-0009, ADR-0012). Storage can be missing or full (a private window, a
 // blocked site), so a failure to write is reported, never thrown: the Guest still has the link to save.
@@ -18,6 +20,78 @@ export function keepExchange(exchange: Exchange, actionSecret: string, now: Date
   } catch {
     return false;
   }
+}
+
+// A kept Exchange as the tracker lists it: what it shows, without the action secret and without the Status, which
+// is only the Status at creation.
+export type ListedExchange = {
+  exchangeId: string;
+  sendAmount: { value: string; asset: string };
+  receive: string;
+  createdAt: string;
+};
+
+// The Exchanges this browser kept, newest first, leaving out any entry this version cannot read. Null when the
+// browser refuses to read its storage.
+export function keptExchanges(): ListedExchange[] | null {
+  let kept: Record<string, KeptExchange>;
+  try {
+    kept = readKept();
+  } catch {
+    return null;
+  }
+  return Object.entries(kept)
+    .map(([exchangeId, entry]) => listed(exchangeId, entry))
+    .filter((entry): entry is ListedExchange => entry !== null)
+    .sort((one, other) => Date.parse(other.createdAt) - Date.parse(one.createdAt));
+}
+
+// The action secret this browser kept for the Exchange, or null when it kept none it can use.
+export function keptActionSecret(exchangeId: string): string | null {
+  try {
+    const kept = readKept();
+    // Only the entry stored under that name: never one every object inherits, such as `toString`.
+    if (!Object.prototype.hasOwnProperty.call(kept, exchangeId)) {
+      return null;
+    }
+    const entry: unknown = kept[exchangeId];
+    return isRecord(entry) && typeof entry.actionSecret === "string" && isActionSecret(entry.actionSecret)
+      ? entry.actionSecret
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// Stored text is whatever this or another version wrote, so every field is checked before it is used.
+function listed(exchangeId: string, entry: unknown): ListedExchange | null {
+  if (!isRecord(entry) || !isRecord(entry.exchange) || entry.exchange.exchangeId !== exchangeId) {
+    return null;
+  }
+  const { exchange, actionSecret, createdAt } = entry;
+  const sendAmount = exchange.sendAmount;
+  if (
+    typeof actionSecret !== "string" ||
+    !isActionSecret(actionSecret) ||
+    typeof createdAt !== "string" ||
+    Number.isNaN(Date.parse(createdAt)) ||
+    !isRecord(sendAmount) ||
+    typeof sendAmount.value !== "string" ||
+    typeof sendAmount.asset !== "string" ||
+    typeof exchange.receive !== "string"
+  ) {
+    return null;
+  }
+  return {
+    exchangeId,
+    sendAmount: { value: sendAmount.value, asset: sendAmount.asset },
+    receive: exchange.receive,
+    createdAt,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readKept(): Record<string, KeptExchange> {
