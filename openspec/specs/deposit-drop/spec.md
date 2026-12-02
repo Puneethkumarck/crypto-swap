@@ -1,10 +1,10 @@
-# Spec Delta
+# deposit-drop Specification
 
 ## Purpose
 
 custody-service tells the rest of the system when a deposit it has already notified is dropped by the chain or the custody vendor (a re-org, a failed transaction or a replacement), so an Exchange does not wait for confirmations that will never come (#76).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A notified deposit the vendor reports dropped is published as dropped
 When a signed webhook's transfer, fetched from the vendor's API, is a receive into the Deposit Address wallet in state `removed`, `failed` or `replaced`, custody-service SHALL publish one deposit-dropped notification for each deposit of that transfer it has notified and not yet dropped, and SHALL answer the webhook 200.
