@@ -1,7 +1,15 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
@@ -13,10 +21,13 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.mockito.Mockito;
 
 // On Temporal's time-skipping test environment (ADR-0024): sleeping the environment moves Workflow time
-// on without waiting.
+// on without waiting. The deposit Activity is a mock, so a test decides how far each deposit has come.
 class ExchangeWorkflowImplTest {
 
   private static final String TASK_QUEUE = "exchange-workflow-test";
@@ -24,11 +35,15 @@ class ExchangeWorkflowImplTest {
 
   private TestWorkflowEnvironment environment;
   private WorkflowClient client;
+  private DepositActivities activities;
 
   @BeforeEach
   void startEnvironment() {
     environment = TestWorkflowEnvironment.newInstance();
-    environment.newWorker(TASK_QUEUE).registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
+    activities = mock(DepositActivities.class, withSettings().withoutAnnotations());
+    var worker = environment.newWorker(TASK_QUEUE);
+    worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
+    worker.registerActivitiesImplementations(activities);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -94,6 +109,91 @@ class ExchangeWorkflowImplTest {
 
     // then
     assertThat(actual).isLessThan(Duration.ofMinutes(1));
+  }
+
+  @Nested
+  class WhenADepositIsSeen {
+
+    @Test
+    void shouldKeepWaitingPastTheDeadlineForConfirmations() {
+      // given
+      given(activities.recordDeposit(EXCHANGE_ID, signal(0))).willReturn(DepositProgress.CONFIRMING);
+      start(now().plus(Duration.ofHours(24)));
+      environment.sleep(Duration.ofHours(2));
+      signal(seenDeposit(0));
+
+      // when
+      environment.sleep(Duration.ofHours(28));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+
+    @Test
+    void shouldRecordEachDepositInOrderAndEndOnceConfirmed() {
+      // given
+      given(activities.recordDeposit(EXCHANGE_ID, signal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, signal(2))).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(0));
+      signal(seenDeposit(2));
+      InOrder inOrder = Mockito.inOrder(activities);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, signal(0));
+      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, signal(2));
+    }
+
+    @Test
+    void shouldRecordARedeliveredOrStaleDepositOnce() {
+      // given
+      given(activities.recordDeposit(EXCHANGE_ID, signal(1))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, signal(2))).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(1));
+      signal(seenDeposit(1));
+      signal(seenDeposit(0));
+      signal(seenDeposit(2));
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(activities).should().recordDeposit(EXCHANGE_ID, signal(1));
+      then(activities).should().recordDeposit(EXCHANGE_ID, signal(2));
+      then(activities).shouldHaveNoMoreInteractions();
+    }
+
+    // A deposit the Exchange does not take (another Asset, for now) leaves it Waiting, so the deadline applies.
+    @Test
+    void shouldStillEndItsWaitAtTheDeadlineWhenTheDepositChangedNothing() {
+      // given
+      var other = new SeenDeposit(OTHER_TRANSFER_ID, "a1b2", seenDeposit(0).amount(), 0);
+      given(activities.recordDeposit(EXCHANGE_ID, DepositSignal.of(other))).willReturn(DepositProgress.WAITING);
+      start(now().plus(Duration.ofHours(24)));
+      signal(other);
+      environment.sleep(Duration.ofHours(23));
+      var beforeDeadline = status();
+
+      // when
+      environment.sleep(Duration.ofHours(1).plusSeconds(1));
+
+      // then
+      assertThat(new Statuses(beforeDeadline, status())).isEqualTo(new Statuses(
+        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING,
+        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+    }
+  }
+
+  private void signal(SeenDeposit deposit) {
+    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(DepositSignal.of(deposit));
+  }
+
+  private static DepositSignal signal(int confirmations) {
+    return DepositSignal.of(seenDeposit(confirmations));
   }
 
   private void start(Instant deadline) {
