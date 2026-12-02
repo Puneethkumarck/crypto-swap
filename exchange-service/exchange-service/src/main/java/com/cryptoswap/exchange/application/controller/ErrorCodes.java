@@ -51,8 +51,8 @@ public final class ErrorCodes {
   public static final String IDEMPOTENCY_KEY_REUSED = code(18);
   // No Exchange has the Exchange ID.
   public static final String EXCHANGE_NOT_FOUND = code(19);
-  // A crypto-swap service creation needs is unavailable, or creation ran past its budget; the Guest may
-  // retry with the same Idempotency-Key (ADR-0019, #80).
+  // A crypto-swap service the request needs is unavailable, or creation ran past its budget; the caller may
+  // retry, a Guest's creation with the same Idempotency-Key (ADR-0019, #80; the Ops Console's reads, #36).
   public static final String SERVICE_UNAVAILABLE = code(20);
   // An operator paused the creation of new Exchanges for the pair or for all pairs (#35).
   public static final String CREATION_PAUSED = code(21);

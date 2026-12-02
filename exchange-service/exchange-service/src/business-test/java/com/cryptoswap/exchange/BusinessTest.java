@@ -16,6 +16,7 @@ import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.exchange.test.WireMockHolder;
 import com.cryptoswap.exchange.test.stubs.compliance.ComplianceServiceStubs;
 import com.cryptoswap.exchange.test.stubs.custody.CustodyServiceStubs;
+import com.cryptoswap.exchange.test.stubs.ledger.LedgerServiceStubs;
 import com.cryptoswap.exchange.test.stubs.venue.VenueServiceStubs;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +30,7 @@ import org.springframework.test.context.DynamicPropertySource;
 // The service listens on a port chosen at start-up, so suites of several services can run at the
 // same time (ADR-0016). A subclass passes it in from @LocalServerPort, and the service's own client
 // is built from it, so the public API is driven as a consumer drives it. venue-service,
-// custody-service and compliance-service are stubs on the shared WireMock server, whose URL reaches
+// custody-service, compliance-service and ledger-service are stubs on the shared WireMock server, whose URL reaches
 // the service at start-up; Temporal is the dev server in a container.
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @ActiveProfiles("test")
@@ -42,6 +43,7 @@ public abstract class BusinessTest {
   protected final VenueServiceStubs venueService;
   protected final CustodyServiceStubs custodyService;
   protected final ComplianceServiceStubs complianceService;
+  protected final LedgerServiceStubs ledgerService;
 
   protected BusinessTest(int port, ObjectMapper objectMapper) {
     this.serviceUrl = "http://localhost:" + port;
@@ -49,6 +51,7 @@ public abstract class BusinessTest {
     this.venueService = new VenueServiceStubs(objectMapper, WireMockHolder.server());
     this.custodyService = new CustodyServiceStubs(objectMapper, WireMockHolder.server());
     this.complianceService = new ComplianceServiceStubs(objectMapper, WireMockHolder.server());
+    this.ledgerService = new LedgerServiceStubs(objectMapper, WireMockHolder.server());
   }
 
   @DynamicPropertySource
@@ -56,6 +59,7 @@ public abstract class BusinessTest {
     registry.add("application.clients.venue-service.url", () -> WireMockHolder.server().baseUrl());
     registry.add("application.clients.custody-service.url", () -> WireMockHolder.server().baseUrl());
     registry.add("application.clients.compliance.url", () -> WireMockHolder.server().baseUrl());
+    registry.add("application.clients.ledger.url", () -> WireMockHolder.server().baseUrl());
   }
 
   @BeforeEach

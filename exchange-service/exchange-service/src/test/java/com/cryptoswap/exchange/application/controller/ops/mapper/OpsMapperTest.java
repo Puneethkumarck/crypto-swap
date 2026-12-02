@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.api.model.OpsFixtures.PAUSE_ALL;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.PAUSE_BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedScope;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.ALL_CREATION;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_PUBLIC_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
@@ -20,6 +21,7 @@ import com.cryptoswap.exchange.api.model.OperatorActionType;
 import com.cryptoswap.exchange.api.model.SubjectType;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
@@ -52,6 +54,16 @@ class OpsMapperTest {
 
     // then
     assertThat(actual).isEqualTo(ALL_CREATION);
+  }
+
+  @Test
+  void shouldMapAnExchangeSubjectToItsExchangeId() {
+    // when
+    var actual = mapper.toSubject(SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString());
+
+    // then
+    assertThat(actual).isEqualTo(new OperatorActionSubject(
+      com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString()));
   }
 
   @Test

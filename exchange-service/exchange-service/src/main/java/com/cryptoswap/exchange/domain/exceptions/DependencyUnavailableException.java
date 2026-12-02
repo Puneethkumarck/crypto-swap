@@ -3,9 +3,10 @@ package com.cryptoswap.exchange.domain.exceptions;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 
-// A crypto-swap service creation needs could not be reached, timed out, answered 5xx or reported its
-// own vendor unavailable, or creation ran past its budget. The Guest may retry with the same
-// Idempotency-Key (ADR-0019, #80). It is not an InternalException, which always answers 500.
+// A crypto-swap service a request needs (creation, or an Ops Console read, #36) could not be reached, timed
+// out, answered 5xx or reported its own vendor unavailable, or creation ran past its budget. The caller may
+// retry, a Guest with the same Idempotency-Key (ADR-0019, #80). It is not an InternalException, which always
+// answers 500.
 public class DependencyUnavailableException extends RuntimeException implements RetryableException {
 
   private DependencyUnavailableException(String message, @Nullable Throwable cause) {

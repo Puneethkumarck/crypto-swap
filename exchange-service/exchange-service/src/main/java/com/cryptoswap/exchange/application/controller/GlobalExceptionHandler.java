@@ -132,12 +132,12 @@ class GlobalExceptionHandler {
     return conflict(ErrorCodes.CONCURRENT_CHANGE, exception);
   }
 
-  // ADR-0019, #80: a crypto-swap service creation needs is unavailable, or creation ran past its budget.
-  // The Guest may retry with the same key; the body names no service and carries none of its text.
+  // ADR-0019, #80, #36: a crypto-swap service the request needs is unavailable, or creation ran past its budget.
+  // The caller may retry (a Guest with the same key); the body names no service and carries none of its text.
   @ExceptionHandler(DependencyUnavailableException.class)
   @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
   ResponseEntity<ApiError> handleDependencyUnavailable(DependencyUnavailableException exception) {
-    log.error("No creation now, a dependency is unavailable code={} reason={}", ErrorCodes.SERVICE_UNAVAILABLE,
+    log.error("A dependency is unavailable code={} reason={}", ErrorCodes.SERVICE_UNAVAILABLE,
       exception.getMessage(), exception);
     var status = HttpStatus.SERVICE_UNAVAILABLE;
     return answer(status, ErrorCodes.SERVICE_UNAVAILABLE, status.getReasonPhrase());

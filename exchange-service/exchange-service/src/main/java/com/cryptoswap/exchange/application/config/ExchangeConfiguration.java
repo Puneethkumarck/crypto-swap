@@ -3,8 +3,12 @@ package com.cryptoswap.exchange.application.config;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.resilience.annotation.EnableResilientMethods;
 
+// @EnableResilientMethods turns on @Retryable on the reads of ledger-service and compliance-service for the Ops
+// Console (#36).
 @Configuration(proxyBeanMethods = false)
+@EnableResilientMethods
 public class ExchangeConfiguration {
 
   @Bean

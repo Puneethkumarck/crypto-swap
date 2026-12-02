@@ -67,8 +67,10 @@ dependencies {
   implementation "com.cryptoswap.venue:venue-service-client"
   implementation "com.cryptoswap.custody:custody-service-client"
   implementation "com.cryptoswap.compliance:compliance-service-client"
-  // ledger-service's Posting request and result contracts, on Kafka through the outbox; there is no synchronous call
+  // ledger-service's Posting request and result contracts, on Kafka through the outbox, and its client for the Ops
+  // Console's read of an Exchange's Postings (#36)
   implementation "com.cryptoswap.ledger:ledger-service-api"
+  implementation "com.cryptoswap.ledger:ledger-service-client"
 
   // The Exchange Workflow and its worker (ADR-0005, ADR-0024), started from the transactional outbox
   implementation "io.temporal:temporal-sdk:$temporalVersion"
