@@ -247,3 +247,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### After merging `main`, refresh each MODIFIED block from main's spec before archiving
 
 #29, 2026-12-02. A MODIFIED block replaces main's whole requirement, so when another issue merged while yours was open and added a scenario or sentence to the same requirement, `openspec archive` refuses ("current spec contains scenario(s) not present in the modified block") and changes nothing. Copy main's current requirement from `openspec/specs/<capability>/spec.md` into the delta, re-apply your edit, run `openspec validate <change> --type change`, and archive again.
+
+### ADR-0024's list of synchronous calls is closed: an Activity's HTTP read is a hand-off, not a design argument
+
+#24, 2026-12-03. ADR-0024 (and ADR-0008's refinement note) says Activities do not call other services over HTTP and names the only synchronous calls left; ADR-0014's "data needed to finish a request" does not admit a new one, and a design.md that argues otherwise is overruled in review. When a Workflow step needs another service's data (#24's Venue funding address), hand off at step 2 with the options (amend the ADR, a Kafka request and result, configuration, a read at creation) instead of building it. An Activity that can fail before its Stage changes has no result wait and so no timeout: the unbounded retry of `ExchangeWorkflowImpl.ACTIVITY` loops forever on a 4xx or a wrong answer with no operator stop, so such a call needs non-retryable failures and a Stage for the operator.
