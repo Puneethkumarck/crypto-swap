@@ -15,4 +15,4 @@
 ## 3. Docs and the full gate
 
 - [x] 3.1 Record in `docs/agents/harness.md` that custody-service's BitGo client runs on `feign-java11` (#91). Sharpen the #25 learnings entry: the default client resends a POST without a body, and Feign streams a body, which `HttpURLConnection` never resends. Verify by reading both.
-- [ ] 3.2 Run `make check` and verify that it exits 0. The existing tests of every other BitGo call (addresses, transfers, look-ups, fees, webhooks) pass on the new client.
+- [x] 3.2 Run `make check` and verify that it exits 0. The existing tests of every other BitGo call (addresses, transfers, look-ups, fees, webhooks) pass on the new client.
