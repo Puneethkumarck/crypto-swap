@@ -15,6 +15,10 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +44,8 @@ public class ExchangeCommandHandler {
   private final RequiredConfirmations requiredConfirmations;
   private final PostingTimeout postingTimeout;
   private final ScreeningTimeout screeningTimeout;
+  private final SweepTimeout sweepTimeout;
+  private final VenueCreditTimeout venueCreditTimeout;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
 
@@ -206,6 +212,188 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Deposit screening timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED));
+  }
+
+  // What the Workflow waits for once the sweep is requested: custody-service's result under the sweep's reference,
+  // for at most the configured timeout.
+  public ResultWait sweepWait(Exchange exchange) {
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED), sweepTimeout.duration());
+  }
+
+  // Requests the sweep of an Exchange's clear deposit to the Venue's funding address (ADR-0002, ADR-0024): the move
+  // to Exchanging with its Status change, the sweep transfer and the transfer request commit together through the
+  // outbox. Once requested it changes nothing, so the Activity can run again. Returns what the Workflow waits for.
+  // Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is
+  // retried, when its screening has not completed.
+  @Transactional
+  public ResultWait requestSweep(UUID exchangeId, String fundingAddress) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.SWEEP_TRIGGERED)) {
+      log.info("Sweep already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var changes = stateUpdater.apply(exchange, exchange.sweepSteps(fundingAddress, clock));
+      exchanges.save(changes.getLast().exchange());
+      changes.forEach(change -> eventPublisher.publish(change.event()));
+      logStageChanges(exchange, changes);
+    }
+    return sweepWait(exchange);
+  }
+
+  // Applies custody-service's result for the sweep that the Workflow received (ADR-0024): a completed sweep records
+  // its hash and fee and completes the step; a failed one is recorded and fails the step, and the Exchange waits for
+  // an operator, which the ERROR line reports. A result that changes nothing, such as one applied again, writes
+  // nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void applySweep(UUID exchangeId, TransferResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.sweepResultSteps(result, clock));
+    if (changes.isEmpty()) {
+      log.info("Sweep result changes nothing exchangeId={} outcome={} stage={}", exchangeId, result.outcome(),
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (result.outcome() == TransferOutcome.FAILED) {
+      log.error("Sweep failed, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED));
+      return;
+    }
+    log.info("Sweep result applied exchangeId={} outcome={} transactionHash={}", exchangeId, result.outcome(),
+      result.transactionHash());
+  }
+
+  // No sweep result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
+  // line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void sweepTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.SWEEP_TRIGGERED) {
+      log.info("Sweep timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failSweep(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Sweep timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED));
+  }
+
+  // Asks venue-service to report the Venue's credit of the completed sweep (ADR-0024): the Stage change and the watch
+  // request commit together through the outbox. Once requested it changes nothing. Returns what the Workflow waits
+  // for. Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is
+  // retried, when its sweep has not completed.
+  @Transactional
+  public ResultWait requestVenueCredit(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.VENUE_CREDIT_TRIGGERED)) {
+      log.info("Venue credit already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var change = exchange.requestVenueCredit(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+      venueCreditTimeout.duration());
+  }
+
+  // Applies venue-service's report that the Venue credited the sweep (ADR-0024): the step completes. Once completed it
+  // writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void applyVenueCredit(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.venueCreditSteps(clock));
+    if (changes.isEmpty()) {
+      log.info("Venue credit changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    log.info("Venue credit applied exchangeId={}", exchangeId);
+  }
+
+  // No credit was reported in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
+  // line reports. A credit applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void venueCreditTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.VENUE_CREDIT_TRIGGERED) {
+      log.info("Venue credit timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failVenueCredit(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Venue credit timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.VENUE_CREDIT_TRIGGERED));
+  }
+
+  // Requests the Posting of the credited sweep in the Ledger (ADR-0024): the Stage change and the request commit
+  // together through the outbox. Once requested it changes nothing. Returns what the Workflow waits for: the
+  // request's reference and the Posting timeout. Throws ExchangeNotFoundException when no Exchange has the ID, and
+  // ExchangeStateMachineException, which is retried, when the Venue's credit has not completed.
+  @Transactional
+  public ResultWait requestSweepPosting(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.SWEEP_POSTING_TRIGGERED)) {
+      log.info("Sweep Posting already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var change = exchange.requestSweepPosting(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED), postingTimeout.duration());
+  }
+
+  // Applies ledger-service's result for the sweep Posting (ADR-0024), as applyPosting does for the deposit's: recorded
+  // completes the step, refused fails it and the Exchange waits for an operator. A result that changes nothing writes
+  // nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void applySweepPosting(UUID exchangeId, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.sweepPostingSteps(outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Sweep Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("Sweep Posting refused, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED));
+      return;
+    }
+    log.info("Sweep Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
+  }
+
+  // No sweep Posting result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the
+  // ERROR line reports. A result applied in between, or a failure recorded already, leaves the Exchange as it is.
+  // Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void sweepPostingTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.SWEEP_POSTING_TRIGGERED) {
+      log.info("Sweep Posting timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failSweepPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Sweep Posting timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED));
   }
 
   private Exchange find(UUID exchangeId) {

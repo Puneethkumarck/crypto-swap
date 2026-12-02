@@ -10,6 +10,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -24,6 +26,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
@@ -58,10 +62,11 @@ class ExchangeWorkflowExpiryRaceTest {
 
   private static final String TASK_QUEUE = "exchange-workflow-race-test";
   private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
-  // What follows a confirmed deposit once ledger-service records it and screening lets it proceed.
+  // What follows a confirmed deposit once ledger-service records it and screening holds it, which ends the Workflow
+  // with no further request.
   private static final List<Exchange.Stage> RECORDED_AND_SCREENED = List.of(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED,
     Exchange.Stage.DEPOSIT_POSTING_COMPLETED, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED,
-    Exchange.Stage.DEPOSIT_SCREENING_COMPLETED);
+    Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD);
   private static final List<Exchange.Stage> ON_TIME = Stream.concat(Stream.of(Exchange.Stage.AWAITING_DEPOSIT,
     Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED), RECORDED_AND_SCREENED.stream()).toList();
   private static final List<Exchange.Stage> LATE = Stream.concat(Stream.of(Exchange.Stage.AWAITING_DEPOSIT,
@@ -81,7 +86,8 @@ class ExchangeWorkflowExpiryRaceTest {
     environment = TestWorkflowEnvironment.newInstance();
     var handler = new ExchangeCommandHandler(exchanges, published::add, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-      new ExchangeStateUpdater(), new EnvironmentClock(environment));
+      new SweepTimeout(SOME_SWEEP_TIMEOUT),
+      new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), new EnvironmentClock(environment));
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     activities = new RacingActivities(new DepositActivitiesImpl(handler, MAPPER));
@@ -109,7 +115,7 @@ class ExchangeWorkflowExpiryRaceTest {
     var actual = outcomeOfADeposit();
 
     // then
-    assertThat(actual).isEqualTo(new Outcome(ON_TIME, List.of(Exchange.Status.CONFIRMING), 1));
+    assertThat(actual).isEqualTo(new Outcome(ON_TIME, List.of(Exchange.Status.CONFIRMING, Exchange.Status.VERIFYING), 1));
   }
 
   @Test
@@ -122,7 +128,8 @@ class ExchangeWorkflowExpiryRaceTest {
     var actual = outcomeOnceCompleted();
 
     // then
-    assertThat(actual).isEqualTo(new Outcome(LATE, List.of(Exchange.Status.EXPIRED, Exchange.Status.CONFIRMING), 1));
+    assertThat(actual).isEqualTo(new Outcome(LATE, List.of(Exchange.Status.EXPIRED, Exchange.Status.CONFIRMING,
+      Exchange.Status.VERIFYING), 1));
   }
 
   @Test
@@ -134,7 +141,8 @@ class ExchangeWorkflowExpiryRaceTest {
     var actual = outcomeOfADeposit();
 
     // then
-    assertThat(actual).isEqualTo(new Outcome(LATE, List.of(Exchange.Status.EXPIRED, Exchange.Status.CONFIRMING), 1));
+    assertThat(actual).isEqualTo(new Outcome(LATE, List.of(Exchange.Status.EXPIRED, Exchange.Status.CONFIRMING,
+      Exchange.Status.VERIFYING), 1));
   }
 
   // Signals the deposit, then reads the outcome once the Workflow has completed.
@@ -143,13 +151,13 @@ class ExchangeWorkflowExpiryRaceTest {
     return outcomeOnceCompleted();
   }
 
-  // Plays ledger-service recording the deposit and compliance-service letting it proceed, moves Workflow time on a
+  // Plays ledger-service recording the deposit and compliance-service holding it, moves Workflow time on a
   // minute and waits for the Workflow to complete, then reads what the record and the outbox hold. It does not wait
   // on the Workflow's result, which would let time skip ahead of the Activities.
   private Outcome outcomeOnceCompleted() {
     var workflow = client.newWorkflowStub(ExchangeWorkflow.class, SOME_EXCHANGE_ID.toString());
     workflow.depositPosted(new PostingSignal(postingReference(SOME_EXCHANGE_ID), PostingOutcome.POSTED));
-    workflow.depositScreened(new ScreeningSignal(screeningReference(SOME_EXCHANGE_ID), ScreeningDecision.PROCEED));
+    workflow.depositScreened(new ScreeningSignal(screeningReference(SOME_EXCHANGE_ID), ScreeningDecision.HOLD));
     environment.sleep(Duration.ofMinutes(1));
     await().atMost(Duration.ofSeconds(30)).until(() -> client.newUntypedWorkflowStub(SOME_EXCHANGE_ID.toString())
       .describe().getStatus() == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);

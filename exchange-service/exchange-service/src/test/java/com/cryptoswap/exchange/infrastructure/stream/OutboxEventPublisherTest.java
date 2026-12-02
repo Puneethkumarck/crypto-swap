@@ -11,15 +11,29 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPosting;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRequest;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.watchRequest;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.then;
 
+import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
@@ -84,6 +98,39 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(SOME_DEPOSIT_SCREENING_REQUEST, SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskCustodyServiceToSweepTheDepositKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new SweepRequested(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT,
+      SOME_FUNDING_ADDRESS));
+
+    // then
+    then(outbox).should().schedule(sweepRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.5", SOME_FUNDING_ADDRESS),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskVenueServiceToReportTheCreditKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, Asset.BTC,
+      SOME_SWEEP_HASH));
+
+    // then
+    then(outbox).should().schedule(watchRequest(SOME_EXCHANGE_ID, com.cryptoswap.venue.api.model.Asset.BTC,
+      SOME_SWEEP_HASH), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForTheSweepPostingKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT,
+      SOME_SWEEP_FEE));
+
+    // then
+    then(outbox).should().schedule(sweepPosting(SOME_EXCHANGE_ID, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5",
+      com.cryptoswap.ledger.api.model.Asset.BTC, "0.0001"), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

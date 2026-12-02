@@ -15,11 +15,20 @@ public interface ExchangeWorkflow {
   @SignalMethod
   void depositSeen(DepositSignal deposit);
 
-  // ledger-service's result for this Exchange's deposit Posting.
+  // ledger-service's result for one of this Exchange's Postings, the deposit's or the sweep's, told apart by its
+  // reference.
   @SignalMethod
   void depositPosted(PostingSignal result);
 
   // A deposit screening decision compliance-service published for this Exchange.
   @SignalMethod
   void depositScreened(ScreeningSignal result);
+
+  // custody-service's result for one of this Exchange's transfers, told apart by its reference.
+  @SignalMethod
+  void transferSettled(TransferSignal result);
+
+  // venue-service's report that the Venue credited the deposit this Exchange asked it to watch.
+  @SignalMethod
+  void venueCredited(CreditSignal result);
 }

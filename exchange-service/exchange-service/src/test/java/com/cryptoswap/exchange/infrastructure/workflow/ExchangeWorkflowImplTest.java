@@ -5,6 +5,11 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSigna
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepReference;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.venueCreditReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.given;
@@ -18,6 +23,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -55,12 +61,24 @@ class ExchangeWorkflowImplTest {
   private static final Duration POSTING_TIMEOUT = Duration.ofMinutes(20);
   private static final String SCREENING_REFERENCE = screeningReference(EXCHANGE_ID);
   private static final Duration SCREENING_TIMEOUT = Duration.ofMinutes(30);
+  private static final String SWEEP_REFERENCE = sweepReference(EXCHANGE_ID);
+  private static final Duration SWEEP_TIMEOUT = Duration.ofHours(2);
+  private static final String CREDIT_REFERENCE = venueCreditReference(EXCHANGE_ID);
+  private static final Duration CREDIT_TIMEOUT = Duration.ofHours(3);
+  private static final String SWEEP_POSTING_REFERENCE = sweepPostingReference(EXCHANGE_ID);
+  private static final TransferSignal COMPLETED = new TransferSignal(SWEEP_REFERENCE, TransferOutcome.COMPLETED,
+    SOME_SWEEP_HASH, SOME_SWEEP_FEE.value(), SOME_SWEEP_FEE.asset());
+  private static final TransferSignal FAILED = new TransferSignal(SWEEP_REFERENCE, TransferOutcome.FAILED, null,
+    null, null);
 
   private TestWorkflowEnvironment environment;
   private WorkflowClient client;
   private DepositActivities activities;
   private PostingActivities posting;
   private ScreeningActivities screening;
+  private SweepActivities sweep;
+  private VenueCreditActivities venueCredit;
+  private SweepPostingActivities sweepPosting;
 
   @BeforeEach
   void startEnvironment() {
@@ -70,9 +88,16 @@ class ExchangeWorkflowImplTest {
     screening = mock(ScreeningActivities.class, withSettings().withoutAnnotations());
     given(posting.requestPosting(EXCHANGE_ID)).willReturn(new ResultWait(POSTING_REFERENCE, POSTING_TIMEOUT));
     given(screening.requestScreening(EXCHANGE_ID)).willReturn(new ResultWait(SCREENING_REFERENCE, SCREENING_TIMEOUT));
+    sweep = mock(SweepActivities.class, withSettings().withoutAnnotations());
+    venueCredit = mock(VenueCreditActivities.class, withSettings().withoutAnnotations());
+    sweepPosting = mock(SweepPostingActivities.class, withSettings().withoutAnnotations());
+    given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
+    given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
+    given(sweepPosting.requestSweepPosting(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_POSTING_REFERENCE,
+      POSTING_TIMEOUT));
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
-    worker.registerActivitiesImplementations(activities, posting, screening);
+    worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -196,7 +221,7 @@ class ExchangeWorkflowImplTest {
       signal(seenDeposit(0));
       signal(seenDeposit(2));
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
-      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
       InOrder inOrder = Mockito.inOrder(activities, posting, screening);
 
       // when
@@ -220,7 +245,7 @@ class ExchangeWorkflowImplTest {
       signal(seenDeposit(0));
       signal(seenDeposit(2));
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
-      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -325,7 +350,7 @@ class ExchangeWorkflowImplTest {
     void shouldApplyARecordedPostingAndThenRequestScreening() {
       // given
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
-      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
       InOrder inOrder = Mockito.inOrder(posting, screening);
 
       // when
@@ -355,7 +380,7 @@ class ExchangeWorkflowImplTest {
       // given
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
-      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -397,7 +422,7 @@ class ExchangeWorkflowImplTest {
       // given
       environment.sleep(POSTING_TIMEOUT.plusHours(5));
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
-      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
       InOrder inOrder = Mockito.inOrder(posting);
 
       // when
@@ -424,8 +449,8 @@ class ExchangeWorkflowImplTest {
     }
 
     @ParameterizedTest
-    @EnumSource(ScreeningDecision.class)
-    void shouldApplyTheDecisionForItsReferenceAndComplete(ScreeningDecision decision) {
+    @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+    void shouldApplyAHoldOrRefusalForItsReferenceAndComplete(ScreeningDecision decision) {
       // given
       screened(SCREENING_REFERENCE, decision);
 
@@ -435,6 +460,22 @@ class ExchangeWorkflowImplTest {
       // then
       then(screening).should().applyScreening(EXCHANGE_ID, decision);
       then(screening).should(never()).screeningTimedOut(EXCHANGE_ID);
+      then(sweep).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldApplyProceedAndThenRequestTheSweep() {
+      // given
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      InOrder inOrder = Mockito.inOrder(screening, sweep);
+
+      // when
+      environment.sleep(Duration.ofMinutes(1));
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
+      then(screening).should(inOrder).applyScreening(EXCHANGE_ID, ScreeningDecision.PROCEED);
+      then(sweep).should(inOrder).requestSweep(EXCHANGE_ID);
     }
 
     @Test
@@ -506,12 +547,212 @@ class ExchangeWorkflowImplTest {
     }
   }
 
+  @Nested
+  class WhenTheDepositIsSwept {
+
+    @BeforeEach
+    void screenTheDepositClear() {
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(2));
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      // Under load the worker may reach the wait after a test has slept past its timeout, so the tests start from it.
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldAskForTheCreditOnACompletedSweepAndPostTheSweepOnceCredited() {
+      // given
+      settled(COMPLETED);
+      credited(CREDIT_REFERENCE);
+      posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(sweep, venueCredit, sweepPosting);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweep).should(inOrder).applySweep(EXCHANGE_ID, COMPLETED);
+      then(venueCredit).should(inOrder).requestVenueCredit(EXCHANGE_ID);
+      then(venueCredit).should(inOrder).applyVenueCredit(EXCHANGE_ID);
+      then(sweepPosting).should(inOrder).requestSweepPosting(EXCHANGE_ID);
+      then(sweepPosting).should(inOrder).applySweepPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+
+    @Test
+    void shouldApplyAFailedSweepAndAskForNoCredit() {
+      // given
+      settled(FAILED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweep).should().applySweep(EXCHANGE_ID, FAILED);
+      then(venueCredit).shouldHaveNoInteractions();
+      then(sweepPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldApplyARedeliveredTransferResultOnce() {
+      // given
+      settled(COMPLETED);
+      settled(COMPLETED);
+      credited(CREDIT_REFERENCE);
+      credited(CREDIT_REFERENCE);
+      posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweep).should().requestSweep(EXCHANGE_ID);
+      then(sweep).should().applySweep(EXCHANGE_ID, COMPLETED);
+      then(sweep).shouldHaveNoMoreInteractions();
+      then(venueCredit).should().requestVenueCredit(EXCHANGE_ID);
+      then(venueCredit).should().applyVenueCredit(EXCHANGE_ID);
+      then(venueCredit).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
+    void shouldIgnoreATransferResultForAnotherReference() {
+      // given
+      var other = new TransferSignal(EXCHANGE_ID + ":OTHER", TransferOutcome.COMPLETED, SOME_SWEEP_HASH, null, null);
+      settled(other);
+
+      // when
+      environment.sleep(Duration.ofMinutes(1));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(sweep).should(never()).applySweep(EXCHANGE_ID, other);
+      then(venueCredit).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndKeepWaitingWhenNoSweepResultComesInTime() {
+      // when
+      environment.sleep(SWEEP_TIMEOUT.plusMinutes(1));
+
+      // then
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(sweep).should().sweepTimedOut(EXCHANGE_ID));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(venueCredit).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldApplyASweepResultThatArrivesAfterTheTimeout() {
+      // given
+      environment.sleep(SWEEP_TIMEOUT.plusHours(5));
+      settled(COMPLETED);
+      credited(CREDIT_REFERENCE);
+      posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(sweep);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweep).should(inOrder).sweepTimedOut(EXCHANGE_ID);
+      then(sweep).should(inOrder).applySweep(EXCHANGE_ID, COMPLETED);
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndKeepWaitingWhenNoCreditComesInTime() {
+      // given
+      settled(COMPLETED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(venueCredit).should().requestVenueCredit(EXCHANGE_ID));
+
+      // when
+      environment.sleep(CREDIT_TIMEOUT.plusMinutes(1));
+
+      // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(venueCredit).should().venueCreditTimedOut(EXCHANGE_ID));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(sweepPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldApplyACreditThatArrivesAfterTheTimeout() {
+      // given
+      settled(COMPLETED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(venueCredit).should().requestVenueCredit(EXCHANGE_ID));
+      environment.sleep(CREDIT_TIMEOUT.plusHours(5));
+      credited(CREDIT_REFERENCE);
+      posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(venueCredit);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(venueCredit).should(inOrder).venueCreditTimedOut(EXCHANGE_ID);
+      then(venueCredit).should(inOrder).applyVenueCredit(EXCHANGE_ID);
+    }
+
+    // The deposit's Posting result is already in the Workflow, under its own reference, and does not answer the
+    // sweep's.
+    @Test
+    void shouldNotTakeTheDepositPostingResultForTheSweepPostingResult() {
+      // given
+      settled(COMPLETED);
+      credited(CREDIT_REFERENCE);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(sweepPosting).should().requestSweepPosting(EXCHANGE_ID));
+
+      // when
+      environment.sleep(Duration.ofMinutes(1));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(sweepPosting).should(never()).applySweepPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+
+    @Test
+    void shouldApplyARefusedSweepPostingAndComplete() {
+      // given
+      settled(COMPLETED);
+      credited(CREDIT_REFERENCE);
+      posted(SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndKeepWaitingWhenNoSweepPostingResultComesInTime() {
+      // given
+      settled(COMPLETED);
+      credited(CREDIT_REFERENCE);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(sweepPosting).should().requestSweepPosting(EXCHANGE_ID));
+
+      // when
+      environment.sleep(POSTING_TIMEOUT.plusMinutes(1));
+
+      // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(sweepPosting).should().sweepPostingTimedOut(EXCHANGE_ID));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+  }
+
   // Results that reach the Workflow before it asks for them are kept and applied once it waits for them.
   @Test
   void shouldApplyResultsThatArriveBeforeTheirWait() {
     // given
     given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
     start(now().plus(Duration.ofHours(24)));
+    posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+    credited(CREDIT_REFERENCE);
+    settled(COMPLETED);
     screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
     posted(POSTING_REFERENCE, PostingOutcome.POSTED);
     signal(seenDeposit(2));
@@ -522,11 +763,22 @@ class ExchangeWorkflowImplTest {
     // then
     then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
     then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.PROCEED);
+    then(sweep).should().applySweep(EXCHANGE_ID, COMPLETED);
+    then(venueCredit).should().applyVenueCredit(EXCHANGE_ID);
+    then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, PostingOutcome.POSTED);
   }
 
   private void posted(String reference, PostingOutcome outcome) {
     client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString())
       .depositPosted(new PostingSignal(reference, outcome));
+  }
+
+  private void settled(TransferSignal result) {
+    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).transferSettled(result);
+  }
+
+  private void credited(String reference) {
+    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).venueCredited(new CreditSignal(reference));
   }
 
   private void screened(String reference, ScreeningDecision decision) {

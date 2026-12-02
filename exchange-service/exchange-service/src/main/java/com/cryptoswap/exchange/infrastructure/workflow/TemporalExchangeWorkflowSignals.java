@@ -6,7 +6,9 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowNotFoundException;
@@ -38,6 +40,7 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
 
   private final WorkflowClient client;
   private final DepositSignalMapper mapper;
+  private final TransferSignalMapper transferMapper;
 
   @Override
   public void depositSeen(UUID exchangeId, SeenDeposit deposit) {
@@ -55,6 +58,18 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   public void depositScreened(UUID exchangeId, String reference, ScreeningDecision decision) {
     signal(exchangeId, workflow -> workflow.depositScreened(new ScreeningSignal(reference, decision)),
       "Deposit screening decision reference=%s decision=%s".formatted(reference, decision));
+  }
+
+  @Override
+  public void transferSettled(UUID exchangeId, String reference, TransferResult result) {
+    signal(exchangeId, workflow -> workflow.transferSettled(transferMapper.toSignal(reference, result)),
+      "Transfer result reference=%s outcome=%s".formatted(reference, result.outcome()));
+  }
+
+  @Override
+  public void venueCredited(UUID exchangeId, String reference) {
+    signal(exchangeId, workflow -> workflow.venueCredited(new CreditSignal(reference)),
+      "Venue credit reference=%s".formatted(reference));
   }
 
   // Sends the signal to the Exchange's Workflow; what names the signal in the log lines.

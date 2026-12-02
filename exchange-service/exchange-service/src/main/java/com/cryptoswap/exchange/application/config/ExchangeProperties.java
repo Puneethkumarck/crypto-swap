@@ -19,5 +19,7 @@ public record ExchangeProperties(
   @NotNull Duration lateDepositWindow,
   @NotNull Duration creationTimeout,
   @NotNull Duration postingTimeout,
-  @NotNull Duration screeningTimeout) {
+  @NotNull Duration screeningTimeout,
+  @NotNull Duration sweepTimeout,
+  @NotNull Duration venueCreditTimeout) {
 }

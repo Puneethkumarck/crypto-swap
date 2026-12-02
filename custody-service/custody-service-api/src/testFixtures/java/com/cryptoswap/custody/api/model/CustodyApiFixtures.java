@@ -5,6 +5,7 @@ import static lombok.AccessLevel.PRIVATE;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +35,28 @@ public final class CustodyApiFixtures {
     @Nullable String depositTransferId, @Nullable String depositAddress) {
     return new RequestTransferCommand(idempotencyReference, purpose, exchangeId, asset, amount, destinationAddress,
       depositTransferId, depositAddress);
+  }
+
+  public static final Instant SOME_SETTLED_AT = Instant.parse("2026-12-02T12:00:00Z");
+  public static final UUID SOME_TRANSFER_ID = UUID.fromString("9a3e5c71-2b4d-4e6f-8a1b-3c5d7e9f0a2b");
+  public static final String SOME_VENDOR_TRANSFER_ID = "6560c5f2d6b8a90007a1b2c3";
+
+  // custody-service's completed result for the request: confirmed on chain with the hash, and the network fee in its
+  // Asset. A consumer's test leaves a field out to see a result that breaks the contract.
+  public static TransferSettledEvent completed(RequestTransferCommand request, @Nullable String transactionHash,
+    @Nullable BigDecimal networkFee, @Nullable AssetCode networkFeeAsset) {
+    return new TransferSettledEvent(SOME_TRANSFER_ID, request.idempotencyReference(), request.purpose(),
+      request.exchangeId(), request.asset(), request.amount(), request.destinationAddress(),
+      request.depositTransferId(), request.depositAddress(), TransferOutcome.COMPLETED, SOME_VENDOR_TRANSFER_ID,
+      transactionHash, networkFee, networkFeeAsset, null, SOME_SETTLED_AT);
+  }
+
+  // custody-service's failed result for a request nothing was sent for.
+  public static TransferSettledEvent failed(RequestTransferCommand request, String failureReason) {
+    return new TransferSettledEvent(SOME_TRANSFER_ID, request.idempotencyReference(), request.purpose(),
+      request.exchangeId(), request.asset(), request.amount(), request.destinationAddress(),
+      request.depositTransferId(), request.depositAddress(), TransferOutcome.FAILED, null, null, null, null,
+      failureReason, SOME_SETTLED_AT);
   }
 
   // A sweep of 0.5 ETH to the Venue; tests change what matters to them.
