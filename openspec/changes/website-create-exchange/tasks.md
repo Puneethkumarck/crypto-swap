@@ -62,4 +62,4 @@
 ## 6. Documentation and checks
 
 - [x] 6.1 Update the `website/` row of `docs/agents/harness.md`: the creation flow, the two QR libraries, the private link format and browser storage. Verify by reading the row.
-- [ ] 6.2 Run `make fast`, then `make check` (website lint with the action-secret rule, `tsc`, Vitest and `next build`), and verify both exit 0.
+- [x] 6.2 Run `make fast`, then `make check` (website lint with the action-secret rule, `tsc`, Vitest and `next build`), and verify both exit 0.

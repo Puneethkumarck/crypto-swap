@@ -108,6 +108,11 @@ h1 {
   color: #4a4a4a;
 }
 
+/* The form stays mounted, hidden, while the review or the created Exchange is shown; display: grid would show it. */
+.exchange-form[hidden] {
+  display: none;
+}
+
 .exchange-form__detail {
   display: grid;
   gap: 0.25rem;
