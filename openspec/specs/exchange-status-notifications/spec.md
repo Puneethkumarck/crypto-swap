@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-status-notifications Specification
 
 ## Purpose
 
 The Status topic: every change of an Exchange's Guest-facing Status, published by exchange-service through its outbox so that later consumers, such as the Notifier and Delegate webhooks, can follow an Exchange (ADR-0006, ADR-0014).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Every Status change is published
 Whenever an Exchange's Stage changes to one whose Status differs from the Status before, exchange-service SHALL publish an Exchange Status changed event carrying the Exchange ID, the new Status and the time of the change. A Stage change that keeps the Status SHALL publish none. Creating an Exchange in Waiting is not a change and SHALL publish none.

@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-deposit Specification
 
 ## Purpose
 
 How exchange-service takes custody-service's deposit notifications to an Exchange's Workflow, records the deposit, and holds the Exchange in Confirming until the deposit has the confirmations its Asset needs (ADR-0014, ADR-0024).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Deposit notifications reach the Exchange's Workflow as signals
 exchange-service SHALL consume custody-service's deposit notifications from `custody.deposit-notifications.v1` and SHALL signal the Workflow whose ID is the notification's Exchange ID with the deposit it reports. The consumer SHALL change no record itself; the Workflow's Activity does (ADR-0024).
