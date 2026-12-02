@@ -172,7 +172,7 @@ custody-service SHALL publish a failed result, and log the transfer at ERROR for
 
 #### Scenario: Accepted send fails on chain
 - **WHEN** the vendor accepted a refund, and a webhook names its transfer, which the vendor's API reports `failed`
-- **THEN** a failed result is published with the reason "The custody vendor reports the send as failed", and an ERROR is logged with the transfer's public ID
+- **THEN** a failed result is published with the reason "The custody vendor reports the send as failed", the vendor's transfer ID, the hash and the fee the vendor reported, and an ERROR is logged with the transfer's public ID
 
 #### Scenario: Return of a deposit fails on chain
 - **WHEN** an accepted return of a deposit is reported `failed`

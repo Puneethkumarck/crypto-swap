@@ -1,15 +1,19 @@
 package com.cryptoswap.custody;
 
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.SIGNATURE_HEADER;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.sign;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.transferNotification;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
 import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.client.CustodyServiceClient;
 import com.cryptoswap.custody.client.CustodyServiceFeignClient;
 import com.cryptoswap.custody.client.DefaultCustodyServiceClient;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.test.TestcontainersConfiguration;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
+import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;
 import feign.FeignException;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -78,5 +82,14 @@ public abstract class BusinessTest {
     try (var client = HttpClient.newHttpClient()) {
       return client.send(request.build(), BodyHandlers.discarding()).statusCode();
     }
+  }
+
+  // Delivers BitGo's signed webhook about a transfer of the wallet that BitGo's API then reports as
+  // given; the status it was answered with.
+  protected int webhookReports(BitGoTransferResponse transfer) throws IOException, InterruptedException {
+    bitGo.stubGetTransfer(new GetTransferCall(transfer.coin(), transfer.wallet(), transfer.id()), transfer);
+    var webhook = transferNotification(transfer.wallet(), transfer.coin(), transfer.id(), transfer.txid(),
+      transfer.state());
+    return deliverWebhook(webhook, sign(webhook));
   }
 }

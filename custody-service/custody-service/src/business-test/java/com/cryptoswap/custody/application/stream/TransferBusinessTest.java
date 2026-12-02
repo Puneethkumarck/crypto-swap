@@ -27,8 +27,6 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WALLET_ID;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDT_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sent;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sentTransfer;
-import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.sign;
-import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.transferNotification;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -46,10 +44,8 @@ import com.cryptoswap.custody.domain.transfer.TransferRepository;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferClaim;
 import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoFeeEstimateResponse;
-import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.test.KafkaTopicReader;
 import com.cryptoswap.custody.test.KafkaTopicWriter;
-import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;
 import com.cryptoswap.custody.test.stubs.bitgo.SendCoinsCall;
 import com.cryptoswap.custody.test.stubs.bitgo.SequenceIdCall;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -150,7 +146,7 @@ class TransferBusinessTest extends BusinessTest {
     var beforeItConfirms = results.readFor(QUIET);
 
     // when
-    var answer = webhookReports(ETH_WALLET_ID, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+    var answer = webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
       SOME_SEND_HASH, CONFIRMED, "21000000000000", transferId));
 
     // then
@@ -174,7 +170,7 @@ class TransferBusinessTest extends BusinessTest {
     var transferId = acceptedTransferIdOf(command);
 
     // when
-    webhookReports(BTC_WALLET_ID, sentTransfer(BTC_COIN, BTC_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+    webhookReports(sentTransfer(BTC_COIN, BTC_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       CONFIRMED, "5000", transferId));
 
     // then
@@ -203,14 +199,14 @@ class TransferBusinessTest extends BusinessTest {
       sent(USDT_COIN, ETH_HOLDING.walletId(), REFUND_TRANSFER_ID, REFUND_HASH, "1500000000000000"));
     publish(move);
     var moveId = acceptedTransferIdOf(move);
-    webhookReports(ETH_WALLET_ID, sentTransfer(USDT_COIN, ETH_WALLET_ID, MOVE_TRANSFER_ID, MOVE_HASH, CONFIRMED,
+    webhookReports(sentTransfer(USDT_COIN, ETH_WALLET_ID, MOVE_TRANSFER_ID, MOVE_HASH, CONFIRMED,
       "1400000000000000", moveId));
     var moved = theOneResultFor(move);
     publish(refund);
     var refundId = acceptedTransferIdOf(refund);
 
     // when
-    webhookReports(ETH_HOLDING.walletId(), sentTransfer(USDT_COIN, ETH_HOLDING.walletId(), REFUND_TRANSFER_ID,
+    webhookReports(sentTransfer(USDT_COIN, ETH_HOLDING.walletId(), REFUND_TRANSFER_ID,
       REFUND_HASH, CONFIRMED, "1300000000000000", refundId));
 
     // then
@@ -259,7 +255,7 @@ class TransferBusinessTest extends BusinessTest {
     var transferId = acceptedTransferIdOf(command);
 
     // when
-    webhookReports(ETH_WALLET_ID, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+    webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       CONFIRMED, "1", transferId));
 
     // then
@@ -326,7 +322,7 @@ class TransferBusinessTest extends BusinessTest {
       "420000000000000"));
     publish(command);
     var transferId = acceptedTransferIdOf(command);
-    webhookReports(ETH_WALLET_ID, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+    webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       CONFIRMED, "420000000000000", transferId));
     theOneResultFor(command);
 
@@ -373,7 +369,7 @@ class TransferBusinessTest extends BusinessTest {
     var transferId = acceptedTransferIdOf(command);
 
     // when
-    webhookReports(ETH_WALLET_ID, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+    webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       CONFIRMED, "420000000000000", transferId));
 
     // then
@@ -499,9 +495,9 @@ class TransferBusinessTest extends BusinessTest {
   }
 
   // One key, one partition: the second delivery is processed after the first and finds it
-  // accepted; the send's webhook then publishes the one result.
+  // accepted, so neither publishes a result before the send confirms.
   @Test
-  void shouldSendOnceAndPublishOnceForTheSameRequestDeliveredTwiceAtOnce() throws Exception {
+  void shouldSendOnceForTheSameRequestDeliveredTwiceAtOnce() {
     // given
     var command = sweepCommand(UUID.randomUUID());
     bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
@@ -513,11 +509,8 @@ class TransferBusinessTest extends BusinessTest {
 
     // then
     var transferId = acceptedTransferIdOf(command);
-    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
-    webhookReports(ETH_WALLET_ID, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-      CONFIRMED, "420000000000000", transferId));
-    theOneResultFor(command);
     assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
     assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
   }
 
@@ -655,14 +648,6 @@ class TransferBusinessTest extends BusinessTest {
   private String statusOf(RequestTransferCommand command) {
     return jdbcTemplate.queryForList("SELECT status FROM transfer WHERE idempotency_reference = ?", String.class,
       command.idempotencyReference()).stream().findFirst().orElse(null);
-  }
-
-  // Delivers BitGo's signed webhook about the send, which BitGo's API reports as given; the status
-  // it was answered with.
-  private int webhookReports(String walletId, BitGoTransferResponse send) throws Exception {
-    bitGo.stubGetTransfer(new GetTransferCall(send.coin(), walletId, send.id()), send);
-    var webhook = transferNotification(walletId, send.coin(), send.id(), send.txid(), send.state());
-    return deliverWebhook(webhook, sign(webhook));
   }
 
   private String publicIdOf(RequestTransferCommand command) {

@@ -132,8 +132,9 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(answer).isEqualTo(200);
     assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
       .isEqualTo(failedOnChainEvent(command, AssetCode.ETH, new BigDecimal("0.00042")));
-    assertThat(output.getOut()).contains("Transfer accepted by the vendor failed on chain; an operator must check it "
-      + "transferId=" + transferId);
+    assertThat(output.getOut())
+      .containsPattern("ERROR .*Transfer accepted by the vendor failed on chain; an operator must check it "
+        + "transferId=" + transferId);
   }
 
   // The deposit is let go, so another return of it is sent.
@@ -212,8 +213,9 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(answer).isEqualTo(200);
     assertThat(results.readFor(QUIET)).isEmpty();
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
-    assertThat(output.getOut()).contains("Transfer send replaced by a transfer that cannot be read; it is left as it "
-      + "is for an operator transferId=" + transferId);
+    assertThat(output.getOut())
+      .containsPattern("ERROR .*Transfer send replaced by a transfer that cannot be read; it is left as it "
+        + "is for an operator transferId=" + transferId);
   }
 
   @Test
@@ -249,8 +251,9 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(answer).isEqualTo(200);
     assertThat(results.readFor(QUIET)).isEmpty();
     assertThat(statusOf(command)).isEqualTo("CONFIRMATION_COMPLETED");
-    assertThat(output.getOut()).contains("Transfer undone on chain after its completed result was published; "
-      + "nothing more is published, an operator must check it transferId=" + transferId);
+    assertThat(output.getOut())
+      .containsPattern("ERROR .*Transfer undone on chain after its completed result was published; "
+        + "nothing more is published, an operator must check it transferId=" + transferId);
   }
 
   @Test
@@ -368,14 +371,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
   private String publicIdOf(RequestTransferCommand command) {
     return jdbcTemplate.queryForObject("SELECT public_id FROM transfer WHERE idempotency_reference = ?",
       String.class, command.idempotencyReference());
-  }
-
-  // Delivers BitGo's signed webhook about the send, which BitGo's API reports as given; the status
-  // it was answered with.
-  private int webhookReports(BitGoTransferResponse send) throws Exception {
-    bitGo.stubGetTransfer(new GetTransferCall(send.coin(), send.wallet(), send.id()), send);
-    var webhook = transferNotification(send.wallet(), send.coin(), send.id(), send.txid(), send.state());
-    return deliverWebhook(webhook, sign(webhook));
   }
 
   private int deliverWhen(CountDownLatch start, String webhook) {
