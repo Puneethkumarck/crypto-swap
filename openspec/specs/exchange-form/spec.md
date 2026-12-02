@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Guest's exchange form on the website's home page: picking the pair, entering an amount on either side and seeing the Estimate with the pair's minimum and maximum, before giving any details.
+The Guest's exchange form on the website's home page: picking the pair, entering an amount on either side and seeing the Estimate with the pair's minimum and maximum. The details the Guest gives next, and the creation of the Exchange, are in the exchange-creation-website capability.
 
 ## Requirements
 
