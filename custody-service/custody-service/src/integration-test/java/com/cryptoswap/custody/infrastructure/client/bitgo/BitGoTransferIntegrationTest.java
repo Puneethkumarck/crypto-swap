@@ -91,7 +91,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
     // then
     var expected = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 2, true, ReceiveState.LIVE,
-      List.of(new Credit(SOME_ETH_ADDRESS, CryptoAmount.of("0.5", Asset.ETH))));
+      CONFIRMED, List.of(new Credit(SOME_ETH_ADDRESS, CryptoAmount.of("0.5", Asset.ETH))));
     assertThat(actual).isEqualTo(expected);
   }
 
@@ -415,7 +415,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
     // then
     assertThat(actual).isEqualTo(new VendorTransfer.Receive(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 3,
-      true, ReceiveState.LIVE, List.of())));
+      true, ReceiveState.LIVE, CONFIRMED, List.of())));
   }
 
   @ParameterizedTest
@@ -430,7 +430,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
     // then
     assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.DROPPED,
-      List.of()));
+      state, List.of()));
   }
 
   @ParameterizedTest
@@ -445,7 +445,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
     // then
     assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.OTHER,
-      List.of()));
+      state, List.of()));
   }
 
   @Test
@@ -459,7 +459,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
     // then
     assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.OTHER,
-      List.of()));
+      null, List.of()));
   }
 
   @ParameterizedTest

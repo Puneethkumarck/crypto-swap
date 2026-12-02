@@ -205,7 +205,7 @@ public class BitGoWalletAdapter implements Wallet {
         Objects.requireNonNullElse(response.txid(), ""),
         Math.max(0, Objects.requireNonNullElse(response.confirmations(),
           0)),
-        RECEIVE.equals(response.type()), receiveStateOf(response), List.of()));
+        RECEIVE.equals(response.type()), receiveStateOf(response), response.state(), List.of()));
     }
     return new VendorTransfer.Receive(toIncomingTransfer(notice, wallet, response));
   }
@@ -696,7 +696,8 @@ public class BitGoWalletAdapter implements Wallet {
       log.info("BitGo transfer is not a deposit transferId={} type={} state={}", transferId, response.type(),
         response.state());
       return new IncomingTransfer(transferId, Objects.requireNonNullElse(response.txid(), ""),
-        Math.max(0, Objects.requireNonNullElse(response.confirmations(), 0)), incoming, state, List.of());
+        Math.max(0, Objects.requireNonNullElse(response.confirmations(), 0)), incoming, state, response.state(),
+        List.of());
     }
     var txid = response.txid();
     if (txid == null || txid.isBlank()) {
@@ -710,9 +711,9 @@ public class BitGoWalletAdapter implements Wallet {
     if (received.isEmpty()) {
       log.error("BitGo reported a transfer in a coin no Asset uses; nothing is published transferId={} coin={} "
         + "walletId={}", transferId, response.coin(), wallet.walletId());
-      return new IncomingTransfer(transferId, txid, confirmations, incoming, state, List.of());
+      return new IncomingTransfer(transferId, txid, confirmations, incoming, state, response.state(), List.of());
     }
-    return new IncomingTransfer(transferId, txid, confirmations, incoming, state,
+    return new IncomingTransfer(transferId, txid, confirmations, incoming, state, response.state(),
       creditsOf(notice, wallet.walletId(), received.get(), response.entries()));
   }
 

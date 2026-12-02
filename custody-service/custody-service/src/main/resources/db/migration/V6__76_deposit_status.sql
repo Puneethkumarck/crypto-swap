@@ -19,6 +19,7 @@ CREATE TABLE deposit_status_history (
   status     VARCHAR(16)  NOT NULL,
   changed_at TIMESTAMP(6) NOT NULL,
   changed_by VARCHAR(64)  NOT NULL,
+  reason     VARCHAR(255) NULL,
   PRIMARY KEY (deposit_id, position),
   CONSTRAINT fk_deposit_status_history_deposit FOREIGN KEY (deposit_id)
     REFERENCES deposit (id) ON DELETE CASCADE

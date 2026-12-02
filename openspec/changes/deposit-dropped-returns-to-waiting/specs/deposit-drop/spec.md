@@ -13,6 +13,10 @@ When a signed webhook's transfer, fetched from the vendor's API, is a receive in
 - **WHEN** a deposit of 0.5 ETH into a Deposit Address an Exchange holds was notified with 3 confirmations, and a later webhook's transfer is reported `removed`
 - **THEN** the webhook is answered 200 and one deposit-dropped notification is published with the Exchange's ID, the Deposit Address, the transfer ID, the transaction hash, 0.5 ETH and the time it was dropped
 
+#### Scenario: The drop's reason is recorded
+- **WHEN** a notified deposit is dropped because its transfer is reported `removed`
+- **THEN** the deposit's status history records the move to dropped with the time, the system actor and the reason "The custody vendor reports the transfer removed"
+
 #### Scenario: Failed or replaced
 - **WHEN** a notified deposit's transfer is reported `failed`, or `replaced`
 - **THEN** one deposit-dropped notification is published for it
@@ -43,6 +47,10 @@ Processing a webhook for a dropped transfer again, or twice at the same time, SH
 #### Scenario: Concurrent deliveries
 - **WHEN** the same signed webhook for a removed transfer is delivered twice at the same time
 - **THEN** exactly one deposit-dropped notification is published
+
+#### Scenario: A drop waits for a live report still being recorded
+- **WHEN** a delivery reporting a transfer live is recording its deposit and a delivery reporting the same transfer `removed` arrives
+- **THEN** the drop takes the deposit pools' locks before it reads the transfer's deposits, so it runs after the live delivery commits and publishes one deposit-dropped notification for the deposit
 
 #### Scenario: Reported live after the drop
 - **WHEN** a dropped deposit's transfer is later reported `confirmed` with more confirmations

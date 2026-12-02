@@ -12,6 +12,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TX_HASH;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.credit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.deposit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedDeposit;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,7 +48,8 @@ class DepositTest {
     // then
     var deposit = new Deposit(actual.deposit().id(), actual.deposit().publicId(), null, SOME_TRANSFER_ID,
       SOME_ETH_ADDRESS, SOME_EXCHANGE_ID, eth("0.5"), SOME_TX_HASH, 0, FIRST_SEEN_AT, FIRST_SEEN_AT,
-      List.of(new StatusHistory(Deposit.Status.SEEN, FIRST_SEEN_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER)));
+      List.of(new StatusHistory(Deposit.Status.SEEN, FIRST_SEEN_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER,
+        null)));
     var expected = new DepositChangeResult(deposit, new DepositNotified(deposit.publicId(), SOME_EXCHANGE_ID,
       SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0, eth("0.5"), FIRST_SEEN_AT));
     assertThat(actual).isEqualTo(expected);
@@ -59,7 +61,7 @@ class DepositTest {
     var seen = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 0);
     var credit = credit(SOME_ETH_ADDRESS, eth("0.5"));
     var later = new IncomingTransfer(SOME_TRANSFER_ID, OTHER_TX_HASH, 3, true, IncomingTransfer.ReceiveState.LIVE,
-      List.of(credit));
+      "confirmed", List.of(credit));
 
     // when
     var actual = seen.confirmedFurther(later, credit, CONFIRM_CLOCK);
@@ -126,16 +128,17 @@ class DepositTest {
   }
 
   @Test
-  void shouldDropADepositAndAnnounceIt() {
+  void shouldDropADepositWithTheVendorsStateAsTheReasonAndAnnounceIt() {
     // given
     var seen = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 3);
 
     // when
-    var actual = seen.drop(CONFIRM_CLOCK);
+    var actual = seen.drop(droppedTransfer(), CONFIRM_CLOCK);
 
     // then
     var dropped = seen.toBuilder().updatedAt(CONFIRMED_AT).statusHistory(List.of(seen.statusHistory().getFirst(),
-      new StatusHistory(Deposit.Status.DROPPED, CONFIRMED_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER)))
+      new StatusHistory(Deposit.Status.DROPPED, CONFIRMED_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER,
+        "The custody vendor reports the transfer removed")))
       .build();
     var expected = new DepositChangeResult(dropped, new DepositDropped(seen.publicId(), SOME_EXCHANGE_ID,
       SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, eth("0.5"), CONFIRMED_AT));
@@ -148,7 +151,7 @@ class DepositTest {
     var seen = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 0);
 
     // when
-    var actual = (DepositDropped) seen.drop(CONFIRM_CLOCK).event();
+    var actual = (DepositDropped) seen.drop(droppedTransfer(), CONFIRM_CLOCK).event();
 
     // then
     assertThat(actual.key()).isEqualTo(SOME_ETH_ADDRESS);
@@ -160,7 +163,7 @@ class DepositTest {
     var dropped = droppedDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID);
 
     // when/then
-    assertThatThrownBy(() -> dropped.drop(CONFIRM_CLOCK))
+    assertThatThrownBy(() -> dropped.drop(droppedTransfer(), CONFIRM_CLOCK))
       .isInstanceOf(DepositStateMachineException.class)
       .hasMessage("Deposit %s cannot move from DROPPED to DROPPED".formatted(dropped.publicId()));
   }

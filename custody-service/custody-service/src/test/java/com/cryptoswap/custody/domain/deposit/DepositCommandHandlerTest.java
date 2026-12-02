@@ -38,7 +38,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -227,7 +226,7 @@ class DepositCommandHandlerTest {
   void shouldRecordNothingForATransferThatIsNotADeposit() {
     // given
     var outgoing = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 1, false, ReceiveState.LIVE,
-      List.of(credit(SOME_ETH_ADDRESS, eth("1"))));
+      "confirmed", List.of(credit(SOME_ETH_ADDRESS, eth("1"))));
 
     // when
     var actual = handler.record(outgoing);
@@ -244,8 +243,8 @@ class DepositCommandHandlerTest {
     // given
     var first = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 3);
     var second = seenDeposit(OTHER_ETH_ADDRESS, CryptoAmount.of("10", Asset.USDC_ERC20), null, 3);
-    var firstDropped = first.drop(CONFIRM_CLOCK);
-    var secondDropped = second.drop(CONFIRM_CLOCK);
+    var firstDropped = first.drop(droppedTransfer(), CONFIRM_CLOCK);
+    var secondDropped = second.drop(droppedTransfer(), CONFIRM_CLOCK);
     given(deposits.findByTransferId(SOME_TRANSFER_ID)).willReturn(List.of(first, second));
     given(deposits.save(firstDropped.deposit())).willReturn(firstDropped.deposit());
     given(deposits.save(secondDropped.deposit())).willReturn(secondDropped.deposit());
@@ -256,8 +255,9 @@ class DepositCommandHandlerTest {
     // then
     assertThat(actual).containsExactly(firstDropped.event(), secondDropped.event());
     var order = inOrder(depositAddresses, deposits, droppedPublisher);
-    then(deposits).should(order).findByTransferId(SOME_TRANSFER_ID);
+    then(depositAddresses).should(order).lockPool(Asset.BTC);
     then(depositAddresses).should(order).lockPool(Asset.ETH);
+    then(depositAddresses).should(order).lockPool(Asset.USDT_ERC20);
     then(depositAddresses).should(order).lockPool(Asset.USDC_ERC20);
     then(deposits).should(order).findByTransferId(SOME_TRANSFER_ID);
     then(deposits).should(order).save(firstDropped.deposit());
@@ -278,7 +278,7 @@ class DepositCommandHandlerTest {
 
     // then
     assertThat(actual).isEmpty();
-    then(deposits).should(Mockito.times(2)).findByTransferId(SOME_TRANSFER_ID);
+    then(deposits).should().findByTransferId(SOME_TRANSFER_ID);
     then(deposits).shouldHaveNoMoreInteractions();
     then(droppedPublisher).shouldHaveNoInteractions();
   }
@@ -293,7 +293,11 @@ class DepositCommandHandlerTest {
 
     // then
     assertThat(actual).isEmpty();
-    then(depositAddresses).shouldHaveNoInteractions();
+    var order = inOrder(depositAddresses, deposits);
+    for (var asset : Asset.values()) {
+      then(depositAddresses).should(order).lockPool(asset);
+    }
+    then(deposits).should(order).findByTransferId(SOME_TRANSFER_ID);
     then(droppedPublisher).shouldHaveNoInteractions();
   }
 
@@ -316,7 +320,8 @@ class DepositCommandHandlerTest {
   @Test
   void shouldRecordNothingForATransferNeitherLiveNorDropped() {
     // given
-    var other = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.OTHER, List.of());
+    var other = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.OTHER, "rejected",
+      List.of());
 
     // when
     var actual = handler.record(other);

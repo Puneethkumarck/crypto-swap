@@ -32,10 +32,15 @@
 - [x] 6.2 `DepositDroppedConsumer`, mapper, binding with bounded retries and DLQ, inbound routing, dead-letter consumer destination; verify with a consumer integration test (unreadable record and missing transfer ID dead-lettered at once and counted; retries spent when the Workflow never starts)
 - [x] 6.3 Business test: create, publish a deposit notification then a dropped notification; the guest API answers Waiting with no deposit and the Status topic carries Confirming then Waiting
 
-## 7. Docs and checks
+## 7. Review fixes
 
-- [x] 7.1 Update `docs/agents/harness.md` (exchange-service and custody-service rows) for the drop topic; verify it names `custody.deposit-dropped-notifications.v1`
-- [x] 7.2 `make check-changed` exits 0
+- [x] 7.1 The drop takes every pool's lock before its first read, so a live delivery of the same transfer still recording runs first; verify with `DepositCommandHandlerTest` (lock order before `findByTransferId`, one read)
+- [x] 7.2 The deposit's `StatusHistory` gains a nullable `reason` (record, embeddable, `reason` column in `V6__76_deposit_status.sql`), and a drop records BitGo's state as it, carried on `IncomingTransfer.vendorState`; verify with `DepositTest` and `DepositRepositoryAdapterIntegrationTest`
+
+## 8. Docs and checks
+
+- [x] 8.1 Update `docs/agents/harness.md` (exchange-service and custody-service rows) for the drop topic; verify it names `custody.deposit-dropped-notifications.v1`
+- [x] 8.2 `make check-changed` exits 0
 
 ## Workflow follow-up
 

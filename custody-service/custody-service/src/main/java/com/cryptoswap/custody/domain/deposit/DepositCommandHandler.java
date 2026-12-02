@@ -26,10 +26,12 @@ import org.springframework.transaction.annotation.Transactional;
 // Records the deposits of a transfer the vendor's API reported and publishes a notification for
 // each one first seen or gained confirmations, or, when the vendor reports the transfer removed,
 // failed or replaced, drops each deposit of it and publishes that (#76), in one transaction with
-// the records (ADR-0014). The pool lock of each Asset concerned makes two deliveries of the same
-// transfer run one after the other, so the second sees the first's records and publishes nothing
-// (ADR-0011). READ_COMMITTED: once the lock is held, a lookup sees what a concurrent delivery
-// committed.
+// the records (ADR-0014). Every delivery takes the pool lock of each Asset it may touch before it
+// reads a deposit, so two deliveries of the same transfer run one after the other and the second
+// sees the first's records (ADR-0011): a live report credits only its own Assets, a drop names
+// none and locks every pool. READ_COMMITTED: once the lock is held, a lookup sees what a
+// concurrent delivery committed. A drop that runs first finds nothing to drop; a live report the
+// vendor answered before the drop and that runs after it then records the deposit as seen.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -60,24 +62,26 @@ public class DepositCommandHandler {
   }
 
   // Drops each deposit of the transfer not dropped yet. The transfer lists no credits once dropped,
-  // so its deposits are found by its ID, and read again once their pools are locked.
+  // so it names no Asset: every pool is locked, in the order record() locks them, before its
+  // deposits are found by its ID. Drops are rare, so the wider lock costs little.
   private List<StateChangedEvent> drop(IncomingTransfer transfer) {
+    lockPools(List.of(Asset.values()));
     var known = deposits.findByTransferId(transfer.transferId());
     if (known.isEmpty()) {
       log.info("Dropped transfer was never a deposit transferId={} state={}", transfer.transferId(),
-        transfer.state());
+        transfer.vendorState());
       return List.of();
     }
-    lockPools(known.stream().map(deposit -> deposit.amount().asset()).toList());
     var published = new ArrayList<StateChangedEvent>();
-    for (var deposit : deposits.findByTransferId(transfer.transferId())) {
+    for (var deposit : known) {
       if (deposit.isDropped()) {
         log.info("Deposit already dropped transferId={} address={}", deposit.transferId(), deposit.address());
         continue;
       }
-      log.warn("Deposit dropped by the vendor transferId={} address={} exchangeId={} confirmations={}",
-        deposit.transferId(), deposit.address(), deposit.exchangeId(), deposit.confirmations());
-      published.add(save(deposit.drop(clock)));
+      log.warn("Deposit dropped by the vendor transferId={} address={} exchangeId={} confirmations={} state={}",
+        deposit.transferId(), deposit.address(), deposit.exchangeId(), deposit.confirmations(),
+        transfer.vendorState());
+      published.add(save(deposit.drop(transfer, clock)));
     }
     return List.copyOf(published);
   }

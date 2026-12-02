@@ -28,4 +28,7 @@ public class DepositStatusHistoryEmbeddable {
 
   @Column(name = "changed_by", nullable = false, length = 64)
   private @Nullable String changedBy;
+
+  @Column(name = "reason", length = 255)
+  private @Nullable String reason;
 }

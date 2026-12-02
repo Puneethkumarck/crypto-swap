@@ -9,6 +9,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.OTHER_TRANSFE
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.credit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.deposit;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,7 +100,7 @@ class DepositRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
   void shouldSaveADropWithItsStatusHistory() {
     // given
     var seen = deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 2));
-    var dropped = seen.drop(CONFIRM_CLOCK).deposit();
+    var dropped = seen.drop(droppedTransfer(), CONFIRM_CLOCK).deposit();
 
     // when
     var saved = deposits.save(dropped);

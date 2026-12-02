@@ -22,7 +22,7 @@ class IncomingTransferTest {
   void shouldBeADepositOnlyWhenLiveIncomingAndCreditingUs(boolean incoming, ReceiveState state, int credits,
     boolean expected) {
     // given
-    var transfer = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, incoming, state,
+    var transfer = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, incoming, state, null,
       credits == 0 ? List.of() : List.of(credit(SOME_ETH_ADDRESS, eth("1"))));
 
     // when / then
@@ -34,7 +34,8 @@ class IncomingTransferTest {
   void shouldBeDroppedOnlyWhenAnIncomingTransferIsReportedDropped(boolean incoming, ReceiveState state,
     boolean expected) {
     // given
-    var transfer = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, incoming, state, List.of());
+    var transfer = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, incoming, state, null,
+      List.of());
 
     // when / then
     assertThat(transfer.isDropped()).isEqualTo(expected);
@@ -44,7 +45,7 @@ class IncomingTransferTest {
   void shouldRefuseNegativeConfirmations() {
     // when / then
     assertThatThrownBy(() -> new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, -1, true, ReceiveState.LIVE,
-      List.of()))
+      "confirmed", List.of()))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A transfer has no negative confirmations: -1");
   }

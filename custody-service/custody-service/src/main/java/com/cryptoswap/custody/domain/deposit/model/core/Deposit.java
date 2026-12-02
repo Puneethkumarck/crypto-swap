@@ -110,7 +110,7 @@ public record Deposit(
       .confirmations(transfer.confirmations())
       .firstSeenAt(now)
       .updatedAt(now)
-      .statusHistory(List.of(StatusHistory.newStatus(Status.SEEN, clock)))
+      .statusHistory(List.of(StatusHistory.newStatus(Status.SEEN, clock, null)))
       .build();
     return new DepositChangeResult(deposit, deposit.notified());
   }
@@ -131,11 +131,11 @@ public record Deposit(
     return Optional.of(new DepositChangeResult(changed, changed.notified()));
   }
 
-  // The vendor reports the transfer removed, failed or replaced: the deposit is dropped and that is
-  // announced.
-  public DepositChangeResult drop(Clock clock) {
+  // The vendor reports the transfer removed, failed or replaced: the deposit is dropped, with the
+  // vendor's state as the reason, and that is announced.
+  public DepositChangeResult drop(IncomingTransfer dropped, Clock clock) {
     var changed = toBuilder().updatedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build();
-    return changed.changeState(Status.DROPPED, clock);
+    return changed.changeState(Status.DROPPED, clock, dropped.dropReason());
   }
 
   public boolean isDropped() {
@@ -158,10 +158,10 @@ public record Deposit(
       firstSeenAt);
   }
 
-  private DepositChangeResult changeState(Status next, Clock clock) {
+  private DepositChangeResult changeState(Status next, Clock clock, String reason) {
     var action = STATE_MACHINE.getTransitionAction(this, next);
     var history = new ArrayList<>(statusHistory);
-    history.add(StatusHistory.newStatus(next, clock));
+    history.add(StatusHistory.newStatus(next, clock, reason));
     var changed = toBuilder().statusHistory(List.copyOf(history)).build();
     return new DepositChangeResult(changed, action.apply(changed));
   }
