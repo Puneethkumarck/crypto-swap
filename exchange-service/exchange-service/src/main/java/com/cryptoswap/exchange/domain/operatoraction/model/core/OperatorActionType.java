@@ -1,0 +1,6 @@
+package com.cryptoswap.exchange.domain.operatoraction.model.core;
+
+// What an operator did. Later Ops Console actions (#36 on) add their own.
+public enum OperatorActionType {
+  PAUSE_CREATION, RESUME_CREATION
+}

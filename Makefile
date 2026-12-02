@@ -1,4 +1,4 @@
-.PHONY: fmt fast check
+.PHONY: fmt fast check operator-key
 
 # Testcontainers does not follow the Docker CLI context (OrbStack, Colima, Rancher).
 # When DOCKER_HOST is not set, give it the endpoint of the active context.
@@ -24,3 +24,14 @@ fast:
 # fast, plus container tests and the coverage, mutation and compatibility gates. Needs Docker.
 check:
 	./gradlew check $(GRADLE_ARGS)
+
+# A new Ops Console key for an operator (ADR-0025): 32 random bytes in base64url, and the entry to add to
+# exchange-service's OPS_OPERATORS, which holds only the key's SHA-256. Give the key to the operator
+# and keep no copy.
+#   make operator-key NAME=ops-alice
+operator-key:
+	@test -n "$(NAME)" || { echo "Give the operator's name: make operator-key NAME=<name>" >&2; exit 1; }
+	@key=$$(openssl rand 32 | base64 | tr '+/' '-_' | tr -d '=\n') && \
+	hash=$$(printf %s "$$key" | shasum -a 256 | cut -d' ' -f1) && \
+	echo "Key for $(NAME), to give to the operator: $$key" && \
+	echo "Entry to add to OPS_OPERATORS (comma-separated): $(NAME):$$hash"

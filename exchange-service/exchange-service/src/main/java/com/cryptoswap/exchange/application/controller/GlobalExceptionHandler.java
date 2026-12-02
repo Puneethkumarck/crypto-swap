@@ -4,6 +4,8 @@ import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.AboveMaximumException;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
+import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
@@ -115,6 +117,21 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.NOT_FOUND, ErrorCodes.EXCHANGE_NOT_FOUND, message);
   }
 
+  // Architecture standard: not eligible now. An operator paused creation for the pair (#35); the Guest may
+  // try again later.
+  @ExceptionHandler(CreationPausedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleCreationPaused(CreationPausedException exception) {
+    return conflict(ErrorCodes.CREATION_PAUSED, exception);
+  }
+
+  // Architecture standard: a conflicting concurrent change is a 409. Only operators change what it guards.
+  @ExceptionHandler(ConcurrentChangeException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleConcurrentChange(ConcurrentChangeException exception) {
+    return conflict(ErrorCodes.CONCURRENT_CHANGE, exception);
+  }
+
   // ADR-0019, #80: a crypto-swap service creation needs is unavailable, or creation ran past its budget.
   // The Guest may retry with the same key; the body names no service and carries none of its text.
   @ExceptionHandler(DependencyUnavailableException.class)
@@ -217,6 +234,12 @@ class GlobalExceptionHandler {
     var message = String.valueOf(exception.getMessage());
     log.info("Refused a request code={} reason={}", code, message);
     return answer(HttpStatus.BAD_REQUEST, code, message);
+  }
+
+  private ResponseEntity<ApiError> conflict(String code, RuntimeException exception) {
+    var message = String.valueOf(exception.getMessage());
+    log.info("Refused a request code={} reason={}", code, message);
+    return answer(HttpStatus.CONFLICT, code, message);
   }
 
   private static String codeOf(Exception exception, HttpStatus status) {
