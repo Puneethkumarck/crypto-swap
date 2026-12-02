@@ -20,6 +20,7 @@ import com.cryptoswap.exchange.domain.exchange.DepositAddressProvider;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.stubs.custody.DepositAddressAssignment;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
@@ -135,6 +136,20 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
         .hasMessage("custody-service gave no answer");
     }
 
+    // Headers that came, then a body that broke off: Feign gives the failure the 200 status of the
+    // headers, but custody-service gave no answer, as for a connection reset before them.
+    @ParameterizedTest
+    @EnumSource(value = Fault.class, names = {"MALFORMED_RESPONSE_CHUNK", "RANDOM_DATA_THEN_CLOSE"})
+    void shouldBeUnavailableWhenTheAnswerBreaksOff(Fault fault) {
+      // given
+      custodyService.stubValidationFault(VALIDATE_RECIPIENT, fault);
+
+      // when / then
+      assertThatThrownBy(() -> addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS))
+        .isInstanceOf(DependencyUnavailableException.class)
+        .hasMessage("custody-service gave no answer");
+    }
+
     @Test
     void shouldFailWhenCustodyServiceRefusesTheCall() {
       // given
@@ -196,6 +211,17 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
       assertThatThrownBy(() -> depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC))
         .isInstanceOf(DependencyRefusedException.class)
         .hasMessage("custody-service refused the call with 409");
+    }
+
+    @Test
+    void shouldBeUnavailableWhenTheAnswerBreaksOff() {
+      // given
+      custodyService.stubAssignmentFault(ASSIGN_BTC, Fault.MALFORMED_RESPONSE_CHUNK);
+
+      // when / then
+      assertThatThrownBy(() -> depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC))
+        .isInstanceOf(DependencyUnavailableException.class)
+        .hasMessage("custody-service gave no answer");
     }
 
     @Test

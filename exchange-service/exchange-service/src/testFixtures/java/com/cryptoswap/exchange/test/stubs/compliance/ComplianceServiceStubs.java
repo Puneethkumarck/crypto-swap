@@ -47,7 +47,11 @@ public class ComplianceServiceStubs {
   }
 
   public void stubScreeningFault(RecipientAddressScreeningRequest request) {
-    screening.respondsWithFault(request, Fault.CONNECTION_RESET_BY_PEER);
+    stubScreeningFault(request, Fault.CONNECTION_RESET_BY_PEER);
+  }
+
+  public void stubScreeningFault(RecipientAddressScreeningRequest request, Fault fault) {
+    screening.respondsWithFault(request, fault);
   }
 
   public int screenings(RecipientAddressScreeningRequest request) {

@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.AddressValidator;
 import com.cryptoswap.exchange.domain.exchange.DepositAddressProvider;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
+import com.cryptoswap.exchange.infrastructure.client.BrokenOffAnswers;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
@@ -73,14 +74,18 @@ class CustodyServiceAddressAdapter implements AddressValidator, DepositAddressPr
     };
   }
 
-  // A FeignException with no status got no answer at all; one with a status is an answer, whatever its
-  // type. An answer that cannot be read has a 2xx status and is no refusal of ours to correct.
+  // A FeignException with no status got no answer at all, and neither did one whose body broke off for
+  // an I/O failure after the headers (a reset, a broken chunk or a read timeout): Feign gives it the
+  // status of the headers that came. Any other with a status is an answer, whatever its type.
   private static <T> T call(Supplier<T> request) {
     try {
       return request.get();
     } catch (CustodyServiceUnavailableException e) {
       throw DependencyUnavailableException.vendorUnavailable(SERVICE, e);
     } catch (FeignException e) {
+      if (BrokenOffAnswers.brokenOff(e)) {
+        throw DependencyUnavailableException.of(SERVICE, 0, e);
+      }
       var status = e.status();
       if (status <= 0 || status >= SERVER_ERROR) {
         throw DependencyUnavailableException.of(SERVICE, status, e);

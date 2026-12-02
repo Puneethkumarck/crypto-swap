@@ -42,7 +42,11 @@ public class CustodyServiceStubs {
   }
 
   public void stubValidationFault(ValidateAddressRequest request) {
-    validation.respondsWithFault(request, Fault.CONNECTION_RESET_BY_PEER);
+    stubValidationFault(request, Fault.CONNECTION_RESET_BY_PEER);
+  }
+
+  public void stubValidationFault(ValidateAddressRequest request, Fault fault) {
+    validation.respondsWithFault(request, fault);
   }
 
   public void stubAssignment(DepositAddressResponse response) {
@@ -69,6 +73,10 @@ public class CustodyServiceStubs {
 
   public void stubAssignmentError(DepositAddressAssignment request, int status, ApiError error) {
     assignment.respondsWithError(request, status, error);
+  }
+
+  public void stubAssignmentFault(DepositAddressAssignment request, Fault fault) {
+    assignment.respondsWithFault(request, fault);
   }
 
   public void stubAssignmentBody(DepositAddressAssignment request, int status, String body) {

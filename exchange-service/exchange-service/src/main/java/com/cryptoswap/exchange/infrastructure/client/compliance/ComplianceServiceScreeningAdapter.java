@@ -9,14 +9,15 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.RecipientScreening;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.infrastructure.client.BrokenOffAnswers;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 // compliance-service's Recipient Address screening at creation. compliance-service answers its own
 // vendor's outage with its policy's decision, so only compliance-service itself can be unavailable
-// here: no answer or 5xx is a 503 the Guest may retry; a 4xx or an answer about another Exchange is
-// our fault, a sanitised 500 (ADR-0019, #80).
+// here: no answer (a body that broke off after the headers included) or 5xx is a 503 the Guest may
+// retry; a 4xx or an answer about another Exchange is our fault, a sanitised 500 (ADR-0019, #80).
 @Component
 @RequiredArgsConstructor
 class ComplianceServiceScreeningAdapter implements RecipientScreening {
@@ -33,6 +34,9 @@ class ComplianceServiceScreeningAdapter implements RecipientScreening {
       answer = complianceServiceClient.screenRecipientAddress(new RecipientAddressScreeningRequest(exchangeId,
         assetOf(asset), recipientAddress));
     } catch (ComplianceServiceException e) {
+      if (BrokenOffAnswers.brokenOff(e)) {
+        throw DependencyUnavailableException.of(SERVICE, 0, e);
+      }
       var status = e.httpStatus();
       if (status <= 0 || status >= SERVER_ERROR) {
         throw DependencyUnavailableException.of(SERVICE, status, e);

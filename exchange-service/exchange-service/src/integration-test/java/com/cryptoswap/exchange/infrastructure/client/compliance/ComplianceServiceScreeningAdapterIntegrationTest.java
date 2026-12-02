@@ -15,11 +15,13 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.RecipientScreening;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
@@ -78,6 +80,20 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
   void shouldBeUnavailableWhenComplianceServiceGivesNoAnswer() {
     // given
     complianceService.stubScreeningFault(SCREEN_RECIPIENT);
+
+    // when / then
+    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      .isInstanceOf(DependencyUnavailableException.class)
+      .hasMessage("compliance-service gave no answer");
+  }
+
+  // Headers that came, then a body that broke off: compliance-service gave no answer, whatever the
+  // status of the headers.
+  @ParameterizedTest
+  @EnumSource(value = Fault.class, names = {"MALFORMED_RESPONSE_CHUNK", "RANDOM_DATA_THEN_CLOSE"})
+  void shouldBeUnavailableWhenTheAnswerBreaksOff(Fault fault) {
+    // given
+    complianceService.stubScreeningFault(SCREEN_RECIPIENT, fault);
 
     // when / then
     assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
