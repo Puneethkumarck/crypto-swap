@@ -176,6 +176,10 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #16, 2026-12-01. A lone UTF-16 surrogate (half an emoji from a cut paste) makes `encodeURIComponent` throw `URIError`, so a form that builds a link from free text silently does nothing. Replace lone surrogates with U+FFFD first, with the regex in `website/src/support/support-mailto.ts` (`String.prototype.toWellFormed` is missing from browsers Next.js still targets, such as Firefox before 119) and test it with `'\uD83D'`; a review round found it on #16.
 
+### A BitGo transfer in state `replaced` still moves the coins, under the transfer it names
+
+#85, 2026-12-02. BitGo's transfer reference (`GET /api/v2/{coin}/wallet/{walletId}/transfer/{id}`) defines `replaced` as a stuck low-fee transfer replaced by a new transfer with a higher fee, and lists `replacedBy`/`replaces` (transaction IDs, and transfer IDs under `metadata`). So a failed result for a replaced send risks paying twice (ADR-0022: never a guessed result). Follow `replacedBy` or leave it in flight. `removed` is a re-org of a transfer that was already `confirmed`, so it can come after a completed result. Neither the docs nor the reference say whether the replacement keeps the `sequenceId`; check that in the test environment (#47).
+
 ### Guest-facing copy must not state a figure that is configuration
 
 #16, 2026-12-01. The Exchange expiry and the Estimate drift threshold are configuration (#3, story 77), even where an ADR gives an example value, so copy that says "24 hours" or "2%" goes stale when an operator changes them and costs a review round. Describe the behaviour and point to what the Exchange's own pages show, or read the figure from the same configuration the service uses.
