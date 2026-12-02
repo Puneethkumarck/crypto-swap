@@ -19,7 +19,7 @@ The home page renders `ExchangeForm` (`'use client'`), which holds the pair, the
 
 ### Flow and state
 
-`ExchangeForm` keeps its pair, amount and Estimate state and gains the three detail fields. It stays mounted, hidden with the `hidden` attribute, while the review or the created screen is shown, so going back keeps every entry without lifting state. Review hands a `Draft` (pair, side, amount text, Estimate shown, addresses, email) up to a new `ExchangeFlow` component. The flow renders the review screen and then the created screen. It passes creation refusals back to the form as `fieldErrors`. The home page renders `ExchangeFlow` instead of `ExchangeForm`.
+`ExchangeForm` keeps its pair, amount and Estimate state and gains the three detail fields. It stays mounted, hidden with the `hidden` attribute, while the review or the created screen is shown, so going back keeps every entry without lifting state. Review hands a `Draft` (pair, side, amount text, Estimate shown, addresses, email, and the Assets for labels) up to a new `ExchangeFlow` component. The flow renders the review screen and then the created screen. It passes creation refusals back to the form as `errors` (per field, or for the whole form). The review's policy links open in a new tab, so that reading one does not unmount the flow. The home page renders `ExchangeFlow` instead of `ExchangeForm`.
 
 Alternative: lift all form state into the flow. That would rewrite #9's tested form for no behaviour gain.
 
@@ -61,7 +61,7 @@ The localStorage key `crypto-swap.exchanges` holds a JSON object keyed by Exchan
 ### QR codes
 
 - **Drawing**: `qrcode-generator` 2.0.4 builds the matrix of the Deposit Address alone, not a payment URI, because wallets differ on ERC-20 URIs. The component renders the matrix as one SVG `<path>`, with no `dangerouslySetInnerHTML`. Error correction is level M, type 0 (automatic).
-- **Scanning**: `jsqr` 1.4.0 decodes frames from `getUserMedia({ video: { facingMode: "environment" } })`, drawn to a canvas once per animation frame. The camera sits behind a `QrScanner` component prop (`scan: (signal) => Promise<string>`), so tests inject a fake. Denied permission, no `mediaDevices`, or an error each show the inline paste message.
+- **Scanning**: `jsqr` 1.4.0 decodes frames from `getUserMedia({ video: { facingMode: "environment" } })`, drawn to a canvas once per animation frame. The camera sits behind a `QrScanner` component prop (`scan: (video, signal) => Promise<string>`), so tests inject a fake. Denied permission, no `mediaDevices`, or an error each show the inline paste message.
 - **Parsing**: the pure function `addressFromQr(text)` follows the spec's rules. Its samples are written first:
   - `bc1…`
   - `bitcoin:…?amount=`

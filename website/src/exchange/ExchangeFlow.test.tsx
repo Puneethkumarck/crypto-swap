@@ -95,6 +95,13 @@ describe("ExchangeFlow", () => {
       expect(within(screen_).getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", "/terms");
       expect(within(screen_).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
       expect(within(screen_).getByRole("link", { name: "AML/KYC policy" })).toHaveAttribute("href", "/aml-kyc");
+      // A new tab, so that reading a policy does not leave the review and lose the entries.
+      within(screen_)
+        .getAllByRole("link")
+        .forEach((link) => {
+          expect(link).toHaveAttribute("target", "_blank");
+          expect(link).toHaveAttribute("rel", "noopener noreferrer");
+        });
       expect(document.body.textContent).not.toContain("bc1qdeposit");
       expect(creations()).toHaveLength(0);
       expect(screen.queryByRole("form", { name: "Exchange" })).not.toBeInTheDocument();

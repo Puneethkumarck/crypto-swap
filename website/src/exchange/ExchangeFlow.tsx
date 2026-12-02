@@ -38,6 +38,8 @@ export const SAVE_THE_LINK =
 export const NOT_KEPT =
   "This browser could not keep a copy of the link, so save it now: it cannot be shown to you again.";
 
+// The policies open in a new tab, so that reading one does not leave the review and lose the Guest's entries.
+const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" } as const;
 const AMOUNT_REFUSALS = new Set(["CSW-EXC-0008", "CSW-EXC-0009", "CSW-EXC-0010", "CSW-EXC-0011"]);
 const DETAIL_FIELDS = ["recipientAddress", "refundAddress", "email"] as const;
 
@@ -183,8 +185,19 @@ function Review({
       </dl>
       <p className="exchange-form__notice">{ESTIMATE_NOTICE}</p>
       <p>
-        By creating the Exchange you agree to our <Link href="/terms">Terms of Service</Link>,{" "}
-        <Link href="/privacy">Privacy Policy</Link> and <Link href="/aml-kyc">AML/KYC policy</Link>.
+        By creating the Exchange you agree to our{" "}
+        <Link href="/terms" {...NEW_TAB}>
+          Terms of Service
+        </Link>
+        ,{" "}
+        <Link href="/privacy" {...NEW_TAB}>
+          Privacy Policy
+        </Link>{" "}
+        and{" "}
+        <Link href="/aml-kyc" {...NEW_TAB}>
+          AML/KYC policy
+        </Link>
+        .
       </p>
       {problem && (
         <p className="exchange-form__message" role="alert">
