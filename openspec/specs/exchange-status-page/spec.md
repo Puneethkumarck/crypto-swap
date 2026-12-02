@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-status-page Specification
 
 ## Purpose
 
 The Guest's status page for one Exchange, reached by its Exchange ID: it shows the Exchange's Status and what the Guest should do next, keeps itself current, and tells the Guest when the Exchange cannot be shown.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The status page is reached by Exchange ID
 The website SHALL serve an Exchange's status page at `/exchanges/{exchangeId}`. The page SHALL read the Exchange from exchange-service's public route `GET /v1/guest/exchanges/{exchangeId}` only through the generated client, and only from the browser: rendering the page on the server SHALL call no service.
