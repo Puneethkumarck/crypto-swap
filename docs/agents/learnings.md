@@ -50,7 +50,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Catching `FeignException` after the 4xx catch also catches broken answers
 
-#10, 2026-12-01. Feign's `DecodeException` (a 2xx body that cannot be read) and the plain `FeignException` of a 3xx extend `FeignException`, so a vendor adapter that maps every non-4xx `FeignException` to "unavailable" answers a broken answer 503 instead of ADR-0019's sanitised 500. List the unavailable causes instead: `RetryableException` (timeout, I/O) and `FeignException.FeignServerException` (5xx); see `BitGoWalletAdapter`. A test profile can shorten the client's read timeout (`spring.cloud.openfeign.client.config.<client>.read-timeout`) so a timeout test stays fast.
+#10, 2026-12-01; #102, 2026-12-02. Feign's `DecodeException` (a 2xx body that cannot be read) and the plain `FeignException` of a 3xx extend `FeignException`, so a catch-all after the 4xx catch hides that the vendor sent a broken answer. ADR-0019 answers both 503, but map them to their own exception (`WalletResponseException` in custody-service) so the log says which, and list the unavailable causes by name: `RetryableException` (timeout, I/O) and `FeignException.FeignServerException` (5xx); see `BitGoWalletAdapter`. A test profile can shorten the client's read timeout (`spring.cloud.openfeign.client.config.<client>.read-timeout`) so a timeout test stays fast.
 
 ### Do not trust a vendor's address check to verify checksums; get hash vectors from OpenSSL
 
@@ -106,7 +106,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Write tests to the Testing standard's letter from the start; reviewers check it line by line
 
-#8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when` (two calls wrapped in one `List.of(...)` count as two; #35 lost a finding to it), whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists. #21 lost three findings to the same rule: another service's contract objects (its requests and results) come from that service's `-api` fixtures, added there when missing, through `testFixturesApi testFixtures("<group>:<service>-api")` (the bare coordinate gives the main jar, not the fixtures); a derived string such as a request reference is one fixture method, never a literal in each test; and steps two business tests share (create and wait for the Workflow, publish another service's event, read the Status topic) live in `src/business-test/.../common/` as `{Flow}BusinessTestHelper` with a `TestContext` record from the first such test.
+#8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when` (two calls wrapped in one `List.of(...)` count as two; #35 lost a finding to it), whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists. #29 lost four findings to the same rules: `never()` still takes real arguments, not `any()` (count invocations through `Mockito.mockingDetails` instead); a Temporal signal followed by `environment.sleep` under `// when` is two calls, so signal in `// given`; a handler test that verifies interactions does not also assert the return value, so split it. Spotless does not wrap line comments and Checkstyle has no line-length rule, so wrap comments at 120 by hand. #21 lost three findings to the same rule: another service's contract objects (its requests and results) come from that service's `-api` fixtures, added there when missing, through `testFixturesApi testFixtures("<group>:<service>-api")` (the bare coordinate gives the main jar, not the fixtures); a derived string such as a request reference is one fixture method, never a literal in each test; and steps two business tests share (create and wait for the Workflow, publish another service's event, read the Status topic) live in `src/business-test/.../common/` as `{Flow}BusinessTestHelper` with a `TestContext` record from the first such test.
 
 ### Spring Cloud Stream's Kafka binder: list exception classes as plain keys, and send record keys as bytes
 
@@ -210,7 +210,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Every vendor read in an adapter follows ADR-0019, follow-up reads included
 
-#85, 2026-12-02. A second read inside one adapter method (BitGo's replacement read through `replacedBy`) that returned null on a 4xx or an unreadable body turned the webhook's answer into 200, so BitGo never delivered it again; the final review round found it. Classify every vendor call as the method's first call is: unavailable to `WalletServerException` (503), a 4xx to `WalletClientException` (500), an unreadable or empty body to `WalletResponseException`. Note that custody-service answers `WalletResponseException` with 500, not the 503 ADR-0019 gives an unusable answer, so a business test of it expects 500.
+#85, 2026-12-02. A second read inside one adapter method (BitGo's replacement read through `replacedBy`) that returned null on a 4xx or an unreadable body turned the webhook's answer into 200, so BitGo never delivered it again; the final review round found it. Classify every vendor call as the method's first call is: unavailable to `WalletServerException` (503), a 4xx to `WalletClientException` (500), an unreadable or empty body to `WalletResponseException` (503, and tried again on the request path).
 
 ### design.md binds the change: a Risks line is a requirement, and a Non-Goal cannot waive a standard or ADR
 
@@ -231,3 +231,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Gradle run outside `make` finds no Docker: export `DOCKER_HOST` from the Docker context
 
 #35, 2026-12-02. `./gradlew ...integrationTest --tests ...` fails every container test with "Could not find a valid Docker environment" on OrbStack, because only the Makefile sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` first to run a few integration tests without the whole `make check`.
+
+### A client component's form works as a plain HTML form until hydration
+
+#15, 2026-12-02. Next server-renders `'use client'` components, so a form whose only guard is a React `onSubmit` is submitted natively (a GET to the page with its named fields in the query string) when the Guest presses Enter before the script runs; the review caught a pasted private link's secret going to `/track?exchange=...`. Give a field that can hold a secret no `name`, and prove it from the server markup: `renderToStaticMarkup`, `new DOMParser().parseFromString(...)`, fill the input, and expect `new FormData(form)` to be empty (`website/src/app/track/page.test.tsx`).
+
+### A change that reverses a behaviour must also fix learnings.md and every clause it rewrites
+
+#102, 2026-12-02. #102 made an unusable vendor answer 503 instead of 500, but two learnings entries still told agents to expect 500, and a MODIFIED scenario rewritten for the new status dropped a clause of main's (what a redelivered request does), which archiving would have lost; the review round found all three. Before proposing, `grep -n` learnings.md for the old behaviour and fix or delete what it says; when a MODIFIED block rewrites a THEN, carry over each clause of main's version that still holds.
+
+### After merging `main`, refresh each MODIFIED block from main's spec before archiving
+
+#29, 2026-12-02. A MODIFIED block replaces main's whole requirement, so when another issue merged while yours was open and added a scenario or sentence to the same requirement, `openspec archive` refuses ("current spec contains scenario(s) not present in the modified block") and changes nothing. Copy main's current requirement from `openspec/specs/<capability>/spec.md` into the delta, re-apply your edit, run `openspec validate <change> --type change`, and archive again.

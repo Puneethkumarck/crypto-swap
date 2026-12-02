@@ -42,6 +42,13 @@ public final class GuestExchangeFixtures {
       SOME_DEPOSIT_ADDRESS, depositDeadline, null, false, null);
   }
 
+  // The same Exchange in Expired: no deposit arrived by its deadline.
+  public static ExchangeResponse expiredExchangeResponse(UUID exchangeId, Instant depositDeadline) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.EXPIRED, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline, null, false, null);
+  }
+
   // The same Exchange in Confirming, with its 0.5 BTC deposit at this many of its 2 confirmations.
   public static ExchangeResponse confirmingExchangeResponse(UUID exchangeId, Instant depositDeadline,
     String transactionHash, int confirmations) {

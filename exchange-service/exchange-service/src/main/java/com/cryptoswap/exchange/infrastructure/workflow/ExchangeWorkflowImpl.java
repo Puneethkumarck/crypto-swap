@@ -16,14 +16,17 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 // The Exchange is created in Waiting. The Workflow waits for a deposit or the deposit deadline, whichever comes
-// first; once a deposit is recorded the deadline no longer applies, and it waits until the deposit has its
-// confirmations. Deposit signals are applied one at a time, in the order received, each through an Activity,
-// and a redelivered or stale one is skipped. The confirmed deposit is then recorded in the Ledger, and once recorded,
-// screened. Each is a request and a wait (ADR-0024): an Activity requests it, and the Workflow waits for the result
-// under that request's reference, for at most the timeout the Activity returns. Past it, an Activity stops the
-// Exchange for an operator and the wait goes on, so a late result is still applied. The first result for the
-// reference is applied, once; any other is ignored. A refused Posting leaves the Exchange for an operator and the
-// deposit is not screened. Workflow code is deterministic and takes its time from Temporal (ADR-0011, ADR-0024).
+// first. At the deadline an Activity expires the Exchange and answers when its late-deposit window ends; the
+// Workflow then waits for a deposit until then, and completes, the Exchange still Expired, if none comes. Once a
+// deposit is recorded the deadlines no longer apply, and it waits until the deposit has its confirmations.
+// Signals received while the expiry runs stay queued and are applied after it. Deposit signals are applied one at a
+// time, in the order received, each through an Activity, and a redelivered or stale one is skipped. The confirmed
+// deposit is then recorded in the Ledger, and once recorded, screened. Each is a request and a wait (ADR-0024): an
+// Activity requests it, and the Workflow waits for the result under that request's reference, for at most the
+// timeout the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a
+// late result is still applied. The first result for the reference is applied, once; any other is ignored. A refused
+// Posting leaves the Exchange for an operator and the deposit is not screened. Workflow code is deterministic and
+// takes its time from Temporal (ADR-0011, ADR-0024).
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
   // Every Activity is idempotent, so it is retried until it succeeds, at most a minute apart.
@@ -45,12 +48,19 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void run(ExchangeWorkflowStart start) {
     var progress = DepositProgress.WAITING;
+    var deadline = start.depositDeadline();
+    var expired = false;
     @Nullable
     DepositSignal applied = null;
     while (progress != DepositProgress.CONFIRMED) {
-      if (progress == DepositProgress.WAITING && !awaitDepositUntil(start.depositDeadline())) {
-        // TODO(#29): move the Exchange to Expired when no deposit has arrived.
-        return;
+      if (progress == DepositProgress.WAITING && !awaitDepositUntil(deadline)) {
+        if (expired) {
+          // TODO(#33): start the Deposit Address cooldown when the late-deposit window ends.
+          return;
+        }
+        deadline = activities.expire(start.exchangeId());
+        expired = true;
+        continue;
       }
       Workflow.await(() -> !deposits.isEmpty());
       var next = deposits.removeFirst();
@@ -117,12 +127,14 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     return screeningResults.stream().filter(result -> result.answers(reference)).findFirst();
   }
 
-  // Whether a deposit signal is waiting before the deadline passes; at once when it has passed.
+  // Whether a deposit signal is waiting before the deadline passes; at once when it has passed. A signal received in
+  // the Workflow task in which the timer fires counts as before it, so the Exchange is not expired under a deposit
+  // it already holds.
   private boolean awaitDepositUntil(Instant deadline) {
     var untilDeadline = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), deadline);
-    if (!untilDeadline.isPositive()) {
-      return !deposits.isEmpty();
+    if (untilDeadline.isPositive()) {
+      Workflow.await(untilDeadline, () -> !deposits.isEmpty());
     }
-    return Workflow.await(untilDeadline, () -> !deposits.isEmpty());
+    return !deposits.isEmpty();
   }
 }

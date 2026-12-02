@@ -16,6 +16,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
@@ -45,6 +46,11 @@ public final class ExchangeFixtures {
   public static final Clock SOME_CLOCK = Clock.fixed(SOME_CREATION_TIME, ZoneOffset.UTC);
   public static final DepositWindow SOME_DEPOSIT_WINDOW = new DepositWindow(Duration.ofHours(24));
   public static final Instant SOME_DEPOSIT_DEADLINE = SOME_CREATION_TIME.plus(Duration.ofHours(24));
+  // The expiry runs a minute after the deadline; the late-deposit window is the 7 days the service ships with.
+  public static final Instant SOME_EXPIRY_TIME = SOME_DEPOSIT_DEADLINE.plus(Duration.ofMinutes(1));
+  public static final Clock SOME_EXPIRY_CLOCK = Clock.fixed(SOME_EXPIRY_TIME, ZoneOffset.UTC);
+  public static final LateDepositWindow SOME_LATE_DEPOSIT_WINDOW = new LateDepositWindow(Duration.ofDays(7));
+  public static final Instant SOME_LATE_DEPOSIT_DEADLINE = SOME_DEPOSIT_DEADLINE.plus(Duration.ofDays(7));
 
   // 0.5 BTC sent for ETH, with a Refund Address and an email.
   public static final CreateExchange CREATE_EXCHANGE = createExchangeBuilder().build();
@@ -70,6 +76,11 @@ public final class ExchangeFixtures {
   // The Exchange CREATE_EXCHANGE records, in Waiting.
   public static Exchange createdExchange() {
     return Exchange.createNew(NEW_EXCHANGE, SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+  }
+
+  // The Exchange CREATE_EXCHANGE records, Expired at SOME_EXPIRY_TIME with no deposit.
+  public static Exchange expiredExchange() {
+    return createdExchange().expire(SOME_EXPIRY_CLOCK).exchange();
   }
 
   // The same Exchange under another Exchange ID.

@@ -86,11 +86,15 @@ The page SHALL NOT show a Deposit Address without the network to send on. Until 
 - **THEN** the page shows no Deposit Address and says the deposit instructions cannot be shown right now
 
 ### Requirement: Opened with the Exchange ID alone, the page is read-only
-Opened with only the Exchange ID, the page SHALL offer no action and SHALL say that acting on the Exchange needs the private link saved when it was created or the link in our email (ADR-0009). The page SHALL NOT read, store or send an action secret.
+Opened with only the Exchange ID, in a browser that holds no action secret for that Exchange, the page SHALL offer no action and SHALL say that acting on the Exchange needs the private link saved when it was created or the link in our email (ADR-0009). A link that leaves the page to start a new Exchange is not an action on this one. The page SHALL NOT send an action secret, and SHALL NOT store one that it did not find in this browser's storage.
 
 #### Scenario: Read-only notice
-- **WHEN** a Guest opens `/exchanges/{exchangeId}` for an Exchange that exists
+- **WHEN** a Guest opens `/exchanges/{exchangeId}` for an Exchange that exists, with no `#secret=` fragment, in a browser that did not create it
 - **THEN** the page shows the Status, no button or form, and says the saved private link or the link in our email is needed to act on the Exchange
+
+#### Scenario: A malformed secret in the link
+- **WHEN** a Guest opens `/exchanges/{exchangeId}#secret=abc`, or with an empty `#secret=`, in a browser that did not create the Exchange
+- **THEN** the page is read-only, as if opened with the Exchange ID alone
 
 ### Requirement: An unknown Exchange shows a not-found message
 When exchange-service answers that no Exchange has the Exchange ID, or the URL's Exchange ID is not a UUID, the page SHALL say that no Exchange was found for that Exchange ID and to check it against the saved link or our email. It SHALL ask exchange-service nothing for an Exchange ID that is not a UUID.
@@ -173,3 +177,49 @@ When exchange-service answers `delayed` true, the page SHALL say that the Exchan
 #### Scenario: Not delayed
 - **WHEN** exchange-service answers Confirming with `delayed` false
 - **THEN** the page shows no taking-longer notice
+
+### Requirement: Opened with the private link, the page holds the action secret
+The page SHALL hold an action secret when its URL carries one in a `#secret=` fragment (43 base64url characters), and otherwise when this browser kept one for that Exchange ID at creation, reading both only in the browser. Holding a secret, it SHALL NOT show the read-only notice; it SHALL say the Guest can act on the Exchange here when it asks for their answer, and not to share the link.
+
+#### Scenario: Private link on another device
+- **WHEN** a Guest opens `/exchanges/{exchangeId}#secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8` in a browser that did not create the Exchange
+- **THEN** the page shows the Status, does not say it is read-only, and says the Guest can act on the Exchange here
+
+#### Scenario: The private link is not kept by another browser
+- **WHEN** a Guest opens the private link in a browser that did not create the Exchange
+- **THEN** that browser's local storage gains no Exchange and no action secret
+
+#### Scenario: Exchange created in this browser
+- **WHEN** a Guest opens `/exchanges/{exchangeId}` without a fragment in the browser that created the Exchange and kept its action secret
+- **THEN** the page holds the kept secret and says the Guest can act on the Exchange here
+
+#### Scenario: Exchange ID in capitals in the creating browser
+- **WHEN** a Guest opens `/exchanges/{exchangeId}` with the Exchange ID in capitals, in the browser that created the Exchange
+- **THEN** the page holds the kept secret, as the Exchange ID names the same Exchange in either letter case
+
+#### Scenario: The link's secret comes first
+- **WHEN** the URL carries a well-formed `#secret=` and this browser kept a different secret for the Exchange
+- **THEN** the page holds the secret from the URL
+
+#### Scenario: Server render holds no secret
+- **WHEN** the status page is rendered on the server
+- **THEN** the rendered page carries no action secret and says it is loading the Exchange
+
+#### Scenario: Secret never sent
+- **WHEN** the page holding an action secret reads the Exchange
+- **THEN** no request carries the secret
+
+### Requirement: Expired shows a way to start a new Exchange
+In Expired, the page SHALL say that no deposit arrived before the deadline, so the Exchange has expired, and SHALL link to the exchange form with the Exchange's pair already chosen, so the Guest can start a new Exchange. It SHALL show no deposit instructions and SHALL keep reading the Exchange, which a late deposit can still move. Outside Expired it SHALL show neither the notice nor the link.
+
+#### Scenario: Expired
+- **WHEN** exchange-service answers Expired for an Exchange that sends BTC for ETH
+- **THEN** the page shows the Status "Expired", says no deposit arrived before the deadline, links "Start a new Exchange" to `/?send=btc&receive=eth`, and shows no Deposit Address
+
+#### Scenario: Not Expired
+- **WHEN** exchange-service answers Waiting
+- **THEN** the page shows no link to start a new Exchange
+
+#### Scenario: Late deposit after Expired
+- **WHEN** the page shows Expired and exchange-service then answers Confirming
+- **THEN** the page shows Confirming without a reload and no longer shows the link to start a new Exchange

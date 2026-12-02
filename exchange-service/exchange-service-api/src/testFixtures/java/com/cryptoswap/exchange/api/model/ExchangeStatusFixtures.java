@@ -21,4 +21,9 @@ public final class ExchangeStatusFixtures {
   public static ExchangeStatusChangedEvent verifyingStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.VERIFYING, changedAt);
   }
+
+  // An Exchange's move to Expired once its deadline passed with no deposit.
+  public static ExchangeStatusChangedEvent expiredStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.EXPIRED, changedAt);
+  }
 }

@@ -528,6 +528,16 @@ public class BitGoStubs {
       .willReturn(okJson(objectMapper.writeValueAsString(new BitGoVerifyAddressResponse(valid)))));
   }
 
+  // BitGo answers the first check of the address with the given 2xx body, then answers it.
+  public void stubVerifyAddressAnsweringOnceThen(String coin, String address, String body, boolean valid) {
+    var scenario = "verify answering " + coin + " " + address;
+    var matcher = new VerifyAddressCall(coin, address);
+    server.stubFor(verifyAddress.requestMatcher(matcher).inScenario(scenario).whenScenarioStateIs(STARTED)
+      .willSetStateTo("answered once").willReturn(okJson(body)));
+    server.stubFor(verifyAddress.requestMatcher(matcher).inScenario(scenario).whenScenarioStateIs("answered once")
+      .willReturn(okJson(objectMapper.writeValueAsString(new BitGoVerifyAddressResponse(valid)))));
+  }
+
   public void stubVerifyAddressWithoutAnswer(String coin, String address) {
     server.stubFor(verifyAddress.requestMatcher(new VerifyAddressCall(coin, address)).willReturn(okJson("{}")));
   }

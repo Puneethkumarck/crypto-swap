@@ -36,7 +36,8 @@ class ResultTimeoutPropertiesIntegrationTest {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
     .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
     .withUserConfiguration(TimeoutConfiguration.class)
-    .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.creation-timeout=15s",
+    .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.late-deposit-window=P7D",
+      "application.exchange.creation-timeout=15s",
       "application.deposit-confirmations.required.BTC=2", "application.deposit-confirmations.required.ETH=12",
       "application.deposit-confirmations.required.USDT=12", "application.deposit-confirmations.required.USDC=12");
 

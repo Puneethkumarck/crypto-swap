@@ -30,10 +30,15 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EMAIL;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXPIRY_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXPIRY_TIME;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_DEADLINE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
@@ -49,6 +54,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
@@ -57,6 +63,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -208,16 +215,17 @@ class ExchangeTest {
     @Test
     void shouldMapEachStageToItsStatus() {
       // given
-      var expected = Map.of(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Status.WAITING,
-        Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_POSTING_TRIGGERED, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_POSTING_COMPLETED, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_SCREENING_FAILED, Exchange.Status.CONFIRMING,
-        Exchange.Stage.DEPOSIT_HELD, Exchange.Status.VERIFYING);
+      var expected = Map.ofEntries(Map.entry(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Status.WAITING),
+        Map.entry(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_POSTING_COMPLETED, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_SCREENING_FAILED, Exchange.Status.CONFIRMING),
+        Map.entry(Exchange.Stage.DEPOSIT_HELD, Exchange.Status.VERIFYING),
+        Map.entry(Exchange.Stage.EXPIRED, Exchange.Status.EXPIRED));
 
       // when
       var actual = Arrays.stream(Exchange.Stage.values())
@@ -258,7 +266,9 @@ class ExchangeTest {
         Exchange.Stage.DEPOSIT_SCREENING_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
         Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
-      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD));
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
+      new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
     @Test
     void shouldListExactlyTheAllowedStageChanges() {
@@ -344,6 +354,7 @@ class ExchangeTest {
         case DEPOSIT_SCREENING_COMPLETED -> screenedExchange();
         case DEPOSIT_SCREENING_FAILED -> screeningFailedExchange();
         case DEPOSIT_HELD -> heldExchange();
+        case EXPIRED -> expiredExchange();
       };
     }
 
@@ -811,7 +822,7 @@ class ExchangeTest {
 
       // then
       assertThat(actual).isEqualTo(stage != Exchange.Stage.DEPOSIT_POSTING_FAILED
-        && stage != Exchange.Stage.DEPOSIT_SCREENING_FAILED);
+        && stage != Exchange.Stage.DEPOSIT_SCREENING_FAILED && stage != Exchange.Stage.EXPIRED);
     }
 
     @Test
@@ -834,7 +845,120 @@ class ExchangeTest {
   }
 
   @Nested
+  class WhenExpired {
+
+    @Test
+    void shouldMoveAWaitingExchangeToExpiredAndPublishItsStatus() {
+      // given
+      var created = createdExchange();
+      var expired = created.toBuilder()
+        .stageHistory(List.of(created.stageHistory().getFirst(),
+          StageHistory.newStage(Exchange.Stage.EXPIRED, SOME_EXPIRY_TIME)))
+        .build();
+      var expected = List.of(new ExchangeChangeResult(expired,
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.EXPIRED, SOME_EXPIRY_TIME)));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(created, created.expirySteps(SOME_EXPIRY_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldShowStatusExpired() {
+      // when
+      var actual = expiredExchange().status();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Status.EXPIRED);
+    }
+
+    @Test
+    void shouldTakeNoStepWhenAlreadyExpired() {
+      // when
+      var actual = expiredExchange().expirySteps(SOME_EXPIRY_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldTakeNoStepOnceADepositIsRecorded() {
+      // when
+      var actual = confirmingExchange().expirySteps(SOME_EXPIRY_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldEndTheLateDepositWindowSevenDaysAfterTheDeadline() {
+      // when
+      var actual = expiredExchange().lateDepositDeadline(SOME_LATE_DEPOSIT_WINDOW);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_LATE_DEPOSIT_DEADLINE);
+    }
+
+    @Test
+    void shouldReturnToConfirmingOnALateDeposit() {
+      // given
+      var expired = expiredExchange();
+      var lateClock = Clock.fixed(SOME_EXPIRY_TIME.plus(Duration.ofDays(3)), ZoneOffset.UTC);
+      var confirming = expired.toBuilder()
+        .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 0, 2))
+        .stageHistory(List.of(expired.stageHistory().get(0), expired.stageHistory().get(1),
+          StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMING, lateClock.instant())))
+        .build();
+      var expected = List.of(new ExchangeChangeResult(confirming,
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.CONFIRMING, lateClock.instant())));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(expired,
+        expired.depositSteps(seenDeposit(0), REQUIRED_CONFIRMATIONS, lateClock));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldChangeNothingForALateDepositInAnotherAsset() {
+      // given
+      var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+
+      // when
+      var actual = depositSeen(expiredExchange(), seen, REQUIRED_CONFIRMATIONS);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class LateDepositWindowTests {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "-PT1H"})
+    void shouldRefuseAWindowThatIsNotPositive(String duration) {
+      // when / then
+      assertThatThrownBy(() -> new LateDepositWindow(Duration.parse(duration)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("A late-deposit window is positive, got " + Duration.parse(duration));
+    }
+  }
+
+  @Nested
   class DepositFitTests {
+
+    @Test
+    void shouldFitAnExpiredExchangeInItsAsset() {
+      // when
+      var actual = expiredExchange().fitOf(seenDeposit(0));
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.FITS);
+    }
 
     @Test
     void shouldFitAWaitingExchangeInItsAsset() {
@@ -921,6 +1045,15 @@ class ExchangeTest {
 
   @Nested
   class DepositProgressTests {
+
+    @Test
+    void shouldBeWaitingWhenExpired() {
+      // when
+      var actual = expiredExchange().depositProgress();
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.WAITING);
+    }
 
     @Test
     void shouldBeWaitingBeforeADeposit() {

@@ -55,10 +55,11 @@ public record Exchange(
   // DEPOSIT_CONFIRMING; one with the confirmations its Asset needs is DEPOSIT_CONFIRMED. Its Posting in the Ledger,
   // then its screening, are each a triplet (Architecture standard): requested (TRIGGERED), then done (COMPLETED), or
   // refused or not answered in time, so the Exchange waits for an operator (FAILED). A deposit the screening
-  // decision holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38).
+  // decision holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38). An Exchange whose deadline passed
+  // with no deposit is EXPIRED, and still takes a first deposit within the late-deposit window.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011). The Posting and the screening keep the
     // Exchange in Confirming until the sweep (#24) moves it on.
@@ -69,6 +70,7 @@ public record Exchange(
           DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED,
           DEPOSIT_SCREENING_FAILED -> Status.CONFIRMING;
         case DEPOSIT_HELD -> Status.VERIFYING;
+        case EXPIRED -> Status.EXPIRED;
       };
     }
   }
@@ -92,10 +94,11 @@ public record Exchange(
     }
   }
 
-  // Every Stage change the record allows (#29 adds the expiry, #40 the operator's retries of a failed Posting or
-  // screening). A change that moves the Status publishes it on the Status topic (ADR-0006). A triggered Posting asks
-  // ledger-service to record the confirmed deposit, and a triggered screening asks compliance-service for it
-  // (ADR-0024); a late result is still applied after a timeout. Every other change publishes nothing.
+  // Every Stage change the record allows (#40 adds the operator's retries of a failed Posting or screening). A change
+  // that moves the Status publishes it on the Status topic (ADR-0006). A triggered Posting asks ledger-service to
+  // record the confirmed deposit, and a triggered screening asks compliance-service for it (ADR-0024); a late result
+  // is still applied after a timeout. A late deposit takes an Expired Exchange to Confirming. Every other change
+  // publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
@@ -109,6 +112,8 @@ public record Exchange(
     .withTransition(Stage.DEPOSIT_SCREENING_TRIGGERED, Stage.DEPOSIT_SCREENING_FAILED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_SCREENING_FAILED, Stage.DEPOSIT_SCREENING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.DEPOSIT_HELD, Exchange::statusChanged)
+    .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
+    .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
 
   public Exchange {
@@ -182,6 +187,26 @@ public record Exchange(
     return List.copyOf(steps);
   }
 
+  // The step the expiry timer takes this Exchange through, for the ExchangeStateUpdater: a Waiting Exchange
+  // expires. None in any other Stage, so a repeated expiry, or one after a deposit, changes nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> expirySteps(Clock clock) {
+    if (getCurrentState() != Stage.AWAITING_DEPOSIT) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.expire(clock));
+  }
+
+  // Moves to Expired: no deposit arrived by the deadline.
+  public ExchangeChangeResult expire(Clock clock) {
+    return changeStage(Stage.EXPIRED, clock.instant());
+  }
+
+  // When the late-deposit window ends. It is measured from the deposit deadline, so it does not move however late
+  // the expiry ran.
+  public Instant lateDepositDeadline(LateDepositWindow window) {
+    return depositDeadline.plus(window.duration());
+  }
+
   // Records the first deposit seen, with the confirmations its Asset needs now, and moves to Confirming.
   public ExchangeChangeResult recordDeposit(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
     var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build();
@@ -207,7 +232,7 @@ public record Exchange(
 
   // Whether a reported deposit changes this Exchange, and if not, why: another Asset than the one it expects,
   // another transfer than the one recorded, no more confirmations than recorded, a deposit already confirmed, or
-  // a Stage that waits for no deposit.
+  // a Stage that waits for no deposit. An Expired Exchange takes a first deposit as a Waiting one does.
   public DepositFit fitOf(SeenDeposit seen) {
     if (seen.amount().asset() != pair.send()) {
       return DepositFit.WRONG_ASSET;
@@ -216,7 +241,7 @@ public record Exchange(
       return DepositFit.OTHER_TRANSFER;
     }
     return switch (getCurrentState()) {
-      case AWAITING_DEPOSIT -> DepositFit.FITS;
+      case AWAITING_DEPOSIT, EXPIRED -> DepositFit.FITS;
       case DEPOSIT_CONFIRMING -> seen.confirmations() > Objects.requireNonNull(deposit).confirmations()
         ? DepositFit.FITS
         : DepositFit.NOT_NEWER;
@@ -229,7 +254,7 @@ public record Exchange(
   // How far the deposit has come, for the Exchange Workflow.
   public DepositProgress depositProgress() {
     return switch (getCurrentState()) {
-      case AWAITING_DEPOSIT -> DepositProgress.WAITING;
+      case AWAITING_DEPOSIT, EXPIRED -> DepositProgress.WAITING;
       case DEPOSIT_CONFIRMING -> DepositProgress.CONFIRMING;
       case DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED,
         DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD ->

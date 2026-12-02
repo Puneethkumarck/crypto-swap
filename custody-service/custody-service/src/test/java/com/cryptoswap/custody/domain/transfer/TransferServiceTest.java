@@ -36,6 +36,8 @@ import com.cryptoswap.custody.domain.deposit.model.core.Deposit;
 import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
 import com.cryptoswap.custody.domain.exceptions.SendNotTakenException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
+import com.cryptoswap.custody.domain.exceptions.WalletClientException;
+import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.TransferPurpose;
@@ -233,6 +235,22 @@ class TransferServiceTest {
       then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
+    // ADR-0019: a check the vendor answered with something we cannot use is unavailable, not a refusal.
+    @Test
+    void shouldLeaveItInFlightWithoutSendingWhenTheAddressChecksAnswerCannotBeUsed() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, newTransfer(SWEEP_REQUEST));
+      var failure = WalletResponseException.unexpectedResponse("no isValid for ETH");
+      given(addressValidator.validate(Asset.ETH, VENUE_ADDRESS)).willThrow(failure);
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(failure);
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().unclaim(transfer, false);
+      then(commandHandler).shouldHaveNoMoreInteractions();
+      then(wallet).shouldHaveNoInteractions();
+    }
+
     @Test
     void shouldLeaveItInFlightWhenTheVendorHasNotConfirmedTheSend() {
       // given
@@ -310,6 +328,42 @@ class TransferServiceTest {
       then(wallet).should().findSent(transfer.order());
       then(wallet).shouldHaveNoMoreInteractions();
       then(commandHandler).should().fail(transfer, DEAD_SEND);
+    }
+
+    // ADR-0019 and ADR-0022: an answer about the send that cannot be used (the read of its replacement) says
+    // nothing about whether coins moved, so the transfer stays in flight and the request is tried again.
+    @Test
+    void shouldLeaveItInFlightWithoutSendingWhenTheLookUpsAnswerCannotBeUsed() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
+      var failure = WalletResponseException.unexpectedResponse("no transfer that replaced a send of ETH");
+      given(wallet.findSent(transfer.order())).willThrow(failure);
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(failure);
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().unclaim(transfer, false);
+      then(commandHandler).shouldHaveNoMoreInteractions();
+    }
+
+    // ADR-0022: the vendor refusing the read of the send's replacement says nothing about whether coins moved, so
+    // the transfer stays in flight and the request goes on to an operator.
+    @Test
+    void shouldLeaveItInFlightWithoutSendingWhenTheVendorRefusesTheLookUp() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, attemptedTransfer(SWEEP_REQUEST));
+      var failure = WalletClientException.whileFetchingTransfer(Asset.ETH, new IllegalStateException("404"));
+      given(wallet.findSent(transfer.order())).willThrow(failure);
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(failure);
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().unclaim(transfer, false);
+      then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
     // The vendor has no send under the key and refused this one naming another error: nothing was sent.

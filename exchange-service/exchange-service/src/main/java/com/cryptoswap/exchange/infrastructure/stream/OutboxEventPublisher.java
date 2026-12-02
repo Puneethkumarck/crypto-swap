@@ -18,8 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 // Writes the outbox entry for an event in the caller's transaction, so it is relayed only if the change commits.
 // Every entry is keyed by the Exchange ID, so one Exchange's entries stay in order (ADR-0014). A created Exchange
 // asks for its Workflow to start (ADR-0024); a Status change is published on the Status topic as its contract; a
-// requested Posting asks ledger-service to record the deposit, and a requested screening asks compliance-service for it,
-// each as the contract the acting service owns.
+// requested Posting asks ledger-service to record the deposit, and a requested screening asks compliance-service
+// for it, each as the contract the acting service owns.
 @Component
 @RequiredArgsConstructor
 class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {

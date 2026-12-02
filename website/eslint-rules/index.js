@@ -18,7 +18,8 @@ function isClientModule(program) {
 
 // ADR-0012: the action secret exists only in browser code, never in code the server renders.
 // The rule enforces the module boundary. Next also renders client modules on the server, so
-// that a client module makes and reads the secret only in event handlers and effects stays a
+// that a client module makes and reads the secret only in event handlers, effects and the client
+// snapshot of a useSyncExternalStore whose server snapshot holds none stays a
 // review matter.
 const actionSecretInClientOnly = {
   meta: {
