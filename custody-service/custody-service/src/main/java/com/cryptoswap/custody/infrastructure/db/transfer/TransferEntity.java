@@ -115,6 +115,9 @@ public class TransferEntity {
   @Column(name = "overdue_alerted_at")
   private @Nullable Instant overdueAlertedAt;
 
+  @Column(name = "overdue_alert_attempts", nullable = false)
+  private int overdueAlertAttempts;
+
   @Column(name = "settled_at")
   private @Nullable Instant settledAt;
 

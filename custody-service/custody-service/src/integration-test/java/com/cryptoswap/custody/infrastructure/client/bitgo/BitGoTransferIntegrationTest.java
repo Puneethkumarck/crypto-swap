@@ -278,21 +278,31 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         null, null, false)))));
   }
 
+  // ADR-0019: a refused read answers 500, so BitGo delivers the webhook again.
   @ParameterizedTest
-  @EnumSource(value = HttpStatus.class, names = {"NOT_FOUND", "FORBIDDEN"})
-  void shouldReportAReplacementBitGoRefusesToReadAsUnresolved(HttpStatus status) {
+  @EnumSource(value = HttpStatus.class, names = {"NOT_FOUND", "FORBIDDEN", "UNAUTHORIZED"})
+  void shouldReportBitGoRefusingToReadTheReplacement(HttpStatus status) {
     // given
     bitGo.stubGetTransfer(ETH_CALL, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
       SOME_SEQUENCE_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH));
     bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TRANSFER_ID), status);
 
-    // when
-    var actual = adapter.fetchTransfer(ETH_NOTICE);
+    // when / then
+    assertThatThrownBy(() -> adapter.fetchTransfer(ETH_NOTICE)).isInstanceOf(WalletClientException.class);
+  }
 
-    // then
-    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH,
-      SOME_SEQUENCE_ID, List.of(), new VendorSend.ReplacedUnresolved(
-        "BitGo reports the send replaced, and the transfer that replaced it cannot be read"))));
+  // ADR-0019: an answer we cannot use is unavailable, and answers 503.
+  @ParameterizedTest
+  @ValueSource(strings = {"not json", "", "null"})
+  void shouldReportAnUnreadableReplacementAsAnUnexpectedResponse(String body) {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH,
+      SOME_SEQUENCE_ID, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+    bitGo.stubGetTransferAnswering(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, OTHER_TRANSFER_ID), HttpStatus.OK,
+      body);
+
+    // when / then
+    assertThatThrownBy(() -> adapter.fetchTransfer(ETH_NOTICE)).isInstanceOf(WalletResponseException.class);
   }
 
   @Test

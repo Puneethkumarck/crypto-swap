@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
 // waits for its confirmation on chain: CONFIRMATION_COMPLETED when the vendor reports it
 // confirmed, CONFIRMATION_FAILED when it reports it failed. Each of the three final states
 // publishes the one result; SEND_COMPLETED publishes nothing (#85). acceptedAt is when the vendor
-// accepted the send, and overdueAlertedAt when an operator was alerted that it had not confirmed.
+// accepted the send, and overdueAlertedAt when an operator was alerted that it had not confirmed,
+// while overdueAlertAttempts counts the overdue job's failed attempts to record that alert.
 // A delivery that asks the vendor holds a claim on it until claimedUntil, so two deliveries never
 // ask at once. The publicId is the dedupe key the vendor is given on every attempt. sendAttemptedAt
 // is committed just before the first send is asked for: from then on only the vendor's own record
@@ -63,6 +64,7 @@ public record Transfer(
   @Nullable String failureReason,
   @Nullable Instant acceptedAt,
   @Nullable Instant overdueAlertedAt,
+  int overdueAlertAttempts,
   @Nullable Instant settledAt,
   List<StatusHistory> statusHistory) implements StateProvider<Transfer.Status> {
 
@@ -321,6 +323,19 @@ public record Transfer(
       throw TransferRuleViolationException.notAccepted(this);
     }
     return withoutEvent(toBuilder().overdueAlertedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build());
+  }
+
+  // The overdue job failed to record its alert on this accepted send once more.
+  public TransferChangeResult countFailedOverdueAlert() {
+    if (!isAccepted()) {
+      throw TransferRuleViolationException.notAccepted(this);
+    }
+    return withoutEvent(toBuilder().overdueAlertAttempts(overdueAlertAttempts + 1).build());
+  }
+
+  // Whether the overdue job has tried maxAttempts times to record its alert, and alerts no more.
+  public boolean overdueAlertGivenUp(int maxAttempts) {
+    return overdueAlertAttempts >= maxAttempts;
   }
 
   static String bounded(String reason) {

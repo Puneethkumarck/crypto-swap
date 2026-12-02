@@ -175,7 +175,7 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     transfers.save(newTransfer(requestTransferBuilder().idempotencyReference("in-flight").build()));
 
     // when
-    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 10);
+    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 5, null, 10);
 
     // then
     assertThat(actual).containsExactly(overdue);
@@ -187,7 +187,7 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     transfers.save(acceptedTransfer(SWEEP_REQUEST));
 
     // when
-    var actual = transfers.findOverdue(SETTLED_AT, 10);
+    var actual = transfers.findOverdue(SETTLED_AT, 5, null, 10);
 
     // then
     assertThat(actual).isEmpty();
@@ -200,10 +200,43 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("second").build()));
 
     // when
-    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 1);
+    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 5, null, 1);
 
     // then
     assertThat(actual).hasSize(1);
+  }
+
+  // The fixtures' sends share one acceptedAt, so the page after a transfer is ordered by public ID.
+  @Test
+  void shouldFindTheOverdueSendsAfterTheGivenOne() {
+    // given
+    var first = transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("first").build()));
+    var second = transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("second").build()));
+    var third = transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("third").build()));
+    var page = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 5, null, 2);
+
+    // when
+    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 5, page.getLast(), 2);
+
+    // then
+    assertThat(page).hasSize(2);
+    assertThat(actual).hasSize(1);
+    assertThat(List.of(page.get(0), page.get(1), actual.getFirst())).containsExactlyInAnyOrder(first, second, third);
+  }
+
+  @Test
+  void shouldNotFindASendWhoseAlertFailedMaxAttemptsTimes() {
+    // given
+    var once = transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("once").build())
+      .countFailedOverdueAlert().transfer());
+    transfers.save(acceptedTransfer(requestTransferBuilder().idempotencyReference("twice").build())
+      .countFailedOverdueAlert().transfer().countFailedOverdueAlert().transfer());
+
+    // when
+    var actual = transfers.findOverdue(SETTLED_AT.plusSeconds(1), 2, null, 10);
+
+    // then
+    assertThat(actual).containsExactly(once);
   }
 
   @Test

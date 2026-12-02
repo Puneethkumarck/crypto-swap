@@ -178,11 +178,13 @@ application:
       initial-delay: PT10S
       fixed-delay: PT10M
     # Every 5 minutes, accepted sends past application.transfer.confirmation-deadline are logged at
-    # ERROR, once each. Always on; only the test profiles and application-local.yml set enabled:
-    # false.
+    # ERROR, once each. A transfer whose alert cannot be recorded is counted, and after
+    # max-attempts the job logs that at ERROR and alerts on it no more. Always on; only the test
+    # profiles and application-local.yml set enabled: false.
     transfer-confirmation-overdue:
       initial-delay: PT1M
       fixed-delay: PT5M
+      max-attempts: 5
   clients:
     # BitGo Express, BitGo's local proxy. The access token stays in custody-service (ADR-0004).
     bitgo:

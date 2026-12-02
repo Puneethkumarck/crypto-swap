@@ -129,6 +129,8 @@ public class TransferCommandHandler {
         current.exchangeId(), current.vendorTransferId(), dead.reason());
       case VendorSend.MovedNoCoins dead -> log.info("Transfer already failed transferId={} reason={}", publicId,
         dead.reason());
+      case VendorSend.ReplacedUnresolved replaced when current.isFailed() -> log.info("Transfer already failed; "
+        + "the replacement of its send cannot be read transferId={} reason={}", publicId, replaced.reason());
       case VendorSend.ReplacedUnresolved replaced -> log.error("Transfer send replaced by a transfer that cannot be "
         + "read; it is left as it is for an operator transferId={} reference={} status={} reason={}", publicId,
         current.idempotencyReference(), current.getCurrentState(), replaced.reason());
@@ -142,14 +144,40 @@ public class TransferCommandHandler {
   }
 
   // Records that an operator was alerted that the accepted send has not confirmed in time, and
-  // alerts: an ERROR, logged once the record is saved.
+  // alerts: an ERROR, logged once the record is saved. The transfer is read as it is now, so one
+  // a webhook settled, or another run alerted on, since the job read it is left alone. Whether it
+  // alerted.
   @Transactional
-  public void alertOverdue(Transfer overdue) {
-    var saved = repository.save(overdue.markOverdueAlerted(clock).transfer());
+  public boolean alertOverdue(UUID publicId) {
+    var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
+    if (!current.isAccepted() || current.overdueAlertedAt() != null) {
+      log.info("Transfer no longer overdue for its confirmation transferId={} status={}", publicId,
+        current.getCurrentState());
+      return false;
+    }
+    var saved = repository.save(current.markOverdueAlerted(clock).transfer());
     log.error("Transfer accepted by the vendor has not confirmed on chain in time; it stays in flight, an operator "
       + "must check it transferId={} reference={} exchangeId={} vendorTransferId={} transactionHash={} "
       + "acceptedAt={}", saved.publicId(), saved.idempotencyReference(), saved.exchangeId(), saved.vendorTransferId(),
       saved.transactionHash(), saved.acceptedAt());
+    return true;
+  }
+
+  // Counts a failed attempt to record the overdue alert on a transfer still accepted. At
+  // maxAttempts the job gives the alert up, and this ERROR is the operator's alert instead.
+  @Transactional
+  public void countFailedOverdueAlert(UUID publicId, int maxAttempts) {
+    var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
+    if (!current.isAccepted() || current.overdueAlertedAt() != null) {
+      return;
+    }
+    var saved = repository.save(current.countFailedOverdueAlert().transfer());
+    if (saved.overdueAlertGivenUp(maxAttempts)) {
+      log.error("Transfer accepted by the vendor has not confirmed on chain in time, and its alert could not be "
+        + "recorded; the job alerts on it no more, an operator must check it transferId={} reference={} "
+        + "exchangeId={} vendorTransferId={} attempts={}", saved.publicId(), saved.idempotencyReference(),
+        saved.exchangeId(), saved.vendorTransferId(), saved.overdueAlertAttempts());
+    }
   }
 
   // Holds the deposit a return will send back. Throws DepositReturnedException when another return

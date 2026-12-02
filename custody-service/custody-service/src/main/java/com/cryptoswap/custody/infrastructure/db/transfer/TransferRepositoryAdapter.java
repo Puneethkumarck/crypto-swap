@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
@@ -51,12 +52,15 @@ public class TransferRepositoryAdapter implements TransferRepository {
     return transfers.findBySentReference(reference).stream().findFirst().map(mapper::toDomain);
   }
 
+  // Ordered by acceptedAt, then publicId, so the page after a transfer starts just past it.
   @Override
-  public List<Transfer> findOverdue(Instant acceptedBefore, int limit) {
-    return transfers.findByStatusAndAcceptedAtBeforeAndOverdueAlertedAtIsNullOrderByAcceptedAt(
-      Transfer.Status.SEND_COMPLETED, acceptedBefore, Limit.of(limit)).stream()
-      .map(mapper::toDomain)
-      .toList();
+  public List<Transfer> findOverdue(Instant acceptedBefore, int maxAttempts, @Nullable Transfer after, int limit) {
+    var acceptedAfter = after == null ? null : after.acceptedAt();
+    var page = after == null || acceptedAfter == null
+      ? transfers.findOverdue(Transfer.Status.SEND_COMPLETED, acceptedBefore, maxAttempts, Limit.of(limit))
+      : transfers.findOverdueAfter(Transfer.Status.SEND_COMPLETED, acceptedBefore, maxAttempts, acceptedAfter,
+        after.publicId(), Limit.of(limit));
+    return page.stream().map(mapper::toDomain).toList();
   }
 
   // Two constraints are translated: the reference's, when a second delivery of the same request

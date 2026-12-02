@@ -300,6 +300,21 @@ class TransferTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
+  @Test
+  void shouldCountAFailedOverdueAlert() {
+    // given
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var expected = new TransferChangeResult(accepted.toBuilder().overdueAlertAttempts(1).build(), null);
+
+    // when
+    var actual = accepted.countFailedOverdueAlert();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    assertThat(actual.transfer().overdueAlertGivenUp(2)).isFalse();
+    assertThat(actual.transfer().countFailedOverdueAlert().transfer().overdueAlertGivenUp(2)).isTrue();
+  }
+
   @ParameterizedTest
   @MethodSource("notAcceptedTransfers")
   void shouldRefuseAnOverdueAlertForATransferThatIsNotAnAcceptedSend(Transfer transfer) {

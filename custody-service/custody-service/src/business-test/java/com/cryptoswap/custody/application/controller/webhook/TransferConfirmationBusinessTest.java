@@ -52,6 +52,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -197,13 +199,16 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         new BigDecimal("0.00063")), REPLACEMENT_ID, REPLACEMENT_HASH));
   }
 
+  // The replacement reached through replacedBy moved no coins: the send it replaced may still.
   @Test
-  void shouldLeaveTheTransferInFlightAndAlertWhenTheReplacementCannotBeRead(CapturedOutput output)
+  void shouldLeaveTheTransferInFlightAndAlertWhenTheReplacementCannotBeResolved(CapturedOutput output)
     throws Exception {
     // given
     var command = sweepCommand(UUID.randomUUID());
     var transferId = accepted(command);
-    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID), HttpStatus.NOT_FOUND);
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID), replacementSend(ETH_COIN,
+      ETH_WALLET_ID, REPLACEMENT_ID, REPLACEMENT_HASH, "failed", REPLACEMENT_FEE, SOME_VENDOR_TRANSFER_ID,
+      SOME_SEND_HASH));
 
     // when
     var answer = webhookReports(replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
@@ -216,6 +221,27 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(output.getOut())
       .containsPattern("ERROR .*Transfer send replaced by a transfer that cannot be read; it is left as it "
         + "is for an operator transferId=" + transferId);
+  }
+
+  // ADR-0019: a refused read answers 500 and an unreadable one 503, so BitGo delivers it again.
+  @ParameterizedTest
+  @CsvSource({"404, , 500", "403, , 500", "200, not json, 503"})
+  void shouldAnswerAnErrorAndChangeNothingWhenTheReplacementsReadFails(int status, String body, int expected)
+    throws Exception {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    var transferId = accepted(command);
+    bitGo.stubGetTransferAnswering(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID),
+      HttpStatus.valueOf(status), body == null ? "" : body);
+
+    // when
+    var answer = webhookReports(replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      transferId, REPLACEMENT_ID, REPLACEMENT_HASH));
+
+    // then
+    assertThat(answer).isEqualTo(expected);
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
   }
 
   @Test

@@ -402,22 +402,124 @@ class TransferCommandHandlerTest {
         "Transfer reported moved no coins under a send it no longer records; it is left as it is for an operator"));
   }
 
+  // A failed result is published already: an unreadable replacement of its send changes nothing
+  // and pages no operator.
+  @ParameterizedTest
+  @MethodSource("failedTransfers")
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldIgnoreAnUnreadableReplacementOfAFailedTransfer(Transfer current, CapturedOutput output) {
+    // given
+    given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
+
+    // when
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      new VendorSend.ReplacedUnresolved("BitGo reports the send replaced, and it cannot be read"));
+
+    // then
+    then(repository).should().findByPublicId(current.publicId());
+    then(repository).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+    assertThat(output.getAll()).doesNotContain("ERROR")
+      .containsPattern("INFO .*Transfer already failed.*transferId=" + current.publicId());
+  }
+
+  private static Stream<Transfer> failedTransfers() {
+    return Stream.of(failedTransfer(SWEEP_REQUEST), failedOnChainTransfer(SWEEP_REQUEST));
+  }
+
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldRecordAndAlertAnOverdueSend(CapturedOutput output) {
     // given
     var accepted = acceptedTransfer(SWEEP_REQUEST);
     var alerted = accepted.markOverdueAlerted(CONFIRM_CLOCK).transfer();
+    given(repository.findByPublicId(accepted.publicId())).willReturn(Optional.of(accepted));
     given(repository.save(alerted)).willReturn(alerted);
 
     // when
-    handlerAt(CONFIRM_CLOCK).alertOverdue(accepted);
+    var actual = handlerAt(CONFIRM_CLOCK).alertOverdue(accepted.publicId());
 
     // then
+    assertThat(actual).isTrue();
     then(repository).should().save(alerted);
     then(publisher).shouldHaveNoInteractions();
     assertThat(output.getAll()).containsPattern("ERROR .*Transfer accepted by the vendor has not confirmed on chain "
       + "in time.*transferId=" + accepted.publicId());
+  }
+
+  // The page the job read is older than this transaction: a webhook may have settled the transfer,
+  // or another run alerted on it, since.
+  @ParameterizedTest
+  @MethodSource("transfersNoLongerOverdue")
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldNotAlertATransferNoLongerOverdue(Transfer current, CapturedOutput output) {
+    // given
+    given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
+
+    // when
+    var actual = handlerAt(CONFIRM_CLOCK).alertOverdue(current.publicId());
+
+    // then
+    assertThat(actual).isFalse();
+    then(repository).should().findByPublicId(current.publicId());
+    then(repository).shouldHaveNoMoreInteractions();
+    assertThat(output.getAll()).doesNotContain("ERROR");
+  }
+
+  private static Stream<Transfer> transfersNoLongerOverdue() {
+    return Stream.of(completedTransfer(SWEEP_REQUEST), failedOnChainTransfer(SWEEP_REQUEST),
+      acceptedTransfer(SWEEP_REQUEST).markOverdueAlerted(CONFIRM_CLOCK).transfer());
+  }
+
+  @Test
+  void shouldCountAFailedOverdueAlert() {
+    // given
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var counted = accepted.countFailedOverdueAlert().transfer();
+    given(repository.findByPublicId(accepted.publicId())).willReturn(Optional.of(accepted));
+    given(repository.save(counted)).willReturn(counted);
+
+    // when
+    handlerAt(CONFIRM_CLOCK).countFailedOverdueAlert(accepted.publicId(), 5);
+
+    // then
+    then(repository).should().save(counted);
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  // At max-attempts the job stops alerting on the transfer; it stays in flight, and this ERROR is
+  // the operator's alert.
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldGiveUpAnOverdueAlertAtMaxAttemptsAndLogItAtError(CapturedOutput output) {
+    // given
+    var accepted = acceptedTransfer(SWEEP_REQUEST).countFailedOverdueAlert().transfer();
+    var counted = accepted.countFailedOverdueAlert().transfer();
+    given(repository.findByPublicId(accepted.publicId())).willReturn(Optional.of(accepted));
+    given(repository.save(counted)).willReturn(counted);
+
+    // when
+    handlerAt(CONFIRM_CLOCK).countFailedOverdueAlert(accepted.publicId(), 2);
+
+    // then
+    then(repository).should().save(counted);
+    assertThat(output.getAll()).containsPattern("ERROR .*Transfer accepted by the vendor has not confirmed on chain "
+      + "in time, and its alert could not be recorded; the job alerts on it no more.*transferId="
+      + accepted.publicId());
+  }
+
+  @Test
+  void shouldNotCountAFailedOverdueAlertOfATransferNoLongerAccepted() {
+    // given
+    var completed = completedTransfer(SWEEP_REQUEST);
+    given(repository.findByPublicId(completed.publicId())).willReturn(Optional.of(completed));
+
+    // when
+    handlerAt(CONFIRM_CLOCK).countFailedOverdueAlert(completed.publicId(), 5);
+
+    // then
+    then(repository).should().findByPublicId(completed.publicId());
+    then(repository).shouldHaveNoMoreInteractions();
   }
 
   @Test

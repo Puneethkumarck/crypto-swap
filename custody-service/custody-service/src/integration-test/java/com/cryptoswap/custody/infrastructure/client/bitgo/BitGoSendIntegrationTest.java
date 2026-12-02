@@ -475,19 +475,28 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
         VENUE_ADDRESS, CryptoAmount.of("0.00084", Asset.ETH), true)));
     }
 
+    // The send stays in flight: the consumer tries the request again, then dead-letters it.
     @Test
-    void shouldReportAReplacedSendWhoseReplacementCannotBeReadAsUnresolved() {
+    void shouldReportBitGoRefusingToReadTheReplacementOfTheSendItHolds() {
       // given
       bitGo.stubTransferBySequenceId(ETH_LOOKUP, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
         SOME_SEND_HASH, KEY, REPLACEMENT_ID, REPLACEMENT_HASH));
       bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID), HttpStatus.NOT_FOUND);
 
-      // when
-      var actual = adapter.findSent(ETH_SWEEP);
+      // when / then
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP)).isInstanceOf(WalletClientException.class);
+    }
 
-      // then
-      assertThat(actual).contains(new VendorSend.ReplacedUnresolved(
-        "BitGo reports the send replaced, and the transfer that replaced it cannot be read"));
+    @Test
+    void shouldReportAnUnreadableReplacementOfTheSendItHoldsAsAnUnexpectedResponse() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH, KEY, REPLACEMENT_ID, REPLACEMENT_HASH));
+      bitGo.stubGetTransferAnswering(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID), HttpStatus.OK,
+        "not json");
+
+      // when / then
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP)).isInstanceOf(WalletResponseException.class);
     }
 
     @Test

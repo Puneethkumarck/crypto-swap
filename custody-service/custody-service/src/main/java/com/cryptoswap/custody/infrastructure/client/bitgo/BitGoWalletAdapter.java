@@ -369,8 +369,8 @@ public class BitGoWalletAdapter implements Wallet {
   // What BitGo reports about a send, which label names in the logs. A send in a dead state moved no
   // coins, unless it replaced another send, which may still move them: that is unresolved. A
   // replaced one is followed through replacedBy to the transfer that replaced it, read from
-  // the same wallet, at most MAX_REPLACEMENTS times; when that cannot be done it is unresolved, and
-  // when BitGo is unavailable meanwhile it throws WalletServerException. Any other send is sent once
+  // the same wallet, at most MAX_REPLACEMENTS times; when none is named or the bound is passed it is
+  // unresolved, and a read that fails throws as fetchReplacement says. Any other send is sent once
   // BitGo names its transfer ID and hash, and confirmed in state confirmed; null until then.
   private @Nullable VendorSend reportOf(Asset asset, String coin, String walletId, String label,
     BitGoTransferResponse transfer, @Nullable String txid, @Nullable String destination) {
@@ -386,9 +386,6 @@ public class BitGoWalletAdapter implements Wallet {
         return unresolved(asset, label, "BitGo names no transfer that replaced it");
       }
       var replacement = fetchReplacement(asset, coin, walletId, label, named.getFirst());
-      if (replacement == null) {
-        return unresolved(asset, label, "the transfer that replaced it cannot be read");
-      }
       log.warn("BitGo reports a send replaced; following the transfer that replaced it asset={} send={} "
         + "replacedTransferId={} replacementId={} state={}", asset, label, current.id(), replacement.id(),
         replacement.state());
@@ -412,21 +409,35 @@ public class BitGoWalletAdapter implements Wallet {
       feeOf(label, asset, current), CONFIRMED.equals(state)));
   }
 
-  // The transfer that replaced a send, or null when BitGo refuses or breaks the read.
-  private @Nullable BitGoTransferResponse fetchReplacement(Asset asset, String coin, String walletId, String label,
+  // The transfer that replaced a send, read as fetchTransfer reads one (ADR-0019): unavailable
+  // throws WalletServerException, a refusal WalletClientException, and an answer that cannot be
+  // used WalletResponseException, so a webhook is delivered again and a request tried again.
+  private BitGoTransferResponse fetchReplacement(Asset asset, String coin, String walletId, String label,
     String replacementId) {
+    BitGoTransferResponse replacement;
     try {
-      return client.getTransfer(coin, walletId, replacementId);
+      replacement = client.getTransfer(coin, walletId, replacementId);
     } catch (FeignException e) {
       if (isUnavailable(e)) {
         log.error("BitGo failed to report the transfer that replaced a send asset={} send={} replacementId={} "
           + "status={}", asset, label, replacementId, e.status());
         throw WalletServerException.whileFetchingTransfer(asset, e);
       }
-      log.error("BitGo could not report the transfer that replaced a send asset={} send={} replacementId={} "
-        + "status={}", asset, label, replacementId, e.status());
-      return null;
+      if (isRefusal(e)) {
+        log.error("BitGo refused to report the transfer that replaced a send asset={} send={} replacementId={} "
+          + "status={} answer={}", asset, label, replacementId, e.status(), e.contentUTF8());
+        throw WalletClientException.whileFetchingTransfer(asset, e);
+      }
+      log.error("BitGo sent an unreadable answer about the transfer that replaced a send asset={} send={} "
+        + "replacementId={} status={}", asset, label, replacementId, e.status());
+      throw WalletResponseException.unreadableAnswer("the replacement of a send of " + asset, e);
     }
+    if (replacement == null) {
+      log.error("BitGo answered without the transfer that replaced a send asset={} send={} replacementId={}", asset,
+        label, replacementId);
+      throw WalletResponseException.unexpectedResponse("no transfer that replaced a send of " + asset);
+    }
+    return replacement;
   }
 
   private static VendorSend unresolved(Asset asset, String label, String why) {

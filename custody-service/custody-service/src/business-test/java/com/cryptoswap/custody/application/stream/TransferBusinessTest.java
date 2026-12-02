@@ -345,15 +345,44 @@ class TransferBusinessTest extends BusinessTest {
       "420000000000000"));
     publish(command);
     var transferId = acceptedTransferIdOf(command);
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, transferId), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "unconfirmed", "420000000000000"));
 
     // when
     publish(command);
 
     // then
+    await().atMost(WAIT).until(() -> bitGo.sequenceIdsLookedUp().contains(transferId));
     assertThat(results.readFor(QUIET)).isEmpty();
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
     assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
+  }
+
+  // BitGo's webhook about the send's confirmation never came: a redelivered request looks the send
+  // up, finds it confirmed and completes the transfer, once however often it is redelivered.
+  @Test
+  void shouldCompleteAnAcceptedSendARedeliveredRequestFindsConfirmed() {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      "420000000000000"));
+    publish(command);
+    var transferId = acceptedTransferIdOf(command);
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, transferId), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, CONFIRMED, "420000000000000"));
+
+    // when
+    publish(command);
+    publish(command);
+
+    // then
+    assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+      .isEqualTo(completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
+    assertThat(statusOf(command)).isEqualTo("CONFIRMATION_COMPLETED");
   }
 
   // The look-up finds the send accepted and not confirmed; its webhook completes it later.

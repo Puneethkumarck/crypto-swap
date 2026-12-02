@@ -19,8 +19,9 @@ import org.springframework.stereotype.Service;
 // Moves coins out of custody once per request (ADR-0004, ADR-0022). It records and claims the
 // request first, then asks the custody vendor with no transaction open, then records the vendor's
 // answer on the transfer as this delivery last saved it: a send the vendor accepted waits for its
-// confirmation on chain, which the vendor's webhook reports (TransferConfirmationService). Just before the vendor is asked to send, it commits that a send
-// was attempted. A transfer an earlier delivery attempted to send is looked up at the vendor by
+// confirmation on chain, which the vendor's webhook reports (TransferConfirmationService), and
+// which a redelivered request looks up too. Just before the vendor is asked to send, it commits
+// that a send was attempted. A transfer an earlier delivery attempted to send is looked up at the vendor by
 // its dedupe key before anything else, so a redelivery never sends twice, and one the vendor holds
 // for an approval is never sent again. Until a send was attempted, a refusal (the vendor's or one
 // of the checks here) fails the transfer. After it, the transfer fails only when the vendor
@@ -53,6 +54,10 @@ public class TransferService implements EventHandler<RequestTransfer> {
   @Override
   public void handle(RequestTransfer request) {
     var recorded = commandHandler.record(request);
+    if (recorded.isAccepted()) {
+      lookUpAccepted(recorded);
+      return;
+    }
     if (!recorded.awaitsSend()) {
       return;
     }
@@ -95,6 +100,22 @@ public class TransferService implements EventHandler<RequestTransfer> {
       }
       settle(claim, answer, !attemptedEarlier);
     }
+  }
+
+  // Looks up, with no claim, the send the vendor accepted for a redelivered request, so a send
+  // whose confirmation webhook never came is still completed. Only a sent transfer is reported, as
+  // a webhook about it would be: a look-up under the dedupe key cannot tell that a dead send it
+  // finds is the one the transfer records, so it fails nothing.
+  private void lookUpAccepted(Transfer accepted) {
+    var found = wallet.findSent(accepted.order());
+    if (found.isPresent() && found.get() instanceof VendorSend.Sent sent) {
+      commandHandler.report(accepted.publicId(), sent.transfer().vendorTransferId(),
+        sent.transfer().transactionHash(), sent);
+      return;
+    }
+    log.warn("Transfer accepted by the vendor not found sent under its dedupe key; left for its webhook "
+      + "transferId={} reference={} found={}", accepted.publicId(), accepted.idempotencyReference(),
+      found.map(answer -> answer.getClass().getSimpleName()).orElse("nothing"));
   }
 
   // Settles the transfer from the vendor's answer. A refusal that may be about the dedupe key
