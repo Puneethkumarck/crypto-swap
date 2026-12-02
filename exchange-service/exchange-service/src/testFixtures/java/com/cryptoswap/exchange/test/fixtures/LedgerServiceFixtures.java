@@ -35,6 +35,16 @@ public final class LedgerServiceFixtures {
       postingResponse(exchangeId, OTHER_POSTING_ID, OTHER_POSTING_REFERENCE, OTHER_POSTED_AT)), 0, 20, 2);
   }
 
+  // What a proxy in front of a crypto-swap service answers while it is down: a 200 whose body is not JSON.
+  public static final String NOT_JSON = "<html><body>Down for maintenance</body></html>";
+
+  // A page whose one Posting of the Exchange lacks its Posting ID and time.
+  public static String postingsLackingAField(UUID exchangeId) {
+    return """
+      {"items":[{"exchangeId":"%s","reference":"r","description":"d","entries":[]}],"page":0,"size":20,\
+      "totalItems":1}""".formatted(exchangeId);
+  }
+
   // A ledger-service error body whose message is its reason phrase.
   public static ApiError ledgerApiError(String code, String status) {
     return new ApiError(code, status, status, new ApiError.Detail("https://errors.test/ledger/" + code, Map.of()));

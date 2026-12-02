@@ -38,6 +38,10 @@ public class ComplianceServiceStubs {
     record.respondsWithError(exchangeId, status, error);
   }
 
+  public void stubComplianceRecordBody(UUID exchangeId, int status, String body) {
+    record.respondsWithBody(exchangeId, status, body);
+  }
+
   public void stubComplianceRecordFault(UUID exchangeId, Fault fault) {
     record.respondsWithFault(exchangeId, fault);
   }

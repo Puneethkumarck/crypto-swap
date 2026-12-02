@@ -7,7 +7,9 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.NOT_JSON;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.ledgerApiError;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.postingsLackingAField;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.somePostingPage;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
@@ -356,6 +358,19 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
     }
 
     @Test
+    void shouldAnswerUnavailableWhenLedgerServiceAnswersAPostingLackingAField() throws Exception {
+      // given
+      ledgerService.stubPostingsBody(new PostingsQuery(waiting.publicId(), 0, 20), 200,
+        postingsLackingAField(waiting.publicId()));
+
+      // when
+      var result = mockMvc.perform(postings(waiting.publicId().toString())).andReturn();
+
+      // then
+      assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
+    }
+
+    @Test
     void shouldAnswerAnInternalErrorWhenLedgerServiceRefuses() throws Exception {
       // given
       ledgerService.stubPostingsError(new PostingsQuery(waiting.publicId(), 0, 20), 400,
@@ -437,6 +452,18 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
       // given
       complianceService.stubComplianceRecordError(waiting.publicId(), 500,
         complianceApiError("CSW-CMP-0500", "Internal Server Error"));
+
+      // when
+      var result = mockMvc.perform(record(waiting.publicId().toString())).andReturn();
+
+      // then
+      assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
+    }
+
+    @Test
+    void shouldAnswerUnavailableWhenComplianceServiceAnswersABodyThatIsNotJson() throws Exception {
+      // given
+      complianceService.stubComplianceRecordBody(waiting.publicId(), 200, NOT_JSON);
 
       // when
       var result = mockMvc.perform(record(waiting.publicId().toString())).andReturn();

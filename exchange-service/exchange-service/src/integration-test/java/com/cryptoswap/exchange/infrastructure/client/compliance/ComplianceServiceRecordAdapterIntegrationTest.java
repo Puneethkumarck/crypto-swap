@@ -3,7 +3,9 @@ package com.cryptoswap.exchange.infrastructure.client.compliance;
 import static com.cryptoswap.compliance.api.model.ComplianceRecordFixtures.emptyComplianceRecord;
 import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.complianceApiError;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.NOT_JSON;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.recordLackingAList;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -129,21 +131,54 @@ class ComplianceServiceRecordAdapterIntegrationTest extends FullContextIntegrati
     // when / then
     assertThatThrownBy(() -> complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
       .isInstanceOf(DependencyRefusedException.class)
-      .hasMessage("compliance-service gave an answer that cannot be used: no record, or the record of another "
-        + "Exchange");
+      .hasMessage("compliance-service gave an answer that cannot be used: the record of another Exchange");
   }
 
+  // ADR-0019: an answer that cannot be used is compliance-service being unavailable, so it is retried, then 503.
   @Test
-  void shouldFailWhenTheRecordLacksAList() {
+  void shouldBeUnavailableWhenTheRecordLacksAList() {
     // given
-    complianceService.stubComplianceRecord(SOME_EXCHANGE_ID,
-      new com.cryptoswap.compliance.api.model.ComplianceRecordResponse(SOME_EXCHANGE_ID, null, List.of(), List.of(),
-        List.of()));
+    complianceService.stubComplianceRecordBody(SOME_EXCHANGE_ID, 200, recordLackingAList(SOME_EXCHANGE_ID));
 
     // when / then
     assertThatThrownBy(() -> complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
-      .isInstanceOf(DependencyRefusedException.class)
+      .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("compliance-service gave an answer that cannot be used: a record missing a field or with a bad "
         + "amount");
+  }
+
+  @Test
+  void shouldBeUnavailableWhenTheAnswerIsNotJson() {
+    // given
+    complianceService.stubComplianceRecordBody(SOME_EXCHANGE_ID, 200, NOT_JSON);
+
+    // when / then
+    assertThatThrownBy(() -> complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
+      .isInstanceOf(DependencyUnavailableException.class)
+      .hasMessage("compliance-service gave an answer that cannot be used: a 200 with a body that cannot be read");
+  }
+
+  @Test
+  void shouldTryARecordLackingAListThreeTimes() {
+    // given
+    complianceService.stubComplianceRecordBody(SOME_EXCHANGE_ID, 200, recordLackingAList(SOME_EXCHANGE_ID));
+
+    // when
+    var _ = catchThrowable(() -> complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID));
+
+    // then
+    assertThat(complianceService.complianceRecordReads(SOME_EXCHANGE_ID)).isEqualTo(3);
+  }
+
+  @Test
+  void shouldTryAnAnswerThatIsNotJsonThreeTimes() {
+    // given
+    complianceService.stubComplianceRecordBody(SOME_EXCHANGE_ID, 200, NOT_JSON);
+
+    // when
+    var _ = catchThrowable(() -> complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID));
+
+    // then
+    assertThat(complianceService.complianceRecordReads(SOME_EXCHANGE_ID)).isEqualTo(3);
   }
 }

@@ -1,9 +1,11 @@
 package com.cryptoswap.exchange.infrastructure.client.ledger;
 
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.NOT_JSON;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.SOME_POSTINGS_READ;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.ledgerApiError;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.postingsLackingAField;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.somePostingPage;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTINGS_QUERY;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_PAGE;
@@ -141,19 +143,53 @@ class LedgerServicePostingAdapterIntegrationTest extends FullContextIntegrationT
     // when / then
     assertThatThrownBy(() -> postings.postingsOf(SOME_POSTINGS_QUERY))
       .isInstanceOf(DependencyRefusedException.class)
-      .hasMessage("ledger-service gave an answer that cannot be used: no page, or a Posting of another Exchange");
+      .hasMessage("ledger-service gave an answer that cannot be used: a Posting of another Exchange");
   }
 
+  // ADR-0019: an answer that cannot be used is ledger-service being unavailable, so it is retried, then 503.
   @Test
-  void shouldFailWhenAPostingLacksAField() {
+  void shouldBeUnavailableWhenAPostingLacksAField() {
     // given
-    ledgerService.stubPostingsBody(SOME_POSTINGS_READ, 200, """
-      {"items":[{"exchangeId":"%s","reference":"r","description":"d","entries":[]}],"page":0,"size":20,\
-      "totalItems":1}""".formatted(SOME_EXCHANGE_ID));
+    ledgerService.stubPostingsBody(SOME_POSTINGS_READ, 200, postingsLackingAField(SOME_EXCHANGE_ID));
 
     // when / then
     assertThatThrownBy(() -> postings.postingsOf(SOME_POSTINGS_QUERY))
-      .isInstanceOf(DependencyRefusedException.class)
+      .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("ledger-service gave an answer that cannot be used: a Posting missing a field or with a bad amount");
+  }
+
+  @Test
+  void shouldBeUnavailableWhenTheAnswerIsNotJson() {
+    // given
+    ledgerService.stubPostingsBody(SOME_POSTINGS_READ, 200, NOT_JSON);
+
+    // when / then
+    assertThatThrownBy(() -> postings.postingsOf(SOME_POSTINGS_QUERY))
+      .isInstanceOf(DependencyUnavailableException.class)
+      .hasMessage("ledger-service gave an answer that cannot be used: a 200 with a body that cannot be read");
+  }
+
+  @Test
+  void shouldTryAnAnswerLackingAFieldThreeTimes() {
+    // given
+    ledgerService.stubPostingsBody(SOME_POSTINGS_READ, 200, postingsLackingAField(SOME_EXCHANGE_ID));
+
+    // when
+    var _ = catchThrowable(() -> postings.postingsOf(SOME_POSTINGS_QUERY));
+
+    // then
+    assertThat(ledgerService.postingReads(SOME_POSTINGS_READ)).isEqualTo(3);
+  }
+
+  @Test
+  void shouldTryAnAnswerThatIsNotJsonThreeTimes() {
+    // given
+    ledgerService.stubPostingsBody(SOME_POSTINGS_READ, 200, NOT_JSON);
+
+    // when
+    var _ = catchThrowable(() -> postings.postingsOf(SOME_POSTINGS_QUERY));
+
+    // then
+    assertThat(ledgerService.postingReads(SOME_POSTINGS_READ)).isEqualTo(3);
   }
 }

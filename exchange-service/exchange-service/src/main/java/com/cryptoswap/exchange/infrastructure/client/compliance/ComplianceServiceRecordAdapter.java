@@ -15,14 +15,14 @@ import java.util.UUID;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
-// compliance-service's compliance record of one Exchange, for the Ops Console (#36). Failures are classified as
-// for the screening at creation (ComplianceServiceScreeningAdapter): no answer or a 5xx is tried up to three times
-// (the Architecture standard's read retry), then 503; a 4xx, or a record of another Exchange or missing a field, is
-// a sanitised 500 (ADR-0019).
+// compliance-service's compliance record of one Exchange, for the Ops Console (#36). No answer, a 5xx, or an answer
+// that cannot be used (not JSON, or missing a field) is tried up to three times (the Architecture standard's read
+// retry), then 503 (ADR-0019). A 4xx, or the record of another Exchange, is a sanitised 500.
 @Component
 @RequiredArgsConstructor
 class ComplianceServiceRecordAdapter implements ComplianceRecordProvider {
 
+  private static final int CLIENT_ERROR = 400;
   private static final int SERVER_ERROR = 500;
 
   private final ComplianceServiceClient complianceServiceClient;
@@ -37,14 +37,18 @@ class ComplianceServiceRecordAdapter implements ComplianceRecordProvider {
     } catch (ComplianceServiceException e) {
       throw translate(e);
     }
-    if (answer == null || !exchangeId.equals(answer.exchangeId())) {
+    if (answer == null || answer.exchangeId() == null) {
+      throw DependencyUnavailableException.unusableAnswer(ComplianceServiceScreeningAdapter.SERVICE,
+        "no record, or a record without its Exchange", null);
+    }
+    if (!exchangeId.equals(answer.exchangeId())) {
       throw DependencyRefusedException.unusableAnswer(ComplianceServiceScreeningAdapter.SERVICE,
-        "no record, or the record of another Exchange", null);
+        "the record of another Exchange", null);
     }
     try {
       return mapper.toDomain(answer);
     } catch (NullPointerException | IllegalArgumentException e) {
-      throw DependencyRefusedException.unusableAnswer(ComplianceServiceScreeningAdapter.SERVICE,
+      throw DependencyUnavailableException.unusableAnswer(ComplianceServiceScreeningAdapter.SERVICE,
         "a record missing a field or with a bad amount", e);
     }
   }
@@ -57,6 +61,10 @@ class ComplianceServiceRecordAdapter implements ComplianceRecordProvider {
     var status = e.httpStatus();
     if (status <= 0 || status >= SERVER_ERROR) {
       return DependencyUnavailableException.of(service, status, e);
+    }
+    if (status < CLIENT_ERROR) {
+      return DependencyUnavailableException.unusableAnswer(service,
+        "a %d with a body that cannot be read".formatted(status), e);
     }
     return DependencyRefusedException.refused(service, status, e.error().map(ApiError::code).orElse(null), e);
   }
