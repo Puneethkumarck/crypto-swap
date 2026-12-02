@@ -1,10 +1,10 @@
-# Spec Delta
+# ops-console-access Specification
 
 ## Purpose
 
 Admits operators, and only operators, to exchange-service's Ops Console routes under `/ops/v1/**` by a per-operator key listed in configuration, and makes the operator's name the identity every operator action is recorded with (ADR-0025).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Ops Console routes require an operator's key
 exchange-service SHALL serve Ops Console routes only under `/ops/v1/**`, and SHALL admit a request there only when it carries `Authorization: Bearer <key>` and the SHA-256 hash of the key matches an operator listed in configuration, compared in constant time.

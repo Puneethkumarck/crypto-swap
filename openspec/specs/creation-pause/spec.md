@@ -1,10 +1,10 @@
-# Spec Delta
+# creation-pause Specification
 
 ## Purpose
 
 Lets an operator pause and resume the creation of new Exchanges, for all pairs or for one ordered pair, to react to a Venue outage, a custody incident or high volatility, while Exchanges already created carry on (#3, story 81).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: An operator can pause creation for all pairs or one pair
 `POST /ops/v1/creation-pauses/pause` SHALL pause creation for the scope its body names: all pairs when it names neither `send` nor `receive`, or the ordered pair `send` to `receive` when it names both. The body SHALL carry a `reason` of 1 to 255 characters. The answer SHALL be 204. Pausing a scope that is already paused SHALL change nothing: the first pause's operator, reason and time stay.

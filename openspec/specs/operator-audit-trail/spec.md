@@ -1,10 +1,10 @@
-# Spec Delta
+# operator-audit-trail Specification
 
 ## Purpose
 
 Keeps a record in exchange-service of every action an operator takes in the Ops Console, against the subject it acted on, with the operator, the reason and the time, and lets operators read a subject's record back (#3, story 74).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Every operator action is recorded against its subject
 Each Ops Console action that changes something SHALL record one operator action with the operator's name, the action, the subject's type and reference, the reason given and the time from the service's clock, to the microsecond. The record SHALL be written in the same transaction as the change, so neither exists without the other. Records SHALL never be changed or deleted by the service.
