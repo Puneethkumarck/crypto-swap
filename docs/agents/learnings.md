@@ -231,3 +231,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Gradle run outside `make` finds no Docker: export `DOCKER_HOST` from the Docker context
 
 #35, 2026-12-02. `./gradlew ...integrationTest --tests ...` fails every container test with "Could not find a valid Docker environment" on OrbStack, because only the Makefile sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` first to run a few integration tests without the whole `make check`.
+
+### A client component's form works as a plain HTML form until hydration
+
+#15, 2026-12-02. Next server-renders `'use client'` components, so a form whose only guard is a React `onSubmit` is submitted natively (a GET to the page with its named fields in the query string) when the Guest presses Enter before the script runs; the review caught a pasted private link's secret going to `/track?exchange=...`. Give a field that can hold a secret no `name`, and prove it from the server markup: `renderToStaticMarkup`, `new DOMParser().parseFromString(...)`, fill the input, and expect `new FormData(form)` to be empty (`website/src/app/track/page.test.tsx`).
