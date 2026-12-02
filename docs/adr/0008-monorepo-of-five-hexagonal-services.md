@@ -31,3 +31,5 @@ Services talk in two ways. exchange-service calls the other four over HTTP, from
 ADR-0010 refines this: services own MySQL databases under the shared engineering standards; exchange-service sends commands to the other services by SQS and publishes Status changes by SNS, with Kafka used only for ordered history or replay; domain code may carry Spring stereotype and transaction annotations; and the one synchronous call is the Deposit Address assignment at creation.
 
 ADR-0014 refines this: all asynchronous communication between services, requests as well as events, travels as Kafka events; SQS and SNS are not used.
+
+ADR-0024 refines this: Activities do not call the other services over HTTP. They publish Kafka request events through the outbox, and the results reach the Workflow as signals.
