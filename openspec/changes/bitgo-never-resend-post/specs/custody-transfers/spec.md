@@ -19,8 +19,12 @@ custody-service SHALL record each request under its idempotent reference before 
 - **AND** the next attempt asks the vendor for the send under its dedupe key before it sends anything; when the vendor has it, the result is published from it and the send is never repeated
 
 #### Scenario: Answer whose body stalls
-- **WHEN** the vendor answers a send with a status and headers and then stops sending the body while the connection stays open
+- **WHEN** the vendor answers a send with a status and headers and then stops sending the body while the connection stays open, a gzipped body that stops before its gzip header included
 - **THEN** the call ends within the client's connect and read timeouts, the vendor receives the send once, the outcome is treated as unknown and never as not sent, and the send attempt is kept
+
+#### Scenario: Send answered with a redirect
+- **WHEN** the vendor, or a proxy in front of it, answers a send with a redirect (301, 302, 303, 307 or 308) and a Location
+- **THEN** the redirect is not followed and nothing is sent to its Location, the vendor receives the send once, and the outcome is treated as unknown and never as not sent or failed
 
 #### Scenario: Redelivered while a dead delivery's claim is live
 - **WHEN** a delivery died after asking the vendor to send and the request is delivered again before its claim ends

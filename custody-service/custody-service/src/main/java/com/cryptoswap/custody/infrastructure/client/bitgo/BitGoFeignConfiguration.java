@@ -22,7 +22,8 @@ public class BitGoFeignConfiguration {
   // retries only a connection it could not make. HTTP/1.1, since its cleartext HTTP/2 upgrade is
   // reset by some servers. Feign passes the configured connect and read timeouts with every
   // request; the JDK client's read timeout ends at the answer's headers, so DeadlineClient bounds
-  // the whole call, body included, by the two (ADR-0022).
+  // the whole call, body included, by the two (ADR-0022), and stops it following a redirect, which
+  // would send a POST again.
   @Bean
   Client bitGoHttpClient() {
     return new DeadlineClient(new Http2Client(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()));

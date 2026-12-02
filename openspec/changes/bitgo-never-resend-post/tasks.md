@@ -18,6 +18,14 @@
 - [x] 3.2 Add `DeadlineClient` and wrap the `Http2Client` bean in it. Update `BitGoFeignConfigurationIntegrationTest` to assert the wrapper around the JDK client. Verify that 3.1 passes.
 - [x] 3.3 Add an integration test in `BitGoSendIntegrationTest`: a send answered with a stalled body reaches the server once and is reported as `WalletServerException`. Verify that it passes.
 
+## 3a. Review round 2
+
+- [x] 3a.1 Add a gzip variant to `StalledBodyServer` (`Content-Encoding: gzip`, no body bytes) and a `DeadlineClientTest` on it. Verify that it hangs: `Http2Client` reads the gzip header inside `execute`, before the old deadline started.
+- [x] 3a.2 Add a `DeadlineClientTest` of a POST answered 307, with options that follow redirects. Verify that it fails: `Http2Client` rebuilds its `HttpClient` from the Feign options and follows the redirect.
+- [x] 3a.3 Run the call and the body's read together under one deadline in `DeadlineClient`, and hand the delegate options that never follow a redirect. Verify that 3a.1 and 3a.2 pass.
+- [x] 3a.4 Add `stubSendCoinsRedirecting` to `BitGoStubs` and integration tests in `BitGoSendIntegrationTest`: a send answered 301, 302, 303, 307 or 308 reaches BitGo once, nothing reaches the Location, and it is reported as `TransferUnconfirmedException`; a gzipped answer that stalls is reported as `WalletServerException`. Verify that they pass.
+- [x] 3a.5 Compare `DeadlineClientTest`'s whole answer with one recursive comparison.
+
 ## 4. Docs and the full gate
 
 - [x] 4.1 Record in `docs/agents/harness.md` that custody-service's BitGo client runs on `feign-java11` (#91). Sharpen the #25 learnings entry: the default client resends a POST without a body, and Feign streams a body, which `HttpURLConnection` never resends. Verify by reading both.

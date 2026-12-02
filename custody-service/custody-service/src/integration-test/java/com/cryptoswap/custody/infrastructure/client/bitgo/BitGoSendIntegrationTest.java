@@ -349,6 +349,41 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       }
     }
 
+    // A redirect is never followed: a 307 or 308 would send the send again to its Location, and a
+    // 301, 302 or 303 would read another request's answer as the send's. The send reached BitGo, so
+    // the answer leaves it unconfirmed.
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"MOVED_PERMANENTLY", "FOUND", "SEE_OTHER", "TEMPORARY_REDIRECT",
+      "PERMANENT_REDIRECT"})
+    void shouldSendOnceAndNeverFollowARedirect(HttpStatus status) {
+      // given
+      bitGo.stubSendCoinsRedirecting(ETH_SWEEP_CALL, status,
+        sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, null));
+
+      // when / then
+      assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
+        .isExactlyInstanceOf(TransferUnconfirmedException.class)
+        .hasMessage(
+          "The custody vendor has not confirmed transfer %s: an unreadable answer to the send".formatted(KEY));
+      assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(KEY);
+      assertThat(bitGo.redirectTargetRequests()).isZero();
+    }
+
+    // A gzipped answer that stalls before its gzip header ends within the client's timeouts too.
+    @Test
+    void shouldSendOnceAndReportAGzippedAnswerThatStallsAsUnavailable() throws IOException {
+      try (var server = StalledBodyServer.startGzipped()) {
+        // given
+        var stalled = new BitGoWalletAdapter(bitGoClientAt(server.url()), properties, webhookReader, objectMapper);
+
+        // when / then
+        assertThatThrownBy(() -> stalled.send(ETH_SWEEP))
+          .isExactlyInstanceOf(WalletServerException.class)
+          .hasMessage("The custody vendor could not send ETH");
+        assertThat(server.requests()).isOne();
+      }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"txid\": \"0xabc\"}",
       "{\"transfer\": {\"id\": \"t1\"}}", "{\"transfer\": {\"txid\": \"0xabc\"}}"})

@@ -19,6 +19,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -50,6 +51,49 @@ class DeadlineClientTest {
   }
 
   @Test
+  @Timeout(10)
+  void shouldEndACallWhoseGzippedBodyStallsBeforeItsGzipHeader() throws IOException {
+    try (var server = StalledBodyServer.startGzipped()) {
+      // given
+      var request = get(server.url() + "/api/v2/eth/wallet/w");
+      var started = System.nanoTime();
+
+      // when / then
+      assertThatThrownBy(() -> readBody(client.execute(request, OPTIONS)))
+        .isInstanceOf(HttpTimeoutException.class)
+        .hasNoCause();
+      assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+      assertThat(server.requests()).isOne();
+    }
+  }
+
+  // OPTIONS ask for redirects to be followed, as Spring Cloud OpenFeign's default does; a POST
+  // followed to a 307's Location would be sent twice.
+  @Test
+  void shouldNeverFollowARedirect() throws IOException {
+    var server = new WireMockServer(wireMockConfig().dynamicPort());
+    server.start();
+    try {
+      // given
+      server.stubFor(WireMock.post("/api/v2/eth/wallet/w/sendcoins").willReturn(WireMock.aResponse()
+        .withStatus(307).withHeader("Location", "/elsewhere")));
+      server.stubFor(WireMock.any(WireMock.urlEqualTo("/elsewhere")).willReturn(WireMock.ok()));
+      var request = Request.create(Request.HttpMethod.POST, server.baseUrl() + "/api/v2/eth/wallet/w/sendcoins",
+        Map.of(), "{}".getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8, null);
+
+      // when
+      try (var actual = client.execute(request, OPTIONS)) {
+
+        // then
+        assertThat(actual.status()).isEqualTo(307);
+        assertThat(server.findAll(WireMock.anyRequestedFor(WireMock.urlEqualTo("/elsewhere")))).isEmpty();
+      }
+    } finally {
+      server.stop();
+    }
+  }
+
+  @Test
   void shouldHandOverTheWholeAnswer() throws IOException {
     var server = new WireMockServer(wireMockConfig().dynamicPort());
     server.start();
@@ -62,9 +106,8 @@ class DeadlineClientTest {
       try (var actual = client.execute(get(server.baseUrl() + "/api/v2/eth/wallet/w"), OPTIONS)) {
 
         // then
-        assertThat(actual.status()).isEqualTo(202);
-        assertThat(actual.headers().get("content-type")).containsExactly("application/json");
-        assertThat(readBody(actual)).isEqualTo("{\"id\":\"w\"}");
+        var expected = new Answer(202, List.of("application/json"), "{\"id\":\"w\"}");
+        assertThat(Answer.of(actual)).usingRecursiveComparison().isEqualTo(expected);
       }
     } finally {
       server.stop();
@@ -82,6 +125,14 @@ class DeadlineClientTest {
     // when / then
     assertThatThrownBy(() -> client.execute(get(url + "/api/v2/eth/wallet/w"), OPTIONS))
       .isInstanceOf(ConnectException.class);
+  }
+
+  // What the caller reads of an answer: WireMock adds headers of its own, so only Content-Type.
+  private record Answer(int status, List<String> contentType, String body) {
+
+    static Answer of(Response response) throws IOException {
+      return new Answer(response.status(), List.copyOf(response.headers().get("content-type")), readBody(response));
+    }
   }
 
   private static Request get(String url) {
