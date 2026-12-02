@@ -40,7 +40,7 @@ Signals queued while `expire` runs stay in the queue and are applied after it, i
 - `ExchangeTest`: the Stage-to-Status map, the transition table and its Status events, expiry, `fitOf` and `depositProgress` in `EXPIRED`, a late deposit.
 - `ExchangeCommandHandlerTest`: expire saves and publishes once, changes nothing when not Waiting, and returns the window end from the deadline.
 - `ExchangeWorkflowImplTest` (mocked Activities): expiry at the deadline, the window timer, a deposit in the window, the end of the window.
-- A race test on the time-skipping environment with an Activities fake backed by the real `ExchangeCommandHandler` over an in-memory repository: deposits at deadline −1 s, 0 and +1 s, asserting the Stage history and that the deposit is recorded once.
+- A race test on the time-skipping environment with the real Activities and `ExchangeCommandHandler` over an in-memory repository: a deposit a second before the deadline, one signalled while the expiry Activity runs, and one a second after, asserting the Stage history, the Status events and that the deposit is recorded once. A signal landing in exactly the Workflow task in which the timer fires cannot be placed on the test environment (it rejects the cancelled timer's task), so that branch is held by the code and its comment.
 - `DepositActivitiesImplTest` for the new Activity.
 - An `ExchangeExpiryBusinessTest` on the Temporal dev server with a deposit window of a few seconds: Expired through the API and the Status topic, then a deposit gives Confirming.
 - Website: `ExchangeStatus` tests for Expired.

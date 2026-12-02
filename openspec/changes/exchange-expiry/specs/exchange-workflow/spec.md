@@ -111,16 +111,20 @@ The late-deposit window SHALL be read from `EXCHANGE_LATE_DEPOSIT_WINDOW`, 7 day
 - **THEN** the service does not start
 
 ### Requirement: A deposit that races the expiry timer is applied once
-A deposit signal that arrives about the deadline, before, at or after the timer fires, SHALL be applied once and in order with the expiry. The Exchange SHALL end in exactly one Stage: Confirming, with a Stage history of `AWAITING_DEPOSIT` and `DEPOSIT_CONFIRMING`, or of `AWAITING_DEPOSIT`, `EXPIRED` and `DEPOSIT_CONFIRMING`, and the deposit recorded once.
+A deposit signal that arrives about the deadline, before the timer fires, while the expiry runs, or after it, SHALL be applied once and in order with the expiry. The Exchange SHALL end in exactly one Stage, in Status Confirming: its Stage history moves from `AWAITING_DEPOSIT` to `DEPOSIT_CONFIRMING`, directly or through `EXPIRED`, and the deposit is recorded once.
 
 #### Scenario: Deposit a second before the deadline
 - **WHEN** a deposit is signalled one second before the deadline
-- **THEN** the Exchange is in Confirming, its Stage history holds `AWAITING_DEPOSIT` and `DEPOSIT_CONFIRMING`, and the deposit is recorded once
+- **THEN** the Exchange is in Confirming, its Stage history goes from `AWAITING_DEPOSIT` to `DEPOSIT_CONFIRMING` without `EXPIRED`, one Status change to Confirming is published, and the deposit is recorded once
 
-#### Scenario: Deposit at the deadline
-- **WHEN** a deposit is signalled as the expiry timer fires
-- **THEN** the Exchange is in Confirming, never Expired after it, and the deposit is recorded once
+#### Scenario: Deposit while the expiry runs
+- **WHEN** the expiry timer has fired and a deposit is signalled while the Activity that expires the Exchange runs
+- **THEN** the deposit is applied after the expiry: the Exchange is in Confirming, its Stage history goes `AWAITING_DEPOSIT`, `EXPIRED`, `DEPOSIT_CONFIRMING`, the Status changes to Expired and then Confirming are published, and the deposit is recorded once
 
 #### Scenario: Deposit a second after the deadline
 - **WHEN** a deposit is signalled one second after the deadline
-- **THEN** the Exchange is in Confirming, its Stage history holds `AWAITING_DEPOSIT`, `EXPIRED` and `DEPOSIT_CONFIRMING`, and the deposit is recorded once
+- **THEN** the Exchange is in Confirming, its Stage history goes `AWAITING_DEPOSIT`, `EXPIRED`, `DEPOSIT_CONFIRMING`, and the deposit is recorded once
+
+#### Scenario: Deposit received as the timer fires
+- **WHEN** a deposit signal is received in the Workflow task in which the expiry timer fires
+- **THEN** the deposit is applied first and the Exchange is not expired
