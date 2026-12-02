@@ -195,3 +195,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A parsed value that can come out empty needs its own message, not a silent write
 
 #13, 2026-12-02. `addressFromQr` returns `""` for a payment URI with no recipient (`ethereum:<token>/transfer?uint256=1`, `bitcoin:?amount=0.5`), and the scanner handed that to the field, wiping what the Guest had pasted; the final review round found it. When a parser of Guest input can find nothing, treat the empty result as a failed read at the call site (`QrScanner` shows `NO_ADDRESS_IN_CODE` and leaves the field alone) and write the "holds nothing" scenario into the spec at the proposal.
+
+### A multi-step change needs a `{Aggregate}StateUpdater`, and a nested value object is a JSON column
+
+#18, 2026-12-02. Reviewers check two rules a design can miss: an aggregate method returns one `{Aggregate}ChangeResult`, and a chain of changes runs through `{Aggregate}StateUpdater.apply(aggregate, steps)` in `domain.{aggregate}`, with each Stage change logged at INFO with its from and to (`ExchangeStateUpdater`, `Exchange.depositSteps`). A nested value object with no identity of its own is stored as one `@JdbcTypeCode(SqlTypes.JSON)` column, not `@Embedded` columns (`DepositJson`). Hibernate maps it with the Jackson on the classpath without any configuration; keep amounts as decimal strings inside it, because MySQL reads a JSON number back as a double. A value read from a consumer's record, such as an amount, also needs its domain guard (positive), so bad data is dead-lettered at once.
