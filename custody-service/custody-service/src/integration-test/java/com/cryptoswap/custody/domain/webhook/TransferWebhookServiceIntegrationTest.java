@@ -1,7 +1,9 @@
 package com.cryptoswap.custody.domain.webhook;
 
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_HOLDING_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WALLET_ID;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WEBHOOKS;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_HOLDING_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.OUR_WEBHOOK_URL;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.btcWebhooksNeeded;
@@ -19,6 +21,7 @@ import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.RemoveWebhookCall;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +44,31 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
     super(objectMapper);
     this.service = service;
     this.bitGo = new BitGoStubs(objectMapper, WireMockHolder.server());
+  }
+
+  // The holding wallets have their webhook, unless a test lists them again.
+  @BeforeEach
+  void holdingWalletsHaveTheirWebhooks() {
+    bitGo.stubHoldingWalletsWithTheirWebhooks();
+  }
+
+  @Test
+  void shouldAddEachHoldingWalletsWebhookAtFirstSight() {
+    // given
+    bitGo.stubListWebhooks(BTC_WEBHOOKS, btcWebhooksNeeded());
+    bitGo.stubListWebhooks(ETH_WEBHOOKS, ethWebhooksNeeded());
+    bitGo.stubListWebhooks(BTC_HOLDING_WEBHOOKS, List.of());
+    bitGo.stubListWebhooks(ETH_HOLDING_WEBHOOKS, List.of());
+    bitGo.stubAddingTheNeededWebhooks();
+
+    // when
+    service.reconcile();
+
+    // then
+    assertThat(bitGo.addedWebhooks(BTC_HOLDING_WEBHOOKS)).containsExactly(
+      new AddWebhookCall(BTC_HOLDING_WEBHOOKS, 0, false));
+    assertThat(bitGo.addedWebhooks(ETH_HOLDING_WEBHOOKS)).containsExactly(
+      new AddWebhookCall(ETH_HOLDING_WEBHOOKS, 0, true));
   }
 
   @Test

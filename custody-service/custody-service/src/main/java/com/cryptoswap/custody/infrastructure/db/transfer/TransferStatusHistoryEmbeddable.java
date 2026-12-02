@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
 public class TransferStatusHistoryEmbeddable {
 
   @Enumerated(EnumType.STRING)
-  @Column(name = "status", nullable = false, length = 16)
+  @Column(name = "status", nullable = false, length = 32)
   private Transfer.@Nullable Status status;
 
   @Column(name = "changed_at", nullable = false)

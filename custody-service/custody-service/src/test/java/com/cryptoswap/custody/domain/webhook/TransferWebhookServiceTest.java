@@ -1,7 +1,9 @@
 package com.cryptoswap.custody.domain.webhook;
 
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.BTC_ACCOUNT;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.BTC_HOLDING_ACCOUNT;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_ACCOUNT;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_HOLDING_ACCOUNT;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.TEST_THRESHOLDS;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.suspendedWebhook;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.usableWebhook;
@@ -51,11 +53,42 @@ class TransferWebhookServiceTest {
     service = new TransferWebhookService(wallet, TEST_THRESHOLDS);
   }
 
+  // The holding wallets already have their webhook at first sight, unless a test lists them again.
   private void givenTheTestWallets() {
+    givenTheTestAccounts();
+    given(wallet.transferWebhooks(BTC_HOLDING_ACCOUNT)).willReturn(List.of(usableWebhook(0)));
+    given(wallet.transferWebhooks(ETH_HOLDING_ACCOUNT)).willReturn(List.of(usableWebhook(0)));
+  }
+
+  private void givenTheTestAccounts() {
     given(wallet.accountOf(Asset.BTC)).willReturn(BTC_ACCOUNT);
     given(wallet.accountOf(Asset.ETH)).willReturn(ETH_ACCOUNT);
     given(wallet.accountOf(Asset.USDT_ERC20)).willReturn(ETH_ACCOUNT);
     given(wallet.accountOf(Asset.USDC_ERC20)).willReturn(ETH_ACCOUNT);
+    given(wallet.holdingAccountOf(Asset.BTC)).willReturn(BTC_HOLDING_ACCOUNT);
+    given(wallet.holdingAccountOf(Asset.ETH)).willReturn(ETH_HOLDING_ACCOUNT);
+    given(wallet.holdingAccountOf(Asset.USDT_ERC20)).willReturn(ETH_HOLDING_ACCOUNT);
+    given(wallet.holdingAccountOf(Asset.USDC_ERC20)).willReturn(ETH_HOLDING_ACCOUNT);
+  }
+
+  @Test
+  void shouldAddOneWebhookAtFirstSightToEachHoldingWallet() {
+    // given
+    givenTheTestAccounts();
+    given(wallet.transferWebhooks(BTC_ACCOUNT)).willReturn(List.of(usableWebhook(0), usableWebhook(2)));
+    given(wallet.transferWebhooks(ETH_ACCOUNT)).willReturn(List.of(usableWebhook(0), usableWebhook(12)));
+    given(wallet.transferWebhooks(BTC_HOLDING_ACCOUNT)).willReturn(List.of());
+    given(wallet.transferWebhooks(ETH_HOLDING_ACCOUNT)).willReturn(List.of());
+
+    // when
+    service.reconcile();
+
+    // then
+    then(wallet).should(times(1)).addTransferWebhook(BTC_HOLDING_ACCOUNT, 0);
+    then(wallet).should(times(1)).addTransferWebhook(ETH_HOLDING_ACCOUNT, 0);
+    then(wallet).should(times(1)).transferWebhooks(ETH_HOLDING_ACCOUNT);
+    then(wallet).should(never()).addTransferWebhook(ETH_HOLDING_ACCOUNT, 12);
+    then(wallet).should(never()).addTransferWebhook(BTC_HOLDING_ACCOUNT, 2);
   }
 
   @Test
@@ -126,6 +159,8 @@ class TransferWebhookServiceTest {
     // then
     then(wallet).should().transferWebhooks(BTC_ACCOUNT);
     then(wallet).should().transferWebhooks(ETH_ACCOUNT);
+    then(wallet).should().transferWebhooks(BTC_HOLDING_ACCOUNT);
+    then(wallet).should().transferWebhooks(ETH_HOLDING_ACCOUNT);
     then(wallet).shouldHaveNoMoreInteractions();
     assertThat(output.getOut()).doesNotContain("WARN");
   }

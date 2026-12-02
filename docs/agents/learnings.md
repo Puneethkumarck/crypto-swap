@@ -1,6 +1,6 @@
 # Learnings
 
-What an agent found out while working an issue that the next agent would otherwise have to find out again. `/work-issue` reads this file before proposing a change and adds to it before opening the pull request.
+What an agent found out while working an issue that the next agent would otherwise have to find out again. `/issue-to-pr` reads this file before proposing a change and adds to it before opening the pull request.
 
 ## What belongs here
 
@@ -118,7 +118,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### The standard's scheduled-job attempt rule needs an ADR before a job may depart from it
 
-#23, #27, 2026-12-02. Architecture › Scheduled jobs counts attempts per item and fails the item at `max-attempts`. A job that polls a vendor until something happens (a credit, a confirmation) cannot count every poll, and ADR-0010 requires an ADR for any departure, which is the user's to accept. Raise it at the proposal step, not after review. A poll that stops at the first vendor-wide failure stalls for good on any per-item fault classed as vendor-wide (a field missing from one answer, a 4xx one item's parameters cause): return those as a result about the item, validate item parameters at the consumer, and move the poll's cursor only past items the vendor answered about (`DepositCreditService`). The reverse costs a review round too: an answer that names no item (an empty body, `null`, a null entry, a maintenance page) is vendor-wide, or a short outage parks every open item. A Feign `DecodeException` cannot tell a broken body from one record's bad field, so keep the fields a record may garble as `JsonNode` and read them in the adapter (`BinanceResponses.WithdrawalRecord`); then every `DecodeException` is about the whole answer.
+#23, #27, 2026-12-02. Architecture › Scheduled jobs counts attempts per item and fails the item at `max-attempts`. A job that polls a vendor until something happens (a credit, a confirmation) cannot count every poll, and ADR-0010 requires an ADR for any departure, which is the user's to accept. Raise it at the proposal step, not after review. A job that calls no vendor and changes no status still falls under the rule: a design.md waiver "by decision" was rejected on #85. Count each item's failures in a column, give the item up at `max-attempts` with an ERROR, catch per item so one failure does not end the run, re-read the item in its own transaction, and page by keyset (`TransferOverdueService`); otherwise a failing item stays at the head of an oldest-first page. A poll that stops at the first vendor-wide failure stalls for good on any per-item fault classed as vendor-wide (a field missing from one answer, a 4xx one item's parameters cause): return those as a result about the item, validate item parameters at the consumer, and move the poll's cursor only past items the vendor answered about (`DepositCreditService`). The reverse costs a review round too: an answer that names no item (an empty body, `null`, a null entry, a maintenance page) is vendor-wide, or a short outage parks every open item. A Feign `DecodeException` cannot tell a broken body from one record's bad field, so keep the fields a record may garble as `JsonNode` and read them in the adapter (`BinanceResponses.WithdrawalRecord`); then every `DecodeException` is about the whole answer.
 
 ### A website test that loads the ESLint configuration needs a longer timeout
 
@@ -176,6 +176,10 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #16, 2026-12-01. A lone UTF-16 surrogate (half an emoji from a cut paste) makes `encodeURIComponent` throw `URIError`, so a form that builds a link from free text silently does nothing. Replace lone surrogates with U+FFFD first, with the regex in `website/src/support/support-mailto.ts` (`String.prototype.toWellFormed` is missing from browsers Next.js still targets, such as Firefox before 119) and test it with `'\uD83D'`; a review round found it on #16.
 
+### A BitGo transfer in state `replaced` still moves the coins, under the transfer it names
+
+#85, 2026-12-02. BitGo's transfer reference (`GET /api/v2/{coin}/wallet/{walletId}/transfer/{id}`) defines `replaced` as a stuck low-fee transfer replaced by a new transfer with a higher fee, and lists `replacedBy`/`replaces` (transaction IDs, and transfer IDs under `metadata`). So a failed result for a replaced send risks paying twice (ADR-0022: never a guessed result). Follow `replacedBy` or leave it in flight. `removed` is a re-org of a transfer that was already `confirmed`, so it can come after a completed result. Neither the docs nor the reference say whether the replacement keeps the `sequenceId`; check that in the test environment (#47).
+
 ### Guest-facing copy must not state a figure that is configuration
 
 #16, 2026-12-01. The Exchange expiry and the Estimate drift threshold are configuration (#3, story 77), even where an ADR gives an example value, so copy that says "24 hours" or "2%" goes stale when an operator changes them and costs a review round. Describe the behaviour and point to what the Exchange's own pages show, or read the figure from the same configuration the service uses.
@@ -203,3 +207,14 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Bound a page number too: Spring Data JPA answers an offset past `Integer.MAX_VALUE` with a 500
 
 #35, 2026-12-02. `PageRequest.of(page, size)` accepts any page, but the query throws `InvalidDataAccessApiUsageException("Page offset exceeds Integer.MAX_VALUE")`, which reaches `handleUnexpected`. Give every paged route `@Max(Integer.MAX_VALUE / MAX_SIZE)` on `page` beside the size bounds (`ListOperatorActionsQuery.MAX_PAGE`).
+### Every vendor read in an adapter follows ADR-0019, follow-up reads included
+
+#85, 2026-12-02. A second read inside one adapter method (BitGo's replacement read through `replacedBy`) that returned null on a 4xx or an unreadable body turned the webhook's answer into 200, so BitGo never delivered it again; the final review round found it. Classify every vendor call as the method's first call is: unavailable to `WalletServerException` (503), a 4xx to `WalletClientException` (500), an unreadable or empty body to `WalletResponseException`. Note that custody-service answers `WalletResponseException` with 500, not the 503 ADR-0019 gives an unusable answer, so a business test of it expects 500.
+
+### A mitigation in design.md's Risks is a requirement: build and test it, or drop it
+
+#85, 2026-12-02. design.md said a redelivered request "also looks the send up and completes it if confirmed" as the backstop for a missed webhook, but nothing did, and the final review round reported it as missing. Reviewers read every Risks line against the code. Give each mitigation a task in `tasks.md` and a test, or move it to Non-Goals.
+
+### A multi-step change needs a `{Aggregate}StateUpdater`, and a nested value object is a JSON column
+
+#18, 2026-12-02. Reviewers check two rules a design can miss: an aggregate method returns one `{Aggregate}ChangeResult`, and a chain of changes runs through `{Aggregate}StateUpdater.apply(aggregate, steps)` in `domain.{aggregate}`, with each Stage change logged at INFO with its from and to (`ExchangeStateUpdater`, `Exchange.depositSteps`). A nested value object with no identity of its own is stored as one `@JdbcTypeCode(SqlTypes.JSON)` column, not `@Embedded` columns (`DepositJson`). Hibernate maps it with the Jackson on the classpath without any configuration; keep amounts as decimal strings inside it, because MySQL reads a JSON number back as a double. A value read from a consumer's record, such as an amount, also needs its domain guard (positive), so bad data is dead-lettered at once.

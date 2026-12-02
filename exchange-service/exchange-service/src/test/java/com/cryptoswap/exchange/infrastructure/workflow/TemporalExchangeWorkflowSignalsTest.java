@@ -1,0 +1,128 @@
+package com.cryptoswap.exchange.infrastructure.workflow;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+
+import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
+import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import io.grpc.Status;
+import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.enums.v1.WorkflowExecutionStatus;
+import io.temporal.api.workflow.v1.WorkflowExecutionInfo;
+import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionResponse;
+import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowExecutionDescription;
+import io.temporal.client.WorkflowNotFoundException;
+import io.temporal.client.WorkflowServiceException;
+import io.temporal.client.WorkflowStub;
+import io.temporal.common.converter.DefaultDataConverter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mapstruct.factory.Mappers;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+// What Temporal answers decides whether a deposit is dropped or tried again (ADR-0024). The race in which a
+// Workflow starts between the refused signal and its description, and a Temporal frontend that cannot be reached,
+// are not reproducible on a real server, so the client is a mock here; the integration test covers the rest.
+@ExtendWith(MockitoExtension.class)
+class TemporalExchangeWorkflowSignalsTest {
+
+  private static final String WORKFLOW_ID = SOME_EXCHANGE_ID.toString();
+  private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
+  private static final WorkflowExecution EXECUTION = WorkflowExecution.newBuilder().setWorkflowId(WORKFLOW_ID)
+    .build();
+  private static final WorkflowNotFoundException NOT_FOUND = new WorkflowNotFoundException(EXECUTION,
+    "ExchangeWorkflow", Status.NOT_FOUND.asRuntimeException());
+  private static final WorkflowServiceException UNAVAILABLE = new WorkflowServiceException(EXECUTION,
+    "ExchangeWorkflow", Status.UNAVAILABLE.asRuntimeException());
+
+  @Mock
+  private WorkflowClient client;
+  @Mock
+  private ExchangeWorkflow workflow;
+  @Mock
+  private WorkflowStub untyped;
+
+  private TemporalExchangeWorkflowSignals signals;
+
+  @BeforeEach
+  void setUp() {
+    signals = new TemporalExchangeWorkflowSignals(client, MAPPER);
+    given(client.newWorkflowStub(ExchangeWorkflow.class, WORKFLOW_ID)).willReturn(workflow);
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReached() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).depositSeen(MAPPER.toSignal(seenDeposit(1)));
+
+    // when / then
+    assertThatThrownBy(() -> signals.depositSeen(SOME_EXCHANGE_ID, seenDeposit(1)))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedToDescribeTheWorkflow() {
+    // given
+    willThrow(NOT_FOUND).given(workflow).depositSeen(MAPPER.toSignal(seenDeposit(1)));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willThrow(UNAVAILABLE);
+
+    // when / then
+    assertThatThrownBy(() -> signals.depositSeen(SOME_EXCHANGE_ID, seenDeposit(1)))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  // The outbox relay started the Workflow after the signal was refused: the signal must be sent again.
+  @ParameterizedTest
+  @EnumSource(value = WorkflowExecutionStatus.class, names = {"WORKFLOW_EXECUTION_STATUS_RUNNING",
+    "WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW", "WORKFLOW_EXECUTION_STATUS_PAUSED",
+    "WORKFLOW_EXECUTION_STATUS_UNSPECIFIED"})
+  void shouldTryAgainWhenTheWorkflowIsDescribedAsNotClosed(WorkflowExecutionStatus status) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).depositSeen(MAPPER.toSignal(seenDeposit(1)));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(status));
+
+    // when / then
+    assertThatThrownBy(() -> signals.depositSeen(SOME_EXCHANGE_ID, seenDeposit(1)))
+      .isInstanceOf(ExchangeWorkflowNotStartedException.class)
+      .hasMessage("The Workflow of Exchange %s has not started".formatted(SOME_EXCHANGE_ID))
+      .hasCause(NOT_FOUND);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = WorkflowExecutionStatus.class, names = {"WORKFLOW_EXECUTION_STATUS_COMPLETED",
+    "WORKFLOW_EXECUTION_STATUS_FAILED", "WORKFLOW_EXECUTION_STATUS_CANCELED", "WORKFLOW_EXECUTION_STATUS_TERMINATED",
+    "WORKFLOW_EXECUTION_STATUS_TIMED_OUT"})
+  void shouldDropTheDepositOfAClosedWorkflow(WorkflowExecutionStatus status) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).depositSeen(MAPPER.toSignal(seenDeposit(1)));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(status));
+
+    // when / then
+    assertThatCode(() -> signals.depositSeen(SOME_EXCHANGE_ID, seenDeposit(1)))
+      .doesNotThrowAnyException();
+  }
+
+  private static WorkflowExecutionDescription described(WorkflowExecutionStatus status) {
+    var response = DescribeWorkflowExecutionResponse.newBuilder()
+      .setWorkflowExecutionInfo(WorkflowExecutionInfo.newBuilder().setExecution(EXECUTION).setStatus(status))
+      .build();
+    return new WorkflowExecutionDescription(response, DefaultDataConverter.newDefaultInstance());
+  }
+}

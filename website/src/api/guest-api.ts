@@ -9,6 +9,7 @@ import {
   pairs,
   type AssetResponse,
   type CryptoAmountResponse,
+  type DepositResponse,
   type EstimateResponse,
   type ExchangeResponse,
 } from "./generated";
@@ -27,6 +28,13 @@ export type CryptoAmount = { value: string; asset: AssetCode };
 export type Limits = { minimum: CryptoAmount; maximum: CryptoAmount };
 export type Estimate = Limits & { side: Side; sendAmount: CryptoAmount; receiveAmount: CryptoAmount };
 export type EstimateQuery = { pair: Pair; side: Side; amount: string };
+// The deposit exchange-service has seen for an Exchange, with the confirmations it has and those it needs.
+export type Deposit = {
+  transactionHash: string;
+  amount: CryptoAmount;
+  confirmations: number;
+  requiredConfirmations: number;
+};
 export type KnownStatus = NonNullable<ExchangeResponse["status"]>;
 // The Status is not checked against the document's enum, so a Status added to exchange-service first is
 // shown by its own name rather than failing the read.
@@ -38,6 +46,8 @@ export type Exchange = Pair & {
   receiveAmount: CryptoAmount;
   depositAddress: string;
   depositDeadline: string;
+  // Left out until exchange-service has seen a deposit.
+  deposit?: Deposit;
 };
 // What the Guest asks for. An empty Refund Address or email was not given and is left out.
 export type CreationRequest = EstimateQuery & { recipientAddress: string; refundAddress?: string; email?: string };
@@ -192,11 +202,24 @@ function toEstimate(data: EstimateResponse | undefined): Estimate | undefined {
     : undefined;
 }
 
+function toDeposit(data: DepositResponse): Deposit | undefined {
+  const amount = toAmount(data.amount);
+  const { transactionHash, confirmations, requiredConfirmations } = data;
+  return transactionHash && amount && typeof confirmations === "number" && typeof requiredConfirmations === "number"
+    ? { transactionHash, amount, confirmations, requiredConfirmations }
+    : undefined;
+}
+
 function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   const pair = toPair(data);
   const sendAmount = toAmount(data?.sendAmount);
   const receiveAmount = toAmount(data?.receiveAmount);
   if (!data?.exchangeId || !data.status || !data.side || !data.depositAddress || !data.depositDeadline) {
+    return undefined;
+  }
+  // A deposit that is answered but cannot be read fails the answer, as any other field does.
+  const deposit = data.deposit ? toDeposit(data.deposit) : undefined;
+  if (data.deposit && !deposit) {
     return undefined;
   }
   return pair && sendAmount && receiveAmount
@@ -209,6 +232,7 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
         receiveAmount,
         depositAddress: data.depositAddress,
         depositDeadline: data.depositDeadline,
+        ...(deposit ? { deposit } : {}),
       }
     : undefined;
 }

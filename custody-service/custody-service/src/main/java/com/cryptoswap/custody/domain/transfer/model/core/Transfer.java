@@ -25,8 +25,13 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 // One request to move coins out of custody (ADR-0004), recorded under its idempotent reference
-// before the custody vendor is asked. SEND_TRIGGERED while it is in flight; SEND_COMPLETED once
-// the vendor accepted the send, or SEND_FAILED when nothing was sent, each publishing the result.
+// before the custody vendor is asked. SEND_TRIGGERED until the vendor answers the send, and
+// SEND_FAILED when nothing was sent. SEND_COMPLETED once the vendor accepted the send, which then
+// waits for its confirmation on chain: CONFIRMATION_COMPLETED when the vendor reports it
+// confirmed, CONFIRMATION_FAILED when it reports it failed. Each of the three final states
+// publishes the one result; SEND_COMPLETED publishes nothing (#85). acceptedAt is when the vendor
+// accepted the send, and overdueAlertedAt when an operator was alerted that it had not confirmed,
+// while overdueAlertAttempts counts the overdue job's failed attempts to record that alert.
 // A delivery that asks the vendor holds a claim on it until claimedUntil, so two deliveries never
 // ask at once. The publicId is the dedupe key the vendor is given on every attempt. sendAttemptedAt
 // is committed just before the first send is asked for: from then on only the vendor's own record
@@ -57,19 +62,22 @@ public record Transfer(
   @Nullable String transactionHash,
   @Nullable CryptoAmount networkFee,
   @Nullable String failureReason,
+  @Nullable Instant acceptedAt,
+  @Nullable Instant overdueAlertedAt,
+  int overdueAlertAttempts,
   @Nullable Instant settledAt,
   List<StatusHistory> statusHistory) implements StateProvider<Transfer.Status> {
 
   public enum Status {
 
-    SEND_TRIGGERED, SEND_COMPLETED, SEND_FAILED;
+    SEND_TRIGGERED, SEND_COMPLETED, SEND_FAILED, CONFIRMATION_COMPLETED, CONFIRMATION_FAILED;
 
     // The status shown outside custody-service; derived, never stored.
     public ExternalStatus external() {
       return switch (this) {
-        case SEND_TRIGGERED -> ExternalStatus.PROCESSING;
-        case SEND_COMPLETED -> ExternalStatus.COMPLETED;
-        case SEND_FAILED -> ExternalStatus.FAILED;
+        case SEND_TRIGGERED, SEND_COMPLETED -> ExternalStatus.PROCESSING;
+        case CONFIRMATION_COMPLETED -> ExternalStatus.COMPLETED;
+        case SEND_FAILED, CONFIRMATION_FAILED -> ExternalStatus.FAILED;
       };
     }
   }
@@ -96,8 +104,10 @@ public record Transfer(
 
   static final StateMachine<Status, Transfer> STATE_MACHINE = StateMachine.<Status, Transfer>builder()
     .withExceptionProvider(TransferStateMachineException::new)
-    .withTransition(Status.SEND_TRIGGERED, Status.SEND_COMPLETED, TransferSettled::of)
+    .withTransition(Status.SEND_TRIGGERED, Status.SEND_COMPLETED, StateMachine.noAction())
     .withTransition(Status.SEND_TRIGGERED, Status.SEND_FAILED, TransferSettled::of)
+    .withTransition(Status.SEND_COMPLETED, Status.CONFIRMATION_COMPLETED, TransferSettled::of)
+    .withTransition(Status.SEND_COMPLETED, Status.CONFIRMATION_FAILED, TransferSettled::of)
     .build();
 
   public Transfer {
@@ -155,8 +165,24 @@ public record Transfer(
       && Objects.equals(depositAddress, request.depositAddress());
   }
 
-  public boolean isInFlight() {
+  // Whether the vendor has yet to answer its send: only then may a delivery claim it and send.
+  public boolean awaitsSend() {
     return getCurrentState() == Status.SEND_TRIGGERED;
+  }
+
+  // Whether the vendor accepted its send, which has not confirmed or failed on chain yet.
+  public boolean isAccepted() {
+    return getCurrentState() == Status.SEND_COMPLETED;
+  }
+
+  // Whether its one result was published.
+  public boolean isSettled() {
+    return getCurrentState().external().isFinalState();
+  }
+
+  // Whether its result says nothing was sent, so a return no longer holds its deposit.
+  public boolean isFailed() {
+    return getCurrentState().external() == ExternalStatus.FAILED;
   }
 
   public boolean isClaimedAt(Instant now) {
@@ -170,19 +196,19 @@ public record Transfer(
 
   // Taken by a delivery that will ask the vendor about it, until now plus claim.
   public TransferChangeResult claim(Clock clock, Duration claim) {
-    refuseUnlessInFlight();
+    refuseUnlessAwaitingSend();
     return withoutEvent(toBuilder().claimedUntil(clock.instant().truncatedTo(ChronoUnit.MICROS).plus(claim)).build());
   }
 
   // Given up by a delivery whose vendor call did not settle it, so the next one may take it at once.
   public TransferChangeResult unclaim() {
-    refuseUnlessInFlight();
+    refuseUnlessAwaitingSend();
     return withoutEvent(toBuilder().claimedUntil(null).build());
   }
 
   // Taken by a return before it is sent, so no other return of the deposit is sent.
   public TransferChangeResult holdDeposit() {
-    refuseUnlessInFlight();
+    refuseUnlessAwaitingSend();
     if (!purpose.returnsDeposit()) {
       throw TransferPurposeException.returnsNoDeposit(publicId);
     }
@@ -197,50 +223,90 @@ public record Transfer(
   // The vendor did not take this delivery's send (it could not be reached, or limited us), and no
   // earlier delivery attempted one: the next delivery's send is a first attempt again.
   public TransferChangeResult forgetSendAttempt() {
-    refuseUnlessInFlight();
+    refuseUnlessAwaitingSend();
     return withoutEvent(toBuilder().sendAttemptedAt(null).build());
   }
 
   // The vendor holds the send for an approval.
   public TransferChangeResult recordAwaitingApproval(String approvalId) {
-    refuseUnlessInFlight();
+    refuseUnlessAwaitingSend();
     return withoutEvent(toBuilder().pendingApprovalId(approvalId).build());
   }
 
   // Marked just before the vendor is asked to send, and claimed again for the whole send. The
   // first attempt's time is kept.
   public TransferChangeResult recordSendAttempt(Clock clock, Duration claim) {
-    refuseUnlessInFlight();
+    refuseUnlessAwaitingSend();
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
     return withoutEvent(toBuilder().sendAttemptedAt(sendAttemptedAt != null ? sendAttemptedAt : now)
       .claimedUntil(now.plus(claim)).build());
   }
 
-  // Where the coins went once the vendor sent them, or where the request asked them to go.
+  // Where the coins went once the vendor sent them, or where the request asked them to go. A
+  // failed transfer reports the request's destination: none for a move to the holding wallet.
   public @Nullable String reportedDestination() {
-    return sentToAddress != null ? sentToAddress : destinationAddress;
+    return sentToAddress != null && !isFailed() ? sentToAddress : destinationAddress;
   }
 
   public TransferOrder order() {
     return new TransferOrder(publicId.toString(), amount, purpose.source(), destinationAddress);
   }
 
-  // The vendor accepted the send.
-  public TransferChangeResult complete(SentTransfer sent, Clock clock) {
+  // What the vendor reports about the send. A send that awaited the vendor's answer is accepted,
+  // and completed too when the vendor reports it confirmed already. An accepted send completes once
+  // confirmed; until then a report under another transfer ID or hash (a replacement) is recorded,
+  // and the same report changes nothing. Only a confirmed send publishes the completed result.
+  public TransferChangeResult report(SentTransfer sent, Clock clock) {
+    if (awaitsSend()) {
+      var accepted = sent(sent).acceptedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).claimedUntil(null).build()
+        .changeState(Status.SEND_COMPLETED, clock, null);
+      return sent.confirmed() ? accepted.transfer().report(sent, clock) : accepted;
+    }
+    if (!isAccepted()) {
+      throw TransferRuleViolationException.notAccepted(this);
+    }
+    if (sent.confirmed()) {
+      return sent(sent).settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build()
+        .changeState(Status.CONFIRMATION_COMPLETED, clock, null);
+    }
+    if (recorded(sent)) {
+      return withoutEvent(this);
+    }
+    return withoutEvent(sent(sent).build());
+  }
+
+  // Whether the vendor's send with this transfer ID or hash is the send recorded for it, not one
+  // its recorded send replaced.
+  public boolean recordedSend(String sendId, @Nullable String sendHash) {
+    return sendId.equals(vendorTransferId) || (sendHash != null && sendHash.equals(transactionHash));
+  }
+
+  // Whether the report names the send as recorded.
+  public boolean recorded(SentTransfer sent) {
+    return sent.vendorTransferId().equals(vendorTransferId) && sent.transactionHash().equals(transactionHash);
+  }
+
+  private TransferBuilder sent(SentTransfer sent) {
     return toBuilder()
       .vendorTransferId(sent.vendorTransferId())
       .transactionHash(sent.transactionHash())
-      .sentToAddress(sent.destinationAddress())
-      .networkFee(sent.networkFee())
-      .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
-      .claimedUntil(null)
-      .build()
-      .changeState(Status.SEND_COMPLETED, clock, null);
+      .sentToAddress(sent.destinationAddress() != null ? sent.destinationAddress() : sentToAddress)
+      .networkFee(sent.networkFee());
   }
 
   // Nothing was sent, for the reason given, cut to MAX_REASON_LENGTH so it can always be stored. A
   // return lets go of its deposit.
   public TransferChangeResult fail(String reason, Clock clock) {
+    return failed(reason, clock, Status.SEND_FAILED);
+  }
+
+  // The send the vendor accepted did not move the coins on chain (failed, rejected or removed
+  // before it was reported confirmed). A return lets go of its deposit.
+  public TransferChangeResult failOnChain(String reason, Clock clock) {
+    return failed(reason, clock, Status.CONFIRMATION_FAILED);
+  }
+
+  private TransferChangeResult failed(String reason, Clock clock, Status next) {
     var bounded = bounded(reason);
     return toBuilder()
       .failureReason(bounded)
@@ -248,7 +314,28 @@ public record Transfer(
       .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .claimedUntil(null)
       .build()
-      .changeState(Status.SEND_FAILED, clock, bounded);
+      .changeState(next, clock, bounded);
+  }
+
+  // An operator was alerted that the accepted send has not confirmed in time; it stays in flight.
+  public TransferChangeResult markOverdueAlerted(Clock clock) {
+    if (!isAccepted()) {
+      throw TransferRuleViolationException.notAccepted(this);
+    }
+    return withoutEvent(toBuilder().overdueAlertedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build());
+  }
+
+  // The overdue job failed to record its alert on this accepted send once more.
+  public TransferChangeResult countFailedOverdueAlert() {
+    if (!isAccepted()) {
+      throw TransferRuleViolationException.notAccepted(this);
+    }
+    return withoutEvent(toBuilder().overdueAlertAttempts(overdueAlertAttempts + 1).build());
+  }
+
+  // Whether the overdue job has tried maxAttempts times to record its alert, and alerts no more.
+  public boolean overdueAlertGivenUp(int maxAttempts) {
+    return overdueAlertAttempts >= maxAttempts;
   }
 
   static String bounded(String reason) {
@@ -272,8 +359,8 @@ public record Transfer(
     return statusHistory.getLast().status();
   }
 
-  private void refuseUnlessInFlight() {
-    if (!isInFlight()) {
+  private void refuseUnlessAwaitingSend() {
+    if (!awaitsSend()) {
       throw TransferRuleViolationException.notInFlight(this);
     }
   }

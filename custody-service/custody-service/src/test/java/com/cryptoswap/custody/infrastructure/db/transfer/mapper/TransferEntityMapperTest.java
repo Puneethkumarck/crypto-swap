@@ -1,6 +1,8 @@
 package com.cryptoswap.custody.infrastructure.db.transfer.mapper;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CONFIRMED_AT;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CONFIRM_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.REQUESTED_AT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLED_AT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLE_CLOCK;
@@ -9,8 +11,10 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.acceptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedOnChainTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnRequest;
@@ -51,17 +55,19 @@ class TransferEntityMapperTest {
     expected.setAsset(Asset.ETH);
     expected.setAmount(new BigDecimal("0.5"));
     expected.setDestinationAddress(VENUE_ADDRESS);
-    expected.setStatus(Transfer.Status.SEND_COMPLETED);
+    expected.setStatus(Transfer.Status.CONFIRMATION_COMPLETED);
     expected.setRequestedAt(REQUESTED_AT);
     expected.setVendorTransferId(SOME_SENT.vendorTransferId());
     expected.setTransactionHash(SOME_SENT.transactionHash());
     expected.setSentToAddress(VENUE_ADDRESS);
     expected.setNetworkFee(new BigDecimal("0.00042"));
     expected.setNetworkFeeAsset(Asset.ETH);
-    expected.setSettledAt(SETTLED_AT);
+    expected.setAcceptedAt(SETTLED_AT);
+    expected.setSettledAt(CONFIRMED_AT);
     expected.setStatusHistory(List.of(
       history(Transfer.Status.SEND_TRIGGERED, REQUESTED_AT, null),
-      history(Transfer.Status.SEND_COMPLETED, SETTLED_AT, null)));
+      history(Transfer.Status.SEND_COMPLETED, SETTLED_AT, null),
+      history(Transfer.Status.CONFIRMATION_COMPLETED, CONFIRMED_AT, null)));
 
     // when
     var actual = mapper.toEntity(transfer);
@@ -82,13 +88,17 @@ class TransferEntityMapperTest {
 
   private static Stream<Arguments> transfersInEachState() {
     var returned = returnRequest(SOME_ETH_ADDRESS, VENUE_ADDRESS);
-    var withoutFee = new SentTransfer(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), VENUE_ADDRESS, null);
+    var withoutFee = new SentTransfer(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), VENUE_ADDRESS, null,
+      true);
     return Stream.of(
       Arguments.of(newTransfer(SWEEP_REQUEST)),
       Arguments.of(attemptedTransfer(returned).holdDeposit().transfer()),
+      Arguments.of(acceptedTransfer(SWEEP_REQUEST)),
+      Arguments.of(acceptedTransfer(SWEEP_REQUEST).markOverdueAlerted(CONFIRM_CLOCK).transfer()),
       Arguments.of(completedTransfer(SWEEP_REQUEST)),
-      Arguments.of(newTransfer(SWEEP_REQUEST).complete(withoutFee, SETTLE_CLOCK).transfer()),
-      Arguments.of(failedTransfer(returned)));
+      Arguments.of(newTransfer(SWEEP_REQUEST).report(withoutFee, SETTLE_CLOCK).transfer()),
+      Arguments.of(failedTransfer(returned)),
+      Arguments.of(failedOnChainTransfer(returned)));
   }
 
   @Test

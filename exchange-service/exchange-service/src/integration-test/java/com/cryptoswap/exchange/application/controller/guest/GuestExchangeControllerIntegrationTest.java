@@ -5,15 +5,23 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_ACTIO
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -30,6 +38,8 @@ import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.domain.common.model.Sha256;
 import com.cryptoswap.exchange.domain.creationpause.CreationPauseCommandHandler;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
+import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvider;
 import tools.jackson.databind.ObjectMapper;
@@ -60,14 +70,16 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
   private final JdbcTemplate jdbcTemplate;
   private final CreationPauseCommandHandler pauses;
+  private final ExchangeRepository exchanges;
   private String key;
 
   @Autowired
   GuestExchangeControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate,
-    CreationPauseCommandHandler pauses) {
+    CreationPauseCommandHandler pauses, ExchangeRepository exchanges) {
     super(objectMapper, mockMvc);
     this.jdbcTemplate = jdbcTemplate;
     this.pauses = pauses;
+    this.exchanges = exchanges;
   }
 
   @BeforeEach
@@ -159,6 +171,22 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         replayed.getResponse().getContentAsString(), read.getResponse().getContentAsString()))
         .doesNotContain(SOME_ACTION_SECRET)
         .doesNotContain(Sha256.hex(SOME_ACTION_SECRET));
+    }
+
+    // A deposit not yet recorded is absent from the answer, not null.
+    @Test
+    void shouldLeaveTheDepositOutBeforeOneIsRecorded() throws Exception {
+      // given
+      var created = create(key, CREATE_EXCHANGE_REQUEST);
+      var exchangeId = responseReader.read(created, ExchangeResponse.class).exchangeId();
+
+      // when
+      var read = mockMvc.perform(get(GuestRoutes.EXCHANGE, exchangeId)).andReturn();
+
+      // then
+      assertThat(String.join("", created.getResponse().getContentAsString(),
+        read.getResponse().getContentAsString()))
+        .doesNotContain("\"deposit\"");
     }
 
     @Test
@@ -460,6 +488,22 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
   @Nested
   class ReadTests {
+
+    @Test
+    void shouldAnswerTheDepositOfAnExchangeInConfirming() throws Exception {
+      // given
+      var created = Exchange.createNew(uniqueNewExchange(), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+      var confirming = depositSeen(created, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast()
+        .exchange();
+      exchanges.save(confirming);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, confirming.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(confirmingExchangeResponse(
+        confirming.publicId(), confirming.depositDeadline(), SOME_TRANSACTION_HASH, 1));
+    }
 
     @Test
     void shouldAnswerNotFoundForAnUnknownExchangeId() throws Exception {

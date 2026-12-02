@@ -23,8 +23,9 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 // The custody vendor fires a transfer webhook only when a transfer reaches the webhook's
-// confirmations, so each wallet needs one webhook at 0 (first sight) and one at each required
-// count of the Assets it holds. Missing ones are added. A suspended webhook of ours at a needed
+// confirmations, so each wallet of Deposit Addresses needs one webhook at 0 (first sight, and
+// again at confirmation) and one at each required count of the Assets it holds, and each holding
+// wallet one at 0. Missing ones are added. A suspended webhook of ours at a needed
 // count is removed once a usable one is in place: the vendor cannot resume it, and it holds one of
 // the ten webhooks a wallet may have of a type. Every other drift is reported and left in place,
 // as a webhook may have been set up by hand for a reason this service does not know. Each wallet,
@@ -53,6 +54,11 @@ public class TransferWebhookService {
     for (var asset : Asset.values()) {
       var account = needed.computeIfAbsent(wallet.accountOf(asset), ignored -> new TreeSet<>(List.of(FIRST_SIGHT)));
       account.add(thresholds.requiredFor(asset));
+    }
+    // A holding wallet receives no deposits; its webhook at first sight also fires when a send out
+    // of it confirms (#85).
+    for (var asset : Asset.values()) {
+      needed.computeIfAbsent(wallet.holdingAccountOf(asset), ignored -> new TreeSet<>(List.of(FIRST_SIGHT)));
     }
     return needed;
   }

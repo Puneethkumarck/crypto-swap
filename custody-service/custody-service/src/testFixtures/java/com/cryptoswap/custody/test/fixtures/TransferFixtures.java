@@ -23,11 +23,14 @@ public final class TransferFixtures {
 
   public static final Instant REQUESTED_AT = Instant.parse("2026-12-01T11:00:00Z");
   public static final Instant SETTLED_AT = Instant.parse("2026-12-01T11:00:03Z");
+  // When the vendor reports the accepted send confirmed on chain.
+  public static final Instant CONFIRMED_AT = Instant.parse("2026-12-01T11:20:00Z");
   // Past the claim a request takes at REQUESTED_AT: its delivery died.
   public static final Instant CLAIM_ENDED_AT = Instant.parse("2026-12-01T11:01:00Z");
   public static final Clock REQUEST_CLOCK = Clock.fixed(REQUESTED_AT, ZoneOffset.UTC);
   public static final Clock SETTLE_CLOCK = Clock.fixed(SETTLED_AT, ZoneOffset.UTC);
   public static final Clock CLAIM_ENDED_CLOCK = Clock.fixed(CLAIM_ENDED_AT, ZoneOffset.UTC);
+  public static final Clock CONFIRM_CLOCK = Clock.fixed(CONFIRMED_AT, ZoneOffset.UTC);
   public static final Duration CLAIM_DURATION = Duration.ofSeconds(15);
   public static final TransferClaim SOME_CLAIM = new TransferClaim(CLAIM_DURATION);
 
@@ -38,8 +41,13 @@ public final class TransferFixtures {
   public static final String SOME_VENDOR_TRANSFER_ID = "6b2f9d1e0c8a7b6d5e4f3a2b1c0d9e8f";
   public static final String SOME_SEND_HASH = "0x5e4f3a2b1c0d9e8f7a6b8a3d7a0e5e0c2b8f4c1d9e6b7a5f3c2d1e0f9a8b7c6d";
   public static final CryptoAmount SOME_ETH_FEE = CryptoAmount.of("0.00042", Asset.ETH);
+  // Accepted by the vendor, not confirmed yet.
   public static final SentTransfer SOME_SENT = new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-    VENUE_ADDRESS, SOME_ETH_FEE);
+    VENUE_ADDRESS, SOME_ETH_FEE, false);
+  // The same send, reported confirmed on chain.
+  public static final SentTransfer SOME_CONFIRMED = new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+    VENUE_ADDRESS, SOME_ETH_FEE, true);
+  public static final String SOME_CHAIN_FAILURE = "The custody vendor reports the send as failed";
   public static final String SOME_REFUSAL = "The custody vendor refused the send with status 400";
 
   public static final RequestTransfer SWEEP_REQUEST = requestTransferBuilder().build();
@@ -90,9 +98,19 @@ public final class TransferFixtures {
     return newTransfer(request).recordSendAttempt(REQUEST_CLOCK, CLAIM_DURATION).transfer();
   }
 
-  // Walks the state machine: recorded, then sent.
+  // Walks the state machine: recorded, then accepted by the vendor at SETTLED_AT.
+  public static Transfer acceptedTransfer(RequestTransfer request) {
+    return newTransfer(request).report(SOME_SENT, SETTLE_CLOCK).transfer();
+  }
+
+  // Walks the state machine: recorded, accepted, then confirmed on chain at CONFIRMED_AT.
   public static Transfer completedTransfer(RequestTransfer request) {
-    return newTransfer(request).complete(SOME_SENT, SETTLE_CLOCK).transfer();
+    return acceptedTransfer(request).report(SOME_CONFIRMED, CONFIRM_CLOCK).transfer();
+  }
+
+  // Walks the state machine: recorded, accepted, then failed on chain at CONFIRMED_AT.
+  public static Transfer failedOnChainTransfer(RequestTransfer request) {
+    return acceptedTransfer(request).failOnChain(SOME_CHAIN_FAILURE, CONFIRM_CLOCK).transfer();
   }
 
   // Walks the state machine: recorded, then refused.

@@ -1,9 +1,9 @@
 ---
-name: work-issue
-description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, review by fresh agents, fixes, pull request, merge after a passing `make check`, and a watch on the CI run on main. Use when the user says "work the next issue", "work loop", or runs `/loop /work-issue`.
+name: issue-to-pr
+description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, one review round by fresh agents, fixes, pull request, merge after a passing `make check`, and a watch on the CI run on main. Use when the user says "work the next issue", "work loop", or runs `/loop /issue-to-pr`.
 ---
 
-One run takes **one issue** from pick to merge, then ends. The session itself does the proposal, implementation and fixes, and runs on Opus 5.5 (`claude-opus-5-5`); when it runs on another model, report that and end the run. Reviews run on Fable 5.2 (step 4). `/loop /work-issue` repeats it until no issue is eligible.
+One run takes **one issue** from pick to merge, then ends. The session itself does the proposal, implementation and fixes, and runs on Opus 5.5 (`claude-opus-5-5`); when it runs on another model, report that and end the run. Reviews run on Fable 5.1, `claude-fable-5-1` (step 4). `/loop /issue-to-pr` repeats it until no issue is eligible.
 
 All state is in GitHub and the change folder: the assignee, the pushed branch, the pull request, the ticks in `tasks.md`. Every commit is pushed (`git push -u origin <branch>`), so the work is visible to whoever picks it up. A run that finds work in progress **resumes** at the first step whose completion criterion is not yet met.
 
@@ -11,7 +11,7 @@ All state is in GitHub and the change folder: the assignee, the pushed branch, t
 
 ### 1. Pick
 
-Require `git status --porcelain --untracked-files=no` to print nothing; on a dirty tree, report what is uncommitted and end the run. Then run `.claude/skills/work-issue/next-issue.sh`.
+Require `git status --porcelain --untracked-files=no` to print nothing; on a dirty tree, report what is uncommitted and end the run. Then run `.claude/skills/issue-to-pr/next-issue.sh`.
 
 - `none`: report that nothing is eligible and end. In a loop, stop the loop.
 - `pick <n>`: `gh issue edit <n> --add-assignee @me`, `git fetch origin` and `git switch -c feat/<n>-<change-name> origin/main`. `<change-name>` is the kebab-case name the OpenSpec change will carry.
@@ -35,14 +35,14 @@ Done when every task in `tasks.md` is ticked, `make check` exits 0, and the work
 
 ### 4. Review with fresh agents
 
-Spawn two agents in one message, each on Fable 5.2 (`model: "fable"` on the Agent call). Each brief holds only what is listed here, so the review is of the code and not of your account of it:
+Spawn two agents in one message, each on Fable 5.1 (`claude-fable-5-1`). In a Workflow, pass `model: 'claude-fable-5-1'` to `agent()`. The Agent tool accepts only the `fable` alias, which may select a later Fable; say so in the pull request when that is what ran. Each brief holds only what is listed here, so the review is of the code and not of your account of it:
 
 - **Spec review**: the diff command `git diff origin/main...HEAD`, the issue number, and the change folder `openspec/changes/<change-name>`. Report requirements that are missing or partial, behaviour nobody asked for, and requirements implemented wrongly, each with the spec line and `file:line`.
 - **Code review**: the same diff command, `docs/agents/harness.md`, `docs/adr/`, `CONTEXT.md` and the standards listed in `harness.md`. Report correctness bugs, each with the input that triggers it, and breaches of a standard or ADR, each citing the rule and `file:line`. Leave out what `make check` already enforces.
 
-Fix every finding, or record under `## Review findings not fixed` (for the pull request body) why it is wrong. Re-run `make check`, commit, and review again with two new agents. Two rounds at most: when the second round still reports a finding you accept as real and cannot fix, **hand off**.
+There is one review round. Fix every finding, test-first where it is behaviour, or record under `## Review findings not fixed` (for the pull request body) why it is wrong. When a finding you accept as real cannot be fixed, **hand off**. Re-run `make check` and commit; the fixes are not reviewed again.
 
-Done when a round reports no accepted finding left unfixed and `make check` exits 0 on the committed tree.
+Done when every finding of the round is fixed or recorded as wrong, and `make check` exits 0 on the committed tree.
 
 ### 5. Record learnings
 

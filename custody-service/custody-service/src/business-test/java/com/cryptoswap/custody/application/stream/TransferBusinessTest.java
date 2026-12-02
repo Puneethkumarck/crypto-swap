@@ -19,6 +19,7 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRES
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_PASSPHRASE;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WALLET_ID;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.CONFIRMED;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_HOLDING;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_PASSPHRASE;
@@ -72,12 +73,17 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 // Transfer requests published to Kafka as exchange-service would, with BitGo Express as a WireMock
-// stub: the sends BitGo is asked for and the results published (ADR-0004, ADR-0014).
+// stub: the sends BitGo is asked for and the results published (ADR-0004, ADR-0014). A send BitGo
+// accepts publishes no result until BitGo's signed webhook reports it confirmed on chain (#85).
 class TransferBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(30);
   // Long enough for the outbox to have sent anything a test must show was not sent.
   private static final Duration QUIET = Duration.ofSeconds(4);
+  private static final String MOVE_TRANSFER_ID = "1a2b3c4d5e6f708192a3b4c5d6e7f801";
+  private static final String REFUND_TRANSFER_ID = "2b3c4d5e6f708192a3b4c5d6e7f80112";
+  private static final String MOVE_HASH = "0x1111111111111111111111111111111111111111111111111111111111111111";
+  private static final String REFUND_HASH = "0x2222222222222222222222222222222222222222222222222222222222222222";
 
   private final JdbcTemplate jdbcTemplate;
   private final DepositRepository deposits;
@@ -127,44 +133,57 @@ class TransferBusinessTest extends BusinessTest {
     deadLetterRecords.close();
   }
 
+  // BitGo accepts the sweep, which publishes nothing; its webhook then reports the send confirmed,
+  // with the fee actually paid.
   @Test
-  void shouldSweepToTheVenueOnceAndPublishTheCompletedResult() {
+  void shouldSweepToTheVenueOnceAndPublishTheCompletedResultWhenTheSendConfirms() throws Exception {
     // given
     var command = sweepCommand(UUID.randomUUID());
     bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       "420000000000000"));
+    publish(command);
+    var transferId = acceptedTransferIdOf(command);
+    var beforeItConfirms = results.readFor(QUIET);
 
     // when
-    publish(command);
+    var answer = webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+      SOME_SEND_HASH, CONFIRMED, "21000000000000", transferId));
 
     // then
+    assertThat(answer).isEqualTo(200);
+    assertThat(beforeItConfirms).isEmpty();
     var result = theOneResultFor(command);
-    assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt").isEqualTo(
-      completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
-    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(result.transferId().toString());
+    assertThat(result).usingRecursiveComparison().ignoringFields("settledAt").isEqualTo(withTransferId(
+      completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.000021")), UUID.fromString(transferId)));
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
   }
 
   @Test
-  void shouldRefundBitcoinToTheGuest() {
+  void shouldRefundBitcoinToTheGuestOnceTheSendConfirms() throws Exception {
     // given
     var command = requestTransferCommandBuilder().idempotencyReference("refund-" + UUID.randomUUID())
       .purpose(TransferPurpose.REFUND).exchangeId(UUID.randomUUID()).asset(AssetCode.BTC)
       .amount(new BigDecimal("0.01")).destinationAddress(SOME_BTC_BECH32_ADDRESS).build();
     bitGo.stubSendCoins(new SendCoinsCall(BTC_COIN, BTC_WALLET_ID, SOME_BTC_BECH32_ADDRESS, "1000000",
       BTC_PASSPHRASE, null), sent(BTC_COIN, BTC_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "5000"));
+    publish(command);
+    var transferId = acceptedTransferIdOf(command);
 
     // when
-    publish(command);
+    webhookReports(sentTransfer(BTC_COIN, BTC_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      CONFIRMED, "5000", transferId));
 
     // then
     var result = theOneResultFor(command);
     assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
       .isEqualTo(completedEvent(command, AssetCode.BTC, SOME_BTC_BECH32_ADDRESS, new BigDecimal("0.00005")));
-    assertThat(bitGo.sequenceIdsSent(BTC_COIN, BTC_WALLET_ID)).containsExactly(result.transferId().toString());
+    assertThat(bitGo.sequenceIdsSent(BTC_COIN, BTC_WALLET_ID)).containsExactly(transferId);
   }
 
+  // The move confirms through the Deposit Address wallet's webhook and the refund out of the
+  // holding wallet through the holding wallet's; the USDT fee is paid in ETH.
   @Test
-  void shouldMoveTokensToTheHoldingWalletAndRefundThemOutOfIt() {
+  void shouldMoveTokensToTheHoldingWalletAndRefundThemOutOfIt() throws Exception {
     // given
     var exchangeId = UUID.randomUUID();
     var move = requestTransferCommandBuilder().idempotencyReference("hold-" + exchangeId)
@@ -174,28 +193,32 @@ class TransferBusinessTest extends BusinessTest {
       .purpose(TransferPurpose.REFUND_FROM_HOLDING).exchangeId(exchangeId).asset(AssetCode.USDT_ERC20)
       .amount(new BigDecimal("99")).destinationAddress(VENUE_ADDRESS).build();
     bitGo.stubSendCoins(new SendCoinsCall(USDT_COIN, ETH_WALLET_ID, ETH_HOLDING.address(), "100000000",
-      ETH_PASSPHRASE, null), sent(USDT_COIN, ETH_WALLET_ID, "move-transfer", SOME_SEND_HASH, "1500000000000000"));
+      ETH_PASSPHRASE, null), sent(USDT_COIN, ETH_WALLET_ID, MOVE_TRANSFER_ID, MOVE_HASH, "1500000000000000"));
     bitGo.stubSendCoins(new SendCoinsCall(USDT_COIN, ETH_HOLDING.walletId(), VENUE_ADDRESS, "99000000",
       ETH_HOLDING.walletPassphrase(), null),
-      sent(USDT_COIN, ETH_HOLDING.walletId(), "refund-transfer",
-        SOME_SEND_HASH, "1500000000000000"));
+      sent(USDT_COIN, ETH_HOLDING.walletId(), REFUND_TRANSFER_ID, REFUND_HASH, "1500000000000000"));
     publish(move);
+    var moveId = acceptedTransferIdOf(move);
+    webhookReports(sentTransfer(USDT_COIN, ETH_WALLET_ID, MOVE_TRANSFER_ID, MOVE_HASH, CONFIRMED,
+      "1400000000000000", moveId));
     var moved = theOneResultFor(move);
+    publish(refund);
+    var refundId = acceptedTransferIdOf(refund);
 
     // when
-    publish(refund);
+    webhookReports(sentTransfer(USDT_COIN, ETH_HOLDING.walletId(), REFUND_TRANSFER_ID,
+      REFUND_HASH, CONFIRMED, "1300000000000000", refundId));
 
     // then
     var refunded = theOneResultFor(refund);
     assertThat(List.of(moved, refunded)).usingRecursiveFieldByFieldElementComparatorIgnoringFields("transferId",
       "settledAt").containsExactly(
-        withVendorTransfer(completedEvent(move, AssetCode.ETH, ETH_HOLDING.address(), new BigDecimal("0.0015")),
-          "move-transfer"),
-        withVendorTransfer(completedEvent(refund, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.0015")),
-          "refund-transfer"));
+        withVendorTransfer(completedEvent(move, AssetCode.ETH, ETH_HOLDING.address(), new BigDecimal("0.0014")),
+          MOVE_TRANSFER_ID, MOVE_HASH),
+        withVendorTransfer(completedEvent(refund, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.0013")),
+          REFUND_TRANSFER_ID, REFUND_HASH));
     assertThat(List.of(bitGo.sequenceIdsSent(USDT_COIN, ETH_WALLET_ID),
-      bitGo.sequenceIdsSent(USDT_COIN, ETH_HOLDING.walletId()))).containsExactly(
-        List.of(moved.transferId().toString()), List.of(refunded.transferId().toString()));
+      bitGo.sequenceIdsSent(USDT_COIN, ETH_HOLDING.walletId()))).containsExactly(List.of(moveId), List.of(refundId));
   }
 
   @Test
@@ -207,7 +230,7 @@ class TransferBusinessTest extends BusinessTest {
     bitGo.stubSendCoins(new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, ETH_HOLDING.address(), SWEEP_AMOUNT_WEI,
       ETH_PASSPHRASE, null), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1"));
     publish(move);
-    theOneResultFor(move);
+    acceptedTransferIdOf(move);
 
     // when
     publish(move);
@@ -219,7 +242,7 @@ class TransferBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldReturnADepositNoExchangeHeldKeyedByItsDepositAddress() {
+  void shouldReturnADepositNoExchangeHeldKeyedByItsDepositAddress() throws Exception {
     // given
     deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 3));
     var command = requestTransferCommandBuilder().idempotencyReference("return-" + UUID.randomUUID())
@@ -228,9 +251,12 @@ class TransferBusinessTest extends BusinessTest {
       .build();
     bitGo.stubSendCoins(new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, VENUE_ADDRESS, "400000000000000000",
       ETH_PASSPHRASE, null), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1"));
+    requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, command);
+    var transferId = acceptedTransferIdOf(command);
 
     // when
-    requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, command);
+    webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      CONFIRMED, "1", transferId));
 
     // then
     var records = results.read(1, WAIT);
@@ -238,7 +264,7 @@ class TransferBusinessTest extends BusinessTest {
     var result = resultsIn(records).getFirst();
     assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
       .isEqualTo(completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.000000000000000001")));
-    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(result.transferId().toString());
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
   }
 
   @Test
@@ -257,7 +283,8 @@ class TransferBusinessTest extends BusinessTest {
       ETH_PASSPHRASE, null), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1"));
 
     requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, first);
-    var returned = resultsIn(results.read(1, WAIT)).getFirst();
+    // Accepted by BitGo and not yet confirmed, the first return holds the deposit.
+    var returning = acceptedTransferIdOf(first);
 
     // when
     requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, second);
@@ -265,7 +292,7 @@ class TransferBusinessTest extends BusinessTest {
     // then
     assertThat(resultsIn(results.read(1, WAIT)).getFirst()).usingRecursiveComparison()
       .ignoringFields("transferId", "settledAt")
-      .isEqualTo(failedEvent(second, "The deposit is returned by transfer " + returned.transferId()));
+      .isEqualTo(failedEvent(second, "The deposit is returned by transfer " + returning));
     assertThat(bitGo.sendCoinsRequests()).isEqualTo(1);
   }
 
@@ -288,13 +315,16 @@ class TransferBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldSendARedeliveredRequestOnceAndPublishOneResult() {
+  void shouldSendARedeliveredRequestOnceAndPublishOneResult() throws Exception {
     // given
     var command = sweepCommand(UUID.randomUUID());
     bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       "420000000000000"));
     publish(command);
-    var result = theOneResultFor(command);
+    var transferId = acceptedTransferIdOf(command);
+    webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      CONFIRMED, "420000000000000", transferId));
+    theOneResultFor(command);
 
     // when
     publish(command);
@@ -302,39 +332,93 @@ class TransferBusinessTest extends BusinessTest {
     // then
     assertThat(results.readFor(QUIET)).isEmpty();
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
-    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(result.transferId().toString());
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
   }
 
+  // A request redelivered while BitGo has accepted its send and it has not confirmed yet is neither
+  // sent again nor settled.
   @Test
-  void shouldCompleteFromTheVendorsRecordWhenTheFirstSendWasNotConfirmed() {
+  void shouldNeitherSendNorPublishForARequestRedeliveredWhileItsSendConfirms() {
     // given
     var command = sweepCommand(UUID.randomUUID());
-    bitGo.stubSendCoins(ethSweepCall(), HttpStatus.SERVICE_UNAVAILABLE);
-    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, null), sentTransfer(ETH_COIN,
-      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "signed", "420000000000000"));
+    bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      "420000000000000"));
+    publish(command);
+    var transferId = acceptedTransferIdOf(command);
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, transferId), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "unconfirmed", "420000000000000"));
 
     // when
     publish(command);
 
     // then
+    await().atMost(WAIT).until(() -> bitGo.sequenceIdsLookedUp().contains(transferId));
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
+    assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
+  }
+
+  // BitGo's webhook about the send's confirmation never came: a redelivered request looks the send
+  // up, finds it confirmed and completes the transfer, once however often it is redelivered.
+  @Test
+  void shouldCompleteAnAcceptedSendARedeliveredRequestFindsConfirmed() {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      "420000000000000"));
+    publish(command);
+    var transferId = acceptedTransferIdOf(command);
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, transferId), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, CONFIRMED, "420000000000000"));
+
+    // when
+    publish(command);
+    publish(command);
+
+    // then
+    assertThat(theOneResultFor(command)).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+      .isEqualTo(completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
+    assertThat(statusOf(command)).isEqualTo("CONFIRMATION_COMPLETED");
+  }
+
+  // The look-up finds the send accepted and not confirmed; its webhook completes it later.
+  @Test
+  void shouldTakeTheSendFromTheVendorsRecordWhenTheFirstSendWasNotConfirmedThenCompleteItOnItsWebhook()
+    throws Exception {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    bitGo.stubSendCoins(ethSweepCall(), HttpStatus.SERVICE_UNAVAILABLE);
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, null), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "signed", "420000000000000"));
+    publish(command);
+    var transferId = acceptedTransferIdOf(command);
+
+    // when
+    webhookReports(sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      CONFIRMED, "420000000000000", transferId));
+
+    // then
     var result = theOneResultFor(command);
     assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
       .isEqualTo(completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
-    var dedupeKey = result.transferId().toString();
-    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(dedupeKey);
-    assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(dedupeKey);
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
+    assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(transferId);
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
   }
 
   // BitGo took the send and closed the connection without answering: the send is not repeated by
-  // the client or by the next attempt, which finds it under its sequenceId.
+  // the client or by the next attempt, which finds it under its sequenceId, confirmed already.
   @Test
   void shouldCompleteFromTheVendorsRecordWhenTheConnectionClosedWithoutAnAnswer() {
     // given
     var command = sweepCommand(UUID.randomUUID());
     bitGo.stubSendCoinsEmptyResponse(ethSweepCall());
     bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, null), sentTransfer(ETH_COIN,
-      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "signed", "420000000000000"));
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, CONFIRMED, "420000000000000"));
 
     // when
     publish(command);
@@ -351,7 +435,8 @@ class TransferBusinessTest extends BusinessTest {
 
   // The delivery that took the claim died after it asked BitGo to send; the claim is still live
   // when the request is delivered again. The attempts that meet the claim wait it out, within the
-  // bounded attempts, and the first after it ends completes the transfer from BitGo's record.
+  // bounded attempts, and the first after it ends completes the transfer from BitGo's record, which
+  // reports the send confirmed.
   @Test
   void shouldCompleteFromTheVendorsRecordOnceTheClaimOfADeadDeliveryEnds() {
     // given
@@ -360,7 +445,7 @@ class TransferBusinessTest extends BusinessTest {
       .recordSendAttempt(clock, claim.duration()).transfer());
     var dedupeKey = abandoned.publicId().toString();
     bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, dedupeKey), sentTransfer(ETH_COIN,
-      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "signed", "420000000000000"));
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, CONFIRMED, "420000000000000"));
 
     // when
     publish(command);
@@ -438,9 +523,10 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(results.readFor(QUIET)).isEmpty();
   }
 
-  // One key, one partition: the second delivery is processed after the first and finds it settled.
+  // One key, one partition: the second delivery is processed after the first and finds it
+  // accepted, so neither publishes a result before the send confirms.
   @Test
-  void shouldSendOnceAndPublishOnceForTheSameRequestDeliveredTwiceAtOnce() {
+  void shouldSendOnceForTheSameRequestDeliveredTwiceAtOnce() {
     // given
     var command = sweepCommand(UUID.randomUUID());
     bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
@@ -451,10 +537,10 @@ class TransferBusinessTest extends BusinessTest {
     publish(command);
 
     // then
-    var result = theOneResultFor(command);
+    var transferId = acceptedTransferIdOf(command);
     assertThat(results.readFor(QUIET)).isEmpty();
-    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(result.transferId().toString());
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
   }
 
   @Test
@@ -475,10 +561,11 @@ class TransferBusinessTest extends BusinessTest {
     }
 
     // then
-    // The later delivery meets the earlier one's claim, or, scheduled after it settled, finds it settled.
+    // The later delivery meets the earlier one's claim, or, scheduled after it, finds it accepted.
     assertThat(failures).containsAnyOf(Optional.empty())
       .allMatch(failure -> failure.isEmpty() || failure.get() == TransferRaceException.class);
-    assertThat(results.readFor(QUIET)).hasSize(1);
+    assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
+    assertThat(results.readFor(QUIET)).isEmpty();
     assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
   }
 
@@ -579,6 +666,17 @@ class TransferBusinessTest extends BusinessTest {
     } catch (TransferRaceException e) {
       return Optional.of(e.getClass());
     }
+  }
+
+  // Waits until a delivery has recorded that BitGo accepted the request's send; its public ID.
+  private String acceptedTransferIdOf(RequestTransferCommand command) {
+    await().atMost(WAIT).until(() -> "SEND_COMPLETED".equals(statusOf(command)));
+    return publicIdOf(command);
+  }
+
+  private String statusOf(RequestTransferCommand command) {
+    return jdbcTemplate.queryForList("SELECT status FROM transfer WHERE idempotency_reference = ?", String.class,
+      command.idempotencyReference()).stream().findFirst().orElse(null);
   }
 
   private String publicIdOf(RequestTransferCommand command) {

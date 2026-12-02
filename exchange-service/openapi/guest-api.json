@@ -91,6 +91,25 @@
         },
         "type" : "object"
       },
+      "DepositResponse" : {
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "confirmations" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "requiredConfirmations" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "transactionHash" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Detail" : {
         "properties" : {
           "documentLink" : {
@@ -139,6 +158,9 @@
       },
       "ExchangeResponse" : {
         "properties" : {
+          "deposit" : {
+            "$ref" : "#/components/schemas/DepositResponse"
+          },
           "depositAddress" : {
             "type" : "string"
           },

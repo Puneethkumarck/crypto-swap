@@ -33,6 +33,13 @@ export type CryptoAmountResponse = {
     value?: string;
 };
 
+export type DepositResponse = {
+    amount?: CryptoAmountResponse;
+    confirmations?: number;
+    requiredConfirmations?: number;
+    transactionHash?: string;
+};
+
 export type Detail = {
     documentLink?: string;
     errors?: {
@@ -51,6 +58,7 @@ export type EstimateResponse = {
 };
 
 export type ExchangeResponse = {
+    deposit?: DepositResponse;
     depositAddress?: string;
     depositDeadline?: string;
     exchangeId?: string;

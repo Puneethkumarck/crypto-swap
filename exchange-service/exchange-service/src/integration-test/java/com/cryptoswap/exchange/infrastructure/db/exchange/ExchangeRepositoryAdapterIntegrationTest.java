@@ -1,5 +1,9 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
@@ -61,6 +65,37 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(exchange);
+    }
+
+    @Test
+    void shouldReadBackADepositSavedOnARecordedExchange() {
+      // given
+      exchanges.save(createdExchange());
+      var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+      var confirming = depositSeen(recorded, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast()
+        .exchange();
+      exchanges.save(confirming);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(confirming);
+    }
+
+    @Test
+    void shouldStoreTheDepositAsJsonWithItsAmountAsText() {
+      // given
+      exchanges.save(confirmingExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(deposit, '$.amount')) from exchange where public_id = ?", String.class,
+        SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("0.5");
     }
 
     @Test

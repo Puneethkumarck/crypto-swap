@@ -8,6 +8,7 @@ import com.cryptoswap.custody.domain.deposit.model.core.Credit;
 import com.cryptoswap.custody.domain.deposit.model.core.Deposit;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
+import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,7 +30,8 @@ public final class DepositFixtures {
   public static final String SOME_TX_HASH = "0x8a3d7a0e5e0c2b8f4c1d9e6b7a5f3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b";
   public static final String OTHER_TX_HASH = "0x1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a";
 
-  public static final TransferNotice ETH_NOTICE = new TransferNotice(Asset.ETH, SOME_TRANSFER_ID);
+  public static final TransferNotice ETH_NOTICE = new TransferNotice(Asset.ETH, SOME_TRANSFER_ID,
+    WalletSource.DEPOSITS);
 
   public static CryptoAmount eth(String value) {
     return CryptoAmount.of(value, Asset.ETH);

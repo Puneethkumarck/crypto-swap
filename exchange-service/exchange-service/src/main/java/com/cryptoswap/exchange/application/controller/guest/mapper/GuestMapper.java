@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.application.controller.guest.mapper;
 import com.cryptoswap.exchange.api.model.AssetResponse;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
+import com.cryptoswap.exchange.api.model.DepositResponse;
 import com.cryptoswap.exchange.api.model.EstimateResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
@@ -19,6 +20,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
 import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreateExchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import java.math.BigDecimal;
@@ -67,6 +69,9 @@ public interface GuestMapper {
   ExchangeResponse toResponse(Exchange exchange);
 
   ExchangeStatus toResponse(Exchange.Status status);
+
+  // The vendor's transfer ID stays ours.
+  DepositResponse toResponse(Deposit deposit);
 
   // The request as the domain takes it: a creation on the web channel (ADR-0006), its key the random
   // UUID IdempotencyKeyArgumentResolver read (ADR-0012), its amount checked against its Asset, and the

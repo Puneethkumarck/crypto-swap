@@ -9,6 +9,9 @@ dependencies {
   api "org.jspecify:jspecify:$jspecifyVersion"
   // @Jacksonized names Jackson's builder annotations; a consumer that reads JSON has Jackson already.
   compileOnly "tools.jackson.core:jackson-databind"
+  // @JsonInclude leaves an absent value out of the JSON; every module that compiles against the models needs the
+  // annotation to read it.
+  api "com.fasterxml.jackson.core:jackson-annotations"
 
   testImplementation "org.springframework.boot:spring-boot-starter-test"
 }
