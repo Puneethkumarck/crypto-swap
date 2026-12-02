@@ -1,0 +1,107 @@
+package com.cryptoswap.exchange.infrastructure.db.exchange;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.estimate.model.core.Side;
+import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import org.jspecify.annotations.Nullable;
+
+@Entity
+@Table(name = "exchange")
+@Getter
+@Setter
+@NoArgsConstructor
+public class ExchangeEntity {
+
+  @Id
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(name = "id", nullable = false, length = 36)
+  private @Nullable UUID id;
+
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(name = "public_id", nullable = false, length = 36)
+  private @Nullable UUID publicId;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "channel", nullable = false, length = 16)
+  private @Nullable Channel channel;
+
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(name = "idempotency_key", nullable = false, length = 36)
+  private @Nullable UUID idempotencyKey;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "send_asset", nullable = false, length = 16)
+  private @Nullable Asset sendAsset;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "receive_asset", nullable = false, length = 16)
+  private @Nullable Asset receiveAsset;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "side", nullable = false, length = 16)
+  private @Nullable Side side;
+
+  @Column(name = "send_amount", nullable = false, precision = 38, scale = 18)
+  private @Nullable BigDecimal sendAmount;
+
+  @Column(name = "receive_amount", nullable = false, precision = 38, scale = 18)
+  private @Nullable BigDecimal receiveAmount;
+
+  @Column(name = "recipient_address", nullable = false, length = 128)
+  private @Nullable String recipientAddress;
+
+  @Column(name = "refund_address", length = 128)
+  private @Nullable String refundAddress;
+
+  @Column(name = "email", length = 254)
+  private @Nullable String email;
+
+  @Column(name = "action_secret_hash", nullable = false, length = 64)
+  private @Nullable String actionSecretHash;
+
+  @Column(name = "deposit_address", nullable = false, length = 128)
+  private @Nullable String depositAddress;
+
+  @Column(name = "deposit_deadline", nullable = false)
+  private @Nullable Instant depositDeadline;
+
+  @Column(name = "created_at", nullable = false)
+  private @Nullable Instant createdAt;
+
+  // The last entry of the history, kept in its own column for queries by Stage.
+  @Enumerated(EnumType.STRING)
+  @Column(name = "stage", nullable = false, length = 32)
+  private Exchange.@Nullable Stage stage;
+
+  @ElementCollection(fetch = FetchType.EAGER)
+  @CollectionTable(name = "exchange_stage_history", joinColumns = @JoinColumn(name = "exchange_id"))
+  @OrderColumn(name = "position")
+  private List<StageHistoryEmbeddable> stageHistory = new ArrayList<>();
+
+  @Version
+  @Column(name = "version", nullable = false)
+  private @Nullable Long version;
+}

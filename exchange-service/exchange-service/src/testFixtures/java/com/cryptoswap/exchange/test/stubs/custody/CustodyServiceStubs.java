@@ -1,0 +1,74 @@
+package com.cryptoswap.exchange.test.stubs.custody;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+
+import com.cryptoswap.custody.api.model.AddressValidationResponse;
+import com.cryptoswap.custody.api.model.ApiError;
+import com.cryptoswap.custody.api.model.DepositAddressResponse;
+import com.cryptoswap.custody.api.model.ValidateAddressRequest;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
+import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
+
+// custody-service as exchange-service sees it at creation: address validation and Deposit Address
+// assignment, answered from custody-service-api's own contract types.
+public class CustodyServiceStubs {
+
+  private final WireMockServer server;
+  private final ValidateAddressStubDefinition validation;
+  private final AssignDepositAddressStubDefinition assignment;
+
+  public CustodyServiceStubs(ObjectMapper objectMapper, WireMockServer server) {
+    this.server = server;
+    this.validation = new ValidateAddressStubDefinition(objectMapper, server);
+    this.assignment = new AssignDepositAddressStubDefinition(objectMapper, server);
+  }
+
+  public void stubValidation(AddressValidationResponse response) {
+    validation.respondsWith(new ValidateAddressRequest(response.asset(), response.address()), response);
+  }
+
+  public void stubValidationLate(AddressValidationResponse response, Duration delay) {
+    validation.respondsLate(new ValidateAddressRequest(response.asset(), response.address()), response, delay);
+  }
+
+  public void stubValidationError(ValidateAddressRequest request, int status, ApiError error) {
+    validation.respondsWithError(request, status, error);
+  }
+
+  public void stubValidationFault(ValidateAddressRequest request) {
+    validation.respondsWithFault(request, Fault.CONNECTION_RESET_BY_PEER);
+  }
+
+  public void stubAssignment(DepositAddressResponse response) {
+    assignment.respondsWith(DepositAddressAssignment.of(response.exchangeId(), response.asset()), response);
+  }
+
+  public void stubAssignmentError(DepositAddressAssignment request, int status, ApiError error) {
+    assignment.respondsWithError(request, status, error);
+  }
+
+  public void stubAssignmentBody(DepositAddressAssignment request, int status, String body) {
+    assignment.respondsWithBody(request, status, body);
+  }
+
+  public int validations(ValidateAddressRequest request) {
+    return validation.calls(request);
+  }
+
+  public int assignments(DepositAddressAssignment request) {
+    return assignment.calls(request);
+  }
+
+  // Every Deposit Address assignment, whatever the Exchange.
+  public int assignments() {
+    return server.findAll(anyRequestedFor(urlPathMatching("/internal/v1/exchanges/.*/deposit-address"))).size();
+  }
+
+  // Every address validation, whatever the address.
+  public int validations() {
+    return server.findAll(anyRequestedFor(urlPathMatching(ValidateAddressStubDefinition.PATH))).size();
+  }
+}

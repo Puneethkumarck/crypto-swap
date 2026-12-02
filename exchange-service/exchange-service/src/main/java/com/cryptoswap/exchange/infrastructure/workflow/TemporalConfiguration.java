@@ -1,0 +1,77 @@
+package com.cryptoswap.exchange.infrastructure.workflow;
+
+import com.cryptoswap.exchange.application.config.TemporalProperties;
+import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowClientOptions;
+import io.temporal.serviceclient.WorkflowServiceStubs;
+import io.temporal.serviceclient.WorkflowServiceStubsOptions;
+import io.temporal.worker.WorkerFactory;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+// exchange-service's Temporal client and worker (ADR-0024). Temporal's Spring Boot starter is built on
+// Spring Boot 2.7, so the SDK is wired here. The service stubs connect on first use; the worker starts
+// polling once the context has started and stops before it closes.
+@Configuration(proxyBeanMethods = false)
+class TemporalConfiguration {
+
+  @Bean(destroyMethod = "shutdown")
+  WorkflowServiceStubs workflowServiceStubs(TemporalProperties properties) {
+    return WorkflowServiceStubs.newServiceStubs(WorkflowServiceStubsOptions.newBuilder()
+      .setTarget(properties.target())
+      .build());
+  }
+
+  @Bean
+  WorkflowClient workflowClient(WorkflowServiceStubs stubs, TemporalProperties properties) {
+    return WorkflowClient.newInstance(stubs, WorkflowClientOptions.newBuilder()
+      .setNamespace(properties.namespace())
+      .build());
+  }
+
+  @Bean
+  WorkerFactory workerFactory(WorkflowClient client, TemporalProperties properties) {
+    var factory = WorkerFactory.newInstance(client);
+    factory.newWorker(properties.taskQueue()).registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
+    return factory;
+  }
+
+  @Bean
+  SmartLifecycle temporalWorker(WorkerFactory factory) {
+    return new TemporalWorkerLifecycle(factory);
+  }
+
+  // Starts the worker with the context and stops it, waiting for tasks in flight, when the context closes.
+  static final class TemporalWorkerLifecycle implements SmartLifecycle {
+
+    private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
+
+    private final WorkerFactory factory;
+    private volatile boolean running;
+
+    TemporalWorkerLifecycle(WorkerFactory factory) {
+      this.factory = factory;
+    }
+
+    @Override
+    public void start() {
+      factory.start();
+      running = true;
+    }
+
+    @Override
+    public void stop() {
+      factory.shutdown();
+      factory.awaitTermination(SHUTDOWN_WAIT.toMillis(), TimeUnit.MILLISECONDS);
+      running = false;
+    }
+
+    @Override
+    public boolean isRunning() {
+      return running;
+    }
+  }
+}

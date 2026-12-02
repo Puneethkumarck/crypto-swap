@@ -1,17 +1,26 @@
 package com.cryptoswap.exchange.application.controller.guest.mapper;
 
 import com.cryptoswap.exchange.api.model.AssetResponse;
+import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EstimateResponse;
+import com.cryptoswap.exchange.api.model.ExchangeResponse;
+import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.Network;
+import com.cryptoswap.exchange.domain.estimate.model.core.EnteredAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Estimate;
 import com.cryptoswap.exchange.domain.estimate.model.core.Limits;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
+import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
+import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
+import com.cryptoswap.exchange.domain.exchange.model.core.CreateExchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import java.math.BigDecimal;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -50,6 +59,32 @@ public interface GuestMapper {
   AssetResponse toAssetResponse(Asset asset);
 
   CryptoAmountResponse toResponse(CryptoAmount amount);
+
+  @Mapping(target = "exchangeId", source = "publicId")
+  @Mapping(target = "status", expression = "java(toResponse(exchange.status()))")
+  @Mapping(target = "send", source = "pair.send")
+  @Mapping(target = "receive", source = "pair.receive")
+  ExchangeResponse toResponse(Exchange exchange);
+
+  ExchangeStatus toResponse(Exchange.Status status);
+
+  // The request as the domain takes it: a creation on the web channel (ADR-0006), its key a random UUID
+  // (ADR-0012), its amount checked against its Asset, and the action secret replaced by its hash, so
+  // the secret goes no further than this method (ADR-0009).
+  default CreateExchange toCommand(String idempotencyKey, CreateExchangeRequest request) {
+    var key = IdempotencyKey.parse(idempotencyKey);
+    var pair = new Pair(toDomain(request.send()), toDomain(request.receive()));
+    return CreateExchange.builder()
+      .channel(Channel.WEB)
+      .idempotencyKey(key)
+      .pair(pair)
+      .entered(EnteredAmount.parse(request.amount(), toDomain(request.side()), pair))
+      .recipientAddress(request.recipientAddress())
+      .refundAddress(request.refundAddress())
+      .email(request.email())
+      .actionSecretHash(ActionSecretHash.of(request.actionSecret()))
+      .build();
+  }
 
   // MapStruct's own conversion uses toString(), which writes 6000 without trailing zeros as 6E+3.
   default String toDecimalString(BigDecimal value) {

@@ -1,0 +1,67 @@
+package com.cryptoswap.exchange.application.controller.guest;
+
+import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
+import com.cryptoswap.exchange.api.model.ExchangeResponse;
+import com.cryptoswap.exchange.api.model.GuestRoutes;
+import com.cryptoswap.exchange.application.config.ExchangeProperties;
+import com.cryptoswap.exchange.application.controller.guest.mapper.GuestMapper;
+import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exchange.ExchangeCreationService;
+import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import java.time.Duration;
+import java.util.UUID;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.WebAsyncTask;
+
+// Public routes for Guests (ADR-0012): create an Exchange with no account, and read it by Exchange ID.
+// A creation asks venue-service, custody-service and compliance-service in turn, so it answers within
+// the creation budget whatever they do: past it, the Guest gets the retryable 503 rather than their
+// client's own timeout (Tomcat checks the budget once a second). Work still in flight may finish and
+// record the Exchange; the Guest's retry with the same key then returns it. A new Exchange answers
+// 201, a replayed creation 200.
+@RestController
+class GuestExchangeController {
+
+  private final ExchangeCreationService creationService;
+  private final ExchangeQueryHandler queryHandler;
+  private final GuestMapper mapper;
+  private final Duration creationTimeout;
+
+  GuestExchangeController(ExchangeCreationService creationService, ExchangeQueryHandler queryHandler,
+    GuestMapper mapper, ExchangeProperties properties) {
+    this.creationService = creationService;
+    this.queryHandler = queryHandler;
+    this.mapper = mapper;
+    this.creationTimeout = properties.creationTimeout();
+  }
+
+  @PostMapping(path = GuestRoutes.EXCHANGES, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  WebAsyncTask<ResponseEntity<ExchangeResponse>> create(
+    @RequestHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+    @Valid @RequestBody CreateExchangeRequest request) {
+    var command = mapper.toCommand(idempotencyKey, request);
+    var task = new WebAsyncTask<>(creationTimeout.toMillis(), () -> {
+      var outcome = creationService.create(command);
+      return ResponseEntity.status(outcome.created() ? HttpStatus.CREATED : HttpStatus.OK)
+        .body(mapper.toResponse(outcome.exchange()));
+    });
+    task.onTimeout(() -> {
+      throw DependencyUnavailableException.noAnswerWithin(creationTimeout);
+    });
+    return task;
+  }
+
+  @GetMapping(path = GuestRoutes.EXCHANGE, produces = MediaType.APPLICATION_JSON_VALUE)
+  ExchangeResponse exchange(@PathVariable UUID exchangeId) {
+    return mapper.toResponse(queryHandler.get(exchangeId));
+  }
+}

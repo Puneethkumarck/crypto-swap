@@ -18,6 +18,17 @@ spring:
       maximum-pool-size: ${DATABASE_POOL_SIZE:10}
   jpa:
     open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  cloud:
+    openfeign:
+      client:
+        config:
+          # custody-service-client takes its timeouts from its consumer: the standard's 2 s connect and
+          # 5 s read for a call to another service.
+          custody-service:
+            connect-timeout: 2000
+            read-timeout: 5000
   jackson:
     generator:
       write-bigdecimal-as-plain: true
@@ -31,10 +42,52 @@ application:
   # Our Margin, a fraction of the traded amount such as 0.005. No default: its value is not decided.
   estimate:
     margin: ${ESTIMATE_MARGIN}
+  exchange:
+    # How long a Guest has to send the deposit after creating an Exchange (#3, story 77).
+    deposit-window: ${EXCHANGE_DEPOSIT_WINDOW:PT24H}
+    # A creation answers within this budget, a 503 past it (Tomcat notices within a second);
+    # exchange-service-client reads for 17 s, so change both together.
+    creation-timeout: 15s
+  temporal:
+    # The Temporal frontend, host:port; the Temporal dev server locally (ADR-0005).
+    target: ${TEMPORAL_TARGET}
+    namespace: ${TEMPORAL_NAMESPACE:default}
+    task-queue: exchange-workflow
+  # How often the outbox.records gauge is read from the database.
+  outbox-metrics:
+    refresh: PT1M
   clients:
     # venue-service-client reads for 13 s, past venue-service's 10 s quote budget.
     venue-service:
       url: ${VENUE_SERVICE_URL}
+    custody-service:
+      url: ${CUSTODY_SERVICE_URL}
+    compliance:
+      url: ${COMPLIANCE_SERVICE_URL}
+
+# The transactional outbox (Architecture standard). A Workflow start is retried until it succeeds
+# (ADR-0024): waits double up to a minute, for about a week, before the record is FAILED and alerted.
+namastack:
+  outbox:
+    polling:
+      trigger: fixed
+      batch-size: 20
+      fixed:
+        interval: 2s
+    retry:
+      policy: exponential
+      max-retries: 10080
+      jitter: 200ms
+      exponential:
+        initial-delay: 1s
+        max-delay: 1m
+        multiplier: 2.0
+    processing:
+      stop-on-first-failure: true
+    jdbc:
+      table-prefix: "exchange_"
+      schema-initialization:
+        enabled: false
 
 logging:
   level:

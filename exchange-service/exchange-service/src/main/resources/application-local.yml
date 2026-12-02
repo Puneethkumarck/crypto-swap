@@ -19,8 +19,15 @@ management:
     health:
       show-details: always
 
-# venue-service on its local port; the Margin still comes from ESTIMATE_MARGIN.
+# The called services on their local ports and the Temporal dev server on its default port; the
+# Margin still comes from ESTIMATE_MARGIN.
 application:
+  temporal:
+    target: ${TEMPORAL_TARGET:localhost:7233}
   clients:
     venue-service:
       url: ${VENUE_SERVICE_URL:http://localhost:8071}
+    custody-service:
+      url: ${CUSTODY_SERVICE_URL:http://localhost:8071}
+    compliance:
+      url: ${COMPLIANCE_SERVICE_URL:http://localhost:8074}
