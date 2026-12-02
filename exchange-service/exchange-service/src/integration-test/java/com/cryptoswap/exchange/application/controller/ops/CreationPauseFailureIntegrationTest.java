@@ -16,6 +16,7 @@ import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import tools.jackson.databind.ObjectMapper;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,7 +49,9 @@ class CreationPauseFailureIntegrationTest extends RestControllerAbstractTest {
     this.jdbcTemplate = jdbcTemplate;
   }
 
+  // Before and after, so no pause is left for another class that shares the context.
   @BeforeEach
+  @AfterEach
   void clearPausesAndActions() {
     jdbcTemplate.update("delete from exchange_creation_pause");
     jdbcTemplate.update("delete from exchange_operator_action");

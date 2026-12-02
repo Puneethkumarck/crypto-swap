@@ -17,6 +17,7 @@ import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +36,9 @@ class CreationPauseRepositoryAdapterIntegrationTest extends FullContextIntegrati
     this.jdbcTemplate = jdbcTemplate;
   }
 
+  // Before and after, so no pause is left for another class that shares the context.
   @BeforeEach
+  @AfterEach
   void clearPauses() {
     jdbcTemplate.update("delete from exchange_creation_pause");
   }

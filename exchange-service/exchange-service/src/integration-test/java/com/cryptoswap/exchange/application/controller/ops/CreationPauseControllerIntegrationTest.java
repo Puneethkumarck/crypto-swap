@@ -34,6 +34,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -62,7 +63,9 @@ class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest 
     this.jdbcTemplate = jdbcTemplate;
   }
 
+  // Before and after, so no pause is left for another class that shares the context.
   @BeforeEach
+  @AfterEach
   void clearPausesAndActions() {
     jdbcTemplate.update("delete from exchange_creation_pause");
     jdbcTemplate.update("delete from exchange_operator_action");

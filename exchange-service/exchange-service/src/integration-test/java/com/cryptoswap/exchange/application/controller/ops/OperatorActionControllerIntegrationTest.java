@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -60,7 +61,9 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
   private record ReadPage(List<OperatorActionResponse> content, PageMetadata page) {
   }
 
+  // Before and after, so no pause is left for another class that shares the context.
   @BeforeEach
+  @AfterEach
   void clearPausesAndActions() {
     jdbcTemplate.update("delete from exchange_creation_pause");
     jdbcTemplate.update("delete from exchange_operator_action");

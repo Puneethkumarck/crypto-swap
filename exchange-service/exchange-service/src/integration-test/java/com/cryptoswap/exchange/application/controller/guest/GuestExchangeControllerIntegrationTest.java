@@ -335,6 +335,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
     private static final String PAUSED_MESSAGE = "Creation of new Exchanges is paused for BTC to ETH; try again later";
 
+    @BeforeEach
     @AfterEach
     void clearPauses() {
       jdbcTemplate.update("delete from exchange_creation_pause");

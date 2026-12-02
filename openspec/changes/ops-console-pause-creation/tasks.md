@@ -33,4 +33,4 @@
 ## 6. Documentation and gate
 
 - [x] 6.1 Update `docs/agents/harness.md` (exchange-service row, Public routes check), the `UserDetails` comment, and the security comments in `SecurityConfiguration`; verify by reading them against ADR-0025
-- [ ] 6.2 Run `make check` and verify it exits 0 (coverage, PIT on the new domain code, japicmp, OpenAPI drift)
+- [x] 6.2 Run `make check` and verify it exits 0 (coverage, PIT on the new domain code, japicmp, OpenAPI drift)
