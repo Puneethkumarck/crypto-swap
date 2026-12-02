@@ -2,7 +2,9 @@
 
 ## Why
 
-custody-service's BitGo client runs on Feign's default client, which is built on `HttpURLConnection`. When a connection ends before an answer arrives, `HttpURLConnection` sends a POST again by itself (`sun.net.http.retryPost`, on by default). So BitGo could receive a `sendcoins` twice before ADR-0022's guards (the claim, and the `sequenceId` look-up before any resend) see anything. #25 found this for Binance in venue-service and fixed it there (PR #89). This change does the same for BitGo (#91, parent #3).
+custody-service's BitGo client runs on Feign's default client, which is built on `HttpURLConnection`. When a connection ends before an answer arrives, `HttpURLConnection` sends a request again by itself, POST included (`sun.net.http.retryPost`, on by default). #25 found this for Binance in venue-service and fixed it there (PR #89). A send sent twice that way would reach BitGo before ADR-0022's guards (the claim, and the `sequenceId` look-up before any resend) see anything.
+
+While writing this change we found that today's `sendcoins` already goes out once. A WireMock `EMPTY_RESPONSE` test shows one POST on the default client. The reason is that Feign's default client streams a request body (`DefaultClient` sets fixed-length streaming mode when `disableRequestBuffering` is on, its default), and `HttpURLConnection` never resends a streamed request (`sun.net.www.http.HttpClient`). Binance's order POST has no body, so venue-service did see the resend. So the BitGo guarantee rests on a default of Feign's client that nothing pins. This change pins it by moving the client onto one that sends any request once (#91, parent #3). It is hardening, not a fix of an observed double send.
 
 ## What Changes
 
@@ -27,5 +29,5 @@ None.
 - `custody-service/custody-service/build.gradle`: adds `io.github.openfeign:feign-java11`. Its version comes from the Spring Cloud BOM, as in venue-service.
 - `BitGoFeignConfiguration`: gains a `feign.Client` bean, applied to the BitGo client only.
 - `BitGoWalletAdapter`: only the comment on `isNotTaken` changes. Its classification is the same.
-- Tests: a BitGo stub with WireMock's `EMPTY_RESPONSE` fault; integration tests for a single POST and for a refused connection; a business test for a transfer that stays in flight; JDK timeout rows in `BitGoSendNotTakenTest`.
+- Tests: a check that the BitGo client runs on the JDK client; a BitGo stub with WireMock's `EMPTY_RESPONSE` fault; integration tests for a single POST and for a refused connection; a business test for a transfer that stays in flight; JDK timeout rows in `BitGoSendNotTakenTest`.
 - No API, contract, database or configuration-key change.

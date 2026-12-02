@@ -4,6 +4,8 @@
 
 `BitGoFeignClient` is a Spring Cloud OpenFeign client configured by `BitGoFeignConfiguration`. That configuration is not a `@Configuration`, so it applies to this client only. It declares no `feign.Client`, so Feign uses its default `HttpURLConnection` client. `BitGoWalletAdapter.isNotTaken` decides whether a failed send means BitGo never read it: a 429 or 418, or no status with a `ConnectException`, `UnknownHostException` or `NoRouteToHostException` cause. `TransferService` forgets the attempt only in those cases. Every other failure keeps the attempt, so the next delivery looks the send up by `sequenceId` (ADR-0022). venue-service solved the same problem for Binance in `BinanceFeignConfiguration` (#25).
 
+On the default client, a BitGo POST with a body already goes out once. Feign's `DefaultClient` puts the connection in streaming mode for a body, and `HttpURLConnection` does not retry a streamed request. So the single-POST and refused-connection tests pass on either client. Only a test of the wiring (the `Client` the `bitgo` Feign context holds) fails without the change.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -20,6 +22,7 @@
 - **The JDK client's own retries**: it retries a connection it could not make (`ConnectException`, which sends nothing). Unless `jdk.httpclient.enableAllMethodRetry` is set, it retries only idempotent requests on an expired pooled connection. So a POST is never written twice.
 - **Exceptions on the new client**: a refused connection still surfaces as a `ConnectException` cause, so `isNotTaken` is unchanged. Timeouts become `HttpTimeoutException` or `HttpConnectTimeoutException` (not `SocketTimeoutException`), and both stay "unknown". A connection closed without an answer is a plain `IOException`, which stays "unknown" and is reported as `WalletServerException`. `BitGoSendNotTakenTest` gains the JDK timeout rows.
 - **Proving a refused connection with the real client**: WireMock cannot refuse a connection. The integration test builds a second BitGo client with Spring Cloud OpenFeign's `FeignClientBuilder` under the same client name. That gives it the same child context, `Client` bean, decoders and timeouts. It points the client at a port taken from a `ServerSocket(0)` that the test has closed (`"http://localhost:" + port`, which `verifyNoFixedTestPorts` allows). The adapter is then built around that client. No second Spring Boot context or container is started.
+- **Proving the wiring**: an integration test asks Spring Cloud OpenFeign's `FeignClientFactory` for the `bitgo` context's `feign.Client` and asserts that it is an `Http2Client`. It is the one test that fails when the bean is removed. The behaviour tests below pin the guarantees whichever client is wired.
 - **Proving "stays in flight"**: a business test answers the first send with `EMPTY_RESPONSE` and the look-up with the transfer. It asserts one completed result, exactly one `sendcoins` POST and one look-up. This mirrors `shouldCompleteFromTheVendorsRecordWhenTheFirstSendWasNotConfirmed`.
 
 ## Risks / Trade-offs
