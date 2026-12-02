@@ -275,7 +275,84 @@ h1 {
   font: inherit;
 }
 
+/* Listed Exchange IDs and a pasted private link are long unbroken strings: they wrap rather than widen the page. */
+.exchange-tracker {
+  display: grid;
+  gap: 2rem;
+  max-width: 44rem;
+  margin-top: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.exchange-tracker__form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.exchange-tracker__field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.exchange-tracker__label {
+  font-size: 0.875rem;
+  color: #4a4a4a;
+}
+
+.exchange-tracker input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem;
+  font: inherit;
+  border: 1px solid #8a8a8a;
+  border-radius: 0.25rem;
+}
+
+.exchange-tracker input[aria-invalid="true"] {
+  border-color: #b00020;
+}
+
+.exchange-tracker__message {
+  margin: 0;
+  color: #b00020;
+}
+
+.exchange-tracker button {
+  justify-self: start;
+  padding: 0.5rem 1rem;
+  font: inherit;
+}
+
+.exchange-tracker h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.25rem;
+}
+
+.exchange-tracker__list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exchange-tracker__list li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #d0d0d0;
+  border-radius: 0.5rem;
+}
+
+.exchange-tracker__note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #4a4a4a;
+}
+
 .site-footer {
+  display: grid;
+  gap: 0.75rem;
   max-width: 64rem;
   margin: 0 auto;
   padding: 1.5rem 1rem 2rem;

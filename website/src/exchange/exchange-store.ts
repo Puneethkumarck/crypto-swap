@@ -31,15 +31,37 @@ export type ListedExchange = {
   createdAt: string;
 };
 
+// The last stored text listed, and its list: while the text is unchanged the same list is answered, so a component
+// can read it on every render (useSyncExternalStore).
+let lastListed: { text: string | null; exchanges: ListedExchange[] } | null = null;
+
 // The Exchanges this browser kept, newest first, leaving out any entry this version cannot read. Null when the
 // browser refuses to read its storage.
 export function keptExchanges(): ListedExchange[] | null {
-  let kept: Record<string, KeptExchange>;
+  let text: string | null;
   try {
-    kept = readKept();
+    text = window.localStorage.getItem(STORAGE_KEY);
   } catch {
     return null;
   }
+  if (lastListed?.text !== text) {
+    lastListed = { text, exchanges: listAll(parseKept(text)) };
+  }
+  return lastListed.exchanges;
+}
+
+// Follows writes to the kept Exchanges from the browser's other tabs.
+export function followKeptExchanges(changed: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === STORAGE_KEY) {
+      changed();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
+function listAll(kept: Record<string, KeptExchange>): ListedExchange[] {
   return Object.entries(kept)
     .map(([exchangeId, entry]) => listed(exchangeId, entry))
     .filter((entry): entry is ListedExchange => entry !== null)
@@ -95,7 +117,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function readKept(): Record<string, KeptExchange> {
-  const text = window.localStorage.getItem(STORAGE_KEY);
+  return parseKept(window.localStorage.getItem(STORAGE_KEY));
+}
+
+function parseKept(text: string | null): Record<string, KeptExchange> {
   if (!text) {
     return {};
   }

@@ -13,11 +13,11 @@
 
 ## 3. The tracker page
 
-- [ ] 3.1 Test-first in `src/tracker/ExchangeTracker.test.tsx` (with `next/navigation` mocked): an Exchange ID, trimmed, opens `/exchanges/{id}`; a pasted private link opens with its fragment; a status page address opens without one; `abc` and an empty entry are refused with nothing opened; the list shows kept Exchanges newest first with ID, amount sent, coin to get and UTC creation date, no Status and no secret anywhere in the DOM, linking to `/exchanges/{id}`; nothing kept, storage refused and a malformed entry each behave as the spec says; no `fetch` is made. Implement `ExchangeTracker.tsx`; verify with `./gradlew :website:unitTest`
-- [ ] 3.2 Add the server route `src/app/track/page.tsx` with a test that its server render reads no storage, calls no service and lists nothing; style the list so long IDs wrap in `globals.css`; verify with `./gradlew :website:unitTest` and `make fast` (ESLint action-secret rule)
-- [ ] 3.3 Link "Track an Exchange" to `/track` from `SiteFooter.tsx`, test-first in `SiteFooter.test.tsx`; verify with `./gradlew :website:unitTest`
+- [x] 3.1 Test-first in `src/tracker/ExchangeTracker.test.tsx` (with the page opener passed as a prop): an Exchange ID, trimmed, opens `/exchanges/{id}`; a pasted private link opens with its fragment; a status page address opens without one; `abc` and an empty entry are refused with nothing opened; the list shows kept Exchanges newest first with ID, amount sent, coin to get and UTC creation date, no Status and no secret anywhere in the DOM, linking to `/exchanges/{id}`; nothing kept, storage refused and a malformed entry each behave as the spec says; no `fetch` is made. Implement `ExchangeTracker.tsx`; verify with `./gradlew :website:unitTest`
+- [x] 3.2 Add the server route `src/app/track/page.tsx` with a test that its server render reads no storage, calls no service and lists nothing; style the list so long IDs wrap in `globals.css`; verify with `./gradlew :website:unitTest` and `make fast` (ESLint action-secret rule)
+- [x] 3.3 Link "Track an Exchange" to `/track` from `SiteFooter.tsx`, test-first in `SiteFooter.test.tsx`; verify with `./gradlew :website:unitTest`
 
 ## 4. Documentation and the gate
 
-- [ ] 4.1 Update the website row of `docs/agents/harness.md` for the tracker, the private-link module and the status page's secret; verify by reading the row against the code
+- [x] 4.1 Update the website row of `docs/agents/harness.md` for the tracker, the private-link module and the status page's secret; verify by reading the row against the code
 - [ ] 4.2 Run `make check` and verify it exits 0, then commit and push

@@ -94,6 +94,17 @@ describe("keptExchanges", () => {
     expect(keptExchanges()).toEqual([]);
   });
 
+  it("answers the same list while the stored text is unchanged, and a new one once it changes", () => {
+    store({ [EXCHANGE_ID]: entry(EXCHANGE_ID, "2026-12-01T09:00:00.000Z") });
+    const first = keptExchanges();
+
+    expect(keptExchanges()).toBe(first);
+
+    keepExchange({ ...EXCHANGE, exchangeId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" }, SECRET, NOW);
+    expect(keptExchanges()).not.toBe(first);
+    expect(keptExchanges()).toHaveLength(2);
+  });
+
   it.each([
     ["text that is not JSON", "not json"],
     ["a list", "[]"],
