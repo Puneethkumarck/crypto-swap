@@ -126,7 +126,7 @@ A pair with the same Asset on both sides and an Asset outside the four SHALL eac
 - **THEN** the query answers 400 with the invalid-request code
 
 ### Requirement: An unavailable Venue is reported as such
-When venue-service reports the Venue unavailable, the limits and Estimate queries SHALL answer 503 with a `CSW-EXC-NNNN` code the Guest may retry later, with no amount (ADR-0019). When venue-service cannot be reached, answers 5xx or answers something that is not a quote, they SHALL answer a sanitised 500. A 4xx from venue-service SHALL answer a sanitised 500, logged at ERROR, never a 400 (ADR-0019). No body SHALL name the Venue or venue-service, or carry its text.
+When venue-service reports the Venue unavailable, cannot be reached, times out or answers 5xx, the limits and Estimate queries SHALL answer 503 with one `CSW-EXC-NNNN` code the Guest may retry, with no amount, logging the cause (ADR-0019). An answer that is not a quote, or a 4xx (logged at ERROR, never a 400), SHALL answer a sanitised 500. No body SHALL name the Venue or venue-service, or carry its text.
 
 #### Scenario: Venue unavailable
 - **WHEN** a Guest asks for an Estimate while venue-service answers 503 with its Venue-unavailable code
@@ -137,7 +137,19 @@ When venue-service reports the Venue unavailable, the limits and Estimate querie
 - **THEN** the query answers 503 with the exchange-service Venue-unavailable code and no amount
 
 #### Scenario: venue-service fails
-- **WHEN** a Guest asks for an Estimate while venue-service answers 500, or an answer that is not a quote
+- **WHEN** a Guest asks for an Estimate while venue-service answers 500, 502 or a 503 without its Venue-unavailable code, cannot be reached, or its answer breaks off or times out after the headers
+- **THEN** the query answers 503 with the exchange-service Venue-unavailable code and the reason phrase as its message, and the body names no service and carries none of venue-service's code or message
+
+#### Scenario: venue-service fails the limits query
+- **WHEN** a Guest asks for a pair's limits while venue-service answers 500, 502 or a 503 without its Venue-unavailable code, cannot be reached, or its answer breaks off or times out after the headers
+- **THEN** the query answers 503 with the exchange-service Venue-unavailable code and the reason phrase as its message
+
+#### Scenario: A failing venue-service is logged at ERROR
+- **WHEN** venue-service answers the quote query with a 5xx, or gives no answer
+- **THEN** exchange-service logs at ERROR a line with the Venue-unavailable code and the cause: venue-service's status, or that it gave no answer
+
+#### Scenario: venue-service answers something that is not a quote
+- **WHEN** a Guest asks for an Estimate while venue-service answers 200 with a body that is not a usable quote
 - **THEN** the query answers 500 with the internal-error code and the reason phrase as its message
 
 #### Scenario: venue-service refuses the query
@@ -155,6 +167,10 @@ When venue-service reports the Venue unavailable, the limits and Estimate querie
 #### Scenario: The quote-refused code is retired
 - **WHEN** any guest route answers an error
 - **THEN** its code is never `CSW-EXC-0014`, and the committed OpenAPI document lists 400 on a guest route only for the Guest's own mistakes, with venue-service's failures under 500 and 503
+
+#### Scenario: 503 in the OpenAPI document
+- **WHEN** the OpenAPI document of the guest routes is generated
+- **THEN** it lists 503 on the limits and Estimate routes, and the committed document matches it
 
 ### Requirement: Only the guest routes are public
 exchange-service SHALL admit without a credential only `/v1/guest/**` (ADR-0012) and `/internal/v1/**` (ADR-0017), serve no route under `/internal/v1/` yet, and refuse every other path on its application port with 401 and the not-admitted code, the actuator and `/webhooks/**` included. The actuator SHALL answer only on the management port (ADR-0018). A test SHALL pin the mapped routes.
@@ -215,8 +231,23 @@ exchange-service SHALL have a business-test suite that starts it on a random por
 
 #### Scenario: Client outlasts venue-service's client
 - **WHEN** a consuming service sets no timeout for `exchange-service-client`
-- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes just over 15 s), so a 503 or 500 caused by a slow venue-service reaches the caller before its own timeout
+- **THEN** the client reads for longer than `venue-service-client` can take (2 s to connect and 13 s to read; it reads an answer that takes just over 15 s), so the 503 caused by a slow venue-service reaches the caller before its own timeout
 
 #### Scenario: Slow venue-service through the client
 - **WHEN** a business test asks for an Estimate while the venue-service stub answers after 14 s, with neither client's timeout shortened
-- **THEN** the client receives exchange-service's sanitised 500, not its own timeout
+- **THEN** the client raises its Venue-unavailable exception carrying exchange-service's 503 with the Venue-unavailable code and the reason phrase, not its own timeout
+
+#### Scenario: Slow venue-service for the limits through the client
+- **WHEN** a business test asks for a pair's limits while the venue-service stub answers after 14 s, with neither client's timeout shortened
+- **THEN** the client raises its Venue-unavailable exception carrying exchange-service's 503 with the Venue-unavailable code and the reason phrase, not its own timeout
+
+### Requirement: Another crypto-swap service is answered as a vendor
+Wherever exchange-service calls another crypto-swap service synchronously, a callee that cannot be reached, times out or answers 5xx SHALL give a 503 with an exchange-service `CSW-EXC-NNNN` code the caller may retry, and a callee's 4xx SHALL give a sanitised 500, logged at ERROR, never a 400 (ADR-0019). No body SHALL name the callee or carry its text. venue-service's quote is the only such call today.
+
+#### Scenario: A failing callee
+- **WHEN** a guest route needs an answer from another crypto-swap service and that service cannot be reached, times out or answers 5xx
+- **THEN** the route answers 503 with an exchange-service code the caller may retry, and the body names no service
+
+#### Scenario: A refusing callee
+- **WHEN** a guest route needs an answer from another crypto-swap service and that service answers 4xx
+- **THEN** the route answers 500 with the internal-error code and the reason phrase, logged at ERROR, never a 400
