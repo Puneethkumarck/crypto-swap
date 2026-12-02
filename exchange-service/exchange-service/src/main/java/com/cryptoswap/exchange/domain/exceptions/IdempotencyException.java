@@ -1,0 +1,17 @@
+package com.cryptoswap.exchange.domain.exceptions;
+
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+
+// An idempotency key already names a creation with a different payload; a key never means two
+// requests (Architecture standard, idempotency keys).
+public class IdempotencyException extends RuntimeException {
+
+  private IdempotencyException(String message) {
+    super(message);
+  }
+
+  public static IdempotencyException keyReused(IdempotencyKey key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used for a different request".formatted(key));
+  }
+}

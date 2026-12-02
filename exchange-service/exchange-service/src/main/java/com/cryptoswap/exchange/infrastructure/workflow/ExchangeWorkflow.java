@@ -1,0 +1,12 @@
+package com.cryptoswap.exchange.infrastructure.workflow;
+
+import io.temporal.workflow.WorkflowInterface;
+import io.temporal.workflow.WorkflowMethod;
+
+// One Exchange's lifecycle on Temporal (ADR-0005, ADR-0024); its Workflow ID is the Exchange ID.
+@WorkflowInterface
+public interface ExchangeWorkflow {
+
+  @WorkflowMethod
+  void run(ExchangeWorkflowStart start);
+}

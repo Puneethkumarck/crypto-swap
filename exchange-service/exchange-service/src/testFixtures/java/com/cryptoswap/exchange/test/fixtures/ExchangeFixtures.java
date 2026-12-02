@@ -1,0 +1,81 @@
+package com.cryptoswap.exchange.test.fixtures;
+
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static lombok.AccessLevel.PRIVATE;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.estimate.model.core.EnteredAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Side;
+import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
+import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
+import com.cryptoswap.exchange.domain.exchange.model.core.CreateExchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
+import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
+import lombok.NoArgsConstructor;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+// One Guest's Exchange of 0.5 BTC for ETH on the guest-estimate spec's worked example, created at
+// SOME_CREATION_TIME with a 24-hour deposit window. Exchanges are made through Exchange.createNew, as
+// a Guest's creation makes them.
+@NoArgsConstructor(access = PRIVATE)
+public final class ExchangeFixtures {
+
+  public static final UUID SOME_EXCHANGE_ID = UUID.fromString("5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90");
+  public static final IdempotencyKey SOME_IDEMPOTENCY_KEY = new IdempotencyKey(
+    UUID.fromString("8d6e4b2a-1f3c-4e5d-8b7a-9c0d1e2f3a4b"));
+  // 32 random bytes in base64url, as the website makes it.
+  public static final String SOME_ACTION_SECRET = "q8Zr2vN5xK0bL7cW3mT9pY4dH6sF1gJ2aE8uR5oI0nM";
+  public static final ActionSecretHash SOME_ACTION_SECRET_HASH = ActionSecretHash.of(SOME_ACTION_SECRET);
+  // The receive side of BTC to ETH: an Ethereum address (EIP-55).
+  public static final String SOME_RECIPIENT_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7";
+  // The send side: a Bitcoin address.
+  public static final String SOME_REFUND_ADDRESS = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+  public static final String SOME_EMAIL = "guest@example.com";
+  public static final String SOME_DEPOSIT_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+
+  public static final Instant SOME_CREATION_TIME = Instant.parse("2026-12-02T10:15:30.123456Z");
+  public static final Clock SOME_CLOCK = Clock.fixed(SOME_CREATION_TIME, ZoneOffset.UTC);
+  public static final DepositWindow SOME_DEPOSIT_WINDOW = new DepositWindow(Duration.ofHours(24));
+  public static final Instant SOME_DEPOSIT_DEADLINE = SOME_CREATION_TIME.plus(Duration.ofHours(24));
+
+  // 0.5 BTC sent for ETH, with a Refund Address and an email.
+  public static final CreateExchange CREATE_EXCHANGE = createExchangeBuilder().build();
+
+  public static final CreationRequest SOME_CREATION_REQUEST = new CreationRequest(Channel.WEB, SOME_IDEMPOTENCY_KEY,
+    CREATE_EXCHANGE.payloadHash(), SOME_EXCHANGE_ID);
+
+  public static final NewExchange NEW_EXCHANGE = new NewExchange(SOME_EXCHANGE_ID, CREATE_EXCHANGE,
+    BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS);
+
+  public static CreateExchange.CreateExchangeBuilder createExchangeBuilder() {
+    return CreateExchange.builder()
+      .channel(Channel.WEB)
+      .idempotencyKey(SOME_IDEMPOTENCY_KEY)
+      .pair(BTC_ETH)
+      .entered(new EnteredAmount(Side.SEND, cryptoAmount("0.5", Asset.BTC)))
+      .recipientAddress(SOME_RECIPIENT_ADDRESS)
+      .refundAddress(SOME_REFUND_ADDRESS)
+      .email(SOME_EMAIL)
+      .actionSecretHash(SOME_ACTION_SECRET_HASH);
+  }
+
+  // The Exchange CREATE_EXCHANGE records, in Waiting.
+  public static Exchange createdExchange() {
+    return Exchange.createNew(NEW_EXCHANGE, SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+  }
+
+  // The same Exchange under another Exchange ID.
+  public static Exchange createdExchange(UUID exchangeId) {
+    return Exchange.createNew(new NewExchange(exchangeId, CREATE_EXCHANGE, BTC_ETH_SEND_ESTIMATE,
+      SOME_DEPOSIT_ADDRESS), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+  }
+}
