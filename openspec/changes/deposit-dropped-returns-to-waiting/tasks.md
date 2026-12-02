@@ -35,7 +35,7 @@
 ## 7. Docs and checks
 
 - [x] 7.1 Update `docs/agents/harness.md` (exchange-service and custody-service rows) for the drop topic; verify it names `custody.deposit-dropped-notifications.v1`
-- [ ] 7.2 `make check-changed` exits 0
+- [x] 7.2 `make check-changed` exits 0
 
 ## Workflow follow-up
 
