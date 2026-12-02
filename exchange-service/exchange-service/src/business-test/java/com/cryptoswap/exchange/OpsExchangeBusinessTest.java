@@ -19,7 +19,6 @@ import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
 import com.cryptoswap.custody.api.model.AssetCode;
-import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
@@ -160,8 +159,10 @@ class OpsExchangeBusinessTest extends BusinessTest {
         ExchangeStage.DEPOSIT_POSTING_TRIGGERED, Side.SEND, created.sendAmount(), created.receiveAmount(),
         created.depositAddress(), SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, created.depositDeadline(),
         Instant.EPOCH, false, new OpsDepositResponse(SOME_TRANSFER_ID, hash, created.sendAmount(), 2, 2),
-        List.of(systemStageHistory(ExchangeStage.AWAITING_DEPOSIT), systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMING),
-          systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMED), systemStageHistory(ExchangeStage.DEPOSIT_POSTING_TRIGGERED))));
+        List.of(systemStageHistory(ExchangeStage.AWAITING_DEPOSIT),
+          systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMING),
+          systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMED),
+          systemStageHistory(ExchangeStage.DEPOSIT_POSTING_TRIGGERED))));
   }
 
   @Test

@@ -16,8 +16,8 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POS
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_ID;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.depositPosting;
-import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;

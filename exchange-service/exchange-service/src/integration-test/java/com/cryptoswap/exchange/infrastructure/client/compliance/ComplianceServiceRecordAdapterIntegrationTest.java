@@ -2,10 +2,10 @@ package com.cryptoswap.exchange.infrastructure.client.compliance;
 
 import static com.cryptoswap.compliance.api.model.ComplianceRecordFixtures.emptyComplianceRecord;
 import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.complianceApiError;
+import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.recordLackingAList;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.NOT_JSON;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
-import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.recordLackingAList;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
