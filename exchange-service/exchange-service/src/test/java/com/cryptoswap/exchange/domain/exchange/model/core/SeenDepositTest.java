@@ -8,6 +8,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SeenDepositTest {
 
@@ -27,6 +29,16 @@ class SeenDepositTest {
       () -> new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), -1))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("Confirmations are never negative, got -1");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-0.1"})
+  void shouldRefuseAnAmountThatIsNotPositive(String amount) {
+    // when / then
+    assertThatThrownBy(
+      () -> new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount(amount, Asset.BTC), 0))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A deposit has a positive amount, got %s BTC".formatted(amount));
   }
 
   @Test

@@ -34,7 +34,7 @@ exchange-service SHALL consume custody-service's deposit notifications from `cus
 - **THEN** the notification is delivered again rather than dead-lettered at once
 
 ### Requirement: The consumer has bounded retries and a dead-letter topic
-The deposit notification consumer SHALL try a record a bounded number of times and then send it to the dead-letter topic `custody.deposit-notifications.v1-dlq`, keyed as it was read. A record no redelivery can fix, such as one that is not the contract's JSON or that lacks a field the deposit needs, SHALL go there at once. Every record on the dead-letter topic SHALL be logged at ERROR and counted on `messaging.dlq.messages`, tagged with the topic, which the alert watches.
+The deposit notification consumer SHALL try a record a bounded number of times and then send it to the dead-letter topic `custody.deposit-notifications.v1-dlq`, keyed as it was read. A record no redelivery can fix, such as one that is not the contract's JSON, that lacks a field the deposit needs, or whose amount is not positive, SHALL go there at once. Every record on the dead-letter topic SHALL be logged at ERROR and counted on `messaging.dlq.messages`, tagged with the topic, which the alert watches.
 
 #### Scenario: Unreadable record
 - **WHEN** a record on the deposit notification topic is not JSON
@@ -43,6 +43,10 @@ The deposit notification consumer SHALL try a record a bounded number of times a
 #### Scenario: Record missing its transaction hash
 - **WHEN** a deposit notification for an Exchange has no transaction hash
 - **THEN** it is sent to the dead-letter topic without being retried and no Workflow is signalled
+
+#### Scenario: Record of nothing received
+- **WHEN** a deposit notification for an Exchange has an amount of zero or less
+- **THEN** it is sent to the dead-letter topic without being retried, no Workflow is signalled, and the Exchange stays as it was
 
 #### Scenario: Retries spent
 - **WHEN** a deposit notification keeps failing for a reason another delivery could fix, such as a Workflow that never starts or a Temporal that cannot be reached

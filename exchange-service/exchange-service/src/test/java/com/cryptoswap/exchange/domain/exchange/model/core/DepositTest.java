@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DepositTest {
 
@@ -52,6 +53,16 @@ class DepositTest {
 
     // then
     assertThat(actual).isEqualTo(confirmed);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-0.1"})
+  void shouldRefuseAnAmountThatIsNotPositive(String amount) {
+    // when / then
+    assertThatThrownBy(
+      () -> new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount(amount, Asset.BTC), 0, 2))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A deposit has a positive amount, got %s BTC".formatted(amount));
   }
 
   @Test

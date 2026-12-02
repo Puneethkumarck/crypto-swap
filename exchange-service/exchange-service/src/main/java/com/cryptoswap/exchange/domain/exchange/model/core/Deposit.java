@@ -17,6 +17,9 @@ public record Deposit(
     Objects.requireNonNull(transferId, "transferId");
     Objects.requireNonNull(transactionHash, "transactionHash");
     Objects.requireNonNull(amount, "amount");
+    if (amount.value().signum() <= 0) {
+      throw new IllegalArgumentException("A deposit has a positive amount, got " + amount);
+    }
     if (confirmations < 0) {
       throw new IllegalArgumentException("Confirmations are never negative, got " + confirmations);
     }

@@ -172,6 +172,21 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
   }
 
   @Test
+  void shouldDeadLetterANotificationOfNothingReceivedWithoutSignalling() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var body = objectMapper.writeValueAsString(depositNotification(exchangeId, 0))
+      .replaceFirst("\"amount\":0\\.5", "\"amount\":0");
+
+    // when
+    producer.send(topic, exchangeId.toString(), body);
+
+    // then
+    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    then(signals).shouldHaveNoInteractions();
+  }
+
+  @Test
   void shouldDeadLetterANotificationWhoseWorkflowNeverStartsOnceItsRetriesAreSpent() {
     // given
     var exchangeId = UUID.randomUUID();
