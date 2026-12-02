@@ -6,11 +6,11 @@ Checks, `make` targets, guardrails and the engineering standards (Claude artifac
 
 ### Work loop
 
-`/work-issue` takes one `ready-for-agent` issue from pick to merged pull request. See the Work loop section of `docs/agents/harness.md`.
+`/issue-to-pr` takes one `ready-for-agent` issue from pick to merged pull request. See the Work loop section of `docs/agents/harness.md`.
 
 ### Learnings
 
-What earlier agents found out the hard way is in `docs/agents/learnings.md`. Read it before starting an issue; `/work-issue` adds to it at the end of each one.
+What earlier agents found out the hard way is in `docs/agents/learnings.md`. Read it before starting an issue; `/issue-to-pr` adds to it at the end of each one.
 
 ### Issue tracker
 

@@ -1,6 +1,6 @@
 # Learnings
 
-What an agent found out while working an issue that the next agent would otherwise have to find out again. `/work-issue` reads this file before proposing a change and adds to it before opening the pull request.
+What an agent found out while working an issue that the next agent would otherwise have to find out again. `/issue-to-pr` reads this file before proposing a change and adds to it before opening the pull request.
 
 ## What belongs here
 
