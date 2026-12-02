@@ -38,6 +38,6 @@
 
 ## 6. Business test and docs
 
-- [ ] 6.1 `OpsExchangeBusinessTest`: a Guest creates an Exchange and its deposit is confirmed; an operator finds it by Deposit Address and by transaction hash, views its Stage history and deposit, and reads its Postings and compliance record from the stubs
-- [ ] 6.2 `docs/agents/harness.md`: the new routes and the `ledger-service-client` line
+- [x] 6.1 `OpsExchangeBusinessTest`: a Guest creates an Exchange and its deposit is confirmed; an operator finds it by Deposit Address and by transaction hash, views its Stage history and deposit, and reads its Postings and compliance record from the stubs
+- [x] 6.2 `docs/agents/harness.md`: the new routes and the `ledger-service-client` line
 - [ ] 6.3 `make check-changed` passes

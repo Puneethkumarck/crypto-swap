@@ -1,7 +1,7 @@
 package com.cryptoswap.exchange.test.fixtures;
 
-import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
@@ -74,6 +74,13 @@ public final class OpsExchangeFixtures {
       deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
   }
 
+  // A transaction hash of 64 hexadecimal characters that only this Exchange's deposit has, so a search by hash finds
+  // it alone among Exchanges that share a database.
+  public static String transactionHashOf(UUID exchangeId) {
+    var hex = exchangeId.toString().replace("-", "");
+    return hex + hex;
+  }
+
   // The Exchange as the search answers it.
   public static OpsExchangeSummaryResponse summaryResponseOf(Exchange exchange) {
     var deposit = exchange.deposit();
@@ -91,8 +98,10 @@ public final class OpsExchangeFixtures {
       amountOf(exchange.sendAmount()), amountOf(exchange.receiveAmount()), exchange.depositAddress(),
       exchange.recipientAddress(), exchange.refundAddress(), exchange.depositDeadline(), exchange.createdAt(),
       exchange.isDelayed(),
-      deposit == null ? null : new OpsDepositResponse(deposit.transferId(), deposit.transactionHash(),
-        amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations()),
+      deposit == null
+        ? null
+        : new OpsDepositResponse(deposit.transferId(), deposit.transactionHash(),
+          amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations()),
       exchange.stageHistory().stream().map(entry -> new StageHistoryResponse(
         ExchangeStage.valueOf(entry.stage().name()), entry.changedAt().toInstant(), entry.changedBy().name(),
         entry.reason())).toList());
@@ -110,11 +119,13 @@ public final class OpsExchangeFixtures {
   public static OpsComplianceRecordResponse fullComplianceRecordResponse(UUID exchangeId) {
     var record = fullComplianceRecord(exchangeId);
     return new OpsComplianceRecordResponse(exchangeId,
-      record.recipientAddressScreenings().stream().map(screening -> new OpsComplianceRecordResponse
-        .RecipientAddressScreening(com.cryptoswap.exchange.api.model.Asset.valueOf(screening.asset().name()),
+      record.recipientAddressScreenings().stream()
+        .map(screening -> new OpsComplianceRecordResponse.RecipientAddressScreening(
+          com.cryptoswap.exchange.api.model.Asset.valueOf(screening.asset().name()),
           screening.address(), com.cryptoswap.exchange.api.model.ScreeningResult.valueOf(screening.result().name()),
           com.cryptoswap.exchange.api.model.ScreeningDecision.valueOf(screening.decision().name()),
-          screening.screenedAt())).toList(),
+          screening.screenedAt()))
+        .toList(),
       record.depositScreenings().stream().map(screening -> new OpsComplianceRecordResponse.DepositScreening(
         screening.reference(), screening.depositAddress(), screening.transactionHash(), amountOf(screening.amount()),
         com.cryptoswap.exchange.api.model.ScreeningResult.valueOf(screening.result().name()),
@@ -168,7 +179,8 @@ public final class OpsExchangeFixtures {
         ComplianceRecordFixtures.SOME_DEPOSIT_SCREENED_AT)),
       List.of(new ComplianceRecord.ReviewDecision(ReviewFixtures.SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
         ReviewFixtures.SOME_OPERATOR, ComplianceRecordFixtures.SOME_DECIDED_AT)),
-      List.of(new ComplianceRecord.KycDocument(ComplianceRecordFixtures.SOME_KYC_IDEMPOTENCY_KEY, ReviewFixtures.SOME_DOCUMENT_REFERENCE,
+      List.of(new ComplianceRecord.KycDocument(ComplianceRecordFixtures.SOME_KYC_IDEMPOTENCY_KEY,
+        ReviewFixtures.SOME_DOCUMENT_REFERENCE,
         ReviewFixtures.SOME_OPERATOR, ComplianceRecordFixtures.SOME_LINKED_AT)));
   }
 }
