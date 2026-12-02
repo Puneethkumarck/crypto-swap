@@ -1,0 +1,135 @@
+# Spec Delta
+
+## Purpose
+
+Lets a Guest, with no account, create an Exchange and read it back by its Exchange ID, through exchange-service's public routes: the Deposit Address to send to, the amount to send, the Estimate and the deadline, made safe to retry.
+
+## ADDED Requirements
+
+### Requirement: Creating an Exchange
+exchange-service SHALL answer `POST /v1/guest/exchanges`, a public route with no credential (ADR-0012), by creating an Exchange. The request SHALL carry the send Asset, the receive Asset, the side the amount was entered on, the amount as a decimal string, a Recipient Address, an optional Refund Address, an optional email and the action secret the browser made. The answer SHALL be 201 with the Exchange ID, the Status `WAITING`, the pair and side, the amount to send, the Estimate (the amount the Guest will probably receive), the Deposit Address and the deadline for the deposit. The deadline SHALL be the creation time plus the configured deposit window (`application.exchange.deposit-window`, 24 hours by default), from the service's clock. The Exchange SHALL record the channel `web`.
+
+#### Scenario: Exchange created
+- **WHEN** a Guest creates an Exchange of 0.5 BTC sent for ETH with a valid Recipient Address, a new idempotency key and an action secret, with the guest-estimate spec's worked quote and Margin, custody-service judges the address valid and assigns the Deposit Address `bc1q-deposit`, and compliance-service decides proceed
+- **THEN** the answer is 201 with a new Exchange ID, Status `WAITING`, BTC to ETH on the send side, an amount to send of 0.5 BTC, an Estimate of 9.93905 ETH, the Deposit Address `bc1q-deposit` and a deadline 24 hours after the creation time
+
+#### Scenario: Amount entered on the receive side
+- **WHEN** a Guest creates an Exchange to receive 10 ETH for BTC with the same quote and Margin
+- **THEN** the amount to send is 0.50306588 BTC and the Estimate is 10 ETH
+
+#### Scenario: Channel recorded
+- **WHEN** an Exchange is created through the public route
+- **THEN** the Exchange record holds the channel `web`
+
+#### Scenario: Optional fields left out
+- **WHEN** a Guest creates an Exchange with no Refund Address and no email
+- **THEN** the Exchange is created and no Refund Address is validated
+
+### Requirement: Creation checks the request before it takes a Deposit Address
+Before it asks custody-service for a Deposit Address, creation SHALL make a fresh Estimate within the pair's minimum and maximum. It SHALL then have custody-service validate the Recipient Address for the receive Asset and any Refund Address for the send Asset. Finally, it SHALL have compliance-service screen the Recipient Address on the receive Asset under the Exchange ID. A refusal at any of these steps SHALL fail creation with its own error code. No Deposit Address SHALL be asked for, and no Exchange SHALL be left behind.
+
+#### Scenario: Invalid Recipient Address
+- **WHEN** custody-service judges the Recipient Address not valid for the receive Asset
+- **THEN** the answer is 400 with `CSW-EXC-0015` and a message that names the Asset and says whether the format or the network check failed. No screening is made, no Deposit Address is asked for and no Exchange exists
+
+#### Scenario: Invalid Refund Address
+- **WHEN** custody-service judges the Refund Address not valid for the send Asset
+- **THEN** the answer is 400 with `CSW-EXC-0016`, no Deposit Address is asked for and no Exchange exists
+
+#### Scenario: Recipient Address refused by screening
+- **WHEN** compliance-service answers refuse, or hold, for the Recipient Address
+- **THEN** the answer is 400 with `CSW-EXC-0017`, no Deposit Address is asked for and no Exchange exists
+
+#### Scenario: Pair unavailable
+- **WHEN** a Guest creates an Exchange with the same Asset on both sides, an unknown Asset, an amount outside the pair's limits or with too many decimals, or while the Venue is unavailable
+- **THEN** the answer is the guest-estimate spec's error for that case (`CSW-EXC-0007`, `CSW-EXC-0006`, `CSW-EXC-0010`, `CSW-EXC-0011`, `CSW-EXC-0009` or 503 `CSW-EXC-0012`), and no address is validated or screened and no Exchange exists
+
+#### Scenario: Malformed request
+- **WHEN** a request leaves out the Recipient Address, the amount, the side or the action secret, or carries an action secret that is not 43 to 128 base64url characters, an email that is not an email address, or an address longer than 128 characters
+- **THEN** the answer is 400 with `CSW-EXC-0001`, and no other service is called
+
+### Requirement: Other services unavailable at creation
+When custody-service or compliance-service cannot be reached, times out, answers 5xx, or reports its own vendor unavailable, creation SHALL answer 503 with `CSW-EXC-0020`. The body SHALL name no service and carry no downstream text (ADR-0019, #80). When either service answers any other 4xx, creation SHALL answer a sanitised 500 with `CSW-EXC-0500`, logged at ERROR. Creation SHALL answer within the configured creation budget (`application.exchange.creation-timeout`, 15 seconds by default), and with 503 `CSW-EXC-0020` past it. The budget SHALL be below `exchange-service-client`'s read timeout, so a caller gets the 503 and not its own timeout. `exchange-service-client` SHALL turn the 503 `CSW-EXC-0020` into an exception the caller may retry.
+
+#### Scenario: custody-service unreachable
+- **WHEN** custody-service resets the connection on the address validation
+- **THEN** the answer is 503 with `CSW-EXC-0020` and the message `Service Unavailable`, and no Exchange exists
+
+#### Scenario: compliance-service failing
+- **WHEN** compliance-service answers 500 to the screening
+- **THEN** the answer is 503 with `CSW-EXC-0020`, and no Deposit Address is asked for
+
+#### Scenario: Deposit Address refused
+- **WHEN** custody-service answers 409 to the Deposit Address assignment
+- **THEN** the answer is a sanitised 500 with `CSW-EXC-0500`, and no Exchange exists
+
+#### Scenario: Slow dependency through the client
+- **WHEN** a dependency answers creation later than the creation budget
+- **THEN** `exchange-service-client`'s caller gets the retryable unavailable exception before its own read timeout
+
+### Requirement: Creation is idempotent on the web channel
+Creation SHALL require an `Idempotency-Key` header that is a random (version 4) UUID, scoped to the web channel because no owner exists (ADR-0012). The key and a hash of the request's payload SHALL be bound to the Exchange ID before any other service is called. A repeat with the same key and the same payload SHALL answer 200 with the same Exchange ID and the Exchange's current answer, and SHALL create nothing more. A repeat with the same key and a different payload SHALL be refused with 422 and `CSW-EXC-0018`. A missing key, or a key that is not a version 4 UUID, SHALL be refused with 400 and `CSW-EXC-0001` before anything is recorded. Two payloads SHALL count as the same when every field is equal, the amount compared by value.
+
+#### Scenario: Replay returns the same Exchange
+- **WHEN** a Guest repeats a successful creation with the same key and payload
+- **THEN** the answer is 200 with the same Exchange ID, Deposit Address, amounts and deadline, and no other service is called again
+
+#### Scenario: Same key, different payload
+- **WHEN** a Guest repeats a creation with the same key and a different Recipient Address
+- **THEN** the answer is 422 with `CSW-EXC-0018`, and the first Exchange is unchanged
+
+#### Scenario: Key that is not a UUID
+- **WHEN** a Guest creates an Exchange with the key `not-a-uuid`, or with a time-based (version 1) UUID
+- **THEN** the answer is 400 with `CSW-EXC-0001`, and no other service is called
+
+#### Scenario: Missing key
+- **WHEN** a Guest creates an Exchange with no `Idempotency-Key` header
+- **THEN** the answer is 400 with `CSW-EXC-0001`
+
+#### Scenario: Retry after a failure part-way through creation
+- **WHEN** creation fails after custody-service has assigned a Deposit Address, and the Guest retries with the same key and payload
+- **THEN** the retry asks custody-service for the Deposit Address under the same Exchange ID, so it gets the same address, and one Exchange is created
+
+#### Scenario: Concurrent duplicates
+- **WHEN** two creations with the same key and payload run at the same time
+- **THEN** both answer with the same Exchange ID, and one Exchange exists
+
+### Requirement: The Exchange ID is random
+The Exchange ID SHALL be a random (version 4) UUID, never time-based, so status pages cannot be guessed (ADR-0012). Internal identifiers SHALL stay time-based.
+
+#### Scenario: Random Exchange ID
+- **WHEN** an Exchange is created
+- **THEN** its Exchange ID is a version 4 UUID, and its internal id is a time-ordered UUID
+
+### Requirement: The action secret is kept only as a hash
+exchange-service SHALL store only a SHA-256 hash of the action secret. No response, whether new, replayed or read, SHALL contain the action secret or its hash. No log line SHALL contain them (ADR-0009, ADR-0012).
+
+#### Scenario: Secret never returned
+- **WHEN** an Exchange is created, replayed and read
+- **THEN** no answer body contains the action secret or its hash, and the Exchange record holds the hash and not the secret
+
+### Requirement: Reading an Exchange by Exchange ID
+exchange-service SHALL answer `GET /v1/guest/exchanges/{exchangeId}`, a public route with no credential, with the Exchange's ID, Status, pair, side, amount to send, Estimate, Deposit Address and deadline. The answer SHALL NOT carry the Stage, the Recipient or Refund Address, the email or the action secret's hash. Reading SHALL change nothing and call no other service. An unknown Exchange ID SHALL answer 404 with `CSW-EXC-0019`, and a path value that is not a UUID SHALL answer 400 with `CSW-EXC-0001`.
+
+#### Scenario: Read after creation
+- **WHEN** a Guest reads the Exchange they created
+- **THEN** the answer is 200 with the same fields as the creation answer and Status `WAITING`
+
+#### Scenario: Unknown Exchange
+- **WHEN** a Guest reads a random UUID that names no Exchange
+- **THEN** the answer is 404 with `CSW-EXC-0019`
+
+#### Scenario: Not a UUID
+- **WHEN** a Guest reads `/v1/guest/exchanges/abc`
+- **THEN** the answer is 400 with `CSW-EXC-0001`
+
+#### Scenario: Stage never shown
+- **WHEN** an Exchange is read
+- **THEN** the answer has no field for the Stage
+
+### Requirement: Public routes
+The creation and read routes SHALL be under `/v1/guest/**`, and the public-route test SHALL pin them (ADR-0012). The committed OpenAPI document SHALL describe them, and the website's generated client SHALL be regenerated from it.
+
+#### Scenario: Routes pinned
+- **WHEN** the route admission test lists the routes the controllers map
+- **THEN** `POST /v1/guest/exchanges` and `GET /v1/guest/exchanges/{exchangeId}` are among the admitted guest routes
