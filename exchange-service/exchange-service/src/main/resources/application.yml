@@ -53,6 +53,11 @@ application:
     target: ${TEMPORAL_TARGET}
     namespace: ${TEMPORAL_NAMESPACE:default}
     task-queue: exchange-workflow
+  # The operators admitted to the Ops Console routes /ops/v1/** (ADR-0025): <name>:<sha256-hex of the
+  # key>, comma-separated. `make operator-key NAME=<name>` makes a key and its entry. None by default, so
+  # no one is admitted until OPS_OPERATORS lists someone.
+  ops:
+    operators: ${OPS_OPERATORS:}
   # How often the outbox.records gauge is read from the database.
   outbox-metrics:
     refresh: PT1M
