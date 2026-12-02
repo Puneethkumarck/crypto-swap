@@ -12,7 +12,7 @@ Each task is done test-first, to the Testing standard's letter: `// given`, one 
 
 ## 2. Persistence
 
-- [x] 2.1 Add `V2__18_add_exchange_deposit.sql`, `DepositEmbeddable` on `ExchangeEntity` and the mapper's deposit mapping; mapper unit test both ways with and without a deposit, and `ExchangeRepositoryAdapterIntegrationTest` saving and reading an Exchange in `DEPOSIT_CONFIRMING` with its deposit
+- [x] 2.1 Add `V2__18_add_exchange_deposit.sql`, the `deposit` JSON column (`DepositJson`) on `ExchangeEntity` and the mapper's deposit mapping; mapper unit test both ways with and without a deposit, and `ExchangeRepositoryAdapterIntegrationTest` saving and reading an Exchange in `DEPOSIT_CONFIRMING` with its deposit
 
 ## 3. Configuration
 

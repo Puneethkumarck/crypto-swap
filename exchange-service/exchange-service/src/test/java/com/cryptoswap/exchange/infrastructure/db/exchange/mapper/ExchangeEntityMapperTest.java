@@ -10,8 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
-import com.cryptoswap.exchange.infrastructure.db.exchange.DepositEmbeddable;
-import java.math.BigDecimal;
+import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -45,28 +44,21 @@ class ExchangeEntityMapperTest {
   }
 
   @Test
-  void shouldStoreTheDepositInItsColumns() {
+  void shouldStoreTheDepositAsOneJsonValueWithTheAmountAsText() {
     // given
-    var expected = new DepositEmbeddable();
-    expected.setTransferId(SOME_TRANSFER_ID);
-    expected.setTransactionHash(SOME_TRANSACTION_HASH);
-    expected.setAmount(new BigDecimal("0.5"));
-    expected.setAsset(Asset.BTC);
-    expected.setConfirmations(1);
-    expected.setRequiredConfirmations(2);
+    var expected = new DepositJson(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, "0.5", Asset.BTC, 1, 2);
 
     // when
     var actual = mapper.toEntity(confirmingExchange()).getDeposit();
 
     // then
-    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test
-  void shouldReadEmptyDepositColumnsAsNoDeposit() {
+  void shouldReadNoDepositAsNoDeposit() {
     // given
     var entity = mapper.toEntity(createdExchange());
-    entity.setDeposit(new DepositEmbeddable());
 
     // when
     var actual = mapper.toDomain(entity).deposit();

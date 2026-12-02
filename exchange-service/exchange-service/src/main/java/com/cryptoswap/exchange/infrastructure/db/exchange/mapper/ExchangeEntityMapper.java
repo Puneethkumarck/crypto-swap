@@ -10,10 +10,11 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
-import com.cryptoswap.exchange.infrastructure.db.exchange.DepositEmbeddable;
+import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.github.f4b6a3.uuid.UuidCreator;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -23,13 +24,12 @@ import org.jspecify.annotations.Nullable;
 import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.Named;
 
 // The Exchange's builder is package-private; MapStruct uses its canonical constructor. Amounts are
 // stored as numbers, each with the Asset of its side; the stage column holds the current Stage, and
 // reading back, the history alone gives it. A creation request's row id is made here: the domain has
 // no use for it.
-@Mapper(builder = @Builder(disableBuilder = true), imports = {CryptoAmount.class, Objects.class, Pair.class,
+@Mapper(builder = @Builder(disableBuilder = true), imports = {BigDecimal.class, CryptoAmount.class, Objects.class, Pair.class,
   UuidCreator.class})
 public interface ExchangeEntityMapper {
 
@@ -60,20 +60,13 @@ public interface ExchangeEntityMapper {
 
   StageHistory toStageHistory(StageHistoryEmbeddable row);
 
-  @Mapping(target = "amount", source = "amount.value")
+  @Mapping(target = "amount", expression = "java(deposit.amount().toPlainString())")
   @Mapping(target = "asset", source = "amount.asset")
-  DepositEmbeddable toEmbeddable(Deposit deposit);
+  DepositJson toJson(Deposit deposit);
 
-  // A row with no transfer ID holds no deposit: either every deposit column is set or none is.
-  default @Nullable Deposit toDeposit(@Nullable DepositEmbeddable row) {
-    return row == null || row.getTransferId() == null ? null : toRecordedDeposit(row);
-  }
-
-  @Named("recordedDeposit")
   @Mapping(target = "withConfirmations", ignore = true)
-  @Mapping(target = "amount", expression = "java(new CryptoAmount(Objects.requireNonNull(row.getAmount()), "
-    + "Objects.requireNonNull(row.getAsset())))")
-  Deposit toRecordedDeposit(DepositEmbeddable row);
+  @Mapping(target = "amount", expression = "java(new CryptoAmount(new BigDecimal(json.amount()), json.asset()))")
+  Deposit toDeposit(DepositJson json);
 
   default IdempotencyKey toIdempotencyKey(UUID value) {
     return new IdempotencyKey(value);
