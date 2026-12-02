@@ -55,10 +55,30 @@ public final class TransferContractFixtures {
       Instant.EPOCH);
   }
 
+  // The failed result of a send the vendor accepted that failed on chain: it carries the send and
+  // the fee the vendor reported for it.
+  public static TransferSettledEvent failedOnChainEvent(RequestTransferCommand command, AssetCode feeAsset,
+    BigDecimal fee) {
+    return new TransferSettledEvent(UUID.randomUUID(), command.idempotencyReference(), command.purpose(),
+      command.exchangeId(), command.asset(), command.amount(), command.destinationAddress(),
+      command.depositTransferId(), command.depositAddress(), TransferOutcome.FAILED, SOME_VENDOR_TRANSFER_ID,
+      SOME_SEND_HASH, fee, feeAsset, "The custody vendor reports the send as failed", Instant.EPOCH);
+  }
+
   public static TransferSettledEvent withVendorTransfer(TransferSettledEvent event, String vendorTransferId) {
     return new TransferSettledEvent(event.transferId(), event.idempotencyReference(), event.purpose(),
       event.exchangeId(), event.asset(), event.amount(), event.destinationAddress(), event.depositTransferId(),
       event.depositAddress(), event.outcome(), vendorTransferId, event.transactionHash(), event.networkFee(),
+      event.networkFeeAsset(), event.failureReason(), event.settledAt());
+  }
+
+  // The completed result of a send the vendor made as another transfer than the first, such as the
+  // replacement of a replaced send.
+  public static TransferSettledEvent withVendorTransfer(TransferSettledEvent event, String vendorTransferId,
+    String transactionHash) {
+    return new TransferSettledEvent(event.transferId(), event.idempotencyReference(), event.purpose(),
+      event.exchangeId(), event.asset(), event.amount(), event.destinationAddress(), event.depositTransferId(),
+      event.depositAddress(), event.outcome(), vendorTransferId, transactionHash, event.networkFee(),
       event.networkFeeAsset(), event.failureReason(), event.settledAt());
   }
 

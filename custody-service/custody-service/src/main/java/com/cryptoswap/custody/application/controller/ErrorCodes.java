@@ -17,6 +17,8 @@ public final class ErrorCodes {
   public static final String CUSTODY_VENDOR_UNAVAILABLE = code(6);
   // ADR-0012: a custody vendor webhook without a valid signature; answered 401.
   public static final String WEBHOOK_SIGNATURE_INVALID = code(7);
+  // A change that lost the race on its record's version; answered 409, and the caller may retry.
+  public static final String CHANGED_CONCURRENTLY = code(8);
 
   static String code(int number) {
     if (number < 1 || number > 9999) {

@@ -1,16 +1,27 @@
 package com.cryptoswap.custody;
 
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.SIGNATURE_HEADER;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.sign;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.transferNotification;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
 import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.client.CustodyServiceClient;
 import com.cryptoswap.custody.client.CustodyServiceFeignClient;
 import com.cryptoswap.custody.client.DefaultCustodyServiceClient;
+import com.cryptoswap.custody.infrastructure.client.bitgo.BitGoTransferResponse;
 import com.cryptoswap.custody.test.TestcontainersConfiguration;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
+import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;
 import feign.FeignException;
 import tools.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.openfeign.FeignClientBuilder;
@@ -57,5 +68,28 @@ public abstract class BusinessTest {
 
   protected ApiError apiErrorOf(FeignException refusal) {
     return objectMapper.readValue(refusal.contentUTF8(), ApiError.class);
+  }
+
+  // Delivers a webhook to the BitGo route as BitGo does, signed when signature is not null; the
+  // status it is answered with.
+  protected int deliverWebhook(String body, String signature) throws IOException, InterruptedException {
+    var request = HttpRequest.newBuilder(URI.create(serviceUrl + "/webhooks/bitgo/transfers"))
+      .POST(BodyPublishers.ofString(body))
+      .header("Content-Type", "application/json");
+    if (signature != null) {
+      request.header(SIGNATURE_HEADER, signature);
+    }
+    try (var client = HttpClient.newHttpClient()) {
+      return client.send(request.build(), BodyHandlers.discarding()).statusCode();
+    }
+  }
+
+  // Delivers BitGo's signed webhook about a transfer of the wallet that BitGo's API then reports as
+  // given; the status it was answered with.
+  protected int webhookReports(BitGoTransferResponse transfer) throws IOException, InterruptedException {
+    bitGo.stubGetTransfer(new GetTransferCall(transfer.coin(), transfer.wallet(), transfer.id()), transfer);
+    var webhook = transferNotification(transfer.wallet(), transfer.coin(), transfer.id(), transfer.txid(),
+      transfer.state());
+    return deliverWebhook(webhook, sign(webhook));
   }
 }

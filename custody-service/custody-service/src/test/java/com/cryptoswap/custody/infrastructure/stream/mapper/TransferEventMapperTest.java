@@ -1,6 +1,7 @@
 package com.cryptoswap.custody.infrastructure.stream.mapper;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CONFIRMED_AT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLED_AT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SETTLE_CLOCK;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_EXCHANGE_ID;
@@ -36,7 +37,7 @@ class TransferEventMapperTest {
     var expected = new TransferSettledEvent(transfer.publicId(), SWEEP_REQUEST.idempotencyReference(),
       TransferPurpose.SWEEP_TO_VENUE, SOME_EXCHANGE_ID, AssetCode.ETH, new BigDecimal("0.5"), VENUE_ADDRESS, null,
       null, TransferOutcome.COMPLETED, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, new BigDecimal("0.00042"),
-      AssetCode.ETH, null, SETTLED_AT);
+      AssetCode.ETH, null, CONFIRMED_AT);
 
     // when
     var actual = mapper.toEvent(event);

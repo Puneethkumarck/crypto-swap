@@ -20,6 +20,10 @@ public final class WebhookFixtures {
 
   public static final WalletAccount BTC_ACCOUNT = new WalletAccount(BitGoStubs.BTC_COIN, BitGoStubs.BTC_WALLET_ID);
   public static final WalletAccount ETH_ACCOUNT = new WalletAccount(BitGoStubs.ETH_COIN, BitGoStubs.ETH_WALLET_ID);
+  public static final WalletAccount BTC_HOLDING_ACCOUNT = new WalletAccount(BitGoStubs.BTC_COIN,
+    BitGoStubs.BTC_HOLDING.walletId());
+  public static final WalletAccount ETH_HOLDING_ACCOUNT = new WalletAccount(BitGoStubs.ETH_COIN,
+    BitGoStubs.ETH_HOLDING.walletId());
   public static final int BTC_CONFIRMATIONS = 2;
   public static final int ETH_CONFIRMATIONS = 12;
   public static final ConfirmationThresholds TEST_THRESHOLDS = new ConfirmationThresholds(Map.of(Asset.BTC,

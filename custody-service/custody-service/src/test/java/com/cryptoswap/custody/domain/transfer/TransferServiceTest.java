@@ -6,11 +6,13 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_DURATION;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_ENDED_CLOCK;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CONFIRMED;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.acceptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.attemptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.completedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransfer;
@@ -97,7 +99,7 @@ class TransferServiceTest {
       var inOrder = inOrder(commandHandler, wallet);
       then(commandHandler).should(inOrder).recordSendAttempt(transfer);
       then(wallet).should(inOrder).send(transfer.order());
-      then(commandHandler).should(inOrder).complete(attempted, SOME_SENT);
+      then(commandHandler).should(inOrder).accept(attempted, SOME_SENT);
       then(wallet).shouldHaveNoMoreInteractions();
     }
 
@@ -210,7 +212,7 @@ class TransferServiceTest {
       service.handle(move);
 
       // then
-      then(commandHandler).should().complete(attempted, SOME_SENT);
+      then(commandHandler).should().accept(attempted, SOME_SENT);
       then(addressValidator).shouldHaveNoInteractions();
     }
 
@@ -292,7 +294,7 @@ class TransferServiceTest {
       // then
       then(wallet).should().findSent(transfer.order());
       then(wallet).shouldHaveNoMoreInteractions();
-      then(commandHandler).should().complete(transfer, SOME_SENT);
+      then(commandHandler).should().accept(transfer, SOME_SENT);
     }
 
     @Test
@@ -414,7 +416,7 @@ class TransferServiceTest {
       then(wallet).should(inOrder).findSent(transfer.order());
       then(commandHandler).should(inOrder).recordSendAttempt(transfer);
       then(wallet).should(inOrder).send(transfer.order());
-      then(commandHandler).should(inOrder).complete(attempted, SOME_SENT);
+      then(commandHandler).should(inOrder).accept(attempted, SOME_SENT);
     }
 
     // The checks here passed before the earlier send; one that fails now (the address check
@@ -438,6 +440,72 @@ class TransferServiceTest {
       then(wallet).should().findSent(transfer.order());
       then(wallet).shouldHaveNoMoreInteractions();
     }
+  }
+
+  // A send the vendor accepted is waiting for its confirmation; a redelivered request looks it up,
+  // so a confirmation whose webhook never came still completes it.
+  @Nested
+  class WhenTheVendorAcceptedTheSend {
+
+    @ParameterizedTest
+    @MethodSource("com.cryptoswap.custody.domain.transfer.TransferServiceTest#sendsTheVendorReports")
+    void shouldReportTheSendTheVendorHoldsWithoutSendingAgain(VendorSend.Sent sent) {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, acceptedTransfer(SWEEP_REQUEST));
+      given(wallet.findSent(transfer.order())).willReturn(Optional.of(sent));
+
+      // when
+      service.handle(SWEEP_REQUEST);
+
+      // then
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).should().report(transfer.publicId(), sent.transfer().vendorTransferId(),
+        sent.transfer().transactionHash(), sent);
+      then(commandHandler).shouldHaveNoMoreInteractions();
+    }
+
+    // Only the webhook about the send it records may fail an accepted transfer: a look-up under
+    // the dedupe key cannot tell that the send it finds is that one.
+    @ParameterizedTest
+    @MethodSource("com.cryptoswap.custody.domain.transfer.TransferServiceTest#lookUpsThatSettleNothing")
+    void shouldLeaveItAsItIsWhenTheLookUpReportsNoSentTransfer(Optional<VendorSend> found) {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, acceptedTransfer(SWEEP_REQUEST));
+      given(wallet.findSent(transfer.order())).willReturn(found);
+
+      // when
+      service.handle(SWEEP_REQUEST);
+
+      // then
+      then(wallet).should().findSent(transfer.order());
+      then(wallet).shouldHaveNoMoreInteractions();
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
+    void shouldLeaveItInFlightWhenTheVendorIsUnavailable() {
+      // given
+      var transfer = recorded(SWEEP_REQUEST, acceptedTransfer(SWEEP_REQUEST));
+      var unavailable = WalletServerException.whileFetchingTransfer(Asset.ETH, new RuntimeException("timeout"));
+      given(wallet.findSent(transfer.order())).willThrow(unavailable);
+
+      // when / then
+      assertThatThrownBy(() -> service.handle(SWEEP_REQUEST)).isSameAs(unavailable);
+      then(commandHandler).should().record(SWEEP_REQUEST);
+      then(commandHandler).shouldHaveNoMoreInteractions();
+    }
+  }
+
+  static Stream<VendorSend.Sent> sendsTheVendorReports() {
+    return Stream.of(new VendorSend.Sent(SOME_CONFIRMED), new VendorSend.Sent(SOME_SENT));
+  }
+
+  static Stream<Optional<VendorSend>> lookUpsThatSettleNothing() {
+    return Stream.of(Optional.empty(), Optional.of(new VendorSend.MovedNoCoins(DEAD_SEND)),
+      Optional.of(new VendorSend.ReplacedUnresolved("BitGo reports the send replaced, and it cannot be read")));
   }
 
   @Test
@@ -481,7 +549,7 @@ class TransferServiceTest {
       then(commandHandler).should(inOrder).holdDeposit(transfer);
       then(commandHandler).should(inOrder).recordSendAttempt(held);
       then(wallet).should(inOrder).send(transfer.order());
-      then(commandHandler).should(inOrder).complete(attempted, SOME_SENT);
+      then(commandHandler).should(inOrder).accept(attempted, SOME_SENT);
     }
 
     @Test

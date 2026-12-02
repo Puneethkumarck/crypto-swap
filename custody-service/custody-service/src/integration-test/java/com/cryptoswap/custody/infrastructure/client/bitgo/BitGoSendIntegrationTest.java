@@ -13,6 +13,8 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_PASSPHRASE;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WALLET_ID;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDC_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDT_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.replacedSend;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.replacementSend;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sent;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sentTransfer;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,6 +36,7 @@ import com.cryptoswap.custody.test.FullContextIntegrationTest;
 import com.cryptoswap.custody.test.StalledBodyServer;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
+import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;
 import com.cryptoswap.custody.test.stubs.bitgo.SendCoinsCall;
 import com.cryptoswap.custody.test.stubs.bitgo.SequenceIdCall;
 import tools.jackson.databind.ObjectMapper;
@@ -56,6 +59,8 @@ import org.springframework.http.HttpStatus;
 class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
   private static final String KEY = "0195a1c2-7d3e-7f00-8a1b-2c3d4e5f6a7b";
+  private static final String REPLACEMENT_ID = "7c3a0e2f1d9b8c7e6f5a4b3c2d1e0f9a";
+  private static final String REPLACEMENT_HASH = "0x9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0";
   private static final TransferOrder ETH_SWEEP = new TransferOrder(KEY, CryptoAmount.of("0.5", Asset.ETH),
     WalletSource.DEPOSITS, VENUE_ADDRESS);
   private static final SendCoinsCall ETH_SWEEP_CALL = new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, VENUE_ADDRESS,
@@ -106,7 +111,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        VENUE_ADDRESS, CryptoAmount.of("0.00042", Asset.ETH))));
+        VENUE_ADDRESS, CryptoAmount.of("0.00042", Asset.ETH), false)));
     }
 
     @Test
@@ -122,7 +127,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        VENUE_ADDRESS, CryptoAmount.of("0.0015", Asset.ETH))));
+        VENUE_ADDRESS, CryptoAmount.of("0.0015", Asset.ETH), false)));
     }
 
     @Test
@@ -137,7 +142,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        BTC_HOLDING.address(), CryptoAmount.of("0.00005", Asset.BTC))));
+        BTC_HOLDING.address(), CryptoAmount.of("0.00005", Asset.BTC), false)));
     }
 
     @Test
@@ -155,7 +160,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        VENUE_ADDRESS, null)));
+        VENUE_ADDRESS, null, false)));
     }
 
     @Test
@@ -169,7 +174,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        VENUE_ADDRESS, null)));
+        VENUE_ADDRESS, null, false)));
     }
 
     @ParameterizedTest
@@ -424,7 +429,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).contains(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        VENUE_ADDRESS, CryptoAmount.of("0.00042", Asset.ETH))));
+        VENUE_ADDRESS, CryptoAmount.of("0.00042", Asset.ETH), true)));
     }
 
     @Test
@@ -454,16 +459,44 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
     }
 
     @Test
-    void shouldReportAReplacedSendAsUnconfirmed() {
+    void shouldReportAReplacedSendAsTheTransferThatReplacedIt() {
       // given
-      bitGo.stubTransferBySequenceId(ETH_LOOKUP, sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
-        SOME_SEND_HASH, "replaced", null));
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH, KEY, REPLACEMENT_ID, REPLACEMENT_HASH));
+      bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID), replacementSend(ETH_COIN,
+        ETH_WALLET_ID, REPLACEMENT_ID, REPLACEMENT_HASH, "confirmed", "840000000000000", SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH));
+
+      // when
+      var actual = adapter.findSent(ETH_SWEEP);
+
+      // then
+      assertThat(actual).contains(new VendorSend.Sent(new SentTransfer(REPLACEMENT_ID, REPLACEMENT_HASH,
+        VENUE_ADDRESS, CryptoAmount.of("0.00084", Asset.ETH), true)));
+    }
+
+    // The send stays in flight: the consumer tries the request again, then dead-letters it.
+    @Test
+    void shouldReportBitGoRefusingToReadTheReplacementOfTheSendItHolds() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH, KEY, REPLACEMENT_ID, REPLACEMENT_HASH));
+      bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID), HttpStatus.NOT_FOUND);
 
       // when / then
-      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP))
-        .isInstanceOf(TransferUnconfirmedException.class)
-        .hasMessage("The custody vendor has not confirmed transfer %s: BitGo reports the send as replaced"
-          .formatted(KEY));
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP)).isInstanceOf(WalletClientException.class);
+    }
+
+    @Test
+    void shouldReportAnUnreadableReplacementOfTheSendItHoldsAsAnUnexpectedResponse() {
+      // given
+      bitGo.stubTransferBySequenceId(ETH_LOOKUP, replacedSend(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID,
+        SOME_SEND_HASH, KEY, REPLACEMENT_ID, REPLACEMENT_HASH));
+      bitGo.stubGetTransferAnswering(new GetTransferCall(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID), HttpStatus.OK,
+        "not json");
+
+      // when / then
+      assertThatThrownBy(() -> adapter.findSent(ETH_SWEEP)).isInstanceOf(WalletResponseException.class);
     }
 
     @Test
@@ -478,7 +511,7 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(actual).contains(new VendorSend.Sent(new SentTransfer(SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
-        ETH_HOLDING.address(), CryptoAmount.of("0.00042", Asset.ETH))));
+        ETH_HOLDING.address(), CryptoAmount.of("0.00042", Asset.ETH), false)));
     }
 
     @Test

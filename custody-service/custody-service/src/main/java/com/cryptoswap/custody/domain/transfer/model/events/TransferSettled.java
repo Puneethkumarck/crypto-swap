@@ -30,13 +30,13 @@ public record TransferSettled(
   @Nullable String failureReason,
   Instant settledAt) implements StateChangedEvent {
 
-  // The action of both transitions out of SEND_TRIGGERED, built from the settled transfer.
+  // The action of every transition into a final state, built from the settled transfer.
   public static TransferSettled of(Transfer transfer) {
     return new TransferSettled(transfer.publicId(), transfer.key(), transfer.idempotencyReference(),
       transfer.purpose(), transfer.exchangeId(), transfer.amount(),
       transfer.reportedDestination(),
       transfer.depositTransferId(), transfer.depositAddress(),
-      transfer.getCurrentState() == Transfer.Status.SEND_COMPLETED, transfer.vendorTransferId(),
+      transfer.getCurrentState() == Transfer.Status.CONFIRMATION_COMPLETED, transfer.vendorTransferId(),
       transfer.transactionHash(), transfer.networkFee(), transfer.failureReason(),
       Objects.requireNonNull(transfer.settledAt(), "a settled transfer has its time"));
   }

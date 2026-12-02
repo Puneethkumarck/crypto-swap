@@ -1,8 +1,10 @@
 package com.cryptoswap.custody.application.job;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_HOLDING_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_HOLDING_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WEBHOOKS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -52,6 +54,8 @@ class TransferWebhookReconciliationJobFailureBusinessTest extends BusinessTest {
     var bitGo = new BitGoStubs(JsonMapper.builder().build(), WireMockHolder.server());
     bitGo.stubListWebhooks(BTC_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
     bitGo.stubListWebhooks(ETH_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
+    bitGo.stubListWebhooks(BTC_HOLDING_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
+    bitGo.stubListWebhooks(ETH_HOLDING_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
   }
 
   @Test
@@ -59,6 +63,8 @@ class TransferWebhookReconciliationJobFailureBusinessTest extends BusinessTest {
     // given
     bitGo.stubListWebhooks(BTC_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
     bitGo.stubListWebhooks(ETH_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
+    bitGo.stubListWebhooks(BTC_HOLDING_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
+    bitGo.stubListWebhooks(ETH_HOLDING_WEBHOOKS, HttpStatus.SERVICE_UNAVAILABLE);
     bitGo.stubVerifyAddress(ETH_COIN, SOME_ETH_ADDRESS, true);
 
     // when
@@ -66,10 +72,12 @@ class TransferWebhookReconciliationJobFailureBusinessTest extends BusinessTest {
 
     // then
     assertThat(validation).isEqualTo(new AddressValidationResponse(AssetCode.ETH, SOME_ETH_ADDRESS, true, null, null));
-    await().atMost(Duration.ofSeconds(10)).untilAsserted(
-      () -> assertThat(meterRegistry.get(TransferWebhookReconciliationJob.FAILED).gauge().value()).isEqualTo(1.0));
-    assertThat(output.getAll())
-      .containsPattern("ERROR .*Reconciling the transfer webhooks failed; deposits may go unreported until a run "
-        + "succeeds");
+    // A run sets the gauge when it starts and logs once it has tried every wallet.
+    await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+      assertThat(meterRegistry.get(TransferWebhookReconciliationJob.FAILED).gauge().value()).isEqualTo(1.0);
+      assertThat(output.getAll())
+        .containsPattern("ERROR .*Reconciling the transfer webhooks failed; deposits may go unreported until a run "
+          + "succeeds");
+    });
   }
 }

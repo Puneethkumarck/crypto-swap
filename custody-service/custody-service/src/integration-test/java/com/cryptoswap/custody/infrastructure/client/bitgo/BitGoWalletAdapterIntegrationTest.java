@@ -4,6 +4,7 @@ import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.BTC_ACCOUNT;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_ACCOUNT;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_HOLDING_ACCOUNT;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.suspendedWebhook;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.usableWebhook;
 import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.webhookMissingTokens;
@@ -13,6 +14,7 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WALLET_ID;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.BTC_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_ADDRESS_CALL;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_HOLDING_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WEBHOOKS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.OUR_WEBHOOK_URL;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ourWebhook;
@@ -501,7 +503,8 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
   private static Stream<Arguments> addedWebhooks() {
     return Stream.of(
       Arguments.of(BTC_ACCOUNT, new AddWebhookCall(BTC_WEBHOOKS, 2, false)),
-      Arguments.of(ETH_ACCOUNT, new AddWebhookCall(ETH_WEBHOOKS, 0, true)));
+      Arguments.of(ETH_ACCOUNT, new AddWebhookCall(ETH_WEBHOOKS, 0, true)),
+      Arguments.of(ETH_HOLDING_ACCOUNT, new AddWebhookCall(ETH_HOLDING_WEBHOOKS, 0, true)));
   }
 
   private static Stream<Arguments> brokenAnswers() {

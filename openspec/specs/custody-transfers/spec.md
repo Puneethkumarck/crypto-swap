@@ -34,16 +34,21 @@ custody-service SHALL record each request under its idempotent reference before 
 
 #### Scenario: Redelivered after it finished
 - **WHEN** a request that already has a result is delivered again
-- **THEN** the vendor is not called and no second result is published
+- **THEN** the vendor is not called and no result is published by that delivery
+
+#### Scenario: Redelivered after the vendor accepted the send
+- **WHEN** a request whose send the vendor accepted, and that has not confirmed yet, is delivered again
+- **THEN** the vendor is not asked to send and no claim is taken; the send is looked up under the request's dedupe key, and when the vendor reports it confirmed the completed result is published once, however often the request is delivered
+- **AND** when the look-up finds the send unconfirmed, finds nothing, or finds a send that moved no coins or whose replacement cannot be resolved, nothing changes and nothing is published: a look-up under the dedupe key cannot tell that a dead send it finds is the one the transfer records, so only the webhook about that send fails it
 
 #### Scenario: Redelivered while in flight
 - **WHEN** a request whose send was attempted but not confirmed (the process stopped, or the vendor did not answer) is delivered again
-- **THEN** custody-service first asks the vendor for a transfer with that request's dedupe key; when there is one, the result is published from it and nothing is sent
+- **THEN** custody-service first asks the vendor for a transfer with that request's dedupe key; when there is one, the transfer is taken from it as the vendor reports it (accepted, confirmed, failed or replaced) and nothing is sent
 
 #### Scenario: Connection closed without an answer
 - **WHEN** the vendor takes a send and closes the connection without answering
 - **THEN** the vendor receives the send once, the outcome is treated as unknown and never as not sent, and the send attempt is kept
-- **AND** the next attempt asks the vendor for the send under its dedupe key before it sends anything; when the vendor has it, the result is published from it and the send is never repeated
+- **AND** the next attempt asks the vendor for the send under its dedupe key before it sends anything; when the vendor has it, the transfer is taken from it and the send is never repeated
 
 #### Scenario: Answer whose body stalls
 - **WHEN** the vendor answers a send with a status and headers and then stops sending the body while the connection stays open, a gzipped body that stops before its gzip header included
@@ -55,18 +60,18 @@ custody-service SHALL record each request under its idempotent reference before 
 
 #### Scenario: Redelivered while a dead delivery's claim is live
 - **WHEN** a delivery died after asking the vendor to send and the request is delivered again before its claim ends
-- **THEN** the attempts that meet the claim are retried, the first attempt after the claim ends asks the vendor for the send under its dedupe key and publishes the result from it, and the request is not dead-lettered
+- **THEN** the attempts that meet the claim are retried, the first attempt after the claim ends asks the vendor for the send under its dedupe key and takes the transfer from it, and the request is not dead-lettered
 
 #### Scenario: Delivered twice at once
 - **WHEN** the same request is published twice to the transfer request topic, or two deliveries of it run at the same moment
-- **THEN** one delivery records and claims it and the other finds it settled or meets the claim and is retried; the vendor is asked to send once, one result is published and nothing is dead-lettered
+- **THEN** one delivery records and claims it and the other finds it accepted or settled, or meets the claim and is retried; the vendor is asked to send once, at most one result is published and nothing is dead-lettered
 
 #### Scenario: Settled by a delivery whose claim was taken
 - **WHEN** a delivery settles a transfer that another delivery has claimed since this one last saved it
 - **THEN** the save is refused on the transfer's version and retried, and the result is published once, by the delivery that holds the claim
 
 #### Scenario: Vendor sends after the transfer failed
-- **WHEN** the vendor reports a send accepted for a transfer whose failed result was already published
+- **WHEN** the vendor reports a send accepted or confirmed for a transfer whose failed result was already published
 - **THEN** nothing more is published and the transfer is logged at ERROR for an operator: coins left custody after a failed result
 
 #### Scenario: Vendor holds the send for an approval
@@ -90,19 +95,23 @@ custody-service SHALL record each request under its idempotent reference before 
 - **THEN** each call sends the same request and reads the vendor's answers and failures as before
 
 ### Requirement: Each request has one result
-custody-service SHALL publish exactly one result, completed or failed, for each recorded request once it settles; a request still in flight has none. A completed result SHALL carry the vendor's transfer ID, the transaction hash, the address the coins were sent to and the network fee paid, in the Asset the fee is paid in, when the vendor reported it. A failed result SHALL carry the reason, at most 255 characters. Completed means the vendor accepted the send; following it on chain is #85.
+custody-service SHALL publish exactly one result, completed or failed, for each recorded request once it settles; a request in flight, an accepted send not yet confirmed included, has none. A completed result SHALL be published only once the vendor reports the send confirmed on chain, with the vendor's transfer ID, the hash, the address the coins went to and the fee paid, in the Asset it is paid in. A failed result SHALL carry the reason, at most 255 characters.
 
 #### Scenario: Vendor sends
-- **WHEN** the vendor accepts the send and answers with its transfer ID, the transaction hash and the fee
-- **THEN** a completed result is published with the reference, the purpose, the Asset, the amount, the destination, the vendor's transfer ID, the hash and the fee
+- **WHEN** the vendor accepts the send and answers with its transfer ID and the transaction hash
+- **THEN** no result is published yet: the transfer records the vendor's transfer ID and hash and stays in flight until the send confirms on chain
+
+#### Scenario: Vendor reports the send confirmed when it is looked up
+- **WHEN** a redelivered request in flight finds its send under its dedupe key already confirmed on chain
+- **THEN** a completed result is published with the reference, the purpose, the Asset, the amount, the destination, the vendor's transfer ID, the hash and the fee of the confirmed transfer
 
 #### Scenario: Move to the holding wallet completes
 - **WHEN** a move to the holding wallet, which names no destination, completes
 - **THEN** the result's destination is the holding wallet's address the coins were sent to
 
 #### Scenario: Vendor reports no fee
-- **WHEN** the vendor accepts the send with its transfer ID and hash but reports no fee, or one that is not a whole number of base units
-- **THEN** a completed result is published without a network fee and a WARN is logged; following the send to its confirmation (#85) fills the fee in
+- **WHEN** the vendor reports the send confirmed but reports no fee, or one that is not a whole number of base units
+- **THEN** a completed result is published without a network fee and a WARN is logged
 
 #### Scenario: Fee of an ERC-20 transfer
 - **WHEN** a USDT transfer completes and the vendor reports its fee in wei
@@ -137,8 +146,8 @@ custody-service SHALL publish exactly one result, completed or failed, for each 
 - **THEN** a failed result is published with the reason "The custody vendor reports the send as" and the state, and a returned deposit is let go
 
 #### Scenario: Vendor reports the send replaced
-- **WHEN** the vendor reports the send under the request's dedupe key as `replaced` (another transaction moved the coins under another hash)
-- **THEN** no result is published: the request stays in flight and is dead-lettered for an operator (#85)
+- **WHEN** the vendor reports the send under the request's dedupe key as `replaced`
+- **THEN** the replacement is followed as for a webhook, and the transfer is taken from the replacement; when the replacement cannot be read, the request stays in flight and is dead-lettered for an operator
 
 #### Scenario: Long failure reason
 - **WHEN** the reason a transfer fails is longer than 255 characters
@@ -221,11 +230,15 @@ custody-service SHALL answer on an internal route (`/internal/v1/**`, ADR-0017) 
 - **THEN** it is answered with a sanitised 500 and error code `CSW-CUS-0004`
 
 ### Requirement: Business tests drive transfers through Kafka
-Transfers SHALL be covered by business tests that publish requests to the transfer request topic, stub the custody vendor with WireMock, and assert on the vendor calls made and the results published.
+Transfers SHALL be covered by business tests that publish requests to the transfer request topic, deliver the custody vendor's signed transfer webhooks to the webhook route, stub the custody vendor with WireMock, and assert on the vendor calls made and the results published.
 
 #### Scenario: Transfer flows end to end
-- **WHEN** the business tests publish a sweep, a refund, a move to and a refund out of the holding wallet, a return of a deposit no Exchange holds, a redelivered request, a request delivered twice at once, a request whose dead delivery's claim is live, and a refused send
+- **WHEN** the business tests publish a sweep, a refund, a move to and a refund out of the holding wallet, a return of a deposit no Exchange holds, a redelivered request, a request delivered twice at once, a request whose dead delivery's claim is live, and a refused send, and deliver the vendor's webhooks for the accepted sends
 - **THEN** each produces the vendor calls and the result the scenarios above describe, the redelivered request is sent once, every send and look-up of a request carries the same dedupe key, and no redelivery is dead-lettered
+
+#### Scenario: Outgoing transfer webhooks end to end
+- **WHEN** the business tests deliver the vendor's webhooks for accepted sends that confirm, fail on chain, are replaced by a transfer that confirms, are replaced by one that cannot be read, are removed after their completed result, and are delivered twice
+- **THEN** each publishes the result, or nothing, that the scenarios of this capability describe
 
 ### Requirement: Transfer and release contracts live in the -api module
 The transfer request, the transfer result and the Deposit Address release request SHALL be contracts in `custody-service-api`, each on a topic whose name carries its version, and SHALL be checked for binary compatibility by japicmp against the published baseline (ADR-0014).
@@ -233,3 +246,123 @@ The transfer request, the transfer result and the Deposit Address release reques
 #### Scenario: Contracts compiled against by both sides
 - **WHEN** exchange-service depends on `custody-service-api`
 - **THEN** it finds the three contracts and the names of their topics there, and `make check` runs japicmp on the module
+
+### Requirement: An accepted send completes when it confirms on chain
+custody-service SHALL publish the completed result of a transfer whose send the vendor accepted when the vendor's transfer webhook, fetched from the vendor's API (ADR-0012), reports that send `confirmed`. The webhook's transfer SHALL be matched to the transfer by its `sequenceId`, or by the vendor transfer ID or hash custody-service recorded for the send. A send of our wallet that matches no transfer SHALL publish nothing.
+
+#### Scenario: Sweep confirms
+- **WHEN** the vendor accepted a sweep of 0.5 ETH, and a webhook names its transfer, which the vendor's API reports `confirmed` with fee 21000000000000 wei
+- **THEN** a completed result is published with the vendor's transfer ID, the hash and a network fee of 0.000021 ETH, and the webhook is answered 200
+
+#### Scenario: Refund out of the holding wallet confirms
+- **WHEN** the vendor accepted a refund out of the holding wallet, and a webhook from the holding wallet names its transfer, which the vendor's API reports `confirmed`
+- **THEN** a completed result is published for the refund
+
+#### Scenario: Webhook while the send is still unconfirmed
+- **WHEN** a webhook names an accepted send that the vendor's API reports `unconfirmed`
+- **THEN** nothing is published and the transfer stays in flight
+
+#### Scenario: Confirmed before the delivery recorded the acceptance
+- **WHEN** a webhook names a send, matched by its `sequenceId`, that the vendor reports `confirmed` while the transfer still waits for its delivery to record the vendor's answer
+- **THEN** the completed result is published once, and the delivery that later records the vendor's answer publishes nothing
+
+#### Scenario: Send that is none of ours
+- **WHEN** a webhook names a send out of our wallet that matches no transfer
+- **THEN** it is answered 200 and nothing is published
+
+#### Scenario: Vendor unavailable while the send is fetched
+- **WHEN** the vendor times out, cannot be reached or answers 5xx while a send's webhook is handled
+- **THEN** the webhook is answered 503 with error code `CSW-CUS-0006`, nothing changes, and the vendor may deliver it again (ADR-0019)
+
+### Requirement: An accepted send that fails on chain publishes a failed result
+custody-service SHALL publish a failed result, and log the transfer at ERROR for an operator, when the vendor reports the send it accepted, as the transfer records it (its vendor transfer ID or hash), as `failed`, `rejected` or `removed` before the transfer's completed result was published. A dead send the transfer no longer records, and a dead send that replaced another, SHALL fail nothing (ADR-0022). A returned deposit SHALL be let go.
+
+#### Scenario: Accepted send fails on chain
+- **WHEN** the vendor accepted a refund, and a webhook names its transfer, which the vendor's API reports `failed`
+- **THEN** a failed result is published with the reason "The custody vendor reports the send as failed", the vendor's transfer ID, the hash and the fee the vendor reported, and an ERROR is logged with the transfer's public ID
+
+#### Scenario: Return of a deposit fails on chain
+- **WHEN** an accepted return of a deposit is reported `failed`
+- **THEN** its deposit is let go, so another return of it may be sent
+
+#### Scenario: Move to the holding wallet fails on chain
+- **WHEN** an accepted move to the holding wallet is reported `failed`
+- **THEN** its failed result names no destination, as for a move to the holding wallet that was never sent
+
+#### Scenario: A send the transfer no longer records is reported dead
+- **WHEN** an accepted transfer records the transfer that replaced its first send, and a webhook names that first send, which the vendor reports `failed`, `rejected` or `removed` rather than `replaced`
+- **THEN** nothing is published, the transfer stays in flight with the replacement recorded, an ERROR is logged with the transfer's public ID, and the webhook is answered 200
+
+### Requirement: A replaced send follows its replacement
+custody-service SHALL treat a send the vendor reports `replaced` as moved by the transfer that replaced it: it SHALL read the replacement through `replacedBy` and take the transfer from it, its vendor transfer ID, hash and fee included, following a replacement that is itself replaced at most a bounded number of times. It SHALL never publish a failed result for a replaced send (ADR-0022). When the replacement cannot be read, the transfer SHALL stay in flight and be logged at ERROR.
+
+#### Scenario: Replaced by a transfer that confirms
+- **WHEN** a webhook names an accepted send the vendor reports `replaced`, whose `replacedBy` names a transfer the vendor reports `confirmed`
+- **THEN** a completed result is published with the replacement's transfer ID, hash and fee
+
+#### Scenario: Replaced by a transfer not yet confirmed
+- **WHEN** the replacement is `unconfirmed`
+- **THEN** nothing is published, the transfer records the replacement's transfer ID and hash, and the replacement's own confirmation webhook completes it
+
+#### Scenario: Replacement's webhook comes first
+- **WHEN** a webhook names a transfer that the vendor reports as replacing the send of an accepted transfer, before any webhook about the replaced send
+- **THEN** it is matched to that transfer through the transfer it replaces, and the transfer is taken from it
+
+#### Scenario: Replacement cannot be read
+- **WHEN** a replaced send names no replacement, the replacement is in a state that moved no coins (reached through `replacedBy`, or named by its own webhook as a transfer that replaces another), or the chain of replacements is longer than the bound
+- **THEN** nothing is published, the transfer stays in flight, an ERROR is logged with the transfer's public ID, and the webhook is answered 200
+- **AND** when the transfer's failed result was already published, nothing more is logged at ERROR about it
+
+#### Scenario: Vendor refuses or breaks the replacement's read
+- **WHEN** the vendor answers the replacement's read with a 4xx, or with a body that cannot be read
+- **THEN** the webhook is answered as a failed read of the webhook's own transfer is (ADR-0019: a sanitised 500), nothing changes, and the vendor delivers it again; a redelivered request that meets it stays in flight and is tried again, then dead-lettered
+
+#### Scenario: Vendor unavailable while the replacement is read
+- **WHEN** the vendor times out or answers 5xx while the replacement is read
+- **THEN** the webhook is answered 503 and nothing changes, so the vendor delivers it again
+
+### Requirement: A send undone after its completed result publishes nothing more
+custody-service SHALL publish nothing more for a transfer whose completed result was published when the vendor later reports its send `removed` (a re-org), `failed` or `rejected`, and SHALL log it at ERROR for an operator, so each request keeps one result.
+
+#### Scenario: Removed after it completed
+- **WHEN** a webhook names a send whose completed result was published, and the vendor's API reports it `removed`
+- **THEN** nothing is published, an ERROR is logged with the transfer's public ID, and the webhook is answered 200
+
+### Requirement: An accepted send that does not confirm in time is alerted on
+custody-service SHALL, in a scheduled job that runs on one replica at a time, log at ERROR once each transfer whose send the vendor accepted longer ago than `application.transfer.confirmation-deadline` and that has not confirmed. The job SHALL call no vendor and SHALL change no transfer's status: the transfer stays in flight.
+
+#### Scenario: Overdue send
+- **WHEN** a send was accepted three hours ago, the deadline is two hours and the send has not confirmed
+- **THEN** an ERROR is logged with the transfer's public ID, and the transfer stays in flight with no result
+
+#### Scenario: Alerted once
+- **WHEN** the job runs again, or on another replica, after it alerted on a transfer
+- **THEN** it logs nothing more about that transfer
+
+#### Scenario: Confirmed in time
+- **WHEN** a send confirms before the deadline
+- **THEN** the job never alerts on it
+
+#### Scenario: Default deadline
+- **WHEN** the environment sets no confirmation deadline
+- **THEN** the deadline is two hours
+
+#### Scenario: Transfer settled after the job read it
+- **WHEN** a webhook settles an overdue transfer, or another run alerts on it, after the job read it and before it alerts on it
+- **THEN** the job logs nothing at ERROR about it and goes on with the next transfer
+
+#### Scenario: Alert that cannot be recorded
+- **WHEN** recording the alert on one transfer fails
+- **THEN** the failure is counted on that transfer and the job goes on with the next ones, each tried once a run, so no transfer holds the others back
+- **AND** at `application.schedule.transfer-confirmation-overdue.max-attempts` (default 5) failures, the job logs the transfer at ERROR for an operator and alerts on it no more; it stays in flight with no result
+
+### Requirement: Each vendor event about a send is handled once
+Processing the same webhook about a send again, or concurrently, SHALL change the transfer once: a replay SHALL publish nothing new.
+
+#### Scenario: Replayed confirmation
+- **WHEN** the webhook that completed a transfer is delivered again and the vendor still reports the send `confirmed`
+- **THEN** exactly one completed result is published
+
+#### Scenario: Concurrent confirmations
+- **WHEN** two webhooks about the same confirmed send are handled at the same moment
+- **THEN** exactly one completed result is published, and a webhook whose change lost the race is answered 409 with error code `CSW-CUS-0008` so the vendor delivers it again

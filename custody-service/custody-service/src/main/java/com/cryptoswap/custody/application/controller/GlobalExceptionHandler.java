@@ -1,5 +1,6 @@
 package com.cryptoswap.custody.application.controller;
 
+import static com.cryptoswap.custody.application.controller.ErrorCodes.CHANGED_CONCURRENTLY;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.CUSTODY_VENDOR_UNAVAILABLE;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY;
 import static com.cryptoswap.custody.application.controller.ErrorCodes.EXCHANGE_HOLDS_ANOTHER_ASSET;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -95,6 +97,14 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(InvalidWebhookException.class)
   ResponseEntity<ApiError> invalidWebhook(InvalidWebhookException e) {
     return clientError(HttpStatus.BAD_REQUEST, INVALID_REQUEST, String.valueOf(e.getMessage()), Map.of(), e);
+  }
+
+  // A change that lost the race on its record's version, such as a webhook a concurrent one got to
+  // first. Nothing of it was saved, and the caller may send it again.
+  @ExceptionHandler(OptimisticLockingFailureException.class)
+  ResponseEntity<ApiError> changedConcurrently(OptimisticLockingFailureException e) {
+    return clientError(HttpStatus.CONFLICT, CHANGED_CONCURRENTLY, "The record was changed by another request; try "
+      + "again", Map.of(), e);
   }
 
   @ExceptionHandler({NoResourceFoundException.class, HttpRequestMethodNotSupportedException.class,

@@ -68,6 +68,8 @@ public class BitGoStubs {
   public static final String OUR_WEBHOOK_URL = "https://custody.crypto-swap.invalid/webhooks/bitgo/transfers";
   public static final WebhooksCall BTC_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_WALLET_ID, false);
   public static final WebhooksCall ETH_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_WALLET_ID, true);
+  public static final WebhooksCall BTC_HOLDING_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_HOLDING.walletId(), false);
+  public static final WebhooksCall ETH_HOLDING_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_HOLDING.walletId(), true);
 
   private static final String REDIRECT_TARGET = "/redirected/sendcoins";
 
@@ -106,7 +108,30 @@ public class BitGoStubs {
 
   public static BitGoTransferResponse sentTransfer(String coin, String walletId, String transferId,
     @Nullable String txid, String state, @Nullable String feeString) {
-    return new BitGoTransferResponse(transferId, coin, walletId, txid, 0, state, SEND, feeString, List.of());
+    return sentTransfer(coin, walletId, transferId, txid, state, feeString, null);
+  }
+
+  // A send as BitGo's get-transfer route reports it, made under the sequenceId.
+  public static BitGoTransferResponse sentTransfer(String coin, String walletId, String transferId,
+    @Nullable String txid, String state, @Nullable String feeString, @Nullable String sequenceId) {
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, 0, state, SEND, feeString, List.of(), sequenceId,
+      null, null, null);
+  }
+
+  // A send under the sequenceId that BitGo reports replaced by the transfer replacementId, whose
+  // hash is replacementTxid: the transaction ID at the top, the transfer ID in metadata.
+  public static BitGoTransferResponse replacedSend(String coin, String walletId, String transferId, String txid,
+    @Nullable String sequenceId, String replacementId, String replacementTxid) {
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, 0, "replaced", SEND, "1000", List.of(),
+      sequenceId, List.of(replacementTxid), null,
+      List.of(new BitGoTransferResponse.Metadata("replacedBy", replacementId)));
+  }
+
+  // A send that replaced the transfer replacedId (hash replacedTxid), under no sequenceId.
+  public static BitGoTransferResponse replacementSend(String coin, String walletId, String transferId, String txid,
+    String state, @Nullable String feeString, String replacedId, String replacedTxid) {
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, 0, state, SEND, feeString, List.of(), null, null,
+      List.of(replacedTxid), List.of(new BitGoTransferResponse.Metadata("replaces", replacedId)));
   }
 
   public void stubSendCoins(SendCoinsCall call, BitGoSendCoinsResponse response) {
@@ -305,6 +330,14 @@ public class BitGoStubs {
     stubAddWebhook(new AddWebhookCall(BTC_WEBHOOKS, 2, false));
     stubAddWebhook(new AddWebhookCall(ETH_WEBHOOKS, 0, true));
     stubAddWebhook(new AddWebhookCall(ETH_WEBHOOKS, 12, true));
+    stubAddWebhook(new AddWebhookCall(BTC_HOLDING_WEBHOOKS, 0, false));
+    stubAddWebhook(new AddWebhookCall(ETH_HOLDING_WEBHOOKS, 0, true));
+  }
+
+  // Each holding wallet lists the one webhook it needs, at first sight.
+  public void stubHoldingWalletsWithTheirWebhooks() {
+    stubListWebhooks(BTC_HOLDING_WEBHOOKS, List.of(ourWebhook(0, false)));
+    stubListWebhooks(ETH_HOLDING_WEBHOOKS, List.of(ourWebhook(0, true)));
   }
 
   // The webhooks added to the wallet, in order. Only a body naming our route, the transfer type and
@@ -345,7 +378,8 @@ public class BitGoStubs {
   // in base units), and wallet is null for an address of a wallet that is not ours.
   public static BitGoTransferResponse transfer(String coin, String walletId, String transferId, String txid,
     int confirmations, String state, String type, List<BitGoTransferResponse.Entry> entries) {
-    return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, null, entries);
+    return new BitGoTransferResponse(transferId, coin, walletId, txid, confirmations, state, type, null, entries,
+      null, null, null, null);
   }
 
   public static final String SENDER = "0x0000000000000000000000000000000000000001";
