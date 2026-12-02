@@ -76,7 +76,12 @@ export function fakeExchangeService() {
     const request = input instanceof Request ? input : new Request(input);
     const url = new URL(request.url);
     const text = request.method === "GET" ? "" : await request.text();
-    const call: FakeCall = { url, method: request.method, headers: request.headers, body: text ? JSON.parse(text) : undefined };
+    const call: FakeCall = {
+      url,
+      method: request.method,
+      headers: request.headers,
+      body: text ? JSON.parse(text) : undefined,
+    };
     calls.push(call);
     const responder = responders.get(url.pathname);
     const answer: FakeAnswer = responder ? await responder(url.searchParams, call) : { status: 404 };

@@ -8,9 +8,9 @@ describe("checkDetails", () => {
   });
 
   it("accepts every field given", () => {
-    expect(checkDetails({ recipientAddress: "0xRecipient", refundAddress: "bc1qrefund", email: "guest@example.com" })).toEqual(
-      {},
-    );
+    expect(
+      checkDetails({ recipientAddress: "0xRecipient", refundAddress: "bc1qrefund", email: "guest@example.com" }),
+    ).toEqual({});
   });
 
   it("needs a Recipient Address", () => {

@@ -18,7 +18,10 @@ describe("ExchangeForm details", () => {
 
   beforeEach(() => {
     service = fakeExchangeService();
-    service.on("/v1/guest/estimates", () => ({ status: 200, body: estimateBody("BTC", "ETH", "SEND", "0.5", "9.93905") }));
+    service.on("/v1/guest/estimates", () => ({
+      status: 200,
+      body: estimateBody("BTC", "ETH", "SEND", "0.5", "9.93905"),
+    }));
     vi.stubGlobal("fetch", service.fetch);
   });
 
@@ -70,7 +73,9 @@ describe("ExchangeForm details", () => {
   });
 
   it("puts a scanned address in the Recipient Address field", async () => {
-    await openForm({ scan: () => Promise.resolve("ethereum:0xTokenContract@1/transfer?address=0xRecipient&uint256=1") });
+    await openForm({
+      scan: () => Promise.resolve("ethereum:0xTokenContract@1/transfer?address=0xRecipient&uint256=1"),
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Scan QR code" }));
 
@@ -169,7 +174,8 @@ describe("ExchangeForm details", () => {
   });
 
   describe("refusals of the creation", () => {
-    const INVALID = "The Recipient Address is not a valid ETH address: it does not have the format of an address on the Ethereum network";
+    const INVALID =
+      "The Recipient Address is not a valid ETH address: it does not have the format of an address on the Ethereum network";
 
     it("shows an invalid address beside its field with the common causes", async () => {
       await openForm({ errors: { fields: { recipientAddress: { message: INVALID, causes: true } } } });

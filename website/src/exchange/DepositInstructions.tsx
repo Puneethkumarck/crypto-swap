@@ -76,7 +76,9 @@ export function DepositInstructions({
         </div>
         <div>
           <dt>Time left to send</dt>
-          <dd>{running ? <span role="timer">{timeLeft(left)}</span> : <strong role="alert">{DEADLINE_PASSED}</strong>}</dd>
+          <dd>
+            {running ? <span role="timer">{timeLeft(left)}</span> : <strong role="alert">{DEADLINE_PASSED}</strong>}
+          </dd>
         </div>
       </dl>
       <QrCode text={exchange.depositAddress} label={`QR code of the Deposit Address ${exchange.depositAddress}`} />

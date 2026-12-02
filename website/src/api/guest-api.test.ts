@@ -175,10 +175,7 @@ describe("guest API", () => {
     };
 
     it("posts the request with the idempotency key and the action secret", async () => {
-      await createExchange(
-        { ...REQUEST, refundAddress: "bc1qrefund", email: "guest@example.com" },
-        ATTEMPT,
-      );
+      await createExchange({ ...REQUEST, refundAddress: "bc1qrefund", email: "guest@example.com" }, ATTEMPT);
 
       const [call] = service.callsTo("/v1/guest/exchanges");
       expect(call?.method).toBe("POST");

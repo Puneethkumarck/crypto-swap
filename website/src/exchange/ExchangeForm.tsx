@@ -343,7 +343,11 @@ export function ExchangeForm({
           error={fieldError("email")}
         />
       </fieldset>
-      <button type="submit" className="exchange-form__submit" aria-describedby={formMessage ? formMessageId : undefined}>
+      <button
+        type="submit"
+        className="exchange-form__submit"
+        aria-describedby={formMessage ? formMessageId : undefined}
+      >
         Review
       </button>
       {formMessage && (

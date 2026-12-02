@@ -27,7 +27,9 @@ function readKept(): Record<string, KeptExchange> {
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, KeptExchange>) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, KeptExchange>)
+      : {};
   } catch {
     // Text another version wrote and this one cannot read is replaced rather than blocking the new Exchange.
     return {};

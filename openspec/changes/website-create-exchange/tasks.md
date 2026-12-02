@@ -46,7 +46,7 @@
   - the this-Exchange-only warning, the official-site reminder and the network warning.
   
   Verify with Vitest.
-- [ ] 5.2 Write the `ExchangeFlow` component (`'use client'`) test-first. It renders the form, the review screen (pair labels, amounts, notice, addresses, email or none, legal links, Back, Create) and the created screen (Exchange ID, private link in the fragment with copy, save prompt, `DepositInstructions`). Verify that tests cover:
+- [x] 5.2 Write the `ExchangeFlow` component (`'use client'`) test-first. It renders the form, the review screen (pair labels, amounts, notice, addresses, email or none, legal links, Back, Create) and the created screen (Exchange ID, private link in the fragment with copy, save prompt, `DepositInstructions`). Verify that tests cover:
   - the request's key and secret;
   - a double submit sending one request;
   - a retry after no answer and after a 503 reusing the key and secret;
@@ -57,9 +57,9 @@
   - local storage holding the Exchange and secret;
   - storage failure still showing the link;
   - the secret sent only in the creation request.
-- [ ] 5.3 Render `ExchangeFlow` from `src/app/page.tsx`, and add styles in `globals.css` for the new screens at 360 px and up, with long addresses wrapping. Verify that `page.test.tsx` passes and that a test shows the server-rendered markup holds no secret.
+- [x] 5.3 Render `ExchangeFlow` from `src/app/page.tsx`, and add styles in `globals.css` for the new screens at 360 px and up, with long addresses wrapping. Verify that `page.test.tsx` passes and that a test shows the server-rendered markup holds no secret.
 
 ## 6. Documentation and checks
 
-- [ ] 6.1 Update the `website/` row of `docs/agents/harness.md`: the creation flow, the two QR libraries, the private link format and browser storage. Verify by reading the row.
+- [x] 6.1 Update the `website/` row of `docs/agents/harness.md`: the creation flow, the two QR libraries, the private link format and browser storage. Verify by reading the row.
 - [ ] 6.2 Run `make fast`, then `make check` (website lint with the action-secret rule, `tsc`, Vitest and `next build`), and verify both exit 0.

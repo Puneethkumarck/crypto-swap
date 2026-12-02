@@ -20,8 +20,8 @@ describe("QrScanner", () => {
 
     startScanning();
 
-    await waitFor(() => expect(onScanned).toHaveBeenCalledWith("bc1qrecipient"));
-    expect(screen.queryByLabelText("Camera")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText("Camera")).not.toBeInTheDocument());
+    expect(onScanned).toHaveBeenCalledWith("bc1qrecipient");
     expect(signal?.aborted).toBe(true);
   });
 
@@ -35,7 +35,9 @@ describe("QrScanner", () => {
 
   it("says to paste the address when the camera cannot be used", async () => {
     const onScanned = vi.fn();
-    render(<QrScanner onScanned={onScanned} scan={() => Promise.reject(new DOMException("Denied", "NotAllowedError"))} />);
+    render(
+      <QrScanner onScanned={onScanned} scan={() => Promise.reject(new DOMException("Denied", "NotAllowedError"))} />,
+    );
 
     startScanning();
 
@@ -73,7 +75,9 @@ describe("QrScanner", () => {
     const controller = new AbortController();
     controller.abort();
 
-    await expect(scanWithCamera(document.createElement("video"), controller.signal)).rejects.toThrow("Scanning stopped");
+    await expect(scanWithCamera(document.createElement("video"), controller.signal)).rejects.toThrow(
+      "Scanning stopped",
+    );
     expect(stop).toHaveBeenCalled();
   });
 });
