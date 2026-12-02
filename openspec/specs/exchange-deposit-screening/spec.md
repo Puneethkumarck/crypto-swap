@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-deposit-screening Specification
 
 ## Purpose
 
 How exchange-service has an Exchange's confirmed deposit, once recorded in the Ledger (exchange-deposit), screened by compliance-service before any coin moves, waits for the decision as a signal to the Exchange Workflow, and moves the Exchange on or holds it in Verifying (ADR-0014, ADR-0024).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A recorded deposit is sent for screening
 Once ledger-service has recorded an Exchange's confirmed deposit (exchange-deposit), an Activity of its Workflow SHALL move the Exchange to `DEPOSIT_SCREENING_TRIGGERED` and SHALL publish a deposit screening request, in one transaction through the outbox, keyed by the Exchange ID. The request SHALL carry the Exchange ID, the reference `{exchangeId}:DEPOSIT_SCREENING_TRIGGERED`, the Asset, the Deposit Address, the transaction hash and the amount received.
