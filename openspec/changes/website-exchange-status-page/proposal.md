@@ -24,6 +24,6 @@ None. The website capability's rules (generated client only, no fetch outside it
 
 ## Impact
 
-- `website/src/app/exchanges/[exchangeId]/` (new route), `website/src/exchange-status/` (new client component and helpers), `website/src/api/guest-api.ts`, `website/src/exchange/ExchangeForm.tsx` (handles the new failure kind), `website/src/test/fake-exchange-service.ts`, `website/src/app/globals.css`.
+- `website/src/app/exchanges/[exchangeId]/` (new route), `website/src/exchange-status/` (new client component and helpers), `website/src/api/guest-api.ts`, `website/src/exchange/ExchangeForm.tsx` (handles the new failure kind and renders the shared Estimate notice), `website/src/site/guest-warnings.tsx` (the Estimate notice, now shared by the form and the status page), `website/src/test/fake-exchange-service.ts`, `website/src/app/globals.css`.
 - No change to exchange-service, its OpenAPI document or the generated client.
 - `docs/agents/harness.md`'s website row names the status page.

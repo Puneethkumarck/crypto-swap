@@ -204,6 +204,14 @@ describe("guest API", () => {
     expect(result).toEqual({ ok: false, failure: { kind: "not found" } });
   });
 
+  it("reports a 404 without exchange-service's error body as failed", async () => {
+    service.on(EXCHANGES, () => ({ status: 404, body: "<html>Not Found</html>" }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
   it("reports a request the caller aborted as aborted", async () => {
     const controller = new AbortController();
     controller.abort();

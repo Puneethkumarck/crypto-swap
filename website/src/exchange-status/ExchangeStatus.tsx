@@ -18,15 +18,20 @@ type View =
   | { state: "not found" }
   | { state: "unavailable" }
   | { state: "shown"; exchange: Exchange; stale: boolean };
+// Each answer is kept with the Exchange ID it was asked for, so the page never shows one Exchange under another ID.
+type Viewed = { exchangeId: string; view: View };
+
+const LOADING: View = { state: "loading" };
 
 const POLL_MS = 10_000;
 // Any UUID, in either letter case. Anything else names no Exchange, so it is never put in a request path.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: string; pollMs?: number }) {
-  const [view, setView] = useState<View>({ state: "loading" });
+  const [viewed, setViewed] = useState<Viewed>({ exchangeId, view: LOADING });
   const [assets, setAssets] = useState<Asset[] | null>(null);
   const wellFormed = UUID.test(exchangeId);
+  const view = viewed.exchangeId === exchangeId ? viewed.view : LOADING;
 
   useEffect(() => {
     if (!wellFormed) {
@@ -62,14 +67,20 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
 
     const keepReading = (answer: Result<Exchange>): boolean => {
       if (answer.ok) {
-        setView({ state: "shown", exchange: answer.value, stale: false });
+        setViewed({ exchangeId, view: { state: "shown", exchange: answer.value, stale: false } });
         return !isFinalStatus(answer.value.status);
       }
       if (answer.failure.kind === "not found") {
-        setView({ state: "not found" });
+        setViewed({ exchangeId, view: { state: "not found" } });
         return false;
       }
-      setView((shown) => (shown.state === "shown" ? { ...shown, stale: true } : { state: "unavailable" }));
+      setViewed((last) => ({
+        exchangeId,
+        view:
+          last.exchangeId === exchangeId && last.view.state === "shown"
+            ? { ...last.view, stale: true }
+            : { state: "unavailable" },
+      }));
       return true;
     };
 

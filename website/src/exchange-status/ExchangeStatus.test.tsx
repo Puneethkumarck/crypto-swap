@@ -208,6 +208,17 @@ describe("ExchangeStatus", () => {
       },
     );
 
+    it("keeps trying on a 404 that is not exchange-service's answer", async () => {
+      answers({ status: 404, body: "<html>Not Found</html>" });
+
+      open();
+
+      expect(
+        await screen.findByText("This Exchange cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("asks for an Exchange ID written in capitals", async () => {
       answers(exchange());
 
@@ -309,6 +320,23 @@ describe("ExchangeStatus", () => {
       await screen.findByText("bc1q-deposit");
       await waitFor(() => expect(service.exchangeReads().length).toBeGreaterThan(4));
       expect(service.requestsTo("/v1/guest/assets")).toHaveLength(2);
+    });
+
+    it("never shows one Exchange under another Exchange ID", async () => {
+      const other = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+      service.on(EXCHANGES, (_query, url) =>
+        url.pathname.endsWith(EXCHANGE_ID) ? exchange() : apiError(503, "CSW-EXC-0020", "Service Unavailable"),
+      );
+      const page = open();
+      await screen.findByText("bc1q-deposit");
+
+      page.rerender(<ExchangeStatus exchangeId={other} pollMs={NO_SECOND_READ} />);
+
+      expect(
+        await screen.findByText("This Exchange cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("bc1q-deposit")).not.toBeInTheDocument();
+      expect(screen.queryByText(EXCHANGE_ID)).not.toBeInTheDocument();
     });
 
     it("makes no read after the Guest leaves the page", async () => {

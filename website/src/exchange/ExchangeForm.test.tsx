@@ -292,8 +292,8 @@ describe("ExchangeForm", () => {
       );
     });
 
-    it("says the Estimate could not be worked out when its route is not found", async () => {
-      service.on("/v1/guest/estimates", () => ({ status: 404 }));
+    it("says the Estimate could not be worked out when exchange-service answers not found", async () => {
+      service.on("/v1/guest/estimates", () => apiError(404, "CSW-EXC-0004", "Not Found"));
       await openForm();
 
       type(sendAmount(), "0.5");

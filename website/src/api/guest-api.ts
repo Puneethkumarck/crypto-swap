@@ -97,14 +97,19 @@ function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data:
     const value = narrow(answer.data);
     return value === undefined ? FAILED : { ok: true, value };
   }
-  if (response.status === NOT_FOUND) {
-    return { ok: false, failure: { kind: "not found" } };
-  }
   if (response.status === SERVICE_UNAVAILABLE) {
     return { ok: false, failure: { kind: "unavailable" } };
   }
   const error = answer.error as { code?: unknown; message?: unknown } | undefined;
-  if (response.status < 500 && typeof error?.code === "string" && typeof error.message === "string") {
+  if (typeof error?.code !== "string" || typeof error.message !== "string") {
+    // An error without exchange-service's body, such as a 404 from a proxy or a page in between, says
+    // nothing about what was asked: not even whether the Exchange exists.
+    return FAILED;
+  }
+  if (response.status === NOT_FOUND) {
+    return { ok: false, failure: { kind: "not found" } };
+  }
+  if (response.status < 500) {
     return { ok: false, failure: { kind: "refused", code: error.code, message: error.message } };
   }
   return FAILED;

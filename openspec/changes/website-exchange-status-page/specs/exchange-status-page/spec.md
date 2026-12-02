@@ -81,6 +81,10 @@ The page SHALL NOT show a Deposit Address without the network to send on. Until 
 - **WHEN** the Exchange is Waiting and exchange-service cannot answer the Assets
 - **THEN** the page shows the Status, no Deposit Address, and says the deposit instructions cannot be shown right now; once a later read of the Assets succeeds it shows them
 
+#### Scenario: Assets do not list the coin
+- **WHEN** the Exchange is Waiting and sends BTC, and exchange-service lists the Assets without BTC
+- **THEN** the page shows no Deposit Address and says the deposit instructions cannot be shown right now
+
 ### Requirement: Opened with the Exchange ID alone, the page is read-only
 Opened with only the Exchange ID, the page SHALL offer no action and SHALL say that acting on the Exchange needs the private link saved when it was created or the link in our email (ADR-0009). The page SHALL NOT read, store or send an action secret.
 
@@ -94,6 +98,10 @@ When exchange-service answers that no Exchange has the Exchange ID, or the URL's
 #### Scenario: Unknown Exchange ID
 - **WHEN** exchange-service answers 404 with `CSW-EXC-0019` for the Exchange ID
 - **THEN** the page says no Exchange was found for that Exchange ID, shows no Status and asks no more
+
+#### Scenario: A 404 that is not exchange-service's
+- **WHEN** the read is answered 404 without exchange-service's error body, as a proxy in between might answer
+- **THEN** the page does not say the Exchange was not found; it says the Exchange cannot be shown right now and asks again
 
 #### Scenario: Not an Exchange ID
 - **WHEN** a Guest opens `/exchanges/abc`
