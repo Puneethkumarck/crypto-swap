@@ -14,6 +14,7 @@ import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
 import com.cryptoswap.exchange.domain.exceptions.UnsupportedPairException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,8 +39,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 // Every error is written here, so none goes through the container's /error page, which the
 // deny-by-default chain refuses. A Guest's mistake is a 400 with its own code (Architecture
-// standard: validation and business rules); an unavailable Venue a 503 the Guest may retry
-// (ADR-0019); anything else a 500 that tells the caller only the reason phrase. @ResponseStatus on a
+// standard: validation and business rules); an unavailable Venue or venue-service a 503 the Guest
+// may retry (ADR-0019); anything else a 500 that tells the caller only the reason phrase. @ResponseStatus on a
 // handler only names its status for the OpenAPI document; the ResponseEntity sets it.
 @Slf4j
 @RestControllerAdvice
@@ -167,18 +168,19 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, message);
   }
 
-  // ADR-0019: the Guest may retry later. The cause stays in the log; the caller learns only that
-  // there is no Estimate now, and nothing of the Venue.
-  @ExceptionHandler(VenueUnavailableException.class)
+  // ADR-0019: the Venue is unavailable, or venue-service gave no answer or a 5xx (another crypto-swap
+  // service is treated as a vendor); the Guest may retry later. The cause stays in the log; the
+  // caller learns only that there are no terms now, and nothing of the Venue or venue-service.
+  @ExceptionHandler({VenueUnavailableException.class, VenueServiceServerException.class})
   @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
-  ResponseEntity<ApiError> handleVenueUnavailable(VenueUnavailableException exception) {
-    log.error("No Estimate, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
+  ResponseEntity<ApiError> handleVenueUnavailable(RuntimeException exception) {
+    log.error("Unavailable code={} reason={}", ErrorCodes.VENUE_UNAVAILABLE, exception.getMessage(), exception);
     var status = HttpStatus.SERVICE_UNAVAILABLE;
     return answer(status, ErrorCodes.VENUE_UNAVAILABLE, status.getReasonPhrase());
   }
 
-  // Ours or venue-service's failure, never the Guest's: venue-service unreachable, failing, refusing
-  // the query (ADR-0019: another service's 4xx is our bug, not a 400) or answering no usable quote.
+  // Ours or venue-service's failure, never the Guest's: venue-service refusing the query (ADR-0019:
+  // another service's 4xx is our bug, not a 400) or answering no usable quote.
   @ExceptionHandler(InternalException.class)
   @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
   ResponseEntity<ApiError> handleInternal(InternalException exception) {
