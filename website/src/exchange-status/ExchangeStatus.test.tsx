@@ -219,6 +219,17 @@ describe("ExchangeStatus", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
+    it("keeps trying on a 404 whose code does not say the Exchange is unknown", async () => {
+      answers(apiError(404, "CSW-EXC-0003", "No route for this path"));
+
+      open();
+
+      expect(
+        await screen.findByText("This Exchange cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("asks for an Exchange ID written in capitals", async () => {
       answers(exchange());
 
@@ -320,6 +331,28 @@ describe("ExchangeStatus", () => {
       await screen.findByText("bc1q-deposit");
       await waitFor(() => expect(service.exchangeReads().length).toBeGreaterThan(4));
       expect(service.requestsTo("/v1/guest/assets")).toHaveLength(2);
+    });
+
+    it("shows the Status while the Assets have not answered", async () => {
+      service.on("/v1/guest/assets", () => new Promise<FakeAnswer>(() => {}));
+      answers(exchange());
+
+      open();
+
+      expect(
+        await screen.findByText("The deposit instructions cannot be shown right now. This page keeps trying."),
+      ).toBeInTheDocument();
+      expect(detail("Status")).toBe("Waiting");
+    });
+
+    it("keeps asking for the Exchange while the Assets have not answered, with one Assets read on its way", async () => {
+      service.on("/v1/guest/assets", () => new Promise<FakeAnswer>(() => {}));
+      answers(exchange(), exchange({ status: "CONFIRMING" }));
+
+      open(EXCHANGE_ID, 0);
+
+      expect(await screen.findByText("Confirming")).toBeInTheDocument();
+      expect(service.requestsTo("/v1/guest/assets")).toHaveLength(1);
     });
 
     it("never shows one Exchange under another Exchange ID", async () => {

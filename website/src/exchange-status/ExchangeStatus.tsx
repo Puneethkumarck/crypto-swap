@@ -39,22 +39,30 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
     }
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // The Assets are read with the Exchange until they name its coin to send, then no more.
+    // The Assets are read with the Exchange until they name its coin to send, then no more. They are read on
+    // their own, so a slow answer about them never holds back the Status, and only one such read is on its way.
     let known: Asset[] | null = null;
     let send: string | null = null;
+    let readingAssets = false;
 
-    const read = async () => {
-      const namesSend = known?.some((asset) => asset.code === send) ?? false;
-      const [answer, listed] = await Promise.all([
-        getExchange(exchangeId, controller.signal),
-        namesSend ? null : listAssets(controller.signal),
-      ]);
-      if (controller.signal.aborted) {
+    const readAssets = async () => {
+      if (readingAssets || (known?.some((asset) => asset.code === send) ?? false)) {
         return;
       }
-      if (listed?.ok) {
+      readingAssets = true;
+      const listed = await listAssets(controller.signal);
+      readingAssets = false;
+      if (!controller.signal.aborted && listed.ok) {
         known = listed.value;
         setAssets(listed.value);
+      }
+    };
+
+    const read = async () => {
+      void readAssets();
+      const answer = await getExchange(exchangeId, controller.signal);
+      if (controller.signal.aborted) {
+        return;
       }
       if (answer.ok) {
         send = answer.value.send;

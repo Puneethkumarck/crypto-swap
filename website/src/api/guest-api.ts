@@ -47,6 +47,9 @@ export type Result<T> = { ok: true; value: T } | { ok: false; failure: Failure }
 type Answer = { data?: unknown; error?: unknown; response?: Response };
 
 const NOT_FOUND = 404;
+// The one answer that says no Exchange has the Exchange ID. exchange-service answers other 404s in the same body,
+// such as a route it does not have, and those say nothing about the Exchange.
+const UNKNOWN_EXCHANGE = "CSW-EXC-0019";
 const SERVICE_UNAVAILABLE = 503;
 const FAILED: Result<never> = { ok: false, failure: { kind: "failed" } };
 
@@ -107,7 +110,8 @@ function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data:
     return FAILED;
   }
   if (response.status === NOT_FOUND) {
-    return { ok: false, failure: { kind: "not found" } };
+    // Telling a Guest who may have deposited that their Exchange does not exist is worse than trying again.
+    return error.code === UNKNOWN_EXCHANGE ? { ok: false, failure: { kind: "not found" } } : FAILED;
   }
   if (response.status < 500) {
     return { ok: false, failure: { kind: "refused", code: error.code, message: error.message } };
