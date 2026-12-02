@@ -109,7 +109,7 @@ describe("ExchangeFlow", () => {
           expect(link).toHaveAttribute("target", "_blank");
           expect(link).toHaveAttribute("rel", "noopener noreferrer");
         });
-      expect(document.body.textContent).not.toContain("bc1qdeposit");
+      expect(document.body.textContent).not.toContain("bc1q-deposit");
       expect(creations()).toHaveLength(0);
       expect(screen.queryByRole("form", { name: "Exchange" })).not.toBeInTheDocument();
     });
@@ -369,7 +369,7 @@ describe("ExchangeFlow", () => {
 
       const deposit = screen.getByRole("region", { name: "Send your deposit" });
       expect(detail(deposit, "Amount to send")).toHaveTextContent("0.50306599 BTC");
-      expect(detail(deposit, "Deposit Address")).toHaveTextContent("bc1qdeposit");
+      expect(detail(deposit, "Deposit Address")).toHaveTextContent("bc1q-deposit");
     });
 
     it("keeps the Exchange and its action secret in the browser's local storage", async () => {

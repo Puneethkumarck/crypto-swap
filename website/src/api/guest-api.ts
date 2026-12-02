@@ -4,6 +4,7 @@ import {
   assets,
   createExchange as postExchange,
   estimate,
+  exchange,
   limits,
   pairs,
   type AssetResponse,
@@ -13,7 +14,7 @@ import {
 } from "./generated";
 
 // The website's only door to exchange-service: the generated client (ADR-0010), with every optional field
-// of the OpenAPI document narrowed to what the form needs. An answer missing a field is a failed answer.
+// of the OpenAPI document narrowed to what the pages need. An answer missing a field is a failed answer.
 // It names the action secret, which it sends straight to exchange-service, so it is browser code (ADR-0012).
 
 export type AssetCode = NonNullable<AssetResponse["asset"]>;
@@ -26,11 +27,12 @@ export type CryptoAmount = { value: string; asset: AssetCode };
 export type Limits = { minimum: CryptoAmount; maximum: CryptoAmount };
 export type Estimate = Limits & { side: Side; sendAmount: CryptoAmount; receiveAmount: CryptoAmount };
 export type EstimateQuery = { pair: Pair; side: Side; amount: string };
-export type Status = NonNullable<ExchangeResponse["status"]>;
-export type Exchange = {
+export type KnownStatus = NonNullable<ExchangeResponse["status"]>;
+// The Status is not checked against the document's enum, so a Status added to exchange-service first is
+// shown by its own name rather than failing the read.
+export type Exchange = Pair & {
   exchangeId: string;
-  status: Status;
-  pair: Pair;
+  status: string;
   side: Side;
   sendAmount: CryptoAmount;
   receiveAmount: CryptoAmount;
@@ -45,6 +47,7 @@ export type CreationAttempt = { idempotencyKey: string; actionSecret: string };
 export type Failure =
   // fields: the request fields exchange-service named as malformed, when it named any.
   | { kind: "refused"; code: string; message: string; fields?: string[] }
+  | { kind: "not found" }
   | { kind: "unavailable" }
   | { kind: "failed" }
   | { kind: "aborted" };
@@ -52,6 +55,10 @@ export type Result<T> = { ok: true; value: T } | { ok: false; failure: Failure }
 
 type Answer = { data?: unknown; error?: unknown; response?: Response };
 
+const NOT_FOUND = 404;
+// The one answer that says no Exchange has the Exchange ID. exchange-service answers other 404s in the same body,
+// such as a route it does not have, and those say nothing about the Exchange.
+const UNKNOWN_EXCHANGE = "CSW-EXC-0019";
 const SERVICE_UNAVAILABLE = 503;
 const FAILED: Result<never> = { ok: false, failure: { kind: "failed" } };
 
@@ -103,6 +110,11 @@ export async function createExchange(request: CreationRequest, attempt: Creation
   return read(answer, undefined, (data) => toExchange(data as ExchangeResponse));
 }
 
+export async function getExchange(exchangeId: string, signal?: AbortSignal): Promise<Result<Exchange>> {
+  const answer = await exchange({ baseUrl: baseUrl(), signal, path: { exchangeId } });
+  return read(answer, signal, (data) => toExchange(data as ExchangeResponse | undefined));
+}
+
 function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data: unknown) => T | undefined): Result<T> {
   if (signal?.aborted) {
     return { ok: false, failure: { kind: "aborted" } };
@@ -119,7 +131,16 @@ function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data:
     return { ok: false, failure: { kind: "unavailable" } };
   }
   const error = answer.error as { code?: unknown; message?: unknown; details?: { errors?: unknown } } | undefined;
-  if (response.status < 500 && typeof error?.code === "string" && typeof error.message === "string") {
+  if (typeof error?.code !== "string" || typeof error.message !== "string") {
+    // An error without exchange-service's body, such as a 404 from a proxy or a page in between, says
+    // nothing about what was asked: not even whether the Exchange exists.
+    return FAILED;
+  }
+  if (response.status === NOT_FOUND) {
+    // Telling a Guest who may have deposited that their Exchange does not exist is worse than trying again.
+    return error.code === UNKNOWN_EXCHANGE ? { ok: false, failure: { kind: "not found" } } : FAILED;
+  }
+  if (response.status < 500) {
     const errors = error.details?.errors;
     const fields = errors && typeof errors === "object" ? Object.keys(errors) : [];
     return {
@@ -182,7 +203,7 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
     ? {
         exchangeId: data.exchangeId,
         status: data.status,
-        pair,
+        ...pair,
         side: data.side,
         sendAmount,
         receiveAmount,

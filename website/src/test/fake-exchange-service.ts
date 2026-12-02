@@ -5,7 +5,11 @@ import { vi } from "vitest";
 
 export type FakeAnswer = { status: number; body?: unknown } | "no answer";
 export type FakeCall = { url: URL; method: string; headers: Headers; body: unknown };
-type Responder = (query: URLSearchParams, call: FakeCall) => FakeAnswer | Promise<FakeAnswer>;
+type Responder = (query: URLSearchParams, url: URL) => FakeAnswer | Promise<FakeAnswer>;
+
+// The read of one Exchange answers on every path under this prefix; its responder gets the URL to read the ID from.
+export const EXCHANGES = "/v1/guest/exchanges/";
+export const EXCHANGE_ID = "0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5b";
 
 export const ASSETS = [
   { asset: "BTC", network: "BITCOIN", decimals: 8 },
@@ -38,9 +42,7 @@ export function estimateBody(
   };
 }
 
-export const EXCHANGE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-
-// exchange-service's answer to a creation of 0.5 BTC sent for ETH (exchange-creation spec).
+// exchange-service's answer to a creation of 0.5 BTC sent for ETH, and to a read of that Exchange.
 export function exchangeBody(overrides: Record<string, unknown> = {}) {
   return {
     exchangeId: EXCHANGE_ID,
@@ -50,8 +52,8 @@ export function exchangeBody(overrides: Record<string, unknown> = {}) {
     side: "SEND",
     sendAmount: { value: "0.5", asset: "BTC" },
     receiveAmount: { value: "9.93905", asset: "ETH" },
-    depositAddress: "bc1qdeposit",
-    depositDeadline: "2026-12-03T10:00:00Z",
+    depositAddress: "bc1q-deposit",
+    depositDeadline: "2026-12-03T14:05:00Z",
     ...overrides,
   };
 }
@@ -69,6 +71,7 @@ export function fakeExchangeService() {
     ["/v1/guest/pairs", () => ({ status: 200, body: PAIRS })],
     ["/v1/guest/limits", (q) => ({ status: 200, body: limitsBody(q.get("send") ?? "", q.get("receive") ?? "") })],
     ["/v1/guest/exchanges", () => ({ status: 201, body: exchangeBody() })],
+    [EXCHANGES, () => apiError(404, "CSW-EXC-0019", "No Exchange has this Exchange ID")],
   ]);
   const calls: FakeCall[] = [];
 
@@ -76,15 +79,9 @@ export function fakeExchangeService() {
     const request = input instanceof Request ? input : new Request(input);
     const url = new URL(request.url);
     const text = request.method === "GET" ? "" : await request.text();
-    const call: FakeCall = {
-      url,
-      method: request.method,
-      headers: request.headers,
-      body: text ? JSON.parse(text) : undefined,
-    };
-    calls.push(call);
-    const responder = responders.get(url.pathname);
-    const answer: FakeAnswer = responder ? await responder(url.searchParams, call) : { status: 404 };
+    calls.push({ url, method: request.method, headers: request.headers, body: text ? JSON.parse(text) : undefined });
+    const responder = responders.get(url.pathname.startsWith(EXCHANGES) ? EXCHANGES : url.pathname);
+    const answer: FakeAnswer = responder ? await responder(url.searchParams, url) : { status: 404 };
     if (request.signal.aborted) {
       throw new DOMException("The operation was aborted.", "AbortError");
     }
@@ -110,6 +107,9 @@ export function fakeExchangeService() {
     },
     calls() {
       return [...calls];
+    },
+    exchangeReads() {
+      return calls.filter((call) => call.url.pathname.startsWith(EXCHANGES)).map((call) => call.url);
     },
   };
 }

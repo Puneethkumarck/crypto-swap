@@ -6,7 +6,8 @@ import { keepExchange, STORAGE_KEY } from "./exchange-store";
 const EXCHANGE: Exchange = {
   exchangeId: EXCHANGE_ID,
   status: "WAITING",
-  pair: { send: "BTC", receive: "ETH" },
+  send: "BTC",
+  receive: "ETH",
   side: "SEND",
   sendAmount: { value: "0.5", asset: "BTC" },
   receiveAmount: { value: "9.93905", asset: "ETH" },

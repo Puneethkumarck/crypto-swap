@@ -290,3 +290,46 @@ h1 {
   padding: 0;
   list-style: none;
 }
+
+/* The Exchange ID and a Deposit Address are long unbroken strings: they wrap rather than widen the page. */
+.exchange-status {
+  display: grid;
+  gap: 1rem;
+  max-width: 44rem;
+  margin-top: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.exchange-status__details {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.exchange-status__details dt {
+  font-size: 0.875rem;
+  color: #4a4a4a;
+}
+
+.exchange-status__details dd {
+  margin: 0;
+}
+
+.exchange-status__deposit {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid #d0d0d0;
+  border-radius: 0.5rem;
+}
+
+.exchange-status__deposit h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.exchange-status__note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #4a4a4a;
+}

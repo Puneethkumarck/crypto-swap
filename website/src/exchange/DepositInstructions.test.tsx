@@ -22,7 +22,8 @@ const ASSETS: Asset[] = [
 const EXCHANGE: Exchange = {
   exchangeId: EXCHANGE_ID,
   status: "WAITING",
-  pair: { send: "BTC", receive: "ETH" },
+  send: "BTC",
+  receive: "ETH",
   side: "SEND",
   sendAmount: { value: "0.5", asset: "BTC" },
   receiveAmount: { value: "9.93905", asset: "ETH" },
@@ -58,7 +59,7 @@ describe("DepositInstructions", () => {
   });
 
   it("names the token standard of a token's network", () => {
-    show({ ...EXCHANGE, sendAmount: { value: "100", asset: "USDT" }, pair: { send: "USDT", receive: "BTC" } });
+    show({ ...EXCHANGE, sendAmount: { value: "100", asset: "USDT" }, send: "USDT", receive: "BTC" });
 
     expect(detail("Network")).toHaveTextContent("Ethereum (ERC-20)");
   });

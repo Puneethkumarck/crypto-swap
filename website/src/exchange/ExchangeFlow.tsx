@@ -10,6 +10,7 @@ import {
   type Exchange,
   type Failure,
 } from "@/api/guest-api";
+import { EstimateNotice } from "@/site/guest-warnings";
 
 import { assetLabel } from "./asset-label";
 import { CopyButton } from "./CopyButton";
@@ -23,8 +24,6 @@ import type { Scan } from "./QrScanner";
 // private link to save and the deposit instructions. The action secret and the idempotency key are made here, in
 // the browser, when the Guest confirms (ADR-0012), and sent again unchanged when the same creation is retried.
 
-export const ESTIMATE_NOTICE =
-  "The Estimate is not a guarantee. Rates float, so the amount you receive is set when your deposit is exchanged and can be higher or lower than shown.";
 export const NOT_CONFIRMED =
   "We could not confirm that your Exchange was created. Try again: retrying never creates a second Exchange.";
 export const UNAVAILABLE = "The Exchange could not be created right now. Try again in a moment.";
@@ -192,7 +191,7 @@ function Review({
           <dd>{draft.email || "None given."}</dd>
         </div>
       </dl>
-      <p className="exchange-form__notice">{ESTIMATE_NOTICE}</p>
+      <EstimateNotice className="exchange-form__notice" />
       <p>
         By creating the Exchange you agree to our{" "}
         <Link href="/terms" {...NEW_TAB}>
