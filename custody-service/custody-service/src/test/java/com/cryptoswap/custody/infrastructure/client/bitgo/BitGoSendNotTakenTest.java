@@ -9,6 +9,8 @@ import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -42,6 +44,10 @@ class BitGoSendNotTakenTest {
       Arguments.of(new UnknownHostException("bitgo.invalid"), true),
       Arguments.of(new NoRouteToHostException("no route"), true),
       Arguments.of(new SocketTimeoutException("Read timed out"), false),
+      // The JDK HTTP client's timeouts (BitGoFeignConfiguration). Like every timeout, never read
+      // as a send BitGo did not take.
+      Arguments.of(new HttpTimeoutException("request timed out"), false),
+      Arguments.of(new HttpConnectTimeoutException("HTTP connect timed out"), false),
       Arguments.of(new IOException("Connection reset"), false));
   }
 }

@@ -1,6 +1,8 @@
 package com.cryptoswap.custody.test.stubs.bitgo;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -66,6 +68,8 @@ public class BitGoStubs {
   public static final String OUR_WEBHOOK_URL = "https://custody.crypto-swap.invalid/webhooks/bitgo/transfers";
   public static final WebhooksCall BTC_WEBHOOKS = new WebhooksCall(BTC_COIN, BTC_WALLET_ID, false);
   public static final WebhooksCall ETH_WEBHOOKS = new WebhooksCall(ETH_COIN, ETH_WALLET_ID, true);
+
+  private static final String REDIRECT_TARGET = "/redirected/sendcoins";
 
   private final ObjectMapper objectMapper;
   private final WireMockServer server;
@@ -199,6 +203,24 @@ public class BitGoStubs {
 
   public void stubSendCoinsConnectionReset(SendCoinsCall call) {
     server.stubFor(sendCoins.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+  }
+
+  // BitGo takes the send and closes the connection without answering.
+  public void stubSendCoinsEmptyResponse(SendCoinsCall call) {
+    server.stubFor(sendCoins.requestMatcher(call).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+  }
+
+  // BitGo, or a proxy in front of it, answers the send with a redirect. What it points at answers
+  // any method with a sent transfer, so a client that follows it would report the send made.
+  public void stubSendCoinsRedirecting(SendCoinsCall call, HttpStatus status, BitGoSendCoinsResponse elsewhere) {
+    server.stubFor(sendCoins.requestMatcher(call)
+      .willReturn(aResponse().withStatus(status.value()).withHeader("Location", REDIRECT_TARGET)));
+    server.stubFor(any(urlEqualTo(REDIRECT_TARGET)).willReturn(okJson(objectMapper.writeValueAsString(elsewhere))));
+  }
+
+  // The requests that reached the target of stubSendCoinsRedirecting.
+  public int redirectTargetRequests() {
+    return server.findAll(anyRequestedFor(urlEqualTo(REDIRECT_TARGET))).size();
   }
 
   // A slow send, so that two deliveries of one request overlap while BitGo answers.

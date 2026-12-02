@@ -66,6 +66,9 @@ dependencies {
 
   // HTTP clients: the custody vendor (BitGo)
   implementation "org.springframework.cloud:spring-cloud-starter-openfeign"
+  // The JDK HTTP client: Feign's default HttpURLConnection client sends a request again by itself
+  // when the connection ends before an answer, which could send coins twice.
+  implementation "io.github.openfeign:feign-java11"
 
   // Messaging (ADR-0014): events leave through the Namastack outbox, sent to Kafka with
   // Spring Cloud Stream's Kafka binder (Architecture standard, "Messaging and the outbox").

@@ -326,6 +326,29 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
   }
 
+  // BitGo took the send and closed the connection without answering: the send is not repeated by
+  // the client or by the next attempt, which finds it under its sequenceId.
+  @Test
+  void shouldCompleteFromTheVendorsRecordWhenTheConnectionClosedWithoutAnAnswer() {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    bitGo.stubSendCoinsEmptyResponse(ethSweepCall());
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, null), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "signed", "420000000000000"));
+
+    // when
+    publish(command);
+
+    // then
+    var result = theOneResultFor(command);
+    assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+      .isEqualTo(completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
+    var dedupeKey = result.transferId().toString();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(dedupeKey);
+    assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(dedupeKey);
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+  }
+
   // The delivery that took the claim died after it asked BitGo to send; the claim is still live
   // when the request is delivered again. The attempts that meet the claim wait it out, within the
   // bounded attempts, and the first after it ends completes the transfer from BitGo's record.
