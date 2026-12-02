@@ -81,22 +81,31 @@ class ExchangeWorkflowImplTest {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
   }
 
+  // Waits for the Workflow to end rather than sleeping a second and asking: under load the worker may not
+  // have run the first Workflow task within that second. Waiting skips time to any timer, so the Workflow
+  // time that passed shows whether it armed one.
   @Test
   void shouldEndItsWaitAtOnceWhenTheDeadlineHasPassed() {
     // given
     start(now().minus(Duration.ofMinutes(5)));
 
     // when
-    environment.sleep(Duration.ofSeconds(1));
+    var actual = workflowTimeToEnd();
 
     // then
-    assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
+    assertThat(actual).isLessThan(Duration.ofMinutes(1));
   }
 
   private void start(Instant deadline) {
     var workflow = client.newWorkflowStub(ExchangeWorkflow.class,
       WorkflowOptions.newBuilder().setTaskQueue(TASK_QUEUE).setWorkflowId(EXCHANGE_ID.toString()).build());
     WorkflowClient.start(workflow::run, new ExchangeWorkflowStart(EXCHANGE_ID, deadline));
+  }
+
+  private Duration workflowTimeToEnd() {
+    var startedAt = now();
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+    return Duration.between(startedAt, now());
   }
 
   private Instant now() {

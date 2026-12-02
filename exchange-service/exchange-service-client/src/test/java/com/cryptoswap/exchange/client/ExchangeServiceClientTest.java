@@ -213,6 +213,22 @@ class ExchangeServiceClientTest {
     assertThat(Failure.of(actual)).isEqualTo(expected);
   }
 
+  // Headers that came, then a body that broke off: Feign gives the failure the 200 status of the
+  // headers, but exchange-service gave no answer, as for a connection reset before them.
+  @Test
+  void shouldRaiseAnAnswerWhoseBodyBreaksOffAsNoAnswer() {
+    // given
+    SERVER.stubFor(get(urlPathEqualTo(ESTIMATES)).willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+    var expected = new Failure(0, Optional.empty(), "exchange-service could not be reached");
+
+    // when
+    var actual = catchThrowableOfType(ExchangeServiceException.class,
+      () -> client.estimate(Asset.BTC, Asset.ETH, Side.SEND, "0.5"));
+
+    // then
+    assertThat(Failure.of(actual)).isEqualTo(expected);
+  }
+
   @Test
   void shouldRaiseTheVenueUnavailableAnswerAsItsOwnException() {
     // given
