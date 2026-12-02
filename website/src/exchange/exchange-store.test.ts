@@ -1,6 +1,7 @@
 import type { Exchange } from "@/api/guest-api";
 import { EXCHANGE_ID } from "@/test/fake-exchange-service";
 
+import { newAttempt } from "./creation-secrets";
 import { keepExchange, keptActionSecret, keptExchanges, STORAGE_KEY } from "./exchange-store";
 
 const EXCHANGE: Exchange = {
@@ -16,6 +17,8 @@ const EXCHANGE: Exchange = {
 };
 const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 const NOW = new Date("2026-12-02T10:00:00Z");
+const OTHER_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const THIRD_ID = "1d3f5a7c-9e2b-4d6f-8a1c-3e5b7d9f1a2c";
 
 describe("keepExchange", () => {
   afterEach(() => {
@@ -78,16 +81,30 @@ describe("keptExchanges", () => {
   });
 
   it("lists the kept Exchanges newest first, without their action secrets", () => {
-    const older = entry("older", "2026-12-01T09:00:00.000Z");
-    const newer = entry("newer", "2026-12-02T09:00:00.000Z", {
-      exchange: { ...EXCHANGE, exchangeId: "newer", sendAmount: { value: "100", asset: "USDT" }, receive: "BTC" },
+    const older = entry(EXCHANGE_ID, "2026-12-01T09:00:00.000Z");
+    const newer = entry(OTHER_ID, "2026-12-02T09:00:00.000Z", {
+      exchange: { ...EXCHANGE, exchangeId: OTHER_ID, sendAmount: { value: "100", asset: "USDT" }, receive: "BTC" },
     });
-    store({ older, newer });
+    store({ [EXCHANGE_ID]: older, [OTHER_ID]: newer });
 
     expect(keptExchanges()).toEqual([
-      { exchangeId: "newer", sendAmount: { value: "100", asset: "USDT" }, receive: "BTC", createdAt: newer.createdAt },
-      { exchangeId: "older", sendAmount: { value: "0.5", asset: "BTC" }, receive: "ETH", createdAt: older.createdAt },
+      { exchangeId: OTHER_ID, sendAmount: { value: "100", asset: "USDT" }, receive: "BTC", createdAt: newer.createdAt },
+      {
+        exchangeId: EXCHANGE_ID,
+        sendAmount: { value: "0.5", asset: "BTC" },
+        receive: "ETH",
+        createdAt: older.createdAt,
+      },
     ]);
+  });
+
+  it("lists an Exchange kept with a secret the browser made, and finds that secret", () => {
+    const { actionSecret } = newAttempt();
+
+    keepExchange(EXCHANGE, actionSecret, NOW);
+
+    expect(keptExchanges()?.map((listed) => listed.exchangeId)).toEqual([EXCHANGE_ID]);
+    expect(keptActionSecret(EXCHANGE_ID)).toBe(actionSecret);
   });
 
   it("lists nothing when nothing is kept", () => {
@@ -116,20 +133,28 @@ describe("keptExchanges", () => {
   });
 
   it.each([
-    ["no Exchange", { actionSecret: SECRET, createdAt: "2026-12-02T09:00:00.000Z" }],
-    ["no action secret", entry("bad", "2026-12-02T09:00:00.000Z", { actionSecret: undefined })],
-    ["a malformed action secret", entry("bad", "2026-12-02T09:00:00.000Z", { actionSecret: "abc" })],
-    ["no creation time", entry("bad", "not a time")],
-    ["no amount sent", entry("bad", "2026-12-02T09:00:00.000Z", { exchange: { exchangeId: "bad", receive: "ETH" } })],
+    ["no Exchange", OTHER_ID, { actionSecret: SECRET, createdAt: "2026-12-02T09:00:00.000Z" }],
+    ["no action secret", OTHER_ID, entry(OTHER_ID, "2026-12-02T09:00:00.000Z", { actionSecret: undefined })],
+    ["a malformed action secret", OTHER_ID, entry(OTHER_ID, "2026-12-02T09:00:00.000Z", { actionSecret: "abc" })],
+    ["no creation time", OTHER_ID, entry(OTHER_ID, "not a time")],
+    [
+      "no amount sent",
+      OTHER_ID,
+      entry(OTHER_ID, "2026-12-02T09:00:00.000Z", { exchange: { exchangeId: OTHER_ID, receive: "ETH" } }),
+    ],
     [
       "no coin to get",
-      entry("bad", "2026-12-02T09:00:00.000Z", { exchange: { exchangeId: "bad", sendAmount: EXCHANGE.sendAmount } }),
+      OTHER_ID,
+      entry(OTHER_ID, "2026-12-02T09:00:00.000Z", {
+        exchange: { exchangeId: OTHER_ID, sendAmount: EXCHANGE.sendAmount },
+      }),
     ],
-    ["an Exchange ID other than its key", { ...entry("other", "2026-12-02T09:00:00.000Z") }],
-    ["a number", 7],
-  ])("leaves out an entry with %s and lists the others", (_case, bad) => {
+    ["an Exchange ID other than its key", OTHER_ID, entry(THIRD_ID, "2026-12-02T09:00:00.000Z")],
+    ["an Exchange ID that is not a UUID", "bad", entry("bad", "2026-12-02T09:00:00.000Z")],
+    ["a number", OTHER_ID, 7],
+  ])("leaves out an entry with %s and lists the others", (_case, key, bad) => {
     const good = entry(EXCHANGE_ID, "2026-12-01T09:00:00.000Z");
-    store({ bad, [EXCHANGE_ID]: good });
+    store({ [key]: bad, [EXCHANGE_ID]: good });
 
     expect(keptExchanges()?.map((listed) => listed.exchangeId)).toEqual([EXCHANGE_ID]);
   });
@@ -153,6 +178,12 @@ describe("keptActionSecret", () => {
     keepExchange(EXCHANGE, SECRET, NOW);
 
     expect(keptActionSecret(EXCHANGE_ID)).toBe(SECRET);
+  });
+
+  it("finds the action secret for an Exchange ID written in capitals", () => {
+    keepExchange(EXCHANGE, SECRET, NOW);
+
+    expect(keptActionSecret(EXCHANGE_ID.toUpperCase())).toBe(SECRET);
   });
 
   it("finds none for an Exchange this browser did not keep", () => {

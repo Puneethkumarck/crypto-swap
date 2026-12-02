@@ -39,4 +39,6 @@ The website keeps each created Exchange as `{ exchange, actionSecret, createdAt 
 
 - [A stored entry from an older shape lacks a field] → `keptExchanges()` drops any entry without a string Exchange ID, a well-formed secret, a send amount and a receive asset; tested with a malformed entry beside a good one.
 - [localStorage access throws (blocked site data)] → the read returns `null`, the tracker says it cannot list Exchanges and the ID field still works; the status page falls back to read-only; both tested.
-- [The page claims it can act with a secret that exchange-service would refuse] → the copy says the page was opened with the private link and the Guest can act here when the Exchange asks; it promises no button and does not say the link was checked.
+- [The page claims it can act with a secret that exchange-service would refuse] → only exchange-service can check the secret, and no route takes it until #31 and #32. The copy says only that the Guest can act on the Exchange here when it asks for their answer and not to share the link; it does not say the link was checked, and the page shows no button or form (tested in `ExchangeStatus.test.tsx`).
+- [A Guest types the Exchange ID in capitals in the browser that created it] → the kept secret is looked up ignoring letter case, as a UUID names the same Exchange either way; tested in `exchange-store.test.ts`.
+- [A stored entry carries an Exchange ID that is not a UUID, which would go into a link] → `keptExchanges()` leaves it out; tested.

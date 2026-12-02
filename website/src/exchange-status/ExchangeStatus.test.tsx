@@ -343,6 +343,9 @@ describe("ExchangeStatus", () => {
       await screen.findByText(CAN_ACT_NOTICE, { exact: false });
       expect(screen.getByText("Waiting")).toBeInTheDocument();
       expect(screen.queryByText(READ_ONLY_NOTICE, { exact: false })).not.toBeInTheDocument();
+      // No action exists yet in this Status: the page promises none it cannot offer.
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
     });
 
     it("keeps nothing in the storage of a browser that did not create the Exchange", async () => {

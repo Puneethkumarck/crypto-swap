@@ -2,7 +2,7 @@
 
 import type { Exchange } from "@/api/guest-api";
 
-import { isActionSecret } from "./private-link";
+import { isActionSecret, isExchangeId } from "./private-link";
 
 // The Exchanges this browser created, with their action secrets, kept in the browser's local storage and never
 // sent to the website's server (ADR-0009, ADR-0012). Storage can be missing or full (a private window, a
@@ -69,14 +69,13 @@ function listAll(kept: Record<string, KeptExchange>): ListedExchange[] {
 }
 
 // The action secret this browser kept for the Exchange, or null when it kept none it can use.
+// The Exchange ID is a UUID, which names the same Exchange in either letter case.
 export function keptActionSecret(exchangeId: string): string | null {
   try {
-    const kept = readKept();
-    // Only the entry stored under that name: never one every object inherits, such as `toString`.
-    if (!Object.prototype.hasOwnProperty.call(kept, exchangeId)) {
-      return null;
-    }
-    const entry: unknown = kept[exchangeId];
+    // Only entries stored under a name: never one every object inherits, such as `toString`.
+    const entry: unknown = Object.entries(readKept()).find(
+      ([kept]) => kept.toLowerCase() === exchangeId.toLowerCase(),
+    )?.[1];
     return isRecord(entry) && typeof entry.actionSecret === "string" && isActionSecret(entry.actionSecret)
       ? entry.actionSecret
       : null;
@@ -85,9 +84,15 @@ export function keptActionSecret(exchangeId: string): string | null {
   }
 }
 
-// Stored text is whatever this or another version wrote, so every field is checked before it is used.
+// Stored text is whatever this or another version wrote, so every field is checked before it is used. The
+// Exchange ID goes into a link, so it must be a UUID.
 function listed(exchangeId: string, entry: unknown): ListedExchange | null {
-  if (!isRecord(entry) || !isRecord(entry.exchange) || entry.exchange.exchangeId !== exchangeId) {
+  if (
+    !isExchangeId(exchangeId) ||
+    !isRecord(entry) ||
+    !isRecord(entry.exchange) ||
+    entry.exchange.exchangeId !== exchangeId
+  ) {
     return null;
   }
   const { exchange, actionSecret, createdAt } = entry;

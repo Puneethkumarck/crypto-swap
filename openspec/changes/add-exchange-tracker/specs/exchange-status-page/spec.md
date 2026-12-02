@@ -30,6 +30,10 @@ The page SHALL hold an action secret when its URL carries one in a `#secret=` fr
 - **WHEN** a Guest opens `/exchanges/{exchangeId}` without a fragment in the browser that created the Exchange and kept its action secret
 - **THEN** the page holds the kept secret and says the Guest can act on the Exchange here
 
+#### Scenario: Exchange ID in capitals in the creating browser
+- **WHEN** a Guest opens `/exchanges/{exchangeId}` with the Exchange ID in capitals, in the browser that created the Exchange
+- **THEN** the page holds the kept secret, as the Exchange ID names the same Exchange in either letter case
+
 #### Scenario: The link's secret comes first
 - **WHEN** the URL carries a well-formed `#secret=` and this browser kept a different secret for the Exchange
 - **THEN** the page holds the secret from the URL
