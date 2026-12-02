@@ -2,14 +2,15 @@ package com.cryptoswap.exchange.domain.creationpause;
 
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
-import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.ETH_BTC_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedCreation;
+import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedScope;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.resumedCreation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
-import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
+import com.cryptoswap.exchange.domain.creationpause.model.CreationPausePage;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
+import com.cryptoswap.exchange.domain.creationpause.model.query.ListCreationPausesQuery;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -77,17 +78,16 @@ class CreationPauseQueryHandlerTest {
   }
 
   @Test
-  void shouldListThePausedScopesAllPairsFirst() {
+  void shouldListAPageOfThePausedScopes() {
     // given
-    var ethBtc = pausedCreation(ETH_BTC_SCOPE);
-    var all = pausedCreation(CreationScope.ALL);
-    var btcEth = pausedCreation(BTC_ETH_SCOPE);
-    given(pauses.findPaused()).willReturn(List.of(ethBtc, all, btcEth));
+    var query = new ListCreationPausesQuery(0, 20);
+    var page = new CreationPausePage(List.of(pausedScope(CreationScope.ALL), pausedScope(BTC_ETH_SCOPE)), 0, 20, 2);
+    given(pauses.findPaused(query)).willReturn(page);
 
     // when
-    var actual = handler.listPaused();
+    var actual = handler.listPaused(query);
 
     // then
-    assertThat(actual).usingRecursiveComparison().isEqualTo(List.<CreationPause>of(all, btcEth, ethBtc));
+    assertThat(actual).isEqualTo(page);
   }
 }

@@ -1,8 +1,10 @@
 package com.cryptoswap.exchange.infrastructure.db.creationpause;
 
 import com.cryptoswap.exchange.domain.creationpause.CreationPauseRepository;
+import com.cryptoswap.exchange.domain.creationpause.model.CreationPausePage;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
+import com.cryptoswap.exchange.domain.creationpause.model.query.ListCreationPausesQuery;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.infrastructure.db.creationpause.mapper.CreationPauseEntityMapper;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +15,7 @@ import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -22,6 +25,7 @@ public class CreationPauseRepositoryAdapter implements CreationPauseRepository {
   static final String SCOPE_CONSTRAINT = "uq_exchange_creation_pause_scope";
 
   private final CreationPauseJpaRepository pauses;
+  private final CreationPauseViewJpaRepository paused;
   private final CreationPauseEntityMapper mapper;
 
   @Override
@@ -37,8 +41,10 @@ public class CreationPauseRepositoryAdapter implements CreationPauseRepository {
   }
 
   @Override
-  public List<CreationPause> findPaused() {
-    return pauses.findByStatus(CreationPause.Status.PAUSED).stream().map(mapper::toDomain).toList();
+  public CreationPausePage findPaused(ListCreationPausesQuery query) {
+    var page = paused.findAllByOrderByScopeOrderAscScopeAsc(PageRequest.of(query.page(), query.size()));
+    return new CreationPausePage(page.getContent().stream().map(mapper::toPausedCreation).toList(), query.page(),
+      query.size(), page.getTotalElements());
   }
 
   // Two operators changing one scope at once: the first change is kept, and the other meets either the

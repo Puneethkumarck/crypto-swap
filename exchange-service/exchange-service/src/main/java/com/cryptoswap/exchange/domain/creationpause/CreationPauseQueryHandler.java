@@ -1,11 +1,11 @@
 package com.cryptoswap.exchange.domain.creationpause;
 
+import com.cryptoswap.exchange.domain.creationpause.model.CreationPausePage;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
+import com.cryptoswap.exchange.domain.creationpause.model.query.ListCreationPausesQuery;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import lombok.RequiredArgsConstructor;
-import java.util.Comparator;
-import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,11 +22,9 @@ public class CreationPauseQueryHandler {
     return pauses.findByScopes(CreationScope.covering(pair)).stream().anyMatch(CreationPause::isPaused);
   }
 
-  // Every scope paused now, all pairs first and then the pairs in a fixed order.
+  // A page of the scopes paused now, all pairs first and then the pairs by reference.
   @Transactional(readOnly = true)
-  public List<CreationPause> listPaused() {
-    return pauses.findPaused().stream()
-      .sorted(Comparator.comparing(CreationPause::scope, CreationScope.ORDER))
-      .toList();
+  public CreationPausePage listPaused(ListCreationPausesQuery query) {
+    return pauses.findPaused(query);
   }
 }

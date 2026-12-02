@@ -6,15 +6,12 @@ import com.cryptoswap.exchange.api.model.OperatorActionResponse;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
-import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
+import com.cryptoswap.exchange.domain.creationpause.model.PausedCreation;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
-import com.cryptoswap.exchange.domain.creationpause.model.core.StatusHistory;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorAction;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
-import java.time.Instant;
-import java.time.ZonedDateTime;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -44,24 +41,14 @@ public interface OpsMapper {
     return new UserDetails(operator.name());
   }
 
-  default CreationPauseResponse toResponse(CreationPause pause) {
-    return toResponse(pause.scope(), pause.lastChange());
-  }
-
   @Mapping(target = "send", source = "scope.pair.send")
   @Mapping(target = "receive", source = "scope.pair.receive")
-  @Mapping(target = "pausedBy", source = "change.changedBy.name")
-  @Mapping(target = "reason", source = "change.reason")
-  @Mapping(target = "pausedAt", source = "change.changedAt")
-  CreationPauseResponse toResponse(CreationScope scope, StatusHistory change);
+  @Mapping(target = "pausedBy", source = "pausedBy.name")
+  CreationPauseResponse toResponse(PausedCreation paused);
 
   @Mapping(target = "id", source = "publicId")
   @Mapping(target = "operator", source = "operator.name")
   @Mapping(target = "subjectType", source = "subject.type")
   @Mapping(target = "subject", source = "subject.reference")
   OperatorActionResponse toResponse(OperatorAction action);
-
-  default Instant toInstant(ZonedDateTime time) {
-    return time.toInstant();
-  }
 }

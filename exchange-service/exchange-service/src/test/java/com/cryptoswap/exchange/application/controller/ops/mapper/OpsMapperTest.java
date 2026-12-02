@@ -3,7 +3,7 @@ package com.cryptoswap.exchange.application.controller.ops.mapper;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.PAUSE_ALL;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.PAUSE_BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
-import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedCreation;
+import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedScope;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.ALL_CREATION;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_PUBLIC_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
@@ -64,9 +64,9 @@ class OpsMapperTest {
   }
 
   @Test
-  void shouldMapAPausedPairWithItsLastChange() {
+  void shouldMapAPausedPairWithWhoPausedItWhyAndWhen() {
     // when
-    var actual = mapper.toResponse(pausedCreation(BTC_ETH_SCOPE));
+    var actual = mapper.toResponse(pausedScope(BTC_ETH_SCOPE));
 
     // then
     assertThat(actual).isEqualTo(new CreationPauseResponse(Asset.BTC, Asset.ETH, ALICE, SOME_REASON,
@@ -76,7 +76,7 @@ class OpsMapperTest {
   @Test
   void shouldMapAllPairsPausedWithNeitherSide() {
     // when
-    var actual = mapper.toResponse(pausedCreation(CreationScope.ALL));
+    var actual = mapper.toResponse(pausedScope(CreationScope.ALL));
 
     // then
     assertThat(actual).isEqualTo(new CreationPauseResponse(null, null, ALICE, SOME_REASON,

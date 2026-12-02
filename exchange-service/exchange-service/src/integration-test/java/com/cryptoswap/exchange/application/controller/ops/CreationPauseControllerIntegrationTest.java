@@ -23,7 +23,7 @@ import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidCreationPauseRequestProvider;
-import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -48,12 +49,17 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 // The creation-pause spec's routes, called as an operator with a key of the test profile (ADR-0025).
 class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest {
 
-  private static final TypeReference<List<CreationPauseResponse>> PAUSES = new TypeReference<>() {
-  };
+  // What a page says of itself, apart from its entries.
+  private record PageMetadata(long size, long number, long totalElements, long totalPages) {
+  }
+
+  private record ReadPage(List<CreationPauseResponse> content, PageMetadata page) {
+  }
 
   private final JdbcTemplate jdbcTemplate;
 
@@ -270,14 +276,42 @@ class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest 
     @Test
     void shouldListNothingWhenNothingIsPaused() throws Exception {
       // when
-      var actual = list();
+      var actual = read(pauses());
 
       // then
-      assertThat(actual).isEmpty();
+      assertThat(actual).isEqualTo(new ReadPage(List.of(), new PageMetadata(20, 0, 0, 0)));
     }
 
     @Test
-    void shouldListAllPairsFirstThenThePairsInOrder() throws Exception {
+    void shouldListOnePageAtATime() throws Exception {
+      // given
+      send(OpsRoutes.PAUSE_CREATION, ALICE_KEY, pauseRequestBuilder().send(Asset.ETH).receive(Asset.BTC).build());
+      send(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_ALL);
+      send(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_BTC_ETH);
+
+      // when
+      var actual = read(pauses().param("page", "1").param("size", "2"));
+
+      // then
+      assertThat(actual.page()).isEqualTo(new PageMetadata(2, 1, 3, 2));
+      assertThat(actual.content()).extracting(CreationPauseResponse::send, CreationPauseResponse::receive)
+        .containsExactly(tuple(Asset.ETH, Asset.BTC));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"size, 101", "size, 0", "page, -1", "size, x", "page, 21474837"})
+    void shouldRefuseAPageOutOfBounds(String name, String value) throws Exception {
+      // when
+      var result = mockMvc.perform(pauses().param(name, value)).andReturn();
+
+      // then
+      var body = objectMapper.readValue(result.getResponse().getContentAsString(), JsonNode.class);
+      assertThat(Map.of("status", result.getResponse().getStatus(), "code", body.get("code").asString()))
+        .isEqualTo(Map.of("status", 400, "code", ErrorCodes.INVALID_REQUEST));
+    }
+
+    @Test
+    void shouldListAllPairsFirstThenThePairsByReference() throws Exception {
       // given
       send(OpsRoutes.PAUSE_CREATION, ALICE_KEY, pauseRequestBuilder().send(Asset.ETH).receive(Asset.BTC).build());
       send(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_ALL);
@@ -381,10 +415,17 @@ class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest 
   }
 
   private List<CreationPauseResponse> list() throws Exception {
-    var result = mockMvc.perform(get(OpsRoutes.CREATION_PAUSES).header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY)))
-      .andReturn();
+    return read(pauses()).content();
+  }
+
+  private MockHttpServletRequestBuilder pauses() {
+    return get(OpsRoutes.CREATION_PAUSES).header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY));
+  }
+
+  private ReadPage read(MockHttpServletRequestBuilder request) throws Exception {
+    var result = mockMvc.perform(request).andReturn();
     assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
-    return objectMapper.readValue(result.getResponse().getContentAsString(), PAUSES);
+    return objectMapper.readValue(result.getResponse().getContentAsString(), ReadPage.class);
   }
 
   private @Nullable Integer actionsRecorded() {

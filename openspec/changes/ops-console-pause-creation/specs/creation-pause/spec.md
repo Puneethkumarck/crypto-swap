@@ -65,15 +65,23 @@ Lets an operator pause and resume the creation of new Exchanges, for all pairs o
 - **THEN** the answer is 204, and nothing is listed or recorded
 
 ### Requirement: Operators can list what is paused
-`GET /ops/v1/creation-pauses` SHALL answer 200 with every scope paused now, each with its `send` and `receive` (both absent for all pairs), the operator who paused it, the reason and the time, all pairs first and then the pairs in a fixed order.
+`GET /ops/v1/creation-pauses` SHALL answer 200 with a page of the scopes paused now, each with its `send` and `receive` (both absent for all pairs), the operator who paused it, the reason and the time, all pairs first and then the pairs by reference (`BTC-ETH` before `ETH-BTC`). `page` counts from 0 and `size` is 1 to 100, 20 by default (Architecture standard); a page or size out of bounds SHALL be refused with 400.
 
 #### Scenario: Nothing paused
 - **WHEN** nothing is paused
-- **THEN** the answer is 200 with an empty list
+- **THEN** the answer is 200 with an empty page of size 20 and a total of 0
 
 #### Scenario: Several paused
 - **WHEN** all pairs, ETH to BTC and BTC to ETH are paused
 - **THEN** the list holds all pairs first, then BTC to ETH, then ETH to BTC
+
+#### Scenario: One page at a time
+- **WHEN** all pairs, ETH to BTC and BTC to ETH are paused and an operator reads page 1 of size 2
+- **THEN** the page holds ETH to BTC, with a total of 3 in 2 pages
+
+#### Scenario: Page out of bounds
+- **WHEN** an operator reads the list with a size of 0 or 101, a negative page, or a page past 21474836
+- **THEN** the answer is 400 with error code `CSW-EXC-0001`
 
 ### Requirement: Creation is refused while its pair is paused
 Creating an Exchange SHALL be refused with 409 and error code `CSW-EXC-0021` when all pairs or its own pair are paused, with a message that creation is paused for that pair. The refusal SHALL come before the Estimate is made or any other service is asked, and SHALL take no Deposit Address. A replay of a creation that already made its Exchange SHALL still answer that Exchange.

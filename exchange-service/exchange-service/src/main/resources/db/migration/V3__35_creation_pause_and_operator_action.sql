@@ -26,6 +26,23 @@ CREATE TABLE exchange_creation_pause_history (
     REFERENCES exchange_creation_pause (id) ON DELETE CASCADE
 );
 
+-- The scopes paused now, each with the entry of its history that paused it, for the paged list of what is
+-- paused (Architecture standard: lists read a view, never the aggregate). scope_order puts all pairs
+-- first; the pairs follow by reference.
+CREATE VIEW exchange_creation_pause_view AS
+SELECT p.id,
+       p.scope,
+       CASE WHEN p.scope = 'ALL' THEN 0 ELSE 1 END AS scope_order,
+       h.changed_by AS paused_by,
+       h.reason,
+       h.changed_at AS paused_at
+FROM exchange_creation_pause p
+JOIN exchange_creation_pause_history h
+  ON h.creation_pause_id = p.id
+ AND h.position = (SELECT MAX(last.position) FROM exchange_creation_pause_history last
+                   WHERE last.creation_pause_id = p.id)
+WHERE p.status = 'PAUSED';
+
 -- The audit trail of operator actions (#3, story 74), each against its subject: a type such as CREATION
 -- and a reference within it such as BTC-ETH. Rows are written once and never changed; they are read per
 -- subject, newest first.

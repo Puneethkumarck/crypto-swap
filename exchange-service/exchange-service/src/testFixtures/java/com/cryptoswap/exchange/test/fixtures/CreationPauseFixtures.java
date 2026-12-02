@@ -1,12 +1,14 @@
 package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_USER;
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.creationpause.model.PausedCreation;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
@@ -25,6 +27,11 @@ public final class CreationPauseFixtures {
   // The scope as ops-alice paused it, for SOME_REASON at SOME_ACTION_CLOCK's time.
   public static CreationPause pausedCreation(CreationScope scope) {
     return CreationPause.createNew(scope, ALICE_USER, SOME_REASON, SOME_ACTION_CLOCK).creationPause();
+  }
+
+  // The scope as the list of what is paused reads pausedCreation(scope).
+  public static PausedCreation pausedScope(CreationScope scope) {
+    return new PausedCreation(scope, ALICE_USER, SOME_REASON, SOME_ACTION_TIME_IN_MICROS);
   }
 
   // The scope paused by ops-alice, then resumed by ops-bob for RESUME_REASON.

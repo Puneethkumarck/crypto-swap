@@ -1,10 +1,12 @@
 package com.cryptoswap.exchange.infrastructure.db.creationpause.mapper;
 
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.creationpause.model.PausedCreation;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
 import com.cryptoswap.exchange.domain.creationpause.model.core.StatusHistory;
 import com.cryptoswap.exchange.infrastructure.db.creationpause.CreationPauseEntity;
+import com.cryptoswap.exchange.infrastructure.db.creationpause.CreationPauseViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.creationpause.StatusHistoryEmbeddable;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -23,6 +25,8 @@ public interface CreationPauseEntityMapper {
   CreationPauseEntity toEntity(CreationPause pause);
 
   CreationPause toDomain(CreationPauseEntity entity);
+
+  PausedCreation toPausedCreation(CreationPauseViewEntity row);
 
   StatusHistoryEmbeddable toEmbeddable(StatusHistory history);
 

@@ -4,15 +4,20 @@ import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ET
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.ETH_BTC_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.RESUME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedCreation;
+import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedScope;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_USER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.domain.creationpause.CreationPauseRepository;
+import com.cryptoswap.exchange.domain.creationpause.model.CreationPausePage;
+import com.cryptoswap.exchange.domain.creationpause.model.PausedCreation;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
+import com.cryptoswap.exchange.domain.creationpause.model.query.ListCreationPausesQuery;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
@@ -93,17 +98,50 @@ class CreationPauseRepositoryAdapterIntegrationTest extends FullContextIntegrati
   }
 
   @Test
-  void shouldFindOnlyWhatIsPaused() {
+  void shouldListOnlyWhatIsPausedWithTheChangeThatPausedIt() {
     // given
-    var all = pauses.save(pausedCreation(CreationScope.ALL));
+    pauses.save(pausedCreation(CreationScope.ALL));
     var btcEth = pauses.save(pausedCreation(BTC_ETH_SCOPE));
-    pauses.save(btcEth.resume(BOB_USER, RESUME_REASON, SOME_ACTION_CLOCK).creationPause());
+    var resumed = pauses.save(btcEth.resume(BOB_USER, RESUME_REASON, SOME_ACTION_CLOCK).creationPause());
+    pauses.save(resumed.pause(BOB_USER, "Volatility", SOME_ACTION_CLOCK).creationPause());
+    var ethBtc = pauses.save(pausedCreation(ETH_BTC_SCOPE));
+    pauses.save(ethBtc.resume(BOB_USER, RESUME_REASON, SOME_ACTION_CLOCK).creationPause());
 
     // when
-    var actual = pauses.findPaused();
+    var actual = pauses.findPaused(new ListCreationPausesQuery(0, 20));
 
     // then
-    assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(all));
+    assertThat(actual).isEqualTo(new CreationPausePage(List.of(pausedScope(CreationScope.ALL),
+      new PausedCreation(BTC_ETH_SCOPE, BOB_USER, "Volatility", SOME_ACTION_TIME_IN_MICROS)), 0, 20, 2));
+  }
+
+  @Test
+  void shouldListAllPairsFirstThenThePairsByReference() {
+    // given
+    pauses.save(pausedCreation(ETH_BTC_SCOPE));
+    pauses.save(pausedCreation(CreationScope.ALL));
+    pauses.save(pausedCreation(BTC_ETH_SCOPE));
+
+    // when
+    var actual = pauses.findPaused(new ListCreationPausesQuery(0, 20));
+
+    // then
+    assertThat(actual.items()).extracting(PausedCreation::scope)
+      .containsExactly(CreationScope.ALL, BTC_ETH_SCOPE, ETH_BTC_SCOPE);
+  }
+
+  @Test
+  void shouldListOnePageOfWhatIsPaused() {
+    // given
+    pauses.save(pausedCreation(ETH_BTC_SCOPE));
+    pauses.save(pausedCreation(CreationScope.ALL));
+    pauses.save(pausedCreation(BTC_ETH_SCOPE));
+
+    // when
+    var actual = pauses.findPaused(new ListCreationPausesQuery(1, 2));
+
+    // then
+    assertThat(actual).isEqualTo(new CreationPausePage(List.of(pausedScope(ETH_BTC_SCOPE)), 1, 2, 3));
   }
 
   @Test

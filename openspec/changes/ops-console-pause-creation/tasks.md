@@ -30,7 +30,11 @@
 - [x] 5.2 Regenerate `exchange-service/openapi/guest-api.json` from `OpenApiDriftIntegrationTest` and the website client with `npm run generate:api` through the pinned Node; verify the drift test and `generated-client-drift.test.ts` pass and the document has no `/ops/` path
 - [x] 5.3 `CreationPauseBusinessTest`: pause a pair over HTTP with the fixture key, creation through `exchange-service-client` refused with `CSW-EXC-0021`, another pair created, an Exchange created before the pause still read and replayed, resume, creation succeeds, operator actions read back; verify it passes under `make check`
 
-## 6. Documentation and gate
+## 6. Review round fixes
 
-- [x] 6.1 Update `docs/agents/harness.md` (exchange-service row, Public routes check), the `UserDetails` comment, and the security comments in `SecurityConfiguration`; verify by reading them against ADR-0025
-- [x] 6.2 Run `make check` and verify it exits 0 (coverage, PIT on the new domain code, japicmp, OpenAPI drift)
+- [x] 6.1 Page the list of what is paused through a view: `ListCreationPausesQuery`, `CreationPausePage`, `PausedCreation`, `exchange_creation_pause_view` with `CreationPauseViewEntity`, the controller's page bounds; verify with `ListCreationPausesQueryTest`, `CreationPauseQueryHandlerTest`, `CreationPauseRepositoryAdapterIntegrationTest` (only what is paused, with the entry that paused it; order; one page) and `CreationPauseControllerIntegrationTest` (empty page, one page, out of bounds is 400)
+
+## 7. Documentation and gate
+
+- [x] 7.1 Update `docs/agents/harness.md` (exchange-service row, Public routes check), the `UserDetails` comment, and the security comments in `SecurityConfiguration`; verify by reading them against ADR-0025
+- [x] 7.2 Run `make check` and verify it exits 0 (coverage, PIT on the new domain code, japicmp, OpenAPI drift)
