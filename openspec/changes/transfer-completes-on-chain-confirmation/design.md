@@ -33,9 +33,9 @@ Alternative: one new `SEND_ACCEPTED` state between `SEND_TRIGGERED` and `SEND_CO
 
 The status columns are `VARCHAR(16)`; `CONFIRMATION_COMPLETED` needs 22, so V5 widens both to 32.
 
-`isInFlight` is split: `awaitsSend()` (`SEND_TRIGGERED` only) guards the claim, the send attempt, the hold and the unclaim, so a redelivered accepted request never claims or sends again; `isSettled()` (one of the three final states) decides whether a result was published. `returnedAlready` keeps treating every return but a failed one (`SEND_FAILED` or `CONFIRMATION_FAILED`) as holding the deposit; a confirmation failure lets the deposit go, as `fail` does.
+`isInFlight` is split: `awaitsSend()` (`SEND_TRIGGERED` only) guards the claim, the send attempt, the hold and the unclaim, so a redelivered accepted request never claims or sends again; it looks the send up under its dedupe key instead, with no claim, and hands a `Sent` answer to `TransferCommandHandler.report` as a webhook would (any other answer changes nothing, since it cannot prove the dead send is the recorded one); `isSettled()` (one of the three final states) decides whether a result was published. `returnedAlready` keeps treating every return but a failed one (`SEND_FAILED` or `CONFIRMATION_FAILED`) as holding the deposit; a confirmation failure lets the deposit go, as `fail` does.
 
-New columns: `accepted_at` (set at `SEND_COMPLETED`), `overdue_alerted_at`. Indexes: `(status, accepted_at)` for the overdue job, `vendor_transfer_id` and `transaction_hash` for webhook matching.
+New columns: `accepted_at` (set at `SEND_COMPLETED`), `overdue_alerted_at`, `overdue_alert_attempts`. Indexes: `(status, accepted_at)` for the overdue job, `vendor_transfer_id` and `transaction_hash` for webhook matching.
 
 ### What the vendor reports about a send
 
@@ -43,7 +43,7 @@ New columns: `accepted_at` (set at `SEND_COMPLETED`), `overdue_alerted_at`. Inde
 
 ### Following a replacement (in `BitGoWalletAdapter`)
 
-For a `replaced` transfer: take the replacement's ID from `metadata` `replacedBy` (a transfer ID), else the first top-level `replacedBy` (a transaction ID, which the same route accepts); fetch it from the same wallet; repeat for a replacement that is itself replaced, at most 3 hops. Unavailable (timeout, 5xx, 429) → `WalletServerException` (webhook 503, delivery retried). No ID named, a 4xx, an unreadable or empty answer, a dead state, or more than 3 hops → `ReplacedUnresolved`, logged at ERROR.
+For a `replaced` transfer: take the replacement's ID from `metadata` `replacedBy` (a transfer ID), else the first top-level `replacedBy` (a transaction ID, which the same route accepts); fetch it from the same wallet; repeat for a replacement that is itself replaced, at most 3 hops. The read is classified as `fetchTransfer` classifies the webhook's own read (ADR-0019): unavailable (timeout, 5xx, 429) → `WalletServerException` (webhook 503), a 4xx → `WalletClientException` (500), an unreadable or empty answer → `WalletResponseException` (500, as custody-service answers every unreadable vendor answer); each leaves the transfer as it is, BitGo delivers the webhook again, and a delivery is retried, then dead-lettered. No ID named, a dead state, or more than 3 hops → `ReplacedUnresolved`, logged at ERROR.
 
 ### The webhook route
 
@@ -77,7 +77,7 @@ Alternative: the webhook takes the claim. Rejected: a live claim would make the 
 
 ### Overdue alert
 
-`TransferConfirmationOverdueJob` (application.job, ShedLock, `application.schedule.transfer-confirmation-overdue`, on by default, off in both test profiles) calls `TransferOverdueService.alertOverdue()`. It pages through `SEND_COMPLETED` transfers with `accepted_at` before now minus `application.transfer.confirmation-deadline` (default `PT2H`, env `TRANSFER_CONFIRMATION_DEADLINE`) and `overdue_alerted_at` null, 100 at a time, logs each at ERROR and sets `overdue_alerted_at` in its own transaction. It makes no vendor call and changes no status, so the scheduled-jobs attempt rule does not apply (decision of 2026-12-02 on #85).
+`TransferConfirmationOverdueJob` (application.job, ShedLock, `application.schedule.transfer-confirmation-overdue`, on by default, off in both test profiles) calls `TransferOverdueService.alertOverdue()`. It pages through `SEND_COMPLETED` transfers with `accepted_at` before now minus `application.transfer.confirmation-deadline` (default `PT2H`, env `TRANSFER_CONFIRMATION_DEADLINE`) and `overdue_alerted_at` null, 100 at a time, logs each at ERROR and sets `overdue_alerted_at` in its own transaction, which reads the transfer again and skips one a webhook settled or another run alerted on since. It makes no vendor call and changes no status. It follows the Architecture Standards' scheduled-job rule: a failure to record one alert is counted in `overdue_alert_attempts`, and the run goes on; at `application.schedule.transfer-confirmation-overdue.max-attempts` (default 5) the job logs the transfer at ERROR and alerts on it no more, which is the item's failed state (the transfer's own status is not changed, as it may still confirm). Pages are read by keyset (`accepted_at`, then the public ID) after the last transfer of the page before, so a run tries each transfer once and none holds the head.
 
 ### Webhook registration
 

@@ -223,9 +223,10 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         + "is for an operator transferId=" + transferId);
   }
 
-  // ADR-0019: a refused read answers 500 and an unreadable one 503, so BitGo delivers it again.
+  // A failed read is answered as the webhook's own transfer read is (ADR-0019; custody-service
+  // answers an unreadable vendor answer with 500), so BitGo delivers it again.
   @ParameterizedTest
-  @CsvSource({"404, , 500", "403, , 500", "200, not json, 503"})
+  @CsvSource({"404, , 500", "403, , 500", "200, not json, 500"})
   void shouldAnswerAnErrorAndChangeNothingWhenTheReplacementsReadFails(int status, String body, int expected)
     throws Exception {
     // given

@@ -4,8 +4,13 @@
 custody-service SHALL record each request under its idempotent reference before asking the vendor to send, and SHALL give the vendor a dedupe key that is the same on every attempt for that request, so a redelivered or retried request is never sent twice. A delivery SHALL hold the transfer by a committed claim while it calls the vendor (ADR-0022); the claim SHALL outlast every vendor call one delivery can make, and the request's bounded retries SHALL span longer than the claim. Just before asking the vendor to send, custody-service SHALL commit that a send was attempted; a later delivery of a transfer whose send was attempted SHALL first ask the vendor for a send under its dedupe key. The HTTP client SHALL send a send once and never resend it by itself.
 
 #### Scenario: Redelivered after it finished
-- **WHEN** a request that already has a result, or whose send the vendor already accepted, is delivered again
+- **WHEN** a request that already has a result is delivered again
 - **THEN** the vendor is not called and no result is published by that delivery
+
+#### Scenario: Redelivered after the vendor accepted the send
+- **WHEN** a request whose send the vendor accepted, and that has not confirmed yet, is delivered again
+- **THEN** the vendor is not asked to send and no claim is taken; the send is looked up under the request's dedupe key, and when the vendor reports it confirmed the completed result is published once, however often the request is delivered
+- **AND** when the look-up finds the send unconfirmed, finds nothing, or finds a send that moved no coins or whose replacement cannot be resolved, nothing changes and nothing is published: a look-up under the dedupe key cannot tell that a dead send it finds is the one the transfer records, so only the webhook about that send fails it
 
 #### Scenario: Redelivered while in flight
 - **WHEN** a request whose send was attempted but not confirmed (the process stopped, or the vendor did not answer) is delivered again
@@ -202,8 +207,13 @@ custody-service SHALL treat a send the vendor reports `replaced` as moved by the
 - **THEN** it is matched to that transfer through the transfer it replaces, and the transfer is taken from it
 
 #### Scenario: Replacement cannot be read
-- **WHEN** a replaced send names no replacement, the vendor refuses or breaks the replacement's read, the replacement is in a state that moved no coins (reached through `replacedBy`, or named by its own webhook as a transfer that replaces another), or the chain of replacements is longer than the bound
+- **WHEN** a replaced send names no replacement, the replacement is in a state that moved no coins (reached through `replacedBy`, or named by its own webhook as a transfer that replaces another), or the chain of replacements is longer than the bound
 - **THEN** nothing is published, the transfer stays in flight, an ERROR is logged with the transfer's public ID, and the webhook is answered 200
+- **AND** when the transfer's failed result was already published, nothing more is logged at ERROR about it
+
+#### Scenario: Vendor refuses or breaks the replacement's read
+- **WHEN** the vendor answers the replacement's read with a 4xx, or with a body that cannot be read
+- **THEN** the webhook is answered as a failed read of the webhook's own transfer is (ADR-0019: a sanitised 500), nothing changes, and the vendor delivers it again; a redelivered request that meets it stays in flight and is tried again, then dead-lettered
 
 #### Scenario: Vendor unavailable while the replacement is read
 - **WHEN** the vendor times out or answers 5xx while the replacement is read
@@ -234,6 +244,15 @@ custody-service SHALL, in a scheduled job that runs on one replica at a time, lo
 #### Scenario: Default deadline
 - **WHEN** the environment sets no confirmation deadline
 - **THEN** the deadline is two hours
+
+#### Scenario: Transfer settled after the job read it
+- **WHEN** a webhook settles an overdue transfer, or another run alerts on it, after the job read it and before it alerts on it
+- **THEN** the job logs nothing at ERROR about it and goes on with the next transfer
+
+#### Scenario: Alert that cannot be recorded
+- **WHEN** recording the alert on one transfer fails
+- **THEN** the failure is counted on that transfer and the job goes on with the next ones, each tried once a run, so no transfer holds the others back
+- **AND** at `application.schedule.transfer-confirmation-overdue.max-attempts` (default 5) failures, the job logs the transfer at ERROR for an operator and alerts on it no more; it stays in flight with no result
 
 ### Requirement: Each vendor event about a send is handled once
 Processing the same webhook about a send again, or concurrently, SHALL change the transfer once: a replay SHALL publish nothing new.

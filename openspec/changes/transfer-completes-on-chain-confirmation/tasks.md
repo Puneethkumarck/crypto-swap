@@ -8,7 +8,8 @@
 ## 2. Delivery path
 
 - [x] 2.1 `SentTransfer.confirmed`, `VendorSend.ReplacedUnresolved`; `TransferCommandHandler.accept` (reads the current state, accepts or accepts and completes, ERROR after a failed result) and `fail` for a transfer that no longer awaits its send; `record` returns an accepted transfer unclaimed; `unclaim`/`returnedAlready` per design. `TransferService` accepts on `Sent` and throws `TransferUnconfirmedException` on `ReplacedUnresolved`. Verify with `TransferCommandHandlerTest` and `TransferServiceTest`.
-- [x] 2.2 `BitGoWalletAdapter`: `Sent` carries `confirmed`; a `replaced` send is followed through `replacedBy` (metadata transfer ID, else the transaction ID), at most 3 hops, unavailable → `WalletServerException`, anything else → `ReplacedUnresolved`; `BitGoTransferResponse` reads `sequenceId`, `replacedBy`, `replaces`, `metadata`. Verify with `BitGoSendIntegrationTest`/`BitGoTransferIntegrationTest` cases for confirmed, unconfirmed, replaced → confirmed, replaced → unreadable, replaced → 503.
+- [x] 2.2 `BitGoWalletAdapter`: `Sent` carries `confirmed`; a `replaced` send is followed through `replacedBy` (metadata transfer ID, else the transaction ID), at most 3 hops, unavailable → `WalletServerException`, a refused read → `WalletClientException`, an unreadable one → `WalletResponseException`, no replacement named, a dead one or past the bound → `ReplacedUnresolved`; `BitGoTransferResponse` reads `sequenceId`, `replacedBy`, `replaces`, `metadata`. Verify with `BitGoSendIntegrationTest`/`BitGoTransferIntegrationTest` cases for confirmed, unconfirmed, replaced → confirmed, replaced → unresolved, replaced → refused (500), replaced → 503.
+- [x] 2.3 A redelivered request for an accepted transfer looks its send up with no claim and reports a `Sent` answer through `TransferCommandHandler.report`. Verify with `TransferServiceTest` and `TransferBusinessTest`.
 
 ## 3. Webhook path
 
@@ -19,6 +20,8 @@
 ## 4. Overdue alert
 
 - [x] 4.1 `TransferProperties.confirmationDeadline` (`application.transfer.confirmation-deadline`, default `PT2H`), `TransferOverdueService.alertOverdue`, `TransferConfirmationOverdueJob` under ShedLock with `application.schedule.transfer-confirmation-overdue` (switched off in both test profiles). Verify with `TransferOverdueServiceTest`, a job unit test and a repository integration test that an alerted transfer is not found again.
+
+- [x] 4.2 The overdue alert re-reads each transfer in its own transaction, counts a failed alert in `overdue_alert_attempts` up to `application.schedule.transfer-confirmation-overdue.max-attempts` (default 5) and pages by keyset. Verify with `TransferOverdueServiceTest`, `TransferCommandHandlerTest` and `TransferRepositoryAdapterIntegrationTest`.
 
 ## 5. Webhook registration
 
