@@ -12,8 +12,8 @@ import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALID
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
-import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
@@ -410,7 +410,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     void shouldAnswerTheDepositOfAnExchangeInConfirming() throws Exception {
       // given
       var created = Exchange.createNew(uniqueNewExchange(), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
-      var confirming = created.depositSeen(seenDeposit(1), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast()
+      var confirming = depositSeen(created, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast()
         .exchange();
       exchanges.save(confirming);
 

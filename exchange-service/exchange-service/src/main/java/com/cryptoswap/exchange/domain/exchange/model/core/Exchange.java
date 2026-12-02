@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 // One Guest swap, from creation through deposit to payout. Its publicId is the Exchange ID, a random
@@ -139,31 +140,49 @@ public record Exchange(
     return new ExchangeChangeResult(exchange, new ExchangeCreated(exchange.publicId(), exchange.depositDeadline()));
   }
 
-  // Applies a deposit custody-service reported. The first deposit in the Asset the Exchange expects is recorded
-  // and moves the Exchange to Confirming; a later report of that transfer with more confirmations raises them,
-  // and once they reach the count the deposit recorded when first seen, the deposit is confirmed. Returns every
-  // change made, in order, and none when the report changes nothing (see fitOf).
-  public List<ExchangeChangeResult> depositSeen(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
+  // The steps a deposit custody-service reported takes this Exchange through, in order, for the
+  // ExchangeStateUpdater: the first deposit in the Asset the Exchange expects is recorded and moves it to
+  // Confirming, a later report of that transfer raises its confirmations, and once they reach the count recorded
+  // when the deposit was first seen, the deposit is confirmed. None when the report changes nothing (see fitOf).
+  public List<Function<Exchange, ExchangeChangeResult>> depositSteps(SeenDeposit seen, RequiredConfirmations required,
+    Clock clock) {
     if (fitOf(seen) != DepositFit.FITS) {
       return List.of();
     }
-    var now = clock.instant();
-    var changes = new ArrayList<ExchangeChangeResult>();
-    var current = this;
+    var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
+    var needed = deposit == null ? required.of(seen.amount().asset()) : deposit.requiredConfirmations();
     if (deposit == null) {
-      var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build();
-      var confirming = recorded.changeStage(Stage.DEPOSIT_CONFIRMING, now);
-      changes.add(confirming);
-      current = confirming.exchange();
+      steps.add(exchange -> exchange.recordDeposit(seen, required, clock));
     } else {
-      current = toBuilder().deposit(deposit.withConfirmations(seen.confirmations())).build();
+      steps.add(exchange -> exchange.raiseConfirmations(seen));
     }
-    if (Objects.requireNonNull(current.deposit()).isConfirmed()) {
-      changes.add(current.changeStage(Stage.DEPOSIT_CONFIRMED, now));
-    } else if (deposit != null) {
-      changes.add(new ExchangeChangeResult(current, null));
+    if (seen.confirmations() >= needed) {
+      steps.add(exchange -> exchange.confirmDeposit(clock));
     }
-    return List.copyOf(changes);
+    return List.copyOf(steps);
+  }
+
+  // Records the first deposit seen, with the confirmations its Asset needs now, and moves to Confirming.
+  public ExchangeChangeResult recordDeposit(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
+    var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build();
+    return recorded.changeStage(Stage.DEPOSIT_CONFIRMING, clock.instant());
+  }
+
+  // Raises the recorded deposit's confirmations to those reported, within Confirming.
+  public ExchangeChangeResult raiseConfirmations(SeenDeposit seen) {
+    if (deposit == null) {
+      throw new IllegalStateException("Exchange %s has no deposit".formatted(publicId));
+    }
+    return new ExchangeChangeResult(toBuilder().deposit(deposit.withConfirmations(seen.confirmations())).build(),
+      null);
+  }
+
+  // Confirms a deposit that has the confirmations it needs.
+  public ExchangeChangeResult confirmDeposit(Clock clock) {
+    if (deposit == null || !deposit.isConfirmed()) {
+      throw new IllegalStateException("Exchange %s has no deposit with its confirmations".formatted(publicId));
+    }
+    return changeStage(Stage.DEPOSIT_CONFIRMED, clock.instant());
   }
 
   // Whether a reported deposit changes this Exchange, and if not, why: another Asset than the one it expects,

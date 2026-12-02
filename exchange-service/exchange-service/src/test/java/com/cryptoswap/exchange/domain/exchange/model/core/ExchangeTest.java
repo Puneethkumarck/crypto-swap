@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_RECEIVE_ESTIMATE;
@@ -320,7 +321,7 @@ class ExchangeTest {
         new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.CONFIRMING, SOME_DEPOSIT_TIME)));
 
       // when
-      var actual = created.depositSeen(seenDeposit(0), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(created, seenDeposit(0), REQUIRED_CONFIRMATIONS);
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
@@ -346,7 +347,7 @@ class ExchangeTest {
         new ExchangeChangeResult(confirmed, null));
 
       // when
-      var actual = created.depositSeen(seenDeposit(3), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(created, seenDeposit(3), REQUIRED_CONFIRMATIONS);
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
@@ -356,14 +357,14 @@ class ExchangeTest {
     void shouldRaiseTheConfirmationsWithoutAStageChangeBelowTheCount() {
       // given
       var fiveForBtc = new RequiredConfirmations(Map.of(Asset.BTC, 5, Asset.ETH, 12, Asset.USDT, 12, Asset.USDC, 12));
-      var confirming = createdExchange().depositSeen(seenDeposit(1), fiveForBtc, SOME_DEPOSIT_CLOCK).getLast()
+      var confirming = depositSeen(createdExchange(), seenDeposit(1), fiveForBtc).getLast()
         .exchange();
       var expected = List.of(new ExchangeChangeResult(confirming.toBuilder()
         .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 3, 5))
         .build(), null));
 
       // when
-      var actual = confirming.depositSeen(seenDeposit(3), fiveForBtc, SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(confirming, seenDeposit(3), fiveForBtc);
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
@@ -378,11 +379,11 @@ class ExchangeTest {
         .build();
       var history = new ArrayList<>(confirming.stageHistory());
       history.add(StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME));
-      var expected = List.of(new ExchangeChangeResult(raised.toBuilder().stageHistory(List.copyOf(history)).build(),
-        null));
+      var expected = List.of(new ExchangeChangeResult(raised, null),
+        new ExchangeChangeResult(raised.toBuilder().stageHistory(List.copyOf(history)).build(), null));
 
       // when
-      var actual = confirming.depositSeen(seenDeposit(2), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS);
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
@@ -396,7 +397,7 @@ class ExchangeTest {
         Map.of(Asset.BTC, 20, Asset.ETH, 12, Asset.USDT, 12, Asset.USDC, 12));
 
       // when
-      var actual = confirming.depositSeen(seenDeposit(2), twentyForBtc, SOME_DEPOSIT_CLOCK).getLast().exchange();
+      var actual = depositSeen(confirming, seenDeposit(2), twentyForBtc).getLast().exchange();
 
       // then
       assertThat(actual.getCurrentState()).isEqualTo(Exchange.Stage.DEPOSIT_CONFIRMED);
@@ -409,7 +410,7 @@ class ExchangeTest {
       var expected = new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.4", Asset.BTC), 0, 2);
 
       // when
-      var actual = createdExchange().depositSeen(seen, REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast()
+      var actual = depositSeen(createdExchange(), seen, REQUIRED_CONFIRMATIONS).getLast()
         .exchange().deposit();
 
       // then
@@ -420,8 +421,7 @@ class ExchangeTest {
     @ValueSource(ints = {0, 1})
     void shouldChangeNothingForConfirmationsNotAboveThoseRecorded(int confirmations) {
       // when
-      var actual = confirmingExchange().depositSeen(seenDeposit(confirmations), REQUIRED_CONFIRMATIONS,
-        SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(confirmingExchange(), seenDeposit(confirmations), REQUIRED_CONFIRMATIONS);
 
       // then
       assertThat(actual).isEmpty();
@@ -430,7 +430,7 @@ class ExchangeTest {
     @Test
     void shouldChangeNothingOnceTheDepositIsConfirmed() {
       // when
-      var actual = confirmedExchange().depositSeen(seenDeposit(3), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(confirmedExchange(), seenDeposit(3), REQUIRED_CONFIRMATIONS);
 
       // then
       assertThat(actual).isEmpty();
@@ -442,10 +442,32 @@ class ExchangeTest {
       var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
 
       // when
-      var actual = createdExchange().depositSeen(seen, REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(createdExchange(), seen, REQUIRED_CONFIRMATIONS);
 
       // then
       assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRefuseToConfirmADepositWithoutItsConfirmations() {
+      // given
+      var confirming = confirmingExchange();
+
+      // when / then
+      assertThatThrownBy(() -> confirming.confirmDeposit(SOME_DEPOSIT_CLOCK))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no deposit with its confirmations".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldRefuseToRaiseTheConfirmationsWithoutADeposit() {
+      // given
+      var created = createdExchange();
+
+      // when / then
+      assertThatThrownBy(() -> created.raiseConfirmations(seenDeposit(1)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no deposit".formatted(SOME_EXCHANGE_ID));
     }
 
     @Test
@@ -454,7 +476,7 @@ class ExchangeTest {
       var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 2);
 
       // when
-      var actual = confirmingExchange().depositSeen(seen, REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+      var actual = depositSeen(confirmingExchange(), seen, REQUIRED_CONFIRMATIONS);
 
       // then
       assertThat(actual).isEmpty();

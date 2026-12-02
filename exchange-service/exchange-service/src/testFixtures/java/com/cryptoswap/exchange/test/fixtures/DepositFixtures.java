@@ -6,19 +6,24 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.infrastructure.workflow.DepositSignal;
 import lombok.NoArgsConstructor;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 
 // The 0.5 BTC deposit the fixtures' Exchange expects, as custody-service reports it an hour after creation,
 // with the default confirmations each Asset needs (custody-service's, #18). Exchanges with a deposit are made by
-// walking Exchange.depositSeen, as the Workflow's Activity does.
+// applying the deposit's steps through the ExchangeStateUpdater, as ExchangeCommandHandler does.
 @NoArgsConstructor(access = PRIVATE)
 public final class DepositFixtures {
 
@@ -36,15 +41,29 @@ public final class DepositFixtures {
     return new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), confirmations);
   }
 
+  // The fixtures' deposit as the Exchange Workflow receives it, from this transfer with this many confirmations.
+  public static DepositSignal depositSignal(String transferId, int confirmations) {
+    return new DepositSignal(transferId, SOME_TRANSACTION_HASH, new BigDecimal("0.5"), Asset.BTC, confirmations);
+  }
+
+  // The fixtures' deposit as the Exchange Workflow receives it, with this many confirmations.
+  public static DepositSignal depositSignal(int confirmations) {
+    return depositSignal(SOME_TRANSFER_ID, confirmations);
+  }
+
+  // Every change a seen deposit makes to the Exchange at the fixtures' deposit time, as the handler applies them.
+  public static List<ExchangeChangeResult> depositSeen(Exchange exchange, SeenDeposit seen,
+    RequiredConfirmations required) {
+    return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(seen, required, SOME_DEPOSIT_CLOCK));
+  }
+
   // The fixtures' Exchange once its deposit was seen with 1 of 2 confirmations, in Confirming.
   public static Exchange confirmingExchange() {
-    return createdExchange().depositSeen(seenDeposit(1), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast()
-      .exchange();
+    return depositSeen(createdExchange(), seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
   }
 
   // The fixtures' Exchange once its deposit has its 2 confirmations, still in Confirming.
   public static Exchange confirmedExchange() {
-    return confirmingExchange().depositSeen(seenDeposit(2), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast()
-      .exchange();
+    return depositSeen(confirmingExchange(), seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
   }
 }

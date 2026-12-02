@@ -7,6 +7,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
@@ -53,7 +54,7 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
-        SOME_CLOCK);
+        new ExchangeStateUpdater(), SOME_CLOCK);
     }
 
     @Test
@@ -91,14 +92,14 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
-        SOME_DEPOSIT_CLOCK);
+        new ExchangeStateUpdater(), SOME_DEPOSIT_CLOCK);
     }
 
     @Test
     void shouldSaveTheExchangeInConfirmingAndPublishItsStatus() {
       // given
       var created = createdExchange();
-      var change = created.depositSeen(seenDeposit(0), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast();
+      var change = depositSeen(created, seenDeposit(0), REQUIRED_CONFIRMATIONS).getLast();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(created));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
@@ -114,7 +115,7 @@ class ExchangeCommandHandlerTest {
     void shouldSaveOnceAndPublishEachChangeInOrderWhenConfirmedAtFirstSight() {
       // given
       var created = createdExchange();
-      var changes = created.depositSeen(seenDeposit(2), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+      var changes = depositSeen(created, seenDeposit(2), REQUIRED_CONFIRMATIONS);
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(created));
       given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
       InOrder inOrder = Mockito.inOrder(eventPublisher);
@@ -132,7 +133,7 @@ class ExchangeCommandHandlerTest {
     void shouldReportTheDepositConfirmed() {
       // given
       var confirming = confirmingExchange();
-      var change = confirming.depositSeen(seenDeposit(2), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast();
+      var change = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirming));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
@@ -176,11 +177,25 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
 
       // when
+      handler.recordDeposit(SOME_EXCHANGE_ID, wrongAsset);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStillReportWaitingForAnIrregularDeposit() {
+      // given
+      var wrongAsset = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
+
+      // when
       var actual = handler.recordDeposit(SOME_EXCHANGE_ID, wrongAsset);
 
       // then
       assertThat(actual).isEqualTo(DepositProgress.WAITING);
-      then(eventPublisher).shouldHaveNoInteractions();
     }
 
     @Test

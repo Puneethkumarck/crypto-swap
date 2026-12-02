@@ -1,8 +1,8 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
-import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
@@ -72,7 +72,7 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // given
       exchanges.save(createdExchange());
       var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
-      var confirming = recorded.depositSeen(seenDeposit(1), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast()
+      var confirming = depositSeen(recorded, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast()
         .exchange();
       exchanges.save(confirming);
 

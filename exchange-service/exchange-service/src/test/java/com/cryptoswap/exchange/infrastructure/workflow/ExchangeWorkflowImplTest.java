@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSignal;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -120,7 +121,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldKeepWaitingPastTheDeadlineForConfirmations() {
       // given
-      given(activities.recordDeposit(EXCHANGE_ID, signal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
       start(now().plus(Duration.ofHours(24)));
       environment.sleep(Duration.ofHours(2));
       signal(seenDeposit(0));
@@ -135,8 +136,8 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldRecordEachDepositInOrderAndEndOnceConfirmed() {
       // given
-      given(activities.recordDeposit(EXCHANGE_ID, signal(0))).willReturn(DepositProgress.CONFIRMING);
-      given(activities.recordDeposit(EXCHANGE_ID, signal(2))).willReturn(DepositProgress.CONFIRMED);
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
       start(now().plus(Duration.ofHours(24)));
       signal(seenDeposit(0));
       signal(seenDeposit(2));
@@ -146,15 +147,15 @@ class ExchangeWorkflowImplTest {
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
       // then
-      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, signal(0));
-      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, signal(2));
+      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, depositSignal(0));
+      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, depositSignal(2));
     }
 
     @Test
     void shouldRecordARedeliveredOrStaleDepositOnce() {
       // given
-      given(activities.recordDeposit(EXCHANGE_ID, signal(1))).willReturn(DepositProgress.CONFIRMING);
-      given(activities.recordDeposit(EXCHANGE_ID, signal(2))).willReturn(DepositProgress.CONFIRMED);
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(1))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
       start(now().plus(Duration.ofHours(24)));
       signal(seenDeposit(1));
       signal(seenDeposit(1));
@@ -165,8 +166,8 @@ class ExchangeWorkflowImplTest {
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
       // then
-      then(activities).should().recordDeposit(EXCHANGE_ID, signal(1));
-      then(activities).should().recordDeposit(EXCHANGE_ID, signal(2));
+      then(activities).should().recordDeposit(EXCHANGE_ID, depositSignal(1));
+      then(activities).should().recordDeposit(EXCHANGE_ID, depositSignal(2));
       then(activities).shouldHaveNoMoreInteractions();
     }
 
@@ -193,10 +194,6 @@ class ExchangeWorkflowImplTest {
 
   private void signal(SeenDeposit deposit) {
     client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(MAPPER.toSignal(deposit));
-  }
-
-  private static DepositSignal signal(int confirmations) {
-    return MAPPER.toSignal(seenDeposit(confirmations));
   }
 
   private void start(Instant deadline) {

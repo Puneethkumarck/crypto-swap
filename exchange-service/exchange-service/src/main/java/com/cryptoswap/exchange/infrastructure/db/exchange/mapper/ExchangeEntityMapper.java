@@ -20,7 +20,6 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Objects;
 import java.util.UUID;
-import org.jspecify.annotations.Nullable;
 import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -29,7 +28,8 @@ import org.mapstruct.Mapping;
 // stored as numbers, each with the Asset of its side; the stage column holds the current Stage, and
 // reading back, the history alone gives it. A creation request's row id is made here: the domain has
 // no use for it.
-@Mapper(builder = @Builder(disableBuilder = true), imports = {BigDecimal.class, CryptoAmount.class, Objects.class, Pair.class,
+@Mapper(builder = @Builder(disableBuilder = true), imports = {BigDecimal.class, CryptoAmount.class, Objects.class,
+  Pair.class,
   UuidCreator.class})
 public interface ExchangeEntityMapper {
 
