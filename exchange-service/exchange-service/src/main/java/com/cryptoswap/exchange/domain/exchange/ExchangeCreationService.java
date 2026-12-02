@@ -1,7 +1,9 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.creationpause.CreationPauseQueryHandler;
 import com.cryptoswap.exchange.domain.estimate.Estimator;
+import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
@@ -21,13 +23,15 @@ import org.springframework.stereotype.Service;
 // transaction at the end (Architecture standard, transaction boundaries). The key is bound to the
 // Exchange ID before any other service is asked, so a retry reuses the Exchange ID and custody-service
 // returns the same Deposit Address. Every check that can refuse the creation runs before the
-// Deposit Address is taken.
+// Deposit Address is taken; a pause of the pair (#35) is checked first, after a replay is answered, so
+// a paused pair asks no other service while an Exchange already created is still returned.
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ExchangeCreationService {
 
   private final CreationRequestRepository creationRequests;
+  private final CreationPauseQueryHandler creationPauses;
   private final ExchangeRepository exchanges;
   private final Estimator estimator;
   private final AddressValidator addressValidator;
@@ -47,6 +51,10 @@ public class ExchangeCreationService {
     if (recorded.isPresent()) {
       log.info("Creation replayed exchangeId={}", exchangeId);
       return CreationOutcome.replayed(recorded.get());
+    }
+    if (creationPauses.isPaused(request.pair())) {
+      log.info("Creation refused, paused for the pair exchangeId={} pair={}", exchangeId, request.pair());
+      throw CreationPausedException.forPair(request.pair());
     }
     var estimate = estimator.estimate(request.pair(), request.entered());
     check(InvalidAddressException.Role.RECIPIENT, request.pair().receive(), request.recipientAddress());

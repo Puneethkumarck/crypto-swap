@@ -1,0 +1,103 @@
+package com.cryptoswap.exchange.infrastructure.db.operatoraction;
+
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.ALL_CREATION;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.BTC_ETH_ACTIONS_QUERY;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.BTC_ETH_CREATION;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.operatorAction;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_USER;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
+import com.cryptoswap.exchange.domain.operatoraction.model.OperatorActionPage;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionType;
+import com.cryptoswap.exchange.domain.operatoraction.model.query.ListOperatorActionsQuery;
+import com.cryptoswap.exchange.test.FullContextIntegrationTest;
+import tools.jackson.databind.ObjectMapper;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+class OperatorActionRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
+
+  private final OperatorActionRepository actions;
+  private final JdbcTemplate jdbcTemplate;
+
+  @Autowired
+  OperatorActionRepositoryAdapterIntegrationTest(ObjectMapper objectMapper, OperatorActionRepository actions,
+    JdbcTemplate jdbcTemplate) {
+    super(objectMapper);
+    this.actions = actions;
+    this.jdbcTemplate = jdbcTemplate;
+  }
+
+  @BeforeEach
+  void clearActions() {
+    jdbcTemplate.update("delete from exchange_operator_action");
+  }
+
+  @Test
+  void shouldReadBackASubjectsActionsNewestFirst() {
+    // given
+    var pause = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
+    var resume = operatorAction(BOB_USER, OperatorActionType.RESUME_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(1));
+    var otherSubject = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, ALL_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(2));
+    List.of(pause, resume, otherSubject).forEach(actions::save);
+
+    // when
+    var actual = actions.find(BTC_ETH_ACTIONS_QUERY);
+
+    // then
+    assertThat(actual).usingRecursiveComparison()
+      .isEqualTo(new OperatorActionPage(List.of(resume, pause), 0, 20, 2));
+  }
+
+  @Test
+  void shouldReadOnePageAtATime() {
+    // given
+    var first = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
+    var second = operatorAction(BOB_USER, OperatorActionType.RESUME_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(1));
+    var third = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS.plusSeconds(2));
+    List.of(first, second, third).forEach(actions::save);
+
+    // when
+    var actual = actions.find(new ListOperatorActionsQuery(BTC_ETH_CREATION, 1, 2));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(new OperatorActionPage(List.of(first), 1, 2, 3));
+  }
+
+  @Test
+  void shouldFindNothingForASubjectNothingWasDoneTo() {
+    // when
+    var actual = actions.find(BTC_ETH_ACTIONS_QUERY);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(new OperatorActionPage(List.of(), 0, 20, 0));
+  }
+
+  @Test
+  void shouldOrderActionsOfTheSameMicrosecondByTheirIds() {
+    // given
+    var earlier = operatorAction(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
+    var later = operatorAction(BOB_USER, OperatorActionType.RESUME_CREATION, BTC_ETH_CREATION,
+      SOME_ACTION_TIME_IN_MICROS);
+    List.of(later, earlier).forEach(actions::save);
+
+    // when
+    var actual = actions.find(BTC_ETH_ACTIONS_QUERY);
+
+    // then
+    assertThat(actual.items()).usingRecursiveComparison().isEqualTo(List.of(later, earlier));
+  }
+}

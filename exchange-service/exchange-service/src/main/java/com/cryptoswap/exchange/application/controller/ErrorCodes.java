@@ -14,7 +14,8 @@ public final class ErrorCodes {
 
   // A parameter is missing or malformed.
   public static final String INVALID_REQUEST = code(1);
-  // The path is outside the admitted routes (ADR-0012, ADR-0017).
+  // The path is outside the admitted routes, or an ops route was called without an operator's key
+  // (ADR-0012, ADR-0017, ADR-0025).
   public static final String NOT_ADMITTED = code(2);
   // No route under the admitted paths matches.
   public static final String ROUTE_NOT_FOUND = code(3);
@@ -53,6 +54,10 @@ public final class ErrorCodes {
   // A crypto-swap service creation needs is unavailable, or creation ran past its budget; the Guest may
   // retry with the same Idempotency-Key (ADR-0019, #80).
   public static final String SERVICE_UNAVAILABLE = code(20);
+  // An operator paused the creation of new Exchanges for the pair or for all pairs (#35).
+  public static final String CREATION_PAUSED = code(21);
+  // Another operator changed the same record at the same moment; the change may be sent again (#35).
+  public static final String CONCURRENT_CHANGE = code(22);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

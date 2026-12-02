@@ -106,7 +106,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Write tests to the Testing standard's letter from the start; reviewers check it line by line
 
-#8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when`, whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists.
+#8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when` (two calls wrapped in one `List.of(...)` count as two; #35 lost a finding to it), whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists.
 
 ### Spring Cloud Stream's Kafka binder: list exception classes as plain keys, and send record keys as bytes
 
@@ -200,6 +200,14 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #13, 2026-12-02. `addressFromQr` returns `""` for a payment URI with no recipient (`ethereum:<token>/transfer?uint256=1`, `bitcoin:?amount=0.5`), and the scanner handed that to the field, wiping what the Guest had pasted; the final review round found it. When a parser of Guest input can find nothing, treat the empty result as a failed read at the call site (`QrScanner` shows `NO_ADDRESS_IN_CODE` and leaves the field alone) and write the "holds nothing" scenario into the spec at the proposal.
 
+### Make a database write fail with a temporary check constraint, not a spied repository
+
+#35, 2026-12-02. A `@MockitoSpyBean` on a repository adapter (and the `any()` its stubbing needs) breaks the Testing standard's integration-test mocking rule and cost a review round. To prove that a failed write rolls back its transaction, add a constraint the request can break in `@BeforeEach` and drop it in `@AfterEach` (`alter table ... add constraint chk_test_... check (reason <> '...')`, then `drop check`), as `CreationPauseFailureIntegrationTest` does; MySQL 8.4 enforces it and the class shares the cached context.
+
+### Bound a page number too: Spring Data JPA answers an offset past `Integer.MAX_VALUE` with a 500
+
+#35, 2026-12-02. `PageRequest.of(page, size)` accepts any page, but the query throws `InvalidDataAccessApiUsageException("Page offset exceeds Integer.MAX_VALUE")`, which reaches `handleUnexpected`. Give every paged route `@Max(Integer.MAX_VALUE / MAX_SIZE)` on `page` beside the size bounds (`ListOperatorActionsQuery.MAX_PAGE`).
+
 ### Every vendor read in an adapter follows ADR-0019, follow-up reads included
 
 #85, 2026-12-02. A second read inside one adapter method (BitGo's replacement read through `replacedBy`) that returned null on a 4xx or an unreadable body turned the webhook's answer into 200, so BitGo never delivered it again; the final review round found it. Classify every vendor call as the method's first call is: unavailable to `WalletServerException` (503), a 4xx to `WalletClientException` (500), an unreadable or empty body to `WalletResponseException`. Note that custody-service answers `WalletResponseException` with 500, not the 503 ADR-0019 gives an unusable answer, so a business test of it expects 500.
@@ -211,3 +219,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A multi-step change needs a `{Aggregate}StateUpdater`, and a nested value object is a JSON column
 
 #18, 2026-12-02. Reviewers check two rules a design can miss: an aggregate method returns one `{Aggregate}ChangeResult`, and a chain of changes runs through `{Aggregate}StateUpdater.apply(aggregate, steps)` in `domain.{aggregate}`, with each Stage change logged at INFO with its from and to (`ExchangeStateUpdater`, `Exchange.depositSteps`). A nested value object with no identity of its own is stored as one `@JdbcTypeCode(SqlTypes.JSON)` column, not `@Embedded` columns (`DepositJson`). Hibernate maps it with the Jackson on the classpath without any configuration; keep amounts as decimal strings inside it, because MySQL reads a JSON number back as a double. A value read from a consumer's record, such as an amount, also needs its domain guard (positive), so bad data is dead-lettered at once.
+
+### Renumber your Flyway migration after every merge of `main`: two `V{N}` files merge without a conflict
+
+#35, 2026-12-02. A branch's `V2__35_...sql` and main's `V2__18_...sql` have different names, so git merges them silently, the branch's own `make check` passes, and the merged service fails at start-up with "Found more than one migration with version 2". After each `git merge origin/main`, `ls exchange-service/exchange-service/src/main/resources/db/migration` (or the service's own folder) and move yours past the highest version before running `make check`.
+
+### Every list route pages, even over a set that cannot grow: plan the page and a view from the proposal
+
+#35, 2026-12-02. `GET /ops/v1/creation-pauses` answered a plain list of at most 13 scopes, loaded as whole aggregates, and the review reported both breaches; the Architecture standard's paging and database-view rules have no exception for a bounded set. Give every list route a `List{Aggregate}Query` with page bounds and a read-only `{Aggregate}ViewEntity` over a database view from the start (`CreationPauseViewEntity`, `exchange_creation_pause_view`), and let the view do the ordering.
+
+### Gradle run outside `make` finds no Docker: export `DOCKER_HOST` from the Docker context
+
+#35, 2026-12-02. `./gradlew ...integrationTest --tests ...` fails every container test with "Could not find a valid Docker environment" on OrbStack, because only the Makefile sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` first to run a few integration tests without the whole `make check`.
