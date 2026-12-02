@@ -1,5 +1,8 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
@@ -61,6 +64,23 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(exchange);
+    }
+
+    @Test
+    void shouldReadBackADepositSavedOnARecordedExchange() {
+      // given
+      exchanges.save(createdExchange());
+      var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+      var confirming = recorded.depositSeen(seenDeposit(1), REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK).getLast()
+        .exchange();
+      exchanges.save(confirming);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(confirming);
     }
 
     @Test

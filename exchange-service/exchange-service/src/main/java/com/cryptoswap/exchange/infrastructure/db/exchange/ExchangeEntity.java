@@ -15,6 +15,7 @@ import java.util.UUID;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -87,6 +88,9 @@ public class ExchangeEntity {
 
   @Column(name = "deposit_deadline", nullable = false)
   private @Nullable Instant depositDeadline;
+
+  @Embedded
+  private @Nullable DepositEmbeddable deposit;
 
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;

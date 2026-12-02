@@ -1,10 +1,17 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange.mapper;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.infrastructure.db.exchange.DepositEmbeddable;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -23,6 +30,49 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldReadBackTheDepositItWrote() {
+    // given
+    var exchange = confirmedExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldStoreTheDepositInItsColumns() {
+    // given
+    var expected = new DepositEmbeddable();
+    expected.setTransferId(SOME_TRANSFER_ID);
+    expected.setTransactionHash(SOME_TRANSACTION_HASH);
+    expected.setAmount(new BigDecimal("0.5"));
+    expected.setAsset(Asset.BTC);
+    expected.setConfirmations(1);
+    expected.setRequiredConfirmations(2);
+
+    // when
+    var actual = mapper.toEntity(confirmingExchange()).getDeposit();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldReadEmptyDepositColumnsAsNoDeposit() {
+    // given
+    var entity = mapper.toEntity(createdExchange());
+    entity.setDeposit(new DepositEmbeddable());
+
+    // when
+    var actual = mapper.toDomain(entity).deposit();
+
+    // then
+    assertThat(actual).isNull();
   }
 
   @Test
