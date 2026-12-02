@@ -138,6 +138,9 @@ application:
       DepositNotification:
         channel: KAFKA
         destination: custody.deposit-notifications.v1
+      DepositDroppedNotification:
+        channel: KAFKA
+        destination: custody.deposit-dropped-notifications.v1
   # Each Asset's pool holds at most this many slots, reserved, free and held together.
   deposit-address-pool:
     capacity:

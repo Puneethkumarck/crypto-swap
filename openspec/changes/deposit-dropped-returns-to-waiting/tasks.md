@@ -2,20 +2,20 @@
 
 ## 1. Contract
 
-- [ ] 1.1 Add `DepositDroppedNotification` and `CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS` (`custody.deposit-dropped-notifications.v1`) to `custody-service-api`, with a fixture in `CustodyApiFixtures`; verify the module compiles and japicmp passes
+- [x] 1.1 Add `DepositDroppedNotification` and `CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS` (`custody.deposit-dropped-notifications.v1`) to `custody-service-api` (exchange-service's tests build it in `DepositNotificationFixtures`, as they build `DepositNotification`); verify the module compiles and japicmp passes
 
 ## 2. custody-service: the Deposit aggregate
 
-- [ ] 2.1 Make `Deposit` a standard aggregate (publicId, `StatusHistory`, `Status {SEEN, DROPPED}` with `external()`, `STATE_MACHINE`, `DepositStateMachineException`, `DepositChangeResult`, `createNew`, `confirmedFurther`, `drop`), test-first in `DepositTest` (transition test, a dropped deposit gains no confirmations, drop publishes `DepositDropped`)
-- [ ] 2.2 Migration `V6__76_deposit_status.sql`, entity, history embeddable, mapper, and `DepositRepository.findByTransferId`; verify with `DepositRepositoryAdapterIntegrationTest` (round trip with history, find by transfer ID, backfilled row reads as `SEEN`)
+- [x] 2.1 Make `Deposit` a standard aggregate (publicId, `StatusHistory`, `Status {SEEN, DROPPED}` with `external()`, `STATE_MACHINE`, `DepositStateMachineException`, `DepositChangeResult`, `createNew`, `confirmedFurther`, `drop`), test-first in `DepositTest` (transition test, a dropped deposit gains no confirmations, drop publishes `DepositDropped`)
+- [x] 2.2 Migration `V6__76_deposit_status.sql`, entity, history embeddable, mapper, and `DepositRepository.findByTransferId`; verify with `DepositRepositoryAdapterIntegrationTest` (round trip with history and status column, find by transfer ID in address order; Flyway applies the backfill in every container test)
 
 ## 3. custody-service: telling and publishing a drop
 
-- [ ] 3.1 Replace `IncomingTransfer.live` with `ReceiveState {LIVE, DROPPED, OTHER}` and map BitGo's states in `BitGoWalletAdapter`; verify with `IncomingTransferTest` and `BitGoTransferIntegrationTest` (`removed`, `failed`, `replaced` are DROPPED; another state or none is OTHER)
-- [ ] 3.2 `DepositCommandHandler.drop`: find by transfer ID, lock pools, re-read, drop each SEEN deposit and publish; a live report of a dropped deposit publishes nothing and logs ERROR; `TransferNoticeService` routes a dropped receive into the Deposit Address wallet to it; verify with `DepositCommandHandlerTest` and `TransferNoticeServiceTest`
-- [ ] 3.3 Outbox: publish `DepositDropped` as `DepositDroppedNotification` (mapper, publisher, `event-routing.outbound`), keyed by the Exchange ID or the Deposit Address; verify with an outbox integration test that the record arrives on the topic with its key
-- [ ] 3.4 Webhook integration test: replayed and concurrent webhooks for a removed transfer publish one dropped notification
-- [ ] 3.5 Business test playing BitGo webhooks: unconfirmed deposit, then `removed` delivered twice, one deposit and one dropped notification keyed by the Exchange ID
+- [x] 3.1 Replace `IncomingTransfer.live` with `ReceiveState {LIVE, DROPPED, OTHER}` and map BitGo's states in `BitGoWalletAdapter`; verify with `IncomingTransferTest` and `BitGoTransferIntegrationTest` (`removed`, `failed`, `replaced` are DROPPED; another state or none is OTHER)
+- [x] 3.2 `DepositCommandHandler.drop`: find by transfer ID, lock pools, re-read, drop each SEEN deposit and publish; a live report of a dropped deposit publishes nothing and logs ERROR; `TransferNoticeService` routes a dropped receive into the Deposit Address wallet to it; verify with `DepositCommandHandlerTest` and `TransferNoticeServiceTest`
+- [x] 3.3 Outbox: publish `DepositDropped` as `DepositDroppedNotification` (mapper, publisher, `event-routing.outbound`), keyed by the Exchange ID or the Deposit Address; verify with an outbox integration test that the record arrives on the topic with its key
+- [x] 3.4 Webhook test over real HTTP (`DepositDropBusinessTest`): replayed and concurrent webhooks for a removed transfer publish one dropped notification
+- [x] 3.5 Business test playing BitGo webhooks: unconfirmed deposit, then `removed` delivered twice, one deposit and one dropped notification keyed by the Exchange ID
 
 ## 4. exchange-service: Exchange and Activity
 

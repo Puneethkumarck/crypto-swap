@@ -14,6 +14,8 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TX_HASH;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.credit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.deposit;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedDeposit;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +27,8 @@ import com.cryptoswap.custody.domain.EventPublisher;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
+import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer.ReceiveState;
+import com.cryptoswap.custody.domain.deposit.model.events.DepositDropped;
 import com.cryptoswap.custody.domain.deposit.model.events.DepositNotified;
 import com.cryptoswap.custody.domain.depositaddress.DepositAddressRepository;
 import java.util.List;
@@ -34,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -48,11 +53,14 @@ class DepositCommandHandlerTest {
   @Mock
   private EventPublisher<DepositNotified> publisher;
 
+  @Mock
+  private EventPublisher<DepositDropped> droppedPublisher;
+
   private DepositCommandHandler handler;
 
   @BeforeEach
   void setUp() {
-    handler = new DepositCommandHandler(deposits, depositAddresses, publisher, CONFIRM_CLOCK);
+    handler = new DepositCommandHandler(deposits, depositAddresses, publisher, droppedPublisher, CONFIRM_CLOCK);
   }
 
   @Test
@@ -63,19 +71,19 @@ class DepositCommandHandlerTest {
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(SOME_ETH_ADDRESS))
       .willReturn(Optional.of(heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID)));
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit));
 
     // then
-    var expected = new DepositNotified(SOME_EXCHANGE_ID, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0,
-      eth("0.5"), CONFIRMED_AT);
+    var expected = new DepositNotified(actual.getFirst().publicId(), SOME_EXCHANGE_ID, SOME_ETH_ADDRESS,
+      SOME_TRANSFER_ID, SOME_TX_HASH, 0, eth("0.5"), CONFIRMED_AT);
     assertThat(actual).containsExactly(expected);
     var order = inOrder(depositAddresses, deposits, publisher);
     then(depositAddresses).should(order).lockPool(Asset.ETH);
     then(deposits).should(order).findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS);
-    then(deposits).should(order).save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id"));
+    then(deposits).should(order).save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"));
     then(publisher).should(order).publish(expected);
   }
 
@@ -87,13 +95,14 @@ class DepositCommandHandlerTest {
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, reported)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(reported))
       .willReturn(Optional.of(heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID)));
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit(reported, eth("0.5"))));
 
     // then
-    assertThat(actual).containsExactly(expectedDeposit.notified());
+    assertThat(actual).usingRecursiveFieldByFieldElementComparatorIgnoringFields("publicId")
+      .containsExactly(expectedDeposit.notified());
   }
 
   @Test
@@ -103,14 +112,14 @@ class DepositCommandHandlerTest {
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(SOME_ETH_ADDRESS))
       .willReturn(Optional.of(freeAddress(Asset.ETH, SOME_ETH_ADDRESS)));
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit(SOME_ETH_ADDRESS, eth("0.5"))));
 
     // then
-    var expected = new DepositNotified(null, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0, eth("0.5"),
-      CONFIRMED_AT);
+    var expected = new DepositNotified(actual.getFirst().publicId(), null, SOME_ETH_ADDRESS, SOME_TRANSFER_ID,
+      SOME_TX_HASH, 0, eth("0.5"), CONFIRMED_AT);
     assertThat(actual).containsExactly(expected);
     then(publisher).should().publish(expected);
   }
@@ -121,13 +130,14 @@ class DepositCommandHandlerTest {
     var expectedDeposit = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 0, CONFIRM_CLOCK);
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.empty());
     given(depositAddresses.findByAddress(SOME_ETH_ADDRESS)).willReturn(Optional.empty());
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id"))).willReturn(expectedDeposit);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(expectedDeposit, "id", "publicId"))).willReturn(expectedDeposit);
 
     // when
     var actual = handler.record(deposit(0, credit(SOME_ETH_ADDRESS, eth("0.5"))));
 
     // then
-    assertThat(actual).containsExactly(expectedDeposit.notified());
+    assertThat(actual).usingRecursiveFieldByFieldElementComparatorIgnoringFields("publicId")
+      .containsExactly(expectedDeposit.notified());
   }
 
   @Test
@@ -135,7 +145,7 @@ class DepositCommandHandlerTest {
     // given
     var credit = credit(SOME_ETH_ADDRESS, eth("0.5"));
     var seen = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 0);
-    var further = seen.confirmedFurther(deposit(3, credit), credit, CONFIRM_CLOCK).orElseThrow();
+    var further = seen.confirmedFurther(deposit(3, credit), credit, CONFIRM_CLOCK).orElseThrow().deposit();
     given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.of(seen));
     given(deposits.save(further)).willReturn(further);
 
@@ -143,8 +153,8 @@ class DepositCommandHandlerTest {
     var actual = handler.record(deposit(3, credit));
 
     // then
-    var expected = new DepositNotified(SOME_EXCHANGE_ID, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 3,
-      eth("0.5"), FIRST_SEEN_AT);
+    var expected = new DepositNotified(seen.publicId(), SOME_EXCHANGE_ID, SOME_ETH_ADDRESS, SOME_TRANSFER_ID,
+      SOME_TX_HASH, 3, eth("0.5"), FIRST_SEEN_AT);
     assertThat(actual).containsExactly(expected);
     then(publisher).should().publish(expected);
     then(depositAddresses).should().lockPool(Asset.ETH);
@@ -178,15 +188,16 @@ class DepositCommandHandlerTest {
       .willReturn(Optional.of(heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID)));
     given(depositAddresses.findByAddress(OTHER_ETH_ADDRESS))
       .willReturn(Optional.of(heldAddress(Asset.ETH, OTHER_ETH_ADDRESS, OTHER_EXCHANGE_ID)));
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(first, "id"))).willReturn(first);
-    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(second, "id"))).willReturn(second);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(first, "id", "publicId"))).willReturn(first);
+    given(deposits.save(argThatIsEqualIgnoringTimestampsAnd(second, "id", "publicId"))).willReturn(second);
 
     // when
     var actual = handler.record(deposit(0, credit(SOME_ETH_ADDRESS, eth("0.5")),
       credit(OTHER_ETH_ADDRESS, eth("1.25"))));
 
     // then
-    assertThat(actual).containsExactly(first.notified(), second.notified());
+    assertThat(actual).usingRecursiveFieldByFieldElementComparatorIgnoringFields("publicId")
+      .containsExactly(first.notified(), second.notified());
     then(depositAddresses).should().lockPool(Asset.ETH);
   }
 
@@ -211,7 +222,7 @@ class DepositCommandHandlerTest {
   @Test
   void shouldRecordNothingForATransferThatIsNotADeposit() {
     // given
-    var outgoing = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 1, false, true,
+    var outgoing = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 1, false, ReceiveState.LIVE,
       List.of(credit(SOME_ETH_ADDRESS, eth("1"))));
 
     // when
@@ -222,5 +233,93 @@ class DepositCommandHandlerTest {
     then(deposits).shouldHaveNoInteractions();
     then(depositAddresses).shouldHaveNoInteractions();
     then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldDropEachNotifiedDepositOfATransferTheVendorReportsDropped() {
+    // given
+    var first = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 3);
+    var second = seenDeposit(OTHER_ETH_ADDRESS, CryptoAmount.of("10", Asset.USDC_ERC20), null, 3);
+    var firstDropped = first.drop(CONFIRM_CLOCK);
+    var secondDropped = second.drop(CONFIRM_CLOCK);
+    given(deposits.findByTransferId(SOME_TRANSFER_ID)).willReturn(List.of(first, second));
+    given(deposits.save(firstDropped.deposit())).willReturn(firstDropped.deposit());
+    given(deposits.save(secondDropped.deposit())).willReturn(secondDropped.deposit());
+
+    // when
+    var actual = handler.record(droppedTransfer());
+
+    // then
+    assertThat(actual).containsExactly(firstDropped.event(), secondDropped.event());
+    var order = inOrder(depositAddresses, deposits, droppedPublisher);
+    then(deposits).should(order).findByTransferId(SOME_TRANSFER_ID);
+    then(depositAddresses).should(order).lockPool(Asset.ETH);
+    then(depositAddresses).should(order).lockPool(Asset.USDC_ERC20);
+    then(deposits).should(order).findByTransferId(SOME_TRANSFER_ID);
+    then(deposits).should(order).save(firstDropped.deposit());
+    then(droppedPublisher).should(order).publish((DepositDropped) firstDropped.event());
+    then(deposits).should(order).save(secondDropped.deposit());
+    then(droppedPublisher).should(order).publish((DepositDropped) secondDropped.event());
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldPublishNothingForADepositAlreadyDropped() {
+    // given
+    var dropped = droppedDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID);
+    given(deposits.findByTransferId(SOME_TRANSFER_ID)).willReturn(List.of(dropped));
+
+    // when
+    var actual = handler.record(droppedTransfer());
+
+    // then
+    assertThat(actual).isEmpty();
+    then(deposits).should(Mockito.times(2)).findByTransferId(SOME_TRANSFER_ID);
+    then(deposits).shouldHaveNoMoreInteractions();
+    then(droppedPublisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldPublishNothingForADroppedTransferThatWasNeverADeposit() {
+    // given
+    given(deposits.findByTransferId(SOME_TRANSFER_ID)).willReturn(List.of());
+
+    // when
+    var actual = handler.record(droppedTransfer());
+
+    // then
+    assertThat(actual).isEmpty();
+    then(depositAddresses).shouldHaveNoInteractions();
+    then(droppedPublisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldPublishNothingWhenADroppedDepositIsReportedLiveAgain() {
+    // given
+    var dropped = droppedDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID);
+    given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).willReturn(Optional.of(dropped));
+
+    // when
+    var actual = handler.record(deposit(12, credit(SOME_ETH_ADDRESS, eth("0.5"))));
+
+    // then
+    assertThat(actual).isEmpty();
+    then(deposits).should().findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS);
+    then(deposits).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRecordNothingForATransferNeitherLiveNorDropped() {
+    // given
+    var other = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.OTHER, List.of());
+
+    // when
+    var actual = handler.record(other);
+
+    // then
+    assertThat(actual).isEmpty();
+    then(deposits).shouldHaveNoInteractions();
+    then(depositAddresses).shouldHaveNoInteractions();
   }
 }

@@ -13,6 +13,8 @@ public final class CustodyTopics {
   public static final String DEPOSIT_ADDRESS_RELEASES = "custody.deposit-address-releases.v1";
   // DepositNotification, published by custody-service.
   public static final String DEPOSIT_NOTIFICATIONS = "custody.deposit-notifications.v1";
+  // DepositDroppedNotification, published by custody-service.
+  public static final String DEPOSIT_DROPPED_NOTIFICATIONS = "custody.deposit-dropped-notifications.v1";
   public static final String DEAD_LETTER_SUFFIX = "-dlq";
 
   private CustodyTopics() {

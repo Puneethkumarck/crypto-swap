@@ -30,6 +30,7 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.deposit.model.core.Credit;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
+import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer.ReceiveState;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.exceptions.WalletClientException;
 import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
@@ -89,7 +90,7 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
     var actual = received(ETH_NOTICE);
 
     // then
-    var expected = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 2, true, true,
+    var expected = new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 2, true, ReceiveState.LIVE,
       List.of(new Credit(SOME_ETH_ADDRESS, CryptoAmount.of("0.5", Asset.ETH))));
     assertThat(actual).isEqualTo(expected);
   }
@@ -414,12 +415,12 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
 
     // then
     assertThat(actual).isEqualTo(new VendorTransfer.Receive(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 3,
-      true, false, List.of())));
+      true, ReceiveState.LIVE, List.of())));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"failed", "removed", "replaced", "rejected", "signed", "initialized", "pendingApproval"})
-  void shouldReportATransferThatIsNotOnItsWayAsNotLive(String state) {
+  @ValueSource(strings = {"failed", "removed", "replaced"})
+  void shouldReportAReceiveThatNoLongerBringsItsCoinsAsDroppedWithNoCredit(String state) {
     // given
     bitGo.stubGetTransfer(ETH_CALL, transfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, 0, state,
       RECEIVE, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "1"))));
@@ -428,7 +429,37 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
     var actual = received(ETH_NOTICE);
 
     // then
-    assertThat(actual.live()).isFalse();
+    assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.DROPPED,
+      List.of()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"rejected", "signed", "initialized", "pendingApproval"})
+  void shouldReportATransferThatIsNeitherOnItsWayNorDroppedAsOther(String state) {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, transfer(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, 0, state,
+      RECEIVE, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "1"))));
+
+    // when
+    var actual = received(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.OTHER,
+      List.of()));
+  }
+
+  @Test
+  void shouldNeverTakeAReceiveWithNoStateForADrop() {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, new BitGoTransferResponse(SOME_TRANSFER_ID, ETH_COIN, ETH_WALLET_ID, SOME_TX_HASH,
+      0, null, RECEIVE, null, List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "1")), null, null, null, null));
+
+    // when
+    var actual = received(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.OTHER,
+      List.of()));
   }
 
   @ParameterizedTest

@@ -7,6 +7,7 @@ import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.deposit.model.core.Credit;
 import com.cryptoswap.custody.domain.deposit.model.core.Deposit;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
+import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer.ReceiveState;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
 import lombok.NoArgsConstructor;
@@ -25,6 +26,7 @@ public final class DepositFixtures {
   public static final Clock SEEN_CLOCK = Clock.fixed(FIRST_SEEN_AT, ZoneOffset.UTC);
   public static final Clock CONFIRM_CLOCK = Clock.fixed(CONFIRMED_AT, ZoneOffset.UTC);
 
+  public static final UUID SOME_DEPOSIT_PUBLIC_ID = UUID.fromString("019ad5e2-7c00-7000-8000-000000000001");
   public static final String SOME_TRANSFER_ID = "59cd72485007a239fb00282ed480da1f";
   public static final String OTHER_TRANSFER_ID = "6a1e2b3c4d5f60718293a4b5c6d7e8f9";
   public static final String SOME_TX_HASH = "0x8a3d7a0e5e0c2b8f4c1d9e6b7a5f3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b";
@@ -43,7 +45,17 @@ public final class DepositFixtures {
 
   // A live transfer into our wallet.
   public static IncomingTransfer deposit(int confirmations, Credit... credits) {
-    return new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, confirmations, true, true, List.of(credits));
+    return new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, confirmations, true, ReceiveState.LIVE,
+      List.of(credits));
+  }
+
+  // The same transfer once the vendor reports it removed, failed or replaced: it lists no credits.
+  public static IncomingTransfer droppedTransfer() {
+    return new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.DROPPED, List.of());
+  }
+
+  public static Deposit droppedDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId) {
+    return seenDeposit(address, amount, exchangeId, 1).drop(CONFIRM_CLOCK).deposit();
   }
 
   public static Deposit seenDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
@@ -54,7 +66,7 @@ public final class DepositFixtures {
   // A deposit first seen on the clock; compare it ignoring its random ID.
   public static Deposit seenDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
     int confirmations, Clock clock) {
-    return Deposit.firstSeen(deposit(confirmations, credit(address, amount)), credit(address, amount), exchangeId,
-      clock);
+    return Deposit.createNew(deposit(confirmations, credit(address, amount)), credit(address, amount), exchangeId,
+      clock).deposit();
   }
 }

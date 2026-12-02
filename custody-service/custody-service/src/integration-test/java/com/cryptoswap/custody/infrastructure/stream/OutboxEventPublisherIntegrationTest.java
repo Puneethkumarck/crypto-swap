@@ -2,6 +2,7 @@ package com.cryptoswap.custody.infrastructure.stream;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.FIRST_SEEN_AT;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_DEPOSIT_PUBLIC_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TX_HASH;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,7 +72,7 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   void shouldSendACommittedNotificationToTheTopicKeyedByItsExchange() {
     // given
     var exchangeId = UUID.randomUUID();
-    var event = new DepositNotified(exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 2,
+    var event = new DepositNotified(SOME_DEPOSIT_PUBLIC_ID, exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 2,
       CryptoAmount.of("0.5", Asset.ETH), FIRST_SEEN_AT);
 
     // when
@@ -91,7 +92,7 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   void shouldWriteTheContractsFieldsOnTheWire() {
     // given
     var exchangeId = UUID.fromString("6f1c1b0e-8d0e-4a8a-9a57-3f6b1e2c4d5a");
-    var event = new DepositNotified(exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 2,
+    var event = new DepositNotified(SOME_DEPOSIT_PUBLIC_ID, exchangeId, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 2,
       CryptoAmount.of("0.000000000000000001", Asset.ETH), FIRST_SEEN_AT);
     var expected = objectMapper.readTree("""
       {"exchangeId": "6f1c1b0e-8d0e-4a8a-9a57-3f6b1e2c4d5a",
@@ -132,7 +133,7 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   @Test
   void shouldSendNothingWhenTheTransactionRollsBack() {
     // given
-    var event = new DepositNotified(UUID.randomUUID(), SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0,
+    var event = new DepositNotified(SOME_DEPOSIT_PUBLIC_ID, UUID.randomUUID(), SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0,
       CryptoAmount.of("1", Asset.ETH), FIRST_SEEN_AT);
 
     // when
@@ -148,7 +149,7 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   @Test
   void shouldRefuseToPublishOutsideATransaction() {
     // given
-    var event = new DepositNotified(null, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0,
+    var event = new DepositNotified(SOME_DEPOSIT_PUBLIC_ID, null, SOME_ETH_ADDRESS, SOME_TRANSFER_ID, SOME_TX_HASH, 0,
       CryptoAmount.of("1", Asset.ETH), FIRST_SEEN_AT);
 
     // when / then
