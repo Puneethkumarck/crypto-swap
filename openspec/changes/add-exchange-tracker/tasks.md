@@ -21,3 +21,4 @@
 
 - [x] 4.1 Update the website row of `docs/agents/harness.md` for the tracker, the private-link module and the status page's secret; verify by reading the row against the code
 - [x] 4.2 Run `make check` and verify it exits 0, then commit and push
+- [x] 4.3 Review fixes: the tracker field has no `name`, so a submit before hydration carries no entry (test in `src/app/track/page.test.tsx`); widen the action-secret review matter in `harness.md` and `eslint-rules/index.js` to the `useSyncExternalStore` client snapshot and to server-rendered forms

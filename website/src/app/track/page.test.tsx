@@ -40,6 +40,18 @@ describe("TrackPage", () => {
     expect(service.fetch).not.toHaveBeenCalled();
   });
 
+  it("serves a form whose native submit, before the browser takes it over, carries no entry to any URL", () => {
+    const html = renderToStaticMarkup(<TrackPage />);
+    const served = new DOMParser().parseFromString(html, "text/html");
+    const form = served.querySelector("form");
+    const field = served.querySelector("input");
+    field!.value = `https://crypto-swap.example/exchanges/${EXCHANGE_ID}#secret=${SECRET}`;
+
+    expect(form).not.toBeNull();
+    expect(form!.hasAttribute("action")).toBe(false);
+    expect([...new FormData(form!).entries()]).toEqual([]);
+  });
+
   it("lists the Exchanges created in this browser once in the browser", async () => {
     render(<TrackPage />);
 

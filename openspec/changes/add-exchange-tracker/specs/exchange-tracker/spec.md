@@ -24,6 +24,10 @@ When the entry is a private link, of the form `<origin>/exchanges/{exchangeId}#s
 - **WHEN** a Guest pastes `https://crypto-swap.example/exchanges/0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5b#secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8` and submits it
 - **THEN** the website opens `/exchanges/0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5b#secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8`
 
+#### Scenario: Private link submitted before the page has loaded its script
+- **WHEN** a Guest pastes a private link and submits the tracker as the server rendered it, before the page's script runs
+- **THEN** the browser's own submit carries no entry, so the secret is in no URL and reaches no server
+
 #### Scenario: Status page address pasted
 - **WHEN** a Guest pastes `https://crypto-swap.example/exchanges/0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5b` with no fragment
 - **THEN** the website opens `/exchanges/0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5b`

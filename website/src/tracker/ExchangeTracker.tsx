@@ -46,8 +46,9 @@ export function ExchangeTracker({ open = openPage }: { open?: PageOpener }) {
       <form className="exchange-tracker__form" aria-label="Open an Exchange" noValidate onSubmit={submit}>
         <label className="exchange-tracker__field">
           <span className="exchange-tracker__label">Exchange ID or private link</span>
+          {/* No name: a form submitted before hydration then carries no entry, so a pasted private link's secret
+              never reaches the website's server in a query string. */}
           <input
-            name="exchange"
             autoComplete="off"
             spellCheck={false}
             value={entry}
