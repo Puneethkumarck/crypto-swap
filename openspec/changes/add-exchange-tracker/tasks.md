@@ -20,4 +20,4 @@
 ## 4. Documentation and the gate
 
 - [x] 4.1 Update the website row of `docs/agents/harness.md` for the tracker, the private-link module and the status page's secret; verify by reading the row against the code
-- [ ] 4.2 Run `make check` and verify it exits 0, then commit and push
+- [x] 4.2 Run `make check` and verify it exits 0, then commit and push
