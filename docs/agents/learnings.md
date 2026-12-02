@@ -179,3 +179,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Guest-facing copy must not state a figure that is configuration
 
 #16, 2026-12-01. The Exchange expiry and the Estimate drift threshold are configuration (#3, story 77), even where an ADR gives an example value, so copy that says "24 hours" or "2%" goes stale when an operator changes them and costs a review round. Describe the behaviour and point to what the Exchange's own pages show, or read the figure from the same configuration the service uses.
+
+### Run website tests through Gradle, not `npx`: the system Node is too new for `npm ci`
+
+#13, 2026-12-02. A fresh worktree has no `website/node_modules`, and `npm ci` with the system Node (23) fails on an engines check (`@exodus/bytes` wants 20.19, 22.12 or 24+), so `npx vitest run` cannot load `@vitejs/plugin-react`. `./gradlew :website:unitTest` installs and runs the pinned Node (`nodeVersion` in `gradle.properties`); use it for a single red-green step.
+
+### A parsed value that can come out empty needs its own message, not a silent write
+
+#13, 2026-12-02. `addressFromQr` returns `""` for a payment URI with no recipient (`ethereum:<token>/transfer?uint256=1`, `bitcoin:?amount=0.5`), and the scanner handed that to the field, wiping what the Guest had pasted; the final review round found it. When a parser of Guest input can find nothing, treat the empty result as a failed read at the call site (`QrScanner` shows `NO_ADDRESS_IN_CODE` and leaves the field alone) and write the "holds nothing" scenario into the spec at the proposal.
