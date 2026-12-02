@@ -9,8 +9,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-// Writes a deposit's drop to the outbox in the caller's transaction, beside the dropped deposit;
-// CustodyOutboxHandler sends it after commit. The key is the deposit's notifications' key: the
+// Writes a deposit's drop to the outbox in the caller's transaction, beside the dropped deposit,
+// and CustodyOutboxHandler sends it after commit. The key is the deposit's notifications' key: the
 // Exchange ID, or the Deposit Address when there is none (ADR-0014).
 @Component
 @RequiredArgsConstructor
