@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-// The footer on every page: the pages that explain crypto-swap and reach support.
+// The footer on every page: the tracker, and the pages that explain crypto-swap and reach support.
 const INFORMATION_PAGES = [
   { href: "/how-it-works", label: "How it works" },
   { href: "/faq", label: "FAQ" },
@@ -13,6 +13,13 @@ const INFORMATION_PAGES = [
 export function SiteFooter() {
   return (
     <footer className="site-footer">
+      <nav aria-label="Your Exchanges">
+        <ul className="site-footer__links">
+          <li>
+            <Link href="/track">Track an Exchange</Link>
+          </li>
+        </ul>
+      </nav>
       <nav aria-label="Information">
         <ul className="site-footer__links">
           {INFORMATION_PAGES.map((page) => (

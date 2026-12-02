@@ -4,15 +4,18 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { getExchange, listAssets, type Asset, type Deposit, type Exchange, type Result } from "@/api/guest-api";
 import { assetLabel } from "@/exchange/asset-label";
+import { isExchangeId } from "@/exchange/private-link";
 import { EstimateNotice } from "@/site/guest-warnings";
 
 import { formatDeadline } from "./deadline";
 import { explorerLink } from "./explorer-link";
 import { isFinalStatus, statusLabel } from "./status-label";
+import { useActionSecret } from "./use-action-secret";
 
-// The read-only status page of one Exchange, reached by its Exchange ID (ADR-0009). It reads the Exchange from
-// the browser after the page loads, never while the server renders it, and reads it again after each answer
-// until nothing can change. It never touches the action secret: acting needs the saved private link.
+// The status page of one Exchange, reached by its Exchange ID (ADR-0009). It reads the Exchange from the browser
+// after the page loads, never while the server renders it, and reads it again after each answer until nothing can
+// change. It is read-only unless it holds the Exchange's action secret, from the private link or from this browser,
+// which no request carries yet: the actions that send it come with the Statuses that ask for them (#31, #32).
 
 type View =
   | { state: "loading" }
@@ -25,13 +28,13 @@ type Viewed = { exchangeId: string; view: View };
 const LOADING: View = { state: "loading" };
 
 const POLL_MS = 10_000;
-// Any UUID, in either letter case. Anything else names no Exchange, so it is never put in a request path.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: string; pollMs?: number }) {
   const [viewed, setViewed] = useState<Viewed>({ exchangeId, view: LOADING });
   const [assets, setAssets] = useState<Asset[] | null>(null);
-  const wellFormed = UUID.test(exchangeId);
+  const actionSecret = useActionSecret(exchangeId);
+  // Anything other than a UUID names no Exchange, so it is never put in a request path.
+  const wellFormed = isExchangeId(exchangeId);
   const view = viewed.exchangeId === exchangeId ? viewed.view : LOADING;
 
   useEffect(() => {
@@ -143,10 +146,17 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
           network={assets?.find((asset) => asset.code === exchange.deposit?.amount.asset)?.network}
         />
       )}
-      <p className="exchange-status__note">
-        This page only shows how the Exchange is going. To act on this Exchange, open the private link you saved when
-        you created it, or the link in our email.
-      </p>
+      {actionSecret === null ? (
+        <p className="exchange-status__note">
+          This page only shows how the Exchange is going. To act on this Exchange, open the private link you saved when
+          you created it, or the link in our email.
+        </p>
+      ) : (
+        <p className="exchange-status__note">
+          You can act on this Exchange here when it asks for your answer, such as approving a new Estimate or claiming a
+          refund. Do not share its private link: anyone who has it can do the same.
+        </p>
+      )}
     </div>
   );
 }
