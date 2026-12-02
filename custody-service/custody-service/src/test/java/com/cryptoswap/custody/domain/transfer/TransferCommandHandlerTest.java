@@ -14,7 +14,9 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CHAIN_F
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CLAIM;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_CONFIRMED;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_REFUSAL;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SEND_HASH;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SENT;
+import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_VENDOR_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUEST;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.acceptedTransfer;
@@ -27,10 +29,8 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTrans
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.mockito.Mockito.lenient;
 
 import com.cryptoswap.custody.domain.EventPublisher;
 import com.cryptoswap.custody.domain.exceptions.DepositReturnedException;
@@ -198,7 +198,8 @@ class TransferCommandHandlerTest {
     given(repository.save(result.transfer())).willReturn(result.transfer());
 
     // when
-    handlerAt(CONFIRM_CLOCK).report(accepted.publicId(), new VendorSend.Sent(withoutFee));
+    handlerAt(CONFIRM_CLOCK).report(accepted.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      new VendorSend.Sent(withoutFee));
 
     // then
     then(publisher).should().publish((TransferSettled) result.event());
@@ -257,7 +258,8 @@ class TransferCommandHandlerTest {
     given(repository.findByPublicId(unknown.publicId())).willReturn(Optional.empty());
 
     // when / then
-    assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).report(unknown.publicId(), new VendorSend.Sent(SOME_CONFIRMED)))
+    assertThatThrownBy(() -> handlerAt(SETTLE_CLOCK).report(unknown.publicId(), SOME_VENDOR_TRANSFER_ID,
+      SOME_SEND_HASH, new VendorSend.Sent(SOME_CONFIRMED)))
       .isInstanceOf(TransferNotFoundException.class)
       .hasMessage("No transfer %s is recorded".formatted(unknown.publicId()));
   }
@@ -272,7 +274,7 @@ class TransferCommandHandlerTest {
     given(repository.save(expected.transfer())).willReturn(expected.transfer());
 
     // when
-    handlerAt(CONFIRM_CLOCK).report(current.publicId(), report);
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, report);
 
     // then
     then(repository).should().save(expected.transfer());
@@ -305,7 +307,7 @@ class TransferCommandHandlerTest {
     given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
 
     // when
-    handlerAt(CONFIRM_CLOCK).report(current.publicId(), report);
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, report);
 
     // then
     then(repository).should().findByPublicId(current.publicId());
@@ -331,19 +333,52 @@ class TransferCommandHandlerTest {
       Arguments.of(accepted, new VendorSend.AwaitingApproval("approval-1")));
   }
 
+  // A send that moved no coins settles the transfer, and an operator is alerted.
   @ParameterizedTest
-  @MethodSource("reportsAnOperatorMustSee")
+  @MethodSource("deadSendsAnOperatorMustSee")
   @ExtendWith(OutputCaptureExtension.class)
-  void shouldLogAtErrorAReportAnOperatorMustSee(Transfer current, VendorSend report, String logged,
+  void shouldFailAndLogAtErrorASendThatMovedNoCoins(Transfer current, TransferChangeResult expected, String logged,
     CapturedOutput output) {
     // given
     given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
-    lenient().when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    given(repository.save(expected.transfer())).willReturn(expected.transfer());
 
     // when
-    handlerAt(CONFIRM_CLOCK).report(current.publicId(), report);
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE));
 
     // then
+    then(repository).should().save(expected.transfer());
+    then(publisher).should().publish((TransferSettled) expected.event());
+    assertThat(output.getAll()).containsPattern("ERROR .*" + logged + ".*transferId=" + current.publicId());
+  }
+
+  private static Stream<Arguments> deadSendsAnOperatorMustSee() {
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+    var inFlight = attemptedTransfer(SWEEP_REQUEST);
+    return Stream.of(
+      Arguments.of(accepted, accepted.failOnChain(SOME_CHAIN_FAILURE, CONFIRM_CLOCK),
+        "Transfer accepted by the vendor failed on chain"),
+      Arguments.of(inFlight, inFlight.fail(SOME_CHAIN_FAILURE, CONFIRM_CLOCK),
+        "Transfer sent by the vendor moved no coins"));
+  }
+
+  // A report that changes nothing, but that an operator must see.
+  @ParameterizedTest
+  @MethodSource("reportsAnOperatorMustSee")
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldLogAtErrorAReportAnOperatorMustSee(Transfer current, String sendId, String sendHash, VendorSend report,
+    String logged, CapturedOutput output) {
+    // given
+    given(repository.findByPublicId(current.publicId())).willReturn(Optional.of(current));
+
+    // when
+    handlerAt(CONFIRM_CLOCK).report(current.publicId(), sendId, sendHash, report);
+
+    // then
+    then(repository).should().findByPublicId(current.publicId());
+    then(repository).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
     assertThat(output.getAll()).containsPattern("ERROR .*" + logged + ".*transferId=" + current.publicId());
   }
 
@@ -351,16 +386,20 @@ class TransferCommandHandlerTest {
     var accepted = acceptedTransfer(SWEEP_REQUEST);
     var completed = completedTransfer(SWEEP_REQUEST);
     var unresolved = new VendorSend.ReplacedUnresolved("BitGo reports the send replaced, and it cannot be read");
+    var dead = new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE);
     return Stream.of(
-      Arguments.of(accepted, new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE), "Transfer accepted by the vendor failed "
-        + "on chain"),
-      Arguments.of(attemptedTransfer(SWEEP_REQUEST), new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE),
-        "Transfer sent by the vendor moved no coins"),
-      Arguments.of(completed, new VendorSend.MovedNoCoins("The custody vendor reports the send as removed"),
+      Arguments.of(completed, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        new VendorSend.MovedNoCoins("The custody vendor reports the send as removed"),
         "Transfer undone on chain after its completed result was published"),
-      Arguments.of(accepted, unresolved, "Transfer send replaced by a transfer that cannot be read"),
-      Arguments.of(failedTransfer(SWEEP_REQUEST), new VendorSend.Sent(SOME_CONFIRMED),
-        "Transfer sent by the vendor after its failed result was published"));
+      Arguments.of(accepted, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, unresolved,
+        "Transfer send replaced by a transfer that cannot be read"),
+      Arguments.of(failedTransfer(SWEEP_REQUEST), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+        new VendorSend.Sent(SOME_CONFIRMED), "Transfer sent by the vendor after its failed result was published"),
+      // The transfer records the send that replaced the dead one, which may still confirm.
+      Arguments.of(accepted, OTHER_TRANSFER_ID, OTHER_TX_HASH, dead,
+        "Transfer reported moved no coins under a send it no longer records; it is left as it is for an operator"),
+      Arguments.of(accepted, OTHER_TRANSFER_ID, null, dead,
+        "Transfer reported moved no coins under a send it no longer records; it is left as it is for an operator"));
   }
 
   @Test

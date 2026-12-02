@@ -236,6 +236,49 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
   }
 
+  // The replacement's own webhook reports it dead: the send it replaced may still move the coins.
+  @Test
+  void shouldLeaveTheTransferInFlightAndAlertWhenItsReplacementMovedNoCoins(CapturedOutput output)
+    throws Exception {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    var transferId = accepted(command);
+
+    // when
+    var answer = webhookReports(replacementSend(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID, REPLACEMENT_HASH, "failed",
+      REPLACEMENT_FEE, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH));
+
+    // then
+    assertThat(answer).isEqualTo(200);
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
+    assertThat(output.getOut())
+      .containsPattern("ERROR .*Transfer send replaced by a transfer that cannot be read; it is left as it "
+        + "is for an operator transferId=" + transferId);
+  }
+
+  // The transfer records the replacement; the send it replaced is then reported dead, not replaced.
+  @Test
+  void shouldLeaveTheTransferInFlightAndAlertWhenASendItNoLongerRecordsMovedNoCoins(CapturedOutput output)
+    throws Exception {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    var transferId = accepted(command);
+    webhookReports(replacementSend(ETH_COIN, ETH_WALLET_ID, REPLACEMENT_ID, REPLACEMENT_HASH, UNCONFIRMED,
+      REPLACEMENT_FEE, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH));
+
+    // when
+    var answer = webhookReports(sweep("removed", transferId));
+
+    // then
+    assertThat(answer).isEqualTo(200);
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
+    assertThat(output.getOut())
+      .containsPattern("ERROR .*Transfer reported moved no coins under a send it no longer records; it is left "
+        + "as it is for an operator transferId=" + transferId);
+  }
+
   @Test
   void shouldPublishNothingMoreAndAlertWhenACompletedSendIsRemoved(CapturedOutput output) throws Exception {
     // given
@@ -295,7 +338,7 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     }
 
     // then
-    assertThat(answers).contains(200).allMatch(answer -> answer == 200 || answer == 500);
+    assertThat(answers).contains(200).allMatch(answer -> answer == 200 || answer == 409);
     theOneResultFor(command);
     assertThat(results.readFor(QUIET)).isEmpty();
   }

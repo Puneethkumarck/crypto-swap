@@ -178,6 +178,14 @@ custody-service SHALL publish a failed result, and log the transfer at ERROR for
 - **WHEN** an accepted return of a deposit is reported `failed`
 - **THEN** its deposit is let go, so another return of it may be sent
 
+#### Scenario: Move to the holding wallet fails on chain
+- **WHEN** an accepted move to the holding wallet is reported `failed`
+- **THEN** its failed result names no destination, as for a move to the holding wallet that was never sent
+
+#### Scenario: A send the transfer no longer records is reported dead
+- **WHEN** an accepted transfer records the transfer that replaced its first send, and a webhook names that first send, which the vendor reports `failed`, `rejected` or `removed` rather than `replaced`
+- **THEN** nothing is published, the transfer stays in flight with the replacement recorded, an ERROR is logged with the transfer's public ID, and the webhook is answered 200
+
 ### Requirement: A replaced send follows its replacement
 custody-service SHALL treat a send the vendor reports `replaced` as moved by the transfer that replaced it: it SHALL read the replacement through `replacedBy` and take the transfer from it, its vendor transfer ID, hash and fee included, following a replacement that is itself replaced at most a bounded number of times. It SHALL never publish a failed result for a replaced send (ADR-0022). When the replacement cannot be read, the transfer SHALL stay in flight and be logged at ERROR.
 
@@ -194,7 +202,7 @@ custody-service SHALL treat a send the vendor reports `replaced` as moved by the
 - **THEN** it is matched to that transfer through the transfer it replaces, and the transfer is taken from it
 
 #### Scenario: Replacement cannot be read
-- **WHEN** a replaced send names no replacement, the vendor refuses or breaks the replacement's read, the replacement is in a state that moved no coins, or the chain of replacements is longer than the bound
+- **WHEN** a replaced send names no replacement, the vendor refuses or breaks the replacement's read, the replacement is in a state that moved no coins (reached through `replacedBy`, or named by its own webhook as a transfer that replaces another), or the chain of replacements is longer than the bound
 - **THEN** nothing is published, the transfer stays in flight, an ERROR is logged with the transfer's public ID, and the webhook is answered 200
 
 #### Scenario: Vendor unavailable while the replacement is read
@@ -236,4 +244,4 @@ Processing the same webhook about a send again, or concurrently, SHALL change th
 
 #### Scenario: Concurrent confirmations
 - **WHEN** two webhooks about the same confirmed send are handled at the same moment
-- **THEN** exactly one completed result is published, and a webhook whose change lost the race is answered with an error so the vendor delivers it again
+- **THEN** exactly one completed result is published, and a webhook whose change lost the race is answered 409 with error code `CSW-CUS-0008` so the vendor delivers it again

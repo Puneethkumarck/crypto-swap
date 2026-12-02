@@ -242,6 +242,51 @@ class TransferTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
+  // The contract names no destination for a failed move to the holding wallet, though the vendor
+  // accepted it for the holding wallet's address.
+  @Test
+  void shouldReportNoDestinationForAMoveToTheHoldingWalletThatFailsOnChain() {
+    // given
+    var move = newTransfer(requestTransferBuilder().purpose(TransferPurpose.MOVE_TO_HOLDING).destinationAddress(null)
+      .build());
+    var sent = new SentTransfer(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), HOLDING_ADDRESS,
+      SOME_SENT.networkFee(), false);
+    var accepted = move.report(sent, SETTLE_CLOCK).transfer();
+    var expected = new TransferSettled(move.publicId(), SOME_EXCHANGE_ID.toString(), move.idempotencyReference(),
+      TransferPurpose.MOVE_TO_HOLDING, SOME_EXCHANGE_ID, move.amount(), null, null, null, false,
+      SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), SOME_SENT.networkFee(), SOME_CHAIN_FAILURE,
+      CONFIRMED_AT);
+
+    // when
+    var actual = accepted.failOnChain(SOME_CHAIN_FAILURE, CONFIRM_CLOCK);
+
+    // then
+    assertThat(actual.event()).usingRecursiveComparison().isEqualTo(expected);
+    assertThat(actual.transfer().sentToAddress()).isEqualTo(HOLDING_ADDRESS);
+  }
+
+  @ParameterizedTest
+  @MethodSource("sendsAndWhetherRecorded")
+  void shouldTellWhetherASendIsTheOneItRecorded(String sendId, String sendHash, boolean recorded) {
+    // given
+    var accepted = acceptedTransfer(SWEEP_REQUEST);
+
+    // when
+    var actual = accepted.recordedSend(sendId, sendHash);
+
+    // then
+    assertThat(actual).isEqualTo(recorded);
+  }
+
+  private static Stream<Arguments> sendsAndWhetherRecorded() {
+    return Stream.of(
+      Arguments.of(SOME_SENT.vendorTransferId(), SOME_SENT.transactionHash(), true),
+      Arguments.of(SOME_SENT.vendorTransferId(), null, true),
+      Arguments.of(REPLACEMENT_ID, SOME_SENT.transactionHash(), true),
+      Arguments.of(REPLACEMENT_ID, REPLACEMENT_HASH, false),
+      Arguments.of(REPLACEMENT_ID, null, false));
+  }
+
   @Test
   void shouldRecordThatAnOperatorWasAlertedOfAnOverdueSend() {
     // given

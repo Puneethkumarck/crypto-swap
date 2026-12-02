@@ -10,7 +10,6 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SWEEP_REQUES
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.acceptedTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTransferBuilder;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -59,7 +58,8 @@ class TransferConfirmationServiceTest {
     service.receive(send);
 
     // then
-    then(commandHandler).should().report(transfer.publicId(), new VendorSend.Sent(SOME_CONFIRMED));
+    then(commandHandler).should().report(transfer.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      new VendorSend.Sent(SOME_CONFIRMED));
   }
 
   @Test
@@ -74,7 +74,8 @@ class TransferConfirmationServiceTest {
     service.receive(send);
 
     // then
-    then(commandHandler).should().report(transfer.publicId(), new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE));
+    then(commandHandler).should().report(transfer.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      new VendorSend.MovedNoCoins(SOME_CHAIN_FAILURE));
   }
 
   @Test
@@ -90,7 +91,8 @@ class TransferConfirmationServiceTest {
     service.receive(send);
 
     // then
-    then(commandHandler).should().report(transfer.publicId(), new VendorSend.Sent(SOME_CONFIRMED));
+    then(commandHandler).should().report(transfer.publicId(), OTHER_TRANSFER_ID, SOME_SEND_HASH,
+      new VendorSend.Sent(SOME_CONFIRMED));
   }
 
   @Test
@@ -100,14 +102,16 @@ class TransferConfirmationServiceTest {
     var replacement = new SentTransfer(OTHER_TRANSFER_ID, OTHER_TX_HASH, null, null, true);
     var send = new OutgoingTransfer(OTHER_TRANSFER_ID, OTHER_TX_HASH, null, List.of("abc", SOME_VENDOR_TRANSFER_ID),
       new VendorSend.Sent(replacement));
-    given(transfers.findBySentReference(anyString())).willReturn(Optional.empty());
+    given(transfers.findBySentReference(OTHER_TRANSFER_ID)).willReturn(Optional.empty());
+    given(transfers.findBySentReference(OTHER_TX_HASH)).willReturn(Optional.empty());
+    given(transfers.findBySentReference("abc")).willReturn(Optional.empty());
     given(transfers.findBySentReference(SOME_VENDOR_TRANSFER_ID)).willReturn(Optional.of(transfer));
 
     // when
     service.receive(send);
 
     // then
-    then(commandHandler).should().report(transfer.publicId(),
+    then(commandHandler).should().report(transfer.publicId(), OTHER_TRANSFER_ID, OTHER_TX_HASH,
       new VendorSend.Sent(replacement.withDestination(VENUE_ADDRESS)));
   }
 
@@ -125,7 +129,7 @@ class TransferConfirmationServiceTest {
     service.receive(send);
 
     // then
-    then(commandHandler).should().report(move.publicId(),
+    then(commandHandler).should().report(move.publicId(), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       new VendorSend.Sent(CONFIRMED_NOWHERE.withDestination(HOLDING_ADDRESS)));
   }
 
@@ -134,7 +138,8 @@ class TransferConfirmationServiceTest {
     // given
     var send = new OutgoingTransfer(OTHER_TRANSFER_ID, OTHER_TX_HASH, null, List.of(),
       new VendorSend.Sent(CONFIRMED_NOWHERE));
-    given(transfers.findBySentReference(anyString())).willReturn(Optional.empty());
+    given(transfers.findBySentReference(OTHER_TRANSFER_ID)).willReturn(Optional.empty());
+    given(transfers.findBySentReference(OTHER_TX_HASH)).willReturn(Optional.empty());
 
     // when
     service.receive(send);

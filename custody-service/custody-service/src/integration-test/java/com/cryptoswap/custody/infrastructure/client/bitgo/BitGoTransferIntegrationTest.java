@@ -328,6 +328,24 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         "BitGo reports the send replaced, and the transfer that replaced it is failed"))));
   }
 
+  // The webhook names the replacement itself: it replaced a send, so its dead state is no proof
+  // that nothing moved.
+  @ParameterizedTest
+  @ValueSource(strings = {"failed", "rejected", "removed"})
+  void shouldReportAReplacementNamedByItsOwnWebhookThatMovedNoCoinsAsUnresolved(String state) {
+    // given
+    bitGo.stubGetTransfer(ETH_CALL, replacementSend(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID, SOME_TX_HASH, state,
+      null, OTHER_TRANSFER_ID, OTHER_TX_HASH));
+
+    // when
+    var actual = adapter.fetchTransfer(ETH_NOTICE);
+
+    // then
+    assertThat(actual).isEqualTo(new VendorTransfer.Send(new OutgoingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, null,
+      List.of(OTHER_TRANSFER_ID, OTHER_TX_HASH), new VendorSend.ReplacedUnresolved(
+        "BitGo reports the send replaced, and the transfer that replaced it is " + state))));
+  }
+
   @Test
   void shouldStopFollowingReplacementsAfterTheBound() {
     // given

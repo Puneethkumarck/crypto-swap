@@ -240,9 +240,10 @@ public record Transfer(
       .claimedUntil(now.plus(claim)).build());
   }
 
-  // Where the coins went once the vendor sent them, or where the request asked them to go.
+  // Where the coins went once the vendor sent them, or where the request asked them to go. A
+  // failed transfer reports the request's destination: none for a move to the holding wallet.
   public @Nullable String reportedDestination() {
-    return sentToAddress != null ? sentToAddress : destinationAddress;
+    return sentToAddress != null && !isFailed() ? sentToAddress : destinationAddress;
   }
 
   public TransferOrder order() {
@@ -270,6 +271,12 @@ public record Transfer(
       return withoutEvent(this);
     }
     return withoutEvent(sent(sent).build());
+  }
+
+  // Whether the vendor's send with this transfer ID or hash is the send recorded for it, not one
+  // its recorded send replaced.
+  public boolean recordedSend(String sendId, @Nullable String sendHash) {
+    return sendId.equals(vendorTransferId) || (sendHash != null && sendHash.equals(transactionHash));
   }
 
   // Whether the report names the send as recorded.

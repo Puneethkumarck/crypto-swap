@@ -44,7 +44,8 @@ public class TransferConfirmationService {
         transfer.publicId(), send.transferId());
       return;
     }
-    commandHandler.report(transfer.publicId(), withDestination(transfer, report));
+    commandHandler.report(transfer.publicId(), send.transferId(), send.transactionHash(),
+      withDestination(transfer, report));
   }
 
   private Optional<Transfer> match(OutgoingTransfer send) {

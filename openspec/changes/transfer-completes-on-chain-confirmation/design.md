@@ -60,16 +60,18 @@ Matching, first hit wins: `sequenceId` as a public ID; the transfer's own ID or 
 
 On the webhook path the destination of a `Sent` is not known to the adapter; the service fills it from the transfer (its destination, or the holding wallet's address for a move to it, read through `Wallet.holdingAddressOf`, which calls nothing).
 
-`report` reads the transfer as it is now and acts on its current state, saving under its version:
+`report` is given the ID and hash of the send the webhook named, reads the transfer as it is now and acts on its current state, saving under its version. A dead send the transfer no longer records was replaced by the one it records, which may still confirm, so it fails nothing (ADR-0022). The adapter reports a dead send that itself `replaces` another as `ReplacedUnresolved`, as it does a dead replacement reached through `replacedBy`: the send it replaced may still move the coins.
+
+A failed result names the request's destination, so a move to the holding wallet that failed on chain names none, as the contract says, although `sent_to_address` keeps the holding wallet's address the vendor accepted it for.
 
 | Current | `Sent` unconfirmed | `Sent` confirmed | `MovedNoCoins` | `ReplacedUnresolved` |
 | --- | --- | --- | --- | --- |
 | `SEND_TRIGGERED` | accept | accept + complete | `SEND_FAILED`, ERROR | ERROR, no change |
-| `SEND_COMPLETED` | record a new ID/hash if it differs (a replacement), else nothing | complete | `CONFIRMATION_FAILED`, ERROR | ERROR, no change |
+| `SEND_COMPLETED` | record a new ID/hash if it differs (a replacement), else nothing | complete | `CONFIRMATION_FAILED`, ERROR, when the webhook's send is the recorded one (its ID or hash); else ERROR, no change | ERROR, no change |
 | `CONFIRMATION_COMPLETED` | nothing | nothing (replay) | ERROR, nothing published | ERROR |
 | `SEND_FAILED`, `CONFIRMATION_FAILED` | ERROR (coins moved after a failed result) | ERROR | nothing | nothing |
 
-The webhook takes no claim. A webhook that settles a transfer a delivery holds changes its version, so the delivery's later save is refused on the version and retried, and that redelivery finds the transfer accepted or settled and publishes nothing ("Settled by a delivery whose claim was taken"). The delivery's own `accept` likewise reads the current state first and does nothing unless it is still `SEND_TRIGGERED`. Two webhooks racing on one transfer: the loser's save fails on the version, the route answers 500, BitGo delivers again, and the replay changes nothing.
+The webhook takes no claim. A webhook that settles a transfer a delivery holds changes its version, so the delivery's later save is refused on the version and retried, and that redelivery finds the transfer accepted or settled and publishes nothing ("Settled by a delivery whose claim was taken"). The delivery's own `accept` likewise reads the current state first and does nothing unless it is still `SEND_TRIGGERED`. Two webhooks racing on one transfer: the loser's save fails on the version, the route answers 409 (`CSW-CUS-0008`, the Architecture Standards' answer to an optimistic lock conflict), BitGo delivers again, and the replay changes nothing.
 
 Alternative: the webhook takes the claim. Rejected: a live claim would make the webhook fail for up to 30 s, and the version already gives one result.
 
@@ -87,6 +89,8 @@ Alternative: the webhook takes the claim. Rejected: a live claim would make the 
 - [A replacement does not keep the `sequenceId`, or BitGo lists `replacedBy` differently] → matching also goes through recorded IDs and `replaces`; checked in BitGo's test environment (#47).
 - [Whether a `transfer` webhook fires for `failed`, `replaced` and `removed` without `listenToFailureStates`] → set it on new webhooks; to confirm under #47.
 - [`removed` before a completed result is published as failed, yet BitGo calls `removed` a re-org of a confirmed transfer, which may confirm again] → kept as the current spec has it (moved no coins); the ERROR log lets an operator check. Revisit under #47 if a removed send can return.
+- [A replacement that BitGo reports without `replaces`, recorded as the send and then reported dead] → it fails the transfer on chain, as nothing in its report says it replaced a send; to check under #47 whether BitGo always lists `replaces`.
+- [BitGo does not deliver again a webhook answered 409] → BitGo retries a webhook that is not answered 2xx; to confirm under #47 with the other webhook checks.
 - [exchange-service waits minutes to hours for a result] → exchange-service does not consume transfer results yet; the ticket that does must not wait on them with a short timeout.
 
 ## Migration Plan

@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -84,14 +85,17 @@ public class TransferCommandHandler {
     settle(held, transfer -> transfer.fail(reason, clock), false);
   }
 
-  // Records what the vendor reports about the transfer's send, in a webhook, on the transfer as it
-  // is now, saved under its version: a webhook takes no claim, so a delivery that holds one finds
-  // its own save refused and tries again. Sent accepts or completes it, or records the transfer
-  // that replaced its send; MovedNoCoins fails it, on chain once it was accepted. Once its result
+  // Records what the vendor reports about the transfer's send, in a webhook about the vendor's send
+  // sendId (hash sendHash), on the transfer as it is now, saved under its version: a webhook takes
+  // no claim, so a delivery that holds one finds its own save refused and tries again. Sent accepts
+  // or completes it, or records the transfer that replaced its send; MovedNoCoins fails it, on
+  // chain once it was accepted, and then only when sendId or sendHash names the send it records: a
+  // send it no longer records was replaced, and the replacement may still confirm. Once its result
   // is published nothing more is, and a report that contradicts the result is logged at ERROR for
-  // an operator, as is a replaced send whose replacement cannot be read.
+  // an operator, as are a replaced send whose replacement cannot be read and a dead send the
+  // transfer no longer records.
   @Transactional
-  public void report(UUID publicId, VendorSend report) {
+  public void report(UUID publicId, String sendId, @Nullable String sendHash, VendorSend report) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
     var open = current.awaitsSend() || current.isAccepted();
     switch (report) {
@@ -113,8 +117,12 @@ public class TransferCommandHandler {
           current.idempotencyReference(), dead.reason());
         save(current, current.fail(dead.reason(), clock));
       }
-      case VendorSend.MovedNoCoins dead when current.isAccepted() ->
+      case VendorSend.MovedNoCoins dead when current.isAccepted() && current.recordedSend(sendId, sendHash) ->
         save(current, current.failOnChain(dead.reason(), clock));
+      case VendorSend.MovedNoCoins dead when current.isAccepted() -> log.error("Transfer reported moved no coins "
+        + "under a send it no longer records; it is left as it is for an operator transferId={} reference={} "
+        + "vendorTransferId={} reportedTransferId={} reason={}", publicId, current.idempotencyReference(),
+        current.vendorTransferId(), sendId, dead.reason());
       case VendorSend.MovedNoCoins dead when !current.isFailed() -> log.error("Transfer undone on chain after its "
         + "completed result was published; nothing more is published, an operator must check it transferId={} "
         + "reference={} exchangeId={} vendorTransferId={} reason={}", publicId, current.idempotencyReference(),

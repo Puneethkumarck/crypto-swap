@@ -367,7 +367,8 @@ public class BitGoWalletAdapter implements Wallet {
   }
 
   // What BitGo reports about a send, which label names in the logs. A send in a dead state moved no
-  // coins. A replaced one is followed through replacedBy to the transfer that replaced it, read from
+  // coins, unless it replaced another send, which may still move them: that is unresolved. A
+  // replaced one is followed through replacedBy to the transfer that replaced it, read from
   // the same wallet, at most MAX_REPLACEMENTS times; when that cannot be done it is unresolved, and
   // when BitGo is unavailable meanwhile it throws WalletServerException. Any other send is sent once
   // BitGo names its transfer ID and hash, and confirmed in state confirmed; null until then.
@@ -397,7 +398,7 @@ public class BitGoWalletAdapter implements Wallet {
     }
     var state = current.state();
     if (state != null && DEAD_STATES.contains(state)) {
-      if (replacements > 0) {
+      if (replacements > 0 || !current.referencesUnder(BitGoTransferResponse.REPLACES).isEmpty()) {
         return unresolved(asset, label, "the transfer that replaced it is " + state);
       }
       log.error("BitGo reports a send that did not go out asset={} send={} state={}", asset, label, state);

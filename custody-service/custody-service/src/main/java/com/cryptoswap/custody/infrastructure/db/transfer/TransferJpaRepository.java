@@ -18,7 +18,10 @@ interface TransferJpaRepository extends JpaRepository<TransferEntity, UUID> {
 
   List<TransferEntity> findByDepositTransferIdAndDepositAddress(String depositTransferId, String depositAddress);
 
-  @Query("SELECT t FROM TransferEntity t WHERE t.vendorTransferId = :reference OR t.transactionHash = :reference")
+  @Query("""
+    SELECT t FROM TransferEntity t
+    WHERE t.vendorTransferId = :reference OR t.transactionHash = :reference
+    """)
   List<TransferEntity> findBySentReference(@Param("reference") String reference);
 
   List<TransferEntity> findByStatusAndAcceptedAtBeforeAndOverdueAlertedAtIsNullOrderByAcceptedAt(Transfer.Status status,
