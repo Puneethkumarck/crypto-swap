@@ -12,7 +12,13 @@
 - [x] 2.1 Add an integration test that builds the BitGo client with `FeignClientBuilder` (same client name) against a closed local port, and wraps it in a `BitGoWalletAdapter`. It asserts that a send throws `SendNotTakenException`. Verify that it passes on the JDK client.
 - [x] 2.2 Add `HttpTimeoutException` and `HttpConnectTimeoutException` rows to `BitGoSendNotTakenTest`, both reported as taken. Update the comment on `isNotTaken` to name the client that sends a POST once. Verify that the unit test passes.
 
-## 3. Docs and the full gate
+## 3. Every call ends within its timeouts
 
-- [x] 3.1 Record in `docs/agents/harness.md` that custody-service's BitGo client runs on `feign-java11` (#91). Sharpen the #25 learnings entry: the default client resends a POST without a body, and Feign streams a body, which `HttpURLConnection` never resends. Verify by reading both.
-- [x] 3.2 Run `make check` and verify that it exits 0. The existing tests of every other BitGo call (addresses, transfers, look-ups, fees, webhooks) pass on the new client.
+- [x] 3.1 Add `DeadlineClientTest` with a `StalledBodyServer` test fixture (headers and one byte of a promised body, then the connection held). It asserts an `HttpTimeoutException` within the timeouts, the whole answer handed over when the body comes, and a refused connection's `ConnectException`. Verify that the stalled call hangs on a bare `Http2Client`.
+- [x] 3.2 Add `DeadlineClient` and wrap the `Http2Client` bean in it. Update `BitGoFeignConfigurationIntegrationTest` to assert the wrapper around the JDK client. Verify that 3.1 passes.
+- [x] 3.3 Add an integration test in `BitGoSendIntegrationTest`: a send answered with a stalled body reaches the server once and is reported as `WalletServerException`. Verify that it passes.
+
+## 4. Docs and the full gate
+
+- [x] 4.1 Record in `docs/agents/harness.md` that custody-service's BitGo client runs on `feign-java11` (#91). Sharpen the #25 learnings entry: the default client resends a POST without a body, and Feign streams a body, which `HttpURLConnection` never resends. Verify by reading both.
+- [x] 4.2 Run `make check` and verify that it exits 0. The existing tests of every other BitGo call (addresses, transfers, look-ups, fees, webhooks) pass on the new client.

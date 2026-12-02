@@ -18,6 +18,10 @@ custody-service SHALL record each request under its idempotent reference before 
 - **THEN** the vendor receives the send once, the outcome is treated as unknown and never as not sent, and the send attempt is kept
 - **AND** the next attempt asks the vendor for the send under its dedupe key before it sends anything; when the vendor has it, the result is published from it and the send is never repeated
 
+#### Scenario: Answer whose body stalls
+- **WHEN** the vendor answers a send with a status and headers and then stops sending the body while the connection stays open
+- **THEN** the call ends within the client's connect and read timeouts, the vendor receives the send once, the outcome is treated as unknown and never as not sent, and the send attempt is kept
+
 #### Scenario: Redelivered while a dead delivery's claim is live
 - **WHEN** a delivery died after asking the vendor to send and the request is delivered again before its claim ends
 - **THEN** the attempts that meet the claim are retried, the first attempt after the claim ends asks the vendor for the send under its dedupe key and publishes the result from it, and the request is not dead-lettered

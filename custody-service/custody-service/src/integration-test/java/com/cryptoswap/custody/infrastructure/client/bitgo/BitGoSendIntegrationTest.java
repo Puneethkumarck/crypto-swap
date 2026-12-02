@@ -31,6 +31,7 @@ import com.cryptoswap.custody.domain.transfer.model.core.TransferOrder;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
 import com.cryptoswap.custody.domain.transfer.model.core.WalletSource;
 import com.cryptoswap.custody.test.FullContextIntegrationTest;
+import com.cryptoswap.custody.test.StalledBodyServer;
 import com.cryptoswap.custody.test.WireMockHolder;
 import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.SendCoinsCall;
@@ -330,6 +331,22 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThatThrownBy(() -> unreachable.send(ETH_SWEEP))
         .isExactlyInstanceOf(SendNotTakenException.class)
         .hasMessage("The custody vendor did not take the send of ETH");
+    }
+
+    // BitGo answered, so it read the send; a body that stalls after the headers ends within the
+    // client's timeouts and is never reported as a send BitGo did not take.
+    @Test
+    void shouldSendOnceAndReportAnAnswerWhoseBodyStallsAsUnavailable() throws IOException {
+      try (var server = StalledBodyServer.start()) {
+        // given
+        var stalled = new BitGoWalletAdapter(bitGoClientAt(server.url()), properties, webhookReader, objectMapper);
+
+        // when / then
+        assertThatThrownBy(() -> stalled.send(ETH_SWEEP))
+          .isExactlyInstanceOf(WalletServerException.class)
+          .hasMessage("The custody vendor could not send ETH");
+        assertThat(server.requests()).isOne();
+      }
     }
 
     @ParameterizedTest

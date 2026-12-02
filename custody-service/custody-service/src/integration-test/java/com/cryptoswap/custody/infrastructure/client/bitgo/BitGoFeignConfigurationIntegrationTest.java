@@ -12,7 +12,7 @@ import org.springframework.cloud.openfeign.FeignClientFactory;
 
 // The BitGo client runs on the JDK HTTP client, which sends a POST once. Feign's default client
 // sends a request again by itself when the connection ends without an answer, unless it streamed
-// the body; nothing pins that it does.
+// the body; nothing pins that it does. DeadlineClient around it bounds the answer's body.
 class BitGoFeignConfigurationIntegrationTest extends FullContextIntegrationTest {
 
   private final FeignClientFactory feignClients;
@@ -24,11 +24,12 @@ class BitGoFeignConfigurationIntegrationTest extends FullContextIntegrationTest 
   }
 
   @Test
-  void shouldRunTheBitGoClientOnTheJdkHttpClient() {
+  void shouldRunTheBitGoClientOnTheJdkHttpClientWithinADeadline() {
     // when
     var actual = feignClients.getInstance("bitgo", Client.class);
 
     // then
-    assertThat(actual).isInstanceOf(Http2Client.class);
+    assertThat(actual).isInstanceOf(DeadlineClient.class)
+      .extracting("delegate").isInstanceOf(Http2Client.class);
   }
 }
