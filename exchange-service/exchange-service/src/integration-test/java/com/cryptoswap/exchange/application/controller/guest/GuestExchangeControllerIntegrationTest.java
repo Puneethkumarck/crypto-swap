@@ -17,11 +17,11 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
-import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
-import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;

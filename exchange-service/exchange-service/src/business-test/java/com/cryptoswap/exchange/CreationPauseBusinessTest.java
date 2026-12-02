@@ -1,8 +1,6 @@
 package com.cryptoswap.exchange;
 
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_DEPOSIT_ADDRESS;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.PAUSE_BTC_ETH;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.SOME_PAUSE_REASON;
@@ -10,10 +8,6 @@ import static com.cryptoswap.exchange.api.model.OpsFixtures.SOME_RESUME_REASON;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.pauseRequestBuilder;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.resumeRequestBuilder;
 import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
-import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
-import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
-import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
-import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB;
@@ -22,8 +16,6 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import com.cryptoswap.compliance.api.model.Decision;
-import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.api.model.CreationPauseRequest;
@@ -192,15 +184,6 @@ class CreationPauseBusinessTest extends BusinessTest {
       new PageMetadata(20, 0, 2, 1));
     assertThat(actual).usingRecursiveComparison().ignoringFields("content.id", "content.actedAt").isEqualTo(expected);
     assertThat(actual.content()).allSatisfy(action -> assertThat(action.actedAt()).isBetween(before, Instant.now()));
-  }
-
-  private void givenEveryCheckPasses() {
-    venueService.stubQuote(BTC_ETH_QUOTE);
-    custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
-    custodyService.stubValidation(valid(VALIDATE_REFUND));
-    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
-      SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
-    custodyService.stubAssignmentForAnyExchange(AssetCode.BTC, SOME_DEPOSIT_ADDRESS);
   }
 
   private void change(String route, String operatorKey, CreationPauseRequest request)
