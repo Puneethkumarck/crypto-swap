@@ -1,10 +1,10 @@
-# Spec Delta
+# venue-withdrawals Specification
 
 ## Purpose
 
 Lets exchange-service pay an Exchange out from the Venue. venue-service withdraws each requested amount from Binance to the given address at most once, and reports the confirmed outcome with the transaction hash and fee, or the reason it failed (ADR-0002, ADR-0021, ADR-0022).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Withdrawal requests are consumed from Kafka
 venue-service SHALL consume `WithdrawCommand` from `${prefix}venue-withdraw-commands`. Each command carries the Exchange ID, an idempotent reference of at most 64 characters, the Asset, a positive amount with no more decimal places than the Asset, and the address: 1 to 128 printable ASCII characters with no space.
