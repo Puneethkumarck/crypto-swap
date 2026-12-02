@@ -18,6 +18,7 @@ import { newAttempt } from "./creation-secrets";
 import { DepositInstructions } from "./DepositInstructions";
 import { keepExchange } from "./exchange-store";
 import { ExchangeForm, type CreationErrors, type Draft, type RequestedPair } from "./ExchangeForm";
+import { privateLinkPath } from "./private-link";
 import type { Scan } from "./QrScanner";
 
 // The Guest's path from the exchange form to a created Exchange: the form, a review, and then the Exchange ID, the
@@ -100,7 +101,7 @@ export function ExchangeFlow({
       const exchange = result.value;
       attempt.current = null;
       const kept = keepExchange(exchange, current.actionSecret);
-      const link = `${window.location.origin}/exchanges/${exchange.exchangeId}#secret=${current.actionSecret}`;
+      const link = `${window.location.origin}${privateLinkPath(exchange.exchangeId, current.actionSecret)}`;
       setStep({ kind: "created", exchange, link, kept, draft });
       return;
     }

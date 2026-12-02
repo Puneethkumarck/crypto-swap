@@ -262,6 +262,28 @@ class DepositNotificationBusinessTest extends BusinessTest {
       .isEqualTo(exchangeId.toString());
   }
 
+  // ADR-0019: a transfer read BitGo answered with a body that cannot be read is unavailable, so BitGo delivers the
+  // webhook again, and the redelivery publishes the deposit once.
+  @Test
+  void shouldAnswerUnavailableForAnUnreadableTransferAndPublishOnceOnRedelivery() throws Exception {
+    // given
+    var exchangeId = exchangeHolding(SOME_ETH_ADDRESS, AssetCode.ETH);
+    bitGo.stubGetTransferAnswering(ETH_CALL, HttpStatus.OK, "not json");
+    var whileBroken = deliver(WEBHOOK, sign(WEBHOOK));
+    var nothingYet = topicReader.readFor(QUIET);
+    bitGo.stubGetTransfer(ETH_CALL, ethDeposit(SOME_ETH_ADDRESS, 1, CONFIRMED));
+
+    // when
+    var redelivered = deliver(WEBHOOK, sign(WEBHOOK));
+
+    // then
+    assertThat(List.of(whileBroken, redelivered)).containsExactly(503, 200);
+    assertThat(nothingYet).isEmpty();
+    assertThat(topicReader.read(1, WAIT)).singleElement().extracting(ConsumerRecord::key)
+      .isEqualTo(exchangeId.toString());
+    assertThat(topicReader.readFor(QUIET)).isEmpty();
+  }
+
   private UUID exchangeHolding(String address, AssetCode asset) {
     bitGo.stubCreateAddress(ETH_ADDRESS_CALL, address);
     var exchangeId = UUID.randomUUID();
