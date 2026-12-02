@@ -9,3 +9,6 @@ openspec/changes/archive/
 
 # jqwik writes its database of failed seeds to the working directory when a runner (PIT) skips junit-platform.properties.
 .jqwik-database
+
+# Local copy of the engineering standards (Claude artifacts); bin/save-standards.py writes it.
+docs/agents/standards/

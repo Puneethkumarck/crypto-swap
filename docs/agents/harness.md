@@ -4,15 +4,15 @@ How an agent gets fast, mechanical feedback in this repo. The rule behind it: wh
 
 ## Standards
 
-Code, build and tests follow the shared engineering standards (ADR-0010). They are Claude artifacts; read the one for your area through the Claude Docs connector before working there:
+Code, build and tests follow the shared engineering standards (ADR-0010). They are Claude artifacts; read the one for your area before working there. A Markdown copy of each sits in `docs/agents/standards/` in the main checkout, which git ignores, so an agent worktree has none of its own: read it at `$(git rev-parse --path-format=absolute --git-common-dir)/../docs/agents/standards/`, which every worktree of this repository shares. Each file's first line names its artifact, revision and the date it was copied. Read the artifact through the Claude Docs connector only when the copy is missing. Whoever edits a standard refreshes the copy: export each standard as Markdown with the connector, then run `bin/save-standards.py` on the session's transcript and on any export the client saved to a file because it was large.
 
-| Area | Standard |
-| --- | --- |
-| Index and precedence | [Engineering Standards](https://claude.ai/artifact/E71vc1FPGtD4c1MWkPy1Ef) |
-| Layers, flows, building blocks, `ArchitectureTest` | [Architecture Standards](https://claude.ai/artifact/5mwpdRjK5yjvdTnjgX74mE) |
-| Modules, build files, versions, packages, configuration | [Project Structure and Build Configuration](https://claude.ai/artifact/PHT21RnVf3UCc4NXuZQeR1) |
-| Code style | [Coding Standards](https://claude.ai/artifact/3njNEGsu5wh6C72w3WUGoa) |
-| Tests | [Testing Standards](https://claude.ai/artifact/8vnrhprzF3QPsLDKuyeatr) |
+| Area | Standard | Local copy |
+| --- | --- | --- |
+| Index and precedence | [Engineering Standards](https://claude.ai/artifact/E71vc1FPGtD4c1MWkPy1Ef) | `engineering-standards.md` |
+| Layers, flows, building blocks, `ArchitectureTest` | [Architecture Standards](https://claude.ai/artifact/5mwpdRjK5yjvdTnjgX74mE) | `architecture-standards.md` |
+| Modules, build files, versions, packages, configuration | [Project Structure and Build Configuration](https://claude.ai/artifact/PHT21RnVf3UCc4NXuZQeR1) | `project-structure-and-build-configuration.md` |
+| Code style | [Coding Standards](https://claude.ai/artifact/3njNEGsu5wh6C72w3WUGoa) | `coding-standards.md` |
+| Tests | [Testing Standards](https://claude.ai/artifact/8vnrhprzF3QPsLDKuyeatr) | `testing-standards.md` |
 
 Where a standard and an ADR in `docs/adr/` disagree, the ADR wins. Where a standard and a check disagree, the check is what holds. Without connector access, rely on the checks and the ADRs.
 
