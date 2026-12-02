@@ -128,6 +128,7 @@ subprojects {
     useJUnitPlatform()
     systemProperty 'mysqlImage', mysqlImage
     systemProperty 'kafkaImage', kafkaImage
+    systemProperty 'temporalImage', temporalImage
     // A failing test prints its message, so the reason is in the build output.
     testLogging {
       events 'failed'

@@ -1,0 +1,18 @@
+package com.cryptoswap.exchange.test.fixtures;
+
+import static lombok.AccessLevel.PRIVATE;
+
+import com.cryptoswap.compliance.api.model.ApiError;
+import lombok.NoArgsConstructor;
+import java.util.Map;
+
+// What compliance-service answers exchange-service.
+@NoArgsConstructor(access = PRIVATE)
+public final class ComplianceServiceFixtures {
+
+  // A compliance-service error body whose message is its reason phrase.
+  public static ApiError complianceApiError(String code, String status) {
+    return new ApiError(code, status, status, new ApiError.Detail("https://errors.test/compliance/" + code,
+      Map.of()));
+  }
+}

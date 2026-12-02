@@ -9,6 +9,7 @@ import static com.cryptoswap.exchange.api.model.GuestFixtures.amount;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE_WITH_HIGH_VENUE_MINIMUM;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.ETH_USDT_QUOTE;
+import static com.cryptoswap.exchange.test.fixtures.VenueServiceFailureProvider.FAILURE_BODY;
 import static com.cryptoswap.exchange.test.fixtures.VenueServiceRefusalProvider.UNPROCESSABLE_QUOTE_ERROR;
 import static com.cryptoswap.venue.api.model.VenueQuoteFixtures.VENUE_UNAVAILABLE_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,11 +23,13 @@ import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidAmountProvider;
+import com.cryptoswap.exchange.test.fixtures.VenueServiceFailureProvider;
 import com.cryptoswap.exchange.test.fixtures.VenueServiceRefusalProvider;
 import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import com.cryptoswap.venue.api.model.ApiError;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -35,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -411,18 +415,87 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
         + " reason=venue-service refused the quote query with 422 CSW-VEN-0042: "
         + "venue-service could not process the quote query for BTC and ETH");
     }
+
+    @Test
+    void shouldLogTheCauseOfAFailingVenueServiceAtError(CapturedOutput output) throws Exception {
+      // given
+      venueService.stubBody(QuoteQuery.BTC_ETH, 502, FAILURE_BODY);
+
+      // when
+      limits("BTC", "ETH");
+
+      // then
+      assertThat(output.getOut()).containsPattern("ERROR .*Unavailable code=" + ErrorCodes.VENUE_UNAVAILABLE
+        + " reason=venue-service answered 502");
+    }
+
+    @Test
+    void shouldLogAnUnreachableVenueServiceAtError(CapturedOutput output) throws Exception {
+      // given
+      venueService.stubConnectionReset(QuoteQuery.BTC_ETH);
+
+      // when
+      estimate("BTC", "ETH", "SEND", "0.5");
+
+      // then
+      assertThat(output.getOut()).containsPattern("ERROR .*Unavailable code=" + ErrorCodes.VENUE_UNAVAILABLE
+        + " reason=venue-service gave no answer");
+    }
   }
 
-  @Test
-  void shouldAnswerASanitisedErrorWhenVenueServiceFails() throws Exception {
+  // ADR-0019: another crypto-swap service is treated as a vendor, so venue-service failing is the
+  // retryable Venue-unavailable answer; the body is the reason phrase and nothing of venue-service's.
+  @ParameterizedTest
+  @ArgumentsSource(VenueServiceFailureProvider.class)
+  void shouldReportAFailingVenueServiceAsUnavailableWithNoEstimate(int status, String body) throws Exception {
     // given
-    venueService.stubBody(QuoteQuery.BTC_ETH, 500, "{\"code\":\"CSW-VEN-0500\",\"message\":\"Binance said no\"}");
+    venueService.stubBody(QuoteQuery.BTC_ETH, status, body);
 
     // when
     var result = estimate("BTC", "ETH", "SEND", "0.5");
 
     // then
-    assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error");
+    assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
+  }
+
+  @ParameterizedTest
+  @ArgumentsSource(VenueServiceFailureProvider.class)
+  void shouldReportAFailingVenueServiceAsUnavailableWithNoLimits(int status, String body) throws Exception {
+    // given
+    venueService.stubBody(QuoteQuery.BTC_ETH, status, body);
+
+    // when
+    var result = limits("BTC", "ETH");
+
+    // then
+    assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
+  }
+
+  // A reset connection, or a 200 whose body breaks off after the headers: venue-service gave no answer.
+  @ParameterizedTest
+  @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "MALFORMED_RESPONSE_CHUNK"})
+  void shouldReportAnUnreachableVenueServiceAsUnavailableWithNoEstimate(Fault fault) throws Exception {
+    // given
+    venueService.stubFault(QuoteQuery.BTC_ETH, fault);
+
+    // when
+    var result = estimate("BTC", "ETH", "SEND", "0.5");
+
+    // then
+    assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "MALFORMED_RESPONSE_CHUNK"})
+  void shouldReportAnUnreachableVenueServiceAsUnavailableWithNoLimits(Fault fault) throws Exception {
+    // given
+    venueService.stubFault(QuoteQuery.BTC_ETH, fault);
+
+    // when
+    var result = limits("BTC", "ETH");
+
+    // then
+    assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
   }
 
   @Test

@@ -40,6 +40,19 @@ public final class ErrorCodes {
   public static final String NOT_ACCEPTABLE = code(13);
   // 14 is retired: it was venue-service's 4xx answered 400. ADR-0019 makes that a sanitised 500
   // (INTERNAL_ERROR), and the number is never given to another kind of failure.
+  // custody-service judged the Recipient Address not valid for the receive Asset.
+  public static final String INVALID_RECIPIENT_ADDRESS = code(15);
+  // custody-service judged the Refund Address not valid for the send Asset.
+  public static final String INVALID_REFUND_ADDRESS = code(16);
+  // compliance-service's screening did not let the Recipient Address proceed.
+  public static final String RECIPIENT_ADDRESS_REFUSED = code(17);
+  // The Idempotency-Key was already used for a creation with a different payload.
+  public static final String IDEMPOTENCY_KEY_REUSED = code(18);
+  // No Exchange has the Exchange ID.
+  public static final String EXCHANGE_NOT_FOUND = code(19);
+  // A crypto-swap service creation needs is unavailable, or creation ran past its budget; the Guest may
+  // retry with the same Idempotency-Key (ADR-0019, #80).
+  public static final String SERVICE_UNAVAILABLE = code(20);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

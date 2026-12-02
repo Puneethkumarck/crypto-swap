@@ -40,7 +40,11 @@ public class VenueServiceStubs {
   }
 
   public void stubConnectionReset(QuoteQuery query) {
-    quote.respondsWithFault(query, Fault.CONNECTION_RESET_BY_PEER);
+    stubFault(query, Fault.CONNECTION_RESET_BY_PEER);
+  }
+
+  public void stubFault(QuoteQuery query, Fault fault) {
+    quote.respondsWithFault(query, fault);
   }
 
   // Every quote query, whatever the pair.

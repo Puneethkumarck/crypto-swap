@@ -24,6 +24,21 @@ application:
     error-docs-url: https://errors.test/exchange
   estimate:
     margin: 0.005
+  # The base file's creation budget and the called services' base timeouts stay, so the business tests
+  # prove that a slow dependency answers the client before its own read timeout. The Temporal
+  # container's address is registered at run time (TestcontainersConfiguration).
+  temporal:
+    target: supplied-by-the-container
+
+# Relays the outbox often, so a Workflow starts within a test.
+namastack:
+  outbox:
+    polling:
+      fixed:
+        interval: 200ms
+    retry:
+      exponential:
+        initial-delay: 200ms
 
 logging:
   level:

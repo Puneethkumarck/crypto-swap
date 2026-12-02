@@ -4,19 +4,33 @@ import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.AboveMaximumException;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
+import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InternalException;
+import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
+import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
+import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
 import com.cryptoswap.exchange.domain.exceptions.UnsupportedPairException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.exc.MismatchedInputException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -25,8 +39,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 // Every error is written here, so none goes through the container's /error page, which the
 // deny-by-default chain refuses. A Guest's mistake is a 400 with its own code (Architecture
-// standard: validation and business rules); an unavailable Venue a 503 the Guest may retry
-// (ADR-0019); anything else a 500 that tells the caller only the reason phrase. @ResponseStatus on a
+// standard: validation and business rules); an unavailable Venue or venue-service a 503 the Guest
+// may retry (ADR-0019); anything else a 500 that tells the caller only the reason phrase. @ResponseStatus on a
 // handler only names its status for the OpenAPI document; the ResponseEntity sets it.
 @Slf4j
 @RestControllerAdvice
@@ -65,6 +79,81 @@ class GlobalExceptionHandler {
     return refused(ErrorCodes.ABOVE_MAXIMUM, exception);
   }
 
+  @ExceptionHandler(InvalidIdempotencyKeyException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleInvalidIdempotencyKey(InvalidIdempotencyKeyException exception) {
+    return refused(ErrorCodes.INVALID_REQUEST, exception);
+  }
+
+  @ExceptionHandler(InvalidAddressException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleInvalidAddress(InvalidAddressException exception) {
+    return refused(exception.role() == InvalidAddressException.Role.RECIPIENT
+      ? ErrorCodes.INVALID_RECIPIENT_ADDRESS
+      : ErrorCodes.INVALID_REFUND_ADDRESS, exception);
+  }
+
+  @ExceptionHandler(RecipientAddressRefusedException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleRecipientAddressRefused(RecipientAddressRefusedException exception) {
+    return refused(ErrorCodes.RECIPIENT_ADDRESS_REFUSED, exception);
+  }
+
+  @ExceptionHandler(IdempotencyException.class)
+  @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+  ResponseEntity<ApiError> handleIdempotency(IdempotencyException exception) {
+    var message = String.valueOf(exception.getMessage());
+    log.info("Refused a request code={} reason={}", ErrorCodes.IDEMPOTENCY_KEY_REUSED, message);
+    return answer(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED, message);
+  }
+
+  @ExceptionHandler(ExchangeNotFoundException.class)
+  @ResponseStatus(HttpStatus.NOT_FOUND)
+  ResponseEntity<ApiError> handleExchangeNotFound(ExchangeNotFoundException exception) {
+    var message = String.valueOf(exception.getMessage());
+    log.info("Refused a request code={} reason={}", ErrorCodes.EXCHANGE_NOT_FOUND, message);
+    return answer(HttpStatus.NOT_FOUND, ErrorCodes.EXCHANGE_NOT_FOUND, message);
+  }
+
+  // ADR-0019, #80: a crypto-swap service creation needs is unavailable, or creation ran past its budget.
+  // The Guest may retry with the same key; the body names no service and carries none of its text.
+  @ExceptionHandler(DependencyUnavailableException.class)
+  @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+  ResponseEntity<ApiError> handleDependencyUnavailable(DependencyUnavailableException exception) {
+    log.error("No creation now, a dependency is unavailable code={} reason={}", ErrorCodes.SERVICE_UNAVAILABLE,
+      exception.getMessage(), exception);
+    var status = HttpStatus.SERVICE_UNAVAILABLE;
+    return answer(status, ErrorCodes.SERVICE_UNAVAILABLE, status.getReasonPhrase());
+  }
+
+  // A request body that breaks its constraints: each field at fault is named with its messages, sorted.
+  @ExceptionHandler(MethodArgumentNotValidException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleInvalidBody(MethodArgumentNotValidException exception) {
+    var errors = new TreeMap<String, List<String>>();
+    exception.getBindingResult().getFieldErrors().forEach(error -> errors
+      .computeIfAbsent(error.getField(), field -> new ArrayList<>())
+      .add(String.valueOf(error.getDefaultMessage())));
+    errors.replaceAll((field, messages) -> messages.stream().sorted().toList());
+    log.info("Refused a request code={} fields={}", ErrorCodes.INVALID_REQUEST, errors.keySet());
+    var status = HttpStatus.BAD_REQUEST;
+    return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+      .body(apiErrors.of(ErrorCodes.INVALID_REQUEST, status, "The request is invalid", Map.copyOf(errors)));
+  }
+
+  // A request body that is not JSON, or names an Asset, side or field type the contract does not have.
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleUnreadableBody(HttpMessageNotReadableException exception) {
+    if (exception.getCause() instanceof MismatchedInputException mismatch && mismatch.getTargetType() == Asset.class) {
+      log.info("Refused a request code={} reason=unknown Asset in the body", ErrorCodes.UNKNOWN_ASSET);
+      return answer(HttpStatus.BAD_REQUEST, ErrorCodes.UNKNOWN_ASSET,
+        "Unknown Asset; the Assets are BTC, ETH, USDT and USDC");
+    }
+    log.info("Refused a request code={} reason=unreadable body", ErrorCodes.INVALID_REQUEST);
+    return answer(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request body cannot be read");
+  }
+
   // A query parameter that names no Asset or side of the contract.
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
@@ -79,18 +168,19 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, message);
   }
 
-  // ADR-0019: the Guest may retry later. The cause stays in the log; the caller learns only that
-  // there is no Estimate now, and nothing of the Venue.
-  @ExceptionHandler(VenueUnavailableException.class)
+  // ADR-0019: the Venue is unavailable, or venue-service gave no answer or a 5xx (another crypto-swap
+  // service is treated as a vendor); the Guest may retry later. The cause stays in the log; the
+  // caller learns only that there are no terms now, and nothing of the Venue or venue-service.
+  @ExceptionHandler({VenueUnavailableException.class, VenueServiceServerException.class})
   @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
-  ResponseEntity<ApiError> handleVenueUnavailable(VenueUnavailableException exception) {
-    log.error("No Estimate, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
+  ResponseEntity<ApiError> handleVenueUnavailable(RuntimeException exception) {
+    log.error("Unavailable code={} reason={}", ErrorCodes.VENUE_UNAVAILABLE, exception.getMessage(), exception);
     var status = HttpStatus.SERVICE_UNAVAILABLE;
     return answer(status, ErrorCodes.VENUE_UNAVAILABLE, status.getReasonPhrase());
   }
 
-  // Ours or venue-service's failure, never the Guest's: venue-service unreachable, failing, refusing
-  // the query (ADR-0019: another service's 4xx is our bug, not a 400) or answering no usable quote.
+  // Ours or venue-service's failure, never the Guest's: venue-service refusing the query (ADR-0019:
+  // another service's 4xx is our bug, not a 400) or answering no usable quote.
   @ExceptionHandler(InternalException.class)
   @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
   ResponseEntity<ApiError> handleInternal(InternalException exception) {

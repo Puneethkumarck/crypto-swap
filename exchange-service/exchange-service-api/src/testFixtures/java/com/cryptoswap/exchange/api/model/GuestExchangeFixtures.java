@@ -1,0 +1,44 @@
+package com.cryptoswap.exchange.api.model;
+
+import static lombok.AccessLevel.PRIVATE;
+
+import lombok.NoArgsConstructor;
+import java.time.Instant;
+import java.util.UUID;
+
+// A Guest's creation of an Exchange of 0.5 BTC for ETH on the guest-estimate spec's worked example, and
+// the answers for it.
+@NoArgsConstructor(access = PRIVATE)
+public final class GuestExchangeFixtures {
+
+  public static final String SOME_IDEMPOTENCY_KEY = "8d6e4b2a-1f3c-4e5d-8b7a-9c0d1e2f3a4b";
+  // 32 random bytes in base64url, as the website makes it.
+  public static final String SOME_ACTION_SECRET = "q8Zr2vN5xK0bL7cW3mT9pY4dH6sF1gJ2aE8uR5oI0nM";
+  // The receive side of BTC to ETH: an Ethereum address (EIP-55).
+  public static final String SOME_RECIPIENT_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7";
+  // The send side: a Bitcoin address.
+  public static final String SOME_REFUND_ADDRESS = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+  public static final String SOME_EMAIL = "guest@example.com";
+  public static final String SOME_DEPOSIT_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+
+  public static final CreateExchangeRequest CREATE_EXCHANGE_REQUEST = createExchangeRequestBuilder().build();
+
+  public static CreateExchangeRequest.CreateExchangeRequestBuilder createExchangeRequestBuilder() {
+    return CreateExchangeRequest.builder()
+      .send(Asset.BTC)
+      .receive(Asset.ETH)
+      .side(Side.SEND)
+      .amount("0.5")
+      .recipientAddress(SOME_RECIPIENT_ADDRESS)
+      .refundAddress(SOME_REFUND_ADDRESS)
+      .email(SOME_EMAIL)
+      .actionSecret(SOME_ACTION_SECRET);
+  }
+
+  // The answer for CREATE_EXCHANGE_REQUEST: 0.5 BTC to send for an Estimate of 9.93905 ETH, in Waiting.
+  public static ExchangeResponse exchangeResponse(UUID exchangeId, Instant depositDeadline) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.WAITING, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline);
+  }
+}
