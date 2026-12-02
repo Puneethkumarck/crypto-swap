@@ -168,7 +168,7 @@ Prove a new rule works by a deliberate violation that is seen to fail. A crypto-
 
 ## Work loop
 
-`/work-issue` (`.claude/skills/work-issue/`) takes one `ready-for-agent` issue from pick to merged pull request: OpenSpec propose and apply on Opus 5.5, review by fresh agents on Fable 5.2, fixes, learnings recorded in `docs/agents/learnings.md`, pull request, merge once `make check` passes on the committed branch, then a watch on the run on `main`. `/loop /work-issue` repeats it until no issue is eligible. It hands an issue to a human, relabelled `ready-for-human`, when an ADR does not settle a decision, when review or the run on `main` cannot be made to pass, and before merging ledger-service, custody-service or payout code.
+`/issue-to-pr` (`.claude/skills/issue-to-pr/`) takes one `ready-for-agent` issue from pick to merged pull request: OpenSpec propose and apply on Opus 5.5, one review round by fresh agents on Fable 5.1, fixes, learnings recorded in `docs/agents/learnings.md`, pull request, merge once `make check` passes on the committed branch, then a watch on the run on `main`. `/loop /issue-to-pr` repeats it until no issue is eligible. It hands an issue to a human, relabelled `ready-for-human`, when an ADR does not settle a decision, when review or the run on `main` cannot be made to pass, and before merging ledger-service, custody-service or payout code.
 
 ## Guardrails
 
