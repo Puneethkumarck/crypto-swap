@@ -18,7 +18,7 @@
 
 ## 4. Business test
 
-- [ ] 4.1 Add `ExchangeExpiryBusinessTest` with a deposit window of a few seconds: the API answers Expired and the Status topic carries Expired; a deposit then gives Confirming and a Confirming record after the Expired one
+- [x] 4.1 Add `ExchangeExpiryBusinessTest` with a deposit window of a few seconds: the API answers Expired and the Status topic carries Expired; a deposit then gives Confirming and a Confirming record after the Expired one
 
 ## 5. Website
 
@@ -26,8 +26,8 @@
 
 ## 6. Docs and gate
 
-- [ ] 6.1 Update the exchange-service and website rows of `docs/agents/harness.md`, and remove the `#29` to-dos and "#29 adds" comments in code; verify with `grep -rn "#29" exchange-service website/src`
-- [ ] 6.2 Run `make check` and verify it exits 0
+- [x] 6.1 Update the exchange-service and website rows of `docs/agents/harness.md`, and remove the `#29` to-dos and "#29 adds" comments in code; verify with `grep -rn "#29" exchange-service website/src`
+- [x] 6.2 Run `make check` and verify it exits 0
 
 ## Workflow follow-up
 
