@@ -41,7 +41,7 @@ venue-service SHALL record each request under its reference before Binance is as
 - **THEN** the withdrawal is sent again with the same `withdrawOrderId`
 
 #### Scenario: Look-up fails
-- **WHEN** a request whose send was attempted is delivered again, and the history look-up times out, answers 5xx or 4xx, or gives an answer that cannot be read
+- **WHEN** a request whose send was attempted is delivered again, and the history look-up times out, answers 5xx or 4xx, gives an answer that cannot be read, lists more than one withdrawal, or lists one under another `withdrawOrderId`
 - **THEN** no withdrawal is sent and nothing is published, and the request stays in flight and is dead-lettered for an operator after its bounded attempts
 
 #### Scenario: Too late to resend
@@ -53,12 +53,16 @@ venue-service SHALL record each request under its reference before Binance is as
 - **THEN** the withdrawal is sent once, nothing is published and the send attempt is kept
 
 #### Scenario: Binance does not take the send
-- **WHEN** Binance provably acted on nothing, because it answered 429, 418, 401, 403 or 400 with code -1021 (a stale timestamp), or the connection was refused
+- **WHEN** Binance provably acted on nothing, because it answered 429, 418, 401, 403, or 400 with code -1021 (a stale timestamp), -1022 (our signature) or a rate limit (-1003, -4005, -4015, -4041), or the connection was refused
 - **THEN** nothing is published, and the claim is given up
 - **AND** when this was the first attempt, the attempt is forgotten and the next delivery sends without a look-up
 
 ### Requirement: The claim outlasts a send whose outcome is unknown
-A delivery whose send got an answer that does not say Binance accepted or refused it SHALL keep its claim until it ends, so the next delivery looks the withdrawal up only after the claim, and Binance's history has had that long to list it (ADR-0022, Binance withdrawals). Every other delivery that does not settle or accept the withdrawal SHALL give its claim up.
+A delivery that asked Binance to send SHALL keep its claim until it ends, unless it recorded Binance's answer or Binance provably took nothing, so the next delivery looks the withdrawal up only after the claim, and Binance's history has had that long to list it (ADR-0022, Binance withdrawals). A delivery that sent nothing SHALL give its claim up.
+
+#### Scenario: Binance's answer cannot be recorded
+- **WHEN** Binance accepts a send and recording its answer fails
+- **THEN** the claim is kept until it ends, and the next delivery after it looks the withdrawal up instead of sending it again
 
 #### Scenario: Redelivered while an unknown send's claim is live
 - **WHEN** a send times out and Binance's history shows no withdrawal under its `withdrawOrderId`
@@ -67,7 +71,11 @@ A delivery whose send got an answer that does not say Binance accepted or refuse
 - **AND** the request is not dead-lettered for meeting the claim
 
 ### Requirement: A refused first send fails with its reason
-When Binance refuses the first send of a withdrawal with 400 and an error code other than -1021, -1006 or -1007, venue-service SHALL publish one failed result. This is Binance saying the withdrawal failed, as its history statuses do. The reason SHALL carry the HTTP status and Binance's error code but none of its text, and SHALL be at most 255 characters. A refusal of a later send SHALL publish nothing, since Binance may refuse a repeated `withdrawOrderId`.
+When Binance refuses the first send with 400 and a code that refuses the withdrawal itself, venue-service SHALL publish one failed result, as Binance saying it failed; any other code leaves the outcome open. The reason SHALL name the status and code, none of Binance's text, in at most 255 characters. A refused later send SHALL publish nothing, since Binance may refuse a repeated `withdrawOrderId`.
+
+#### Scenario: The codes that refuse a withdrawal
+- **WHEN** Binance refuses the first send with 400 and code -1100, -1102, -1111, -1130 (a parameter it cannot read), -4007, -4008, -4033, -4034, -4035, -4036, -4106 (an address it will not send to), -4018, -4019 (an Asset it will not withdraw), -4021, -4022, -4023, -4028 (an amount it refuses) and -4024, -4025, -4026, -4060 (a balance too small)
+- **THEN** a failed result is published
 
 #### Scenario: Refused first send
 - **WHEN** Binance refuses the first send with 400 and code -4026
@@ -81,7 +89,7 @@ When Binance refuses the first send of a withdrawal with 400 and an error code o
 When Binance's answer to a send says neither that it accepted the withdrawal nor that it refused it, venue-service SHALL publish nothing, keep the send attempt and let the consumer try again, which looks the withdrawal up first. After its bounded attempts the request SHALL be dead-lettered for an operator.
 
 #### Scenario: Answers that do not say whether the withdrawal was taken
-- **WHEN** Binance answers a send with a timeout, a 5xx, a 4xx other than those listed as a refusal or as not taken (such as 408, 404, or 400 with -1006 or -1007), or a 2xx without a withdrawal ID
+- **WHEN** Binance answers a send with a timeout, a 5xx, a 4xx other than those listed as a refusal or as not taken (such as 408, 404, or 400 with -1000, -1006, -1007 or a code not listed), or a 2xx without a withdrawal ID
 - **THEN** no result is published, the send attempt is kept, and a later attempt looks the withdrawal up before any send
 
 #### Scenario: Venue unavailable
@@ -124,7 +132,7 @@ When Binance's history lists the withdrawal with status 1 (cancelled), 3 (reject
 - **THEN** a failed result is published whose reason names that status
 
 ### Requirement: Pending answers and Venue-wide failures count nothing
-A history answer with status 0 (email sent), 2 (awaiting approval) or 4 (processing), or that does not list the withdrawal yet, SHALL count nothing. A Venue-wide failure (a timeout, a 5xx, 429, 418, 401, 403, or 400 with -1021) SHALL count against no withdrawal and end the run. A withdrawal has no deadline (ADR-0021).
+A history answer with status 0 (email sent), 2 (awaiting approval) or 4 (processing), or that does not list the withdrawal yet, SHALL count nothing. A Venue-wide failure (a timeout, a 5xx, 429, 418, 401, 403, or a 400 not about the query's own parameters, such as -1021 or -1022) SHALL count against no withdrawal and end the run. A withdrawal has no deadline (ADR-0021).
 
 #### Scenario: Still processing
 - **WHEN** Binance lists the withdrawal with status 4 on every poll
@@ -139,7 +147,11 @@ A history answer with status 0 (email sent), 2 (awaiting approval) or 4 (process
 - **THEN** the run asks about no other withdrawal, nothing is counted, and the next run starts with that withdrawal
 
 ### Requirement: Failures specific to a withdrawal park it at the limit
-An answer about one withdrawal that cannot be used SHALL count against that withdrawal alone: status 6 without a transaction hash or a usable fee, an unknown status, another coin, more than one withdrawal under its `withdrawOrderId`, or a 400 to its query other than -1021. At `application.schedule.withdrawal-confirmation-poll.max-attempts` the withdrawal SHALL be PARKED for an operator, logged at ERROR, and publish nothing (ADR-0021).
+An answer about one withdrawal that cannot be used SHALL count against that withdrawal alone. At `application.schedule.withdrawal-confirmation-poll.max-attempts` the withdrawal SHALL be PARKED for an operator, logged at ERROR, and publish nothing (ADR-0021).
+
+#### Scenario: Answers that cannot be used
+- **WHEN** Binance lists the withdrawal with status 6 without a transaction hash or a usable fee, with an unknown status or in another coin, lists more than one withdrawal or one under another `withdrawOrderId`, or refuses its query with 400 and a code about the query's own parameters (-1100, -1102, -1105, -1127, -1128, -1130, -4047)
+- **THEN** one failure is counted against that withdrawal and nothing is published
 
 #### Scenario: Completed without a hash
 - **WHEN** Binance lists the withdrawal with status 6 and no txId on every poll

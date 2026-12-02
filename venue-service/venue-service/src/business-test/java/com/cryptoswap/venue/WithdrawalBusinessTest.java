@@ -3,7 +3,9 @@ package com.cryptoswap.venue;
 import static com.cryptoswap.venue.api.model.WithdrawalContractFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.venue.api.model.WithdrawalContractFixtures.aNewWithdrawCommand;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.INSUFFICIENT_BALANCE;
+import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.WITHDRAWAL_CANCELLED;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.WITHDRAWAL_COMPLETED;
+import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.WITHDRAWAL_FAILURE;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.WITHDRAWAL_ID;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.WITHDRAWAL_PROCESSING;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.WITHDRAWAL_REJECTED;
@@ -44,6 +46,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -138,24 +142,28 @@ class WithdrawalBusinessTest extends BusinessTest {
     assertThat(sendsOf(withdrawalId)).hasSize(1);
   }
 
-  @Test
-  void shouldFailAWithdrawalBinanceReportsRejected() {
+  @ParameterizedTest
+  @CsvSource({WITHDRAWAL_CANCELLED + ",cancelled,0.61", WITHDRAWAL_REJECTED + ",rejected,0.62",
+    WITHDRAWAL_FAILURE + ",failure,0.63"})
+  void shouldFailAWithdrawalBinanceReportsFailed(int status, String name, String amount) {
     // given
-    var command = aNewWithdrawCommand(Asset.ETH, "0.6");
-    binance.stubWithdrawalAccepted(withdrawal("ETH", "ETH", SOME_RECIPIENT_ADDRESS, "0.6"));
+    var command = aNewWithdrawCommand(Asset.ETH, amount);
+    binance.stubWithdrawalAccepted(withdrawal("ETH", "ETH", SOME_RECIPIENT_ADDRESS, amount));
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
     var withdrawalId = awaitStatus(command, "CONFIRMATION_TRIGGERED");
 
     // when
     binance.stubWithdrawHistory("ETH", withdrawalId.toString(), List.of(withdrawalRecord("ETH", "ETH",
-      withdrawalId.toString(), "0.6", WITHDRAWAL_REJECTED, null, null)));
+      withdrawalId.toString(), amount, status, null, null)));
 
     // then
     var results = resultsFor(command, 1);
     assertThat(results).hasSize(1);
-    var result = kafka.read(results.getFirst(), WithdrawalSettledEvent.class);
-    assertThat(List.of(result.outcome(), Objects.requireNonNull(result.failureReason())))
-      .containsExactly(WithdrawalOutcome.FAILED, "Binance reported the withdrawal rejected (status 3)");
+    assertThat(kafka.read(results.getFirst(), WithdrawalSettledEvent.class))
+      .usingRecursiveComparison().ignoringFields("settledAt")
+      .isEqualTo(new WithdrawalSettledEvent(withdrawalId, command.exchangeId(), command.idempotencyReference(),
+        new CryptoAmountResponse(amount, Asset.ETH), SOME_RECIPIENT_ADDRESS, WithdrawalOutcome.FAILED, WITHDRAWAL_ID,
+        null, null, "Binance reported the withdrawal %s (status %d)".formatted(name, status), null));
   }
 
   @Test

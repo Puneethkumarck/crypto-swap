@@ -155,6 +155,34 @@ class WithdrawalServiceTest {
     }
 
     @Test
+    void shouldKeepTheClaimWhenTheAcceptedSendCannotBeRecorded() {
+      // given
+      var withdrawal = recorded(newWithdrawal());
+      var attempted = givenAttemptRecorded(withdrawal);
+      given(venue.send(withdrawal.order())).willReturn(new VenueWithdrawalSend.Accepted(VENUE_WITHDRAWAL_REFERENCE));
+      var lost = new IllegalStateException("database lost");
+      willThrow(lost).given(commandHandler).accept(attempted, VENUE_WITHDRAWAL_REFERENCE);
+
+      // when / then
+      assertThatThrownBy(() -> service(CLAIM_ENDED_CLOCK).handle(WITHDRAW_ETH)).isSameAs(lost);
+      then(commandHandler).should(never()).unclaim(any(), anyBoolean());
+    }
+
+    @Test
+    void shouldForgetTheAttemptWhenARefusedFirstSendCannotBeRecorded() {
+      // given
+      var withdrawal = recorded(newWithdrawal());
+      var attempted = givenAttemptRecorded(withdrawal);
+      given(venue.send(withdrawal.order())).willReturn(new VenueWithdrawalSend.Refused(SOME_REFUSAL));
+      var lost = new IllegalStateException("database lost");
+      willThrow(lost).given(commandHandler).failSend(attempted, SOME_REFUSAL);
+
+      // when / then
+      assertThatThrownBy(() -> service(CLAIM_ENDED_CLOCK).handle(WITHDRAW_ETH)).isSameAs(lost);
+      then(commandHandler).should().unclaim(attempted, true);
+    }
+
+    @Test
     void shouldGiveUpItsClaimWhenTheAttemptCannotBeRecorded() {
       // given
       var withdrawal = recorded(newWithdrawal());

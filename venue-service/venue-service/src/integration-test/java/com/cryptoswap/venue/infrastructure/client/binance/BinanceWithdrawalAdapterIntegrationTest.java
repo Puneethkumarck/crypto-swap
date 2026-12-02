@@ -145,18 +145,33 @@ class BinanceWithdrawalAdapterIntegrationTest extends FullContextIntegrationTest
         .hasMessage("The Venue did not take withdrawal " + order.withdrawOrderId());
     }
 
-    @Test
-    void shouldReportASendNotTakenForAStaleTimestamp() {
+    @ParameterizedTest
+    @ValueSource(ints = {-1021, -1022, -1003, -4005, -4015, -4041})
+    void shouldReportASendNotTakenForARefusalBeforeBinanceActs(int code) {
       // given
       var order = halfAnEth();
-      stubs.withdraw().refuses(withdrawal("ETH", "ETH", RECIPIENT_ADDRESS, "0.5"), -1021, "Timestamp outside");
+      stubs.withdraw().refuses(withdrawal("ETH", "ETH", RECIPIENT_ADDRESS, "0.5"), code, "Not now");
 
       // when / then
       assertThatThrownBy(() -> adapter(SOON_AFTER).send(order)).isInstanceOf(SendNotTakenException.class);
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-1006, -1007})
+    @ValueSource(ints = {-1102, -4019, -4022, -4024, -4033, -4035})
+    void shouldReportARefusalOfTheWithdrawalItself(int code) {
+      // given
+      stubs.withdraw().refuses(withdrawal("ETH", "ETH", RECIPIENT_ADDRESS, "0.5"), code, "Refused");
+
+      // when
+      var answer = adapter(SOON_AFTER).send(halfAnEth());
+
+      // then
+      assertThat(answer).isEqualTo(
+        new VenueWithdrawalSend.Refused("Binance refused the withdrawal with 400 and code " + code));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1000, -1006, -1007, -4001, -4027})
     void shouldLeaveTheOutcomeOpenForARefusalThatDoesNotSayItWasNotTaken(int code) {
       // given
       var order = halfAnEth();
@@ -278,6 +293,20 @@ class BinanceWithdrawalAdapterIntegrationTest extends FullContextIntegrationTest
       assertThatThrownBy(() -> adapter(SOON_AFTER).find(order, FIRST_ATTEMPT))
         .isExactlyInstanceOf(VenueUnavailableException.class)
         .hasMessage("Binance lists 2 withdrawals under withdrawal " + order.withdrawOrderId());
+    }
+
+    @Test
+    void shouldRefuseAnAnswerNamingAnotherWithdrawal() {
+      // given
+      var order = halfAnEth();
+      stubs.stubWithdrawHistory("ETH", order.withdrawOrderId(), List.of(withdrawalRecord("ETH", "ETH",
+        "another-withdrawal", "0.5", WITHDRAWAL_PROCESSING, null, null)));
+
+      // when / then
+      assertThatThrownBy(() -> adapter(SOON_AFTER).find(order, FIRST_ATTEMPT))
+        .isExactlyInstanceOf(VenueUnavailableException.class)
+        .hasMessage("Binance answered a query for withdrawal %s with another withdrawal"
+          .formatted(order.withdrawOrderId()));
     }
 
     @Test
@@ -456,11 +485,26 @@ class BinanceWithdrawalAdapterIntegrationTest extends FullContextIntegrationTest
     }
 
     @Test
-    void shouldReportAStaleTimestampAsVenueWide() {
+    void shouldCountAnAnswerNamingAnotherWithdrawal() {
       // given
       var order = halfAnEth();
-      stubs.withdrawHistory().refuses(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), -1021,
-        "Timestamp outside");
+      stubs.stubWithdrawHistory("ETH", order.withdrawOrderId(), List.of(withdrawalRecord("ETH", "ETH",
+        "another-withdrawal", "0.5", WITHDRAWAL_COMPLETED, WITHDRAWAL_TX_ID, "0.00123")));
+
+      // when
+      var reported = adapter(SOON_AFTER).status(order, FIRST_ATTEMPT);
+
+      // then
+      assertThat(reported).isEqualTo(new VenueWithdrawalStatus.Unusable(
+        "Binance answered a query for withdrawal %s with another withdrawal".formatted(order.withdrawOrderId())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1021, -1022, -1002, -1000})
+    void shouldReportARefusalNotAboutTheQuerysParametersAsVenueWide(int code) {
+      // given
+      var order = halfAnEth();
+      stubs.withdrawHistory().refuses(new WithdrawHistoryRequest("ETH", order.withdrawOrderId()), code, "Refused");
 
       // when
       var thrown = catchThrowable(() -> adapter(SOON_AFTER).status(order, FIRST_ATTEMPT));
