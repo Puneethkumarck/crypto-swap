@@ -5,8 +5,13 @@ import static com.cryptoswap.exchange.api.model.OpsFixtures.PAUSE_BTC_ETH;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.SOME_PAUSE_REASON;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.SOME_RESUME_REASON;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.resumeRequestBuilder;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_TIME_IN_MICROS;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.operatorAction;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
@@ -21,6 +26,8 @@ import com.cryptoswap.exchange.api.model.OperatorActionType;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.SubjectType;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
+import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -47,11 +54,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest {
 
   private final JdbcTemplate jdbcTemplate;
+  private final OperatorActionRepository operatorActions;
 
   @Autowired
-  OperatorActionControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate) {
+  OperatorActionControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate,
+    OperatorActionRepository operatorActions) {
     super(objectMapper, mockMvc);
     this.jdbcTemplate = jdbcTemplate;
+    this.operatorActions = operatorActions;
   }
 
   // What a page says of itself, apart from its entries.
@@ -111,6 +121,35 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(new ReadPage(List.of(), new PageMetadata(20, 0, 0, 0)));
+  }
+
+  // No Ops Console action on one Exchange exists yet (#36 only reads), so the action is recorded through the
+  // repository, under the subject type and reference such an action uses.
+  @Test
+  void shouldReadTheActionsOfAnExchangeByItsExchangeId() throws Exception {
+    // given
+    var exchangeAction = operatorActions.save(operatorAction(ALICE_USER,
+      com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionType.PAUSE_CREATION,
+      new OperatorActionSubject(com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType.EXCHANGE,
+        SOME_EXCHANGE_ID.toString()), SOME_ACTION_TIME_IN_MICROS));
+    change(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_BTC_ETH);
+
+    // when
+    var actual = read(actions().param("subjectType", "EXCHANGE").param("subject", SOME_EXCHANGE_ID.toString()));
+
+    // then
+    assertThat(actual).isEqualTo(new ReadPage(List.of(new OperatorActionResponse(exchangeAction.publicId(), ALICE,
+      OperatorActionType.PAUSE_CREATION, SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString(), SOME_REASON,
+      SOME_ACTION_TIME_IN_MICROS)), new PageMetadata(20, 0, 1, 1)));
+  }
+
+  @Test
+  void shouldReadNothingForAnExchangeNoOperatorActedOn() throws Exception {
+    // when
+    var actual = read(actions().param("subjectType", "EXCHANGE").param("subject", SOME_EXCHANGE_ID.toString()));
+
+    // then
+    assertThat(actual).isEqualTo(new ReadPage(List.of(), new PageMetadata(20, 0, 0, 0)));
   }
 
   @Test

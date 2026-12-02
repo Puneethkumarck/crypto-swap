@@ -3,7 +3,7 @@
 ## 1. Contracts and fixtures
 
 - [x] 1.1 Add `SubjectType.EXCHANGE` to the domain and `exchange-service-api` enums, with a mapper test
-- [ ] 1.2 Add `OpsRoutes` constants, `ExchangeStage` and the ops response records to `exchange-service-api`, with `OpsFixtures` builders
+- [x] 1.2 Add `OpsRoutes` constants, `ExchangeStage` and the ops response records to `exchange-service-api`, with `OpsFixtures` builders
 - [x] 1.3 Add a Posting response and a page of Postings to `ledger-service-api`'s `PostingFixtures`, and `ComplianceRecordFixtures` to `compliance-service-api`'s test fixtures
 
 ## 2. Domain
@@ -30,11 +30,11 @@
 
 ## 5. Ops Console routes
 
-- [ ] 5.1 `OpsExchangeMapper`, unit-tested
-- [ ] 5.2 `OpsExchangeController` with the four routes and their bounds
-- [ ] 5.3 Controller integration tests: search by each filter, invalid parameters, view with and without a deposit, 404, non-UUID, Postings and compliance record through the stubs with each failure answer, 401 on each route, no action secret hash in any body, and no operator action recorded by the reads
-- [ ] 5.4 Operator actions read under `EXCHANGE` (integration test with a recorded Exchange action and a creation action)
-- [ ] 5.5 Pin the four new routes in `RouteAdmissionIntegrationTest`
+- [x] 5.1 `OpsExchangeMapper`, unit-tested
+- [x] 5.2 `OpsExchangeController` with the four routes and their bounds
+- [x] 5.3 Controller integration tests: search by each filter, invalid parameters, view with and without a deposit, 404, non-UUID, Postings and compliance record through the stubs with each failure answer, 401 on each route, no action secret hash in any body, and no operator action recorded by the reads
+- [x] 5.4 Operator actions read under `EXCHANGE` (integration test with a recorded Exchange action and a creation action)
+- [x] 5.5 Pin the four new routes in `RouteAdmissionIntegrationTest`
 
 ## 6. Business test and docs
 

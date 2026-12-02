@@ -52,7 +52,7 @@
 
 #### Scenario: Exchange with a confirmed deposit
 - **WHEN** an Exchange's deposit was confirmed and its Posting requested, and an operator views it
-- **THEN** the answer is 200 with Status `CONFIRMING`, Stage `DEPOSIT_POSTING_TRIGGERED`, the deposit with its transfer ID, hash, amount and confirmations, and the Stage history `AWAITING_DEPOSIT`, `DEPOSIT_CONFIRMING`, `DEPOSIT_CONFIRMED`, `DEPOSIT_POSTING_TRIGGERED`, each with its time and `SYSTEM` as who changed it
+- **THEN** the answer is 200 with Status `CONFIRMING`, Stage `DEPOSIT_POSTING_TRIGGERED`, the deposit with its transfer ID, hash, amount and confirmations, and the Stage history `AWAITING_DEPOSIT`, `DEPOSIT_CONFIRMING`, `DEPOSIT_CONFIRMED`, `DEPOSIT_POSTING_TRIGGERED`, each with its time and `system` as who changed it
 
 #### Scenario: Exchange with no deposit
 - **WHEN** an operator views a Waiting Exchange

@@ -10,7 +10,19 @@ import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
 import com.cryptoswap.compliance.api.model.ReviewFixtures;
+import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
+import com.cryptoswap.exchange.api.model.ExchangeStage;
+import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
+import com.cryptoswap.exchange.api.model.OpsDepositResponse;
+import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
+import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
+import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.Side;
+import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ReviewOutcome;
@@ -60,6 +72,64 @@ public final class OpsExchangeFixtures {
     return new ExchangeSummary(exchange.publicId(), exchange.getCurrentState(), exchange.sendAmount(),
       exchange.receiveAmount(), exchange.depositAddress(), exchange.recipientAddress(), exchange.refundAddress(),
       deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
+  }
+
+  // The Exchange as the search answers it.
+  public static OpsExchangeSummaryResponse summaryResponseOf(Exchange exchange) {
+    var deposit = exchange.deposit();
+    return new OpsExchangeSummaryResponse(exchange.publicId(), ExchangeStatus.valueOf(exchange.status().name()),
+      ExchangeStage.valueOf(exchange.getCurrentState().name()), amountOf(exchange.sendAmount()),
+      amountOf(exchange.receiveAmount()), exchange.depositAddress(), exchange.recipientAddress(),
+      exchange.refundAddress(), deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
+  }
+
+  // The Exchange as an operator views it.
+  public static OpsExchangeResponse exchangeResponseOf(Exchange exchange) {
+    var deposit = exchange.deposit();
+    return new OpsExchangeResponse(exchange.publicId(), ExchangeStatus.valueOf(exchange.status().name()),
+      ExchangeStage.valueOf(exchange.getCurrentState().name()), Side.valueOf(exchange.side().name()),
+      amountOf(exchange.sendAmount()), amountOf(exchange.receiveAmount()), exchange.depositAddress(),
+      exchange.recipientAddress(), exchange.refundAddress(), exchange.depositDeadline(), exchange.createdAt(),
+      exchange.isDelayed(),
+      deposit == null ? null : new OpsDepositResponse(deposit.transferId(), deposit.transactionHash(),
+        amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations()),
+      exchange.stageHistory().stream().map(entry -> new StageHistoryResponse(
+        ExchangeStage.valueOf(entry.stage().name()), entry.changedAt().toInstant(), entry.changedBy().name(),
+        entry.reason())).toList());
+  }
+
+  // A Posting as the Ops Console answers it.
+  public static OpsPostingResponse postingResponseOf(Posting posting) {
+    return new OpsPostingResponse(posting.postingId(), posting.reference(), posting.description(), posting.postedAt(),
+      posting.entries().stream().map(entry -> new OpsPostingEntryResponse(
+        com.cryptoswap.exchange.api.model.LedgerAccount.valueOf(entry.account().name()),
+        com.cryptoswap.exchange.api.model.EntrySide.valueOf(entry.side().name()), amountOf(entry.amount()))).toList());
+  }
+
+  // fullComplianceRecord as the Ops Console answers it.
+  public static OpsComplianceRecordResponse fullComplianceRecordResponse(UUID exchangeId) {
+    var record = fullComplianceRecord(exchangeId);
+    return new OpsComplianceRecordResponse(exchangeId,
+      record.recipientAddressScreenings().stream().map(screening -> new OpsComplianceRecordResponse
+        .RecipientAddressScreening(com.cryptoswap.exchange.api.model.Asset.valueOf(screening.asset().name()),
+          screening.address(), com.cryptoswap.exchange.api.model.ScreeningResult.valueOf(screening.result().name()),
+          com.cryptoswap.exchange.api.model.ScreeningDecision.valueOf(screening.decision().name()),
+          screening.screenedAt())).toList(),
+      record.depositScreenings().stream().map(screening -> new OpsComplianceRecordResponse.DepositScreening(
+        screening.reference(), screening.depositAddress(), screening.transactionHash(), amountOf(screening.amount()),
+        com.cryptoswap.exchange.api.model.ScreeningResult.valueOf(screening.result().name()),
+        com.cryptoswap.exchange.api.model.ScreeningDecision.valueOf(screening.decision().name()),
+        screening.screenedAt())).toList(),
+      record.reviewDecisions().stream().map(decision -> new OpsComplianceRecordResponse.ReviewDecision(
+        decision.idempotencyKey(), com.cryptoswap.exchange.api.model.ReviewOutcome.valueOf(decision.outcome().name()),
+        decision.operator(), decision.decidedAt())).toList(),
+      record.kycDocuments().stream().map(document -> new OpsComplianceRecordResponse.KycDocument(
+        document.idempotencyKey(), document.documentReference(), document.operator(), document.linkedAt())).toList());
+  }
+
+  public static CryptoAmountResponse amountOf(CryptoAmount amount) {
+    return new CryptoAmountResponse(amount.toPlainString(),
+      com.cryptoswap.exchange.api.model.Asset.valueOf(amount.asset().name()));
   }
 
   // CREATE_EXCHANGE in Waiting under a new Exchange ID and key, created at the time given with these addresses, so
