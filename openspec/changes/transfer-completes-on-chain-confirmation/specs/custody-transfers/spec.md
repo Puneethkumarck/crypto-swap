@@ -168,7 +168,7 @@ custody-service SHALL publish the completed result of a transfer whose send the 
 - **THEN** the webhook is answered 503 with error code `CSW-CUS-0006`, nothing changes, and the vendor may deliver it again (ADR-0019)
 
 ### Requirement: An accepted send that fails on chain publishes a failed result
-custody-service SHALL publish a failed result, and log the transfer at ERROR for an operator, when the vendor reports a send it accepted as `failed`, `rejected` or `removed` before the transfer's completed result was published. A returned deposit SHALL be let go.
+custody-service SHALL publish a failed result, and log the transfer at ERROR for an operator, when the vendor reports the send it accepted, as the transfer records it (its vendor transfer ID or hash), as `failed`, `rejected` or `removed` before the transfer's completed result was published. A dead send the transfer no longer records, and a dead send that replaced another, SHALL fail nothing (ADR-0022). A returned deposit SHALL be let go.
 
 #### Scenario: Accepted send fails on chain
 - **WHEN** the vendor accepted a refund, and a webhook names its transfer, which the vendor's API reports `failed`
