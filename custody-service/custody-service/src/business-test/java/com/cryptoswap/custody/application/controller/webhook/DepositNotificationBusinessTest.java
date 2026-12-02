@@ -8,6 +8,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TX_HASH;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.CONFIRMED;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_ADDRESS_CALL;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
+import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_HOLDING;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_WALLET_ID;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.RECEIVE;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.UNCONFIRMED;
@@ -15,7 +16,6 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.USDC_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.entry;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ethDeposit;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.transfer;
-import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.SIGNATURE_HEADER;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.sign;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoWebhooks.transferNotification;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,11 +29,6 @@ import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.GetTransferCall;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -153,6 +148,27 @@ class DepositNotificationBusinessTest extends BusinessTest {
     assertThat(topicReader.readFor(QUIET.plusSeconds(2))).hasSize(1);
   }
 
+  // A move to the holding wallet fires a receive on the holding wallet: it is never a deposit.
+  @Test
+  void shouldPublishNothingForCoinsReceivedIntoAHoldingWallet() throws Exception {
+    // given
+    exchangeHolding(SOME_ETH_ADDRESS, AssetCode.ETH);
+    var webhook = transferNotification(ETH_HOLDING.walletId(), ETH_COIN, SOME_TRANSFER_ID, SOME_TX_HASH, CONFIRMED);
+    bitGo.stubGetTransfer(new GetTransferCall(ETH_COIN, ETH_HOLDING.walletId(), SOME_TRANSFER_ID),
+      transfer(ETH_COIN, ETH_HOLDING.walletId(), SOME_TRANSFER_ID, SOME_TX_HASH, 3, CONFIRMED, RECEIVE,
+        List.of(entry(SOME_ETH_ADDRESS, ETH_WALLET_ID, "-500000000000000000"),
+          entry(ETH_HOLDING.address(), ETH_HOLDING.walletId(), "500000000000000000"))));
+
+    // when
+    var answer = deliver(webhook, sign(webhook));
+
+    // then
+    assertThat(answer).isEqualTo(200);
+    assertThat(bitGo.getTransferRequests()).isEqualTo(1);
+    assertThat(topicReader.readFor(QUIET)).isEmpty();
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM deposit", Integer.class)).isZero();
+  }
+
   @Test
   void shouldRefuseABadSignatureWithoutCallingTheVendorOrPublishing() throws Exception {
     // given
@@ -269,14 +285,6 @@ class DepositNotificationBusinessTest extends BusinessTest {
   }
 
   private int deliver(String body, String signature) throws Exception {
-    var request = HttpRequest.newBuilder(URI.create(serviceUrl + "/webhooks/bitgo/transfers"))
-      .POST(BodyPublishers.ofString(body))
-      .header("Content-Type", "application/json");
-    if (signature != null) {
-      request.header(SIGNATURE_HEADER, signature);
-    }
-    try (var client = HttpClient.newHttpClient()) {
-      return client.send(request.build(), BodyHandlers.discarding()).statusCode();
-    }
+    return deliverWebhook(body, signature);
   }
 }
