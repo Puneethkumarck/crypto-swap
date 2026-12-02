@@ -106,7 +106,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Write tests to the Testing standard's letter from the start; reviewers check it line by line
 
-#8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when` (two calls wrapped in one `List.of(...)` count as two; #35 lost a finding to it), whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists.
+#8, 2026-12-01. A second review round went almost entirely on test form: one call under `// when` (two calls wrapped in one `List.of(...)` count as two; #35 lost a finding to it), whole objects compared (wrap an exception's fields in a small record), shared data in `testFixtures` (the `-api` module's `{Resource}Fixtures` too), one `{Endpoint}StubDefinition` per called endpoint, invalid inputs in an `ArgumentsProvider` fixture, `hasMessage` on every fixed message, and no `ApplicationContextRunner` under `src/test` where an integration-test source set exists. #29 lost four findings to the same rules: `never()` still takes real arguments, not `any()` (count invocations through `Mockito.mockingDetails` instead); a Temporal signal followed by `environment.sleep` under `// when` is two calls, so signal in `// given`; a handler test that verifies interactions does not also assert the return value, so split it. Spotless does not wrap line comments and Checkstyle has no line-length rule, so wrap comments at 120 by hand.
 
 ### Spring Cloud Stream's Kafka binder: list exception classes as plain keys, and send record keys as bytes
 
@@ -239,3 +239,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A change that reverses a behaviour must also fix learnings.md and every clause it rewrites
 
 #102, 2026-12-02. #102 made an unusable vendor answer 503 instead of 500, but two learnings entries still told agents to expect 500, and a MODIFIED scenario rewritten for the new status dropped a clause of main's (what a redelivered request does), which archiving would have lost; the review round found all three. Before proposing, `grep -n` learnings.md for the old behaviour and fix or delete what it says; when a MODIFIED block rewrites a THEN, carry over each clause of main's version that still holds.
+
+### After merging `main`, refresh each MODIFIED block from main's spec before archiving
+
+#29, 2026-12-02. A MODIFIED block replaces main's whole requirement, so when another issue merged while yours was open and added a scenario or sentence to the same requirement, `openspec archive` refuses ("current spec contains scenario(s) not present in the modified block") and changes nothing. Copy main's current requirement from `openspec/specs/<capability>/spec.md` into the delta, re-apply your edit, run `openspec validate <change> --type change`, and archive again.

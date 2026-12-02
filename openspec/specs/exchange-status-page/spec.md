@@ -86,7 +86,7 @@ The page SHALL NOT show a Deposit Address without the network to send on. Until 
 - **THEN** the page shows no Deposit Address and says the deposit instructions cannot be shown right now
 
 ### Requirement: Opened with the Exchange ID alone, the page is read-only
-Opened with only the Exchange ID, in a browser that holds no action secret for that Exchange, the page SHALL offer no action and SHALL say that acting on the Exchange needs the private link saved when it was created or the link in our email (ADR-0009). The page SHALL NOT send an action secret, and SHALL NOT store one that it did not find in this browser's storage.
+Opened with only the Exchange ID, in a browser that holds no action secret for that Exchange, the page SHALL offer no action and SHALL say that acting on the Exchange needs the private link saved when it was created or the link in our email (ADR-0009). A link that leaves the page to start a new Exchange is not an action on this one. The page SHALL NOT send an action secret, and SHALL NOT store one that it did not find in this browser's storage.
 
 #### Scenario: Read-only notice
 - **WHEN** a Guest opens `/exchanges/{exchangeId}` for an Exchange that exists, with no `#secret=` fragment, in a browser that did not create it
@@ -182,3 +182,18 @@ The page SHALL hold an action secret when its URL carries one in a `#secret=` fr
 #### Scenario: Secret never sent
 - **WHEN** the page holding an action secret reads the Exchange
 - **THEN** no request carries the secret
+
+### Requirement: Expired shows a way to start a new Exchange
+In Expired, the page SHALL say that no deposit arrived before the deadline, so the Exchange has expired, and SHALL link to the exchange form with the Exchange's pair already chosen, so the Guest can start a new Exchange. It SHALL show no deposit instructions and SHALL keep reading the Exchange, which a late deposit can still move. Outside Expired it SHALL show neither the notice nor the link.
+
+#### Scenario: Expired
+- **WHEN** exchange-service answers Expired for an Exchange that sends BTC for ETH
+- **THEN** the page shows the Status "Expired", says no deposit arrived before the deadline, links "Start a new Exchange" to `/?send=btc&receive=eth`, and shows no Deposit Address
+
+#### Scenario: Not Expired
+- **WHEN** exchange-service answers Waiting
+- **THEN** the page shows no link to start a new Exchange
+
+#### Scenario: Late deposit after Expired
+- **WHEN** the page shows Expired and exchange-service then answers Confirming
+- **THEN** the page shows Confirming without a reload and no longer shows the link to start a new Exchange
