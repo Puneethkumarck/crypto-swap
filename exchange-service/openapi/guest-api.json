@@ -36,6 +36,49 @@
         },
         "type" : "object"
       },
+      "CreateExchangeRequest" : {
+        "properties" : {
+          "actionSecret" : {
+            "pattern" : "[A-Za-z0-9_-]{43,128}",
+            "type" : "string"
+          },
+          "amount" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "email" : {
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "receive" : {
+            "enum" : [ "BTC", "ETH", "USDT", "USDC" ],
+            "type" : "string"
+          },
+          "recipientAddress" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "refundAddress" : {
+            "maxLength" : 128,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "send" : {
+            "enum" : [ "BTC", "ETH", "USDT", "USDC" ],
+            "type" : "string"
+          },
+          "side" : {
+            "enum" : [ "SEND", "RECEIVE" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "actionSecret", "amount", "receive", "recipientAddress", "send", "side" ],
+        "type" : "object"
+      },
       "CryptoAmountResponse" : {
         "properties" : {
           "asset" : {
@@ -89,6 +132,44 @@
           },
           "side" : {
             "enum" : [ "SEND", "RECEIVE" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ExchangeResponse" : {
+        "properties" : {
+          "depositAddress" : {
+            "type" : "string"
+          },
+          "depositDeadline" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "exchangeId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "receive" : {
+            "enum" : [ "BTC", "ETH", "USDT", "USDC" ],
+            "type" : "string"
+          },
+          "receiveAmount" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "send" : {
+            "enum" : [ "BTC", "ETH", "USDT", "USDC" ],
+            "type" : "string"
+          },
+          "sendAmount" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "side" : {
+            "enum" : [ "SEND", "RECEIVE" ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "WAITING", "CONFIRMING", "EXCHANGING", "SENDING", "FINISHED", "AWAITING_APPROVAL", "VERIFYING", "FAILED", "REFUND_PENDING", "REFUNDED", "EXPIRED" ],
             "type" : "string"
           }
         },
@@ -161,6 +242,26 @@
               }
             },
             "description" : "Bad Request"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Unprocessable Content"
           },
           "500" : {
             "content" : {
@@ -242,6 +343,26 @@
             },
             "description" : "Bad Request"
           },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Unprocessable Content"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -264,6 +385,179 @@
           }
         },
         "tags" : [ "guest-controller" ]
+      }
+    },
+    "/v1/guest/exchanges" : {
+      "post" : {
+        "operationId" : "createExchange",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateExchangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExchangeResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExchangeResponse"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Bad Request"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Unprocessable Content"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Service Unavailable"
+          }
+        },
+        "tags" : [ "guest-exchange-controller" ]
+      }
+    },
+    "/v1/guest/exchanges/{exchangeId}" : {
+      "get" : {
+        "operationId" : "exchange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "exchangeId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExchangeResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Bad Request"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Unprocessable Content"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Service Unavailable"
+          }
+        },
+        "tags" : [ "guest-exchange-controller" ]
       }
     },
     "/v1/guest/limits" : {
@@ -306,6 +600,26 @@
               }
             },
             "description" : "Bad Request"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Unprocessable Content"
           },
           "500" : {
             "content" : {
@@ -357,6 +671,26 @@
               }
             },
             "description" : "Bad Request"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Unprocessable Content"
           },
           "500" : {
             "content" : {

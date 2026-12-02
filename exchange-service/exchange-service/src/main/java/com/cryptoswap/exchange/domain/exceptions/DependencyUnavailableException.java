@@ -1,0 +1,28 @@
+package com.cryptoswap.exchange.domain.exceptions;
+
+import java.time.Duration;
+import org.jspecify.annotations.Nullable;
+
+// A crypto-swap service creation needs could not be reached, timed out, answered 5xx or reported its
+// own vendor unavailable, or creation ran past its budget. The Guest may retry with the same
+// Idempotency-Key (ADR-0019, #80). It is not an InternalException, which always answers 500.
+public class DependencyUnavailableException extends RuntimeException implements RetryableException {
+
+  private DependencyUnavailableException(String message, @Nullable Throwable cause) {
+    super(message, cause);
+  }
+
+  public static DependencyUnavailableException of(String service, int status, Throwable cause) {
+    return new DependencyUnavailableException(status <= 0
+      ? "%s gave no answer".formatted(service)
+      : "%s answered %d".formatted(service, status), cause);
+  }
+
+  public static DependencyUnavailableException vendorUnavailable(String service, Throwable cause) {
+    return new DependencyUnavailableException("%s reports its vendor unavailable".formatted(service), cause);
+  }
+
+  public static DependencyUnavailableException noAnswerWithin(Duration budget) {
+    return new DependencyUnavailableException("Creation did not finish within %s".formatted(budget), null);
+  }
+}

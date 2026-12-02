@@ -2,11 +2,14 @@ package com.cryptoswap.exchange.client;
 
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.api.model.AssetResponse;
+import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.EstimateResponse;
+import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.api.model.Side;
 import java.util.List;
+import java.util.UUID;
 
 // exchange-service's guest routes (ADR-0012), which take no credential. A call that needs the Venue
 // throws VenueUnavailableException when the Venue gives no current answer, which the caller may retry
@@ -22,4 +25,11 @@ public interface ExchangeServiceClient {
 
   // The amount is the Guest's text, such as 0.5, on the given side of the pair.
   EstimateResponse estimate(Asset send, Asset receive, Side side, String amount);
+
+  // Creates an Exchange, or returns the one an earlier call with the same key created. The key is a
+  // random (version 4) UUID the caller makes and keeps for its retries. Throws
+  // ServiceUnavailableException when a service the creation needs is unavailable; retry with the same key.
+  ExchangeResponse createExchange(String idempotencyKey, CreateExchangeRequest request);
+
+  ExchangeResponse exchange(UUID exchangeId);
 }

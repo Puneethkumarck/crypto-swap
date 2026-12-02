@@ -12,4 +12,9 @@ public final class GuestRoutes {
   public static final String PAIRS = "/v1/guest/pairs";
   public static final String LIMITS = "/v1/guest/limits";
   public static final String ESTIMATES = "/v1/guest/estimates";
+  public static final String EXCHANGES = "/v1/guest/exchanges";
+  public static final String EXCHANGE = "/v1/guest/exchanges/{exchangeId}";
+
+  // The header that makes a creation safe to retry: a random (version 4) UUID the browser makes.
+  public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 }
