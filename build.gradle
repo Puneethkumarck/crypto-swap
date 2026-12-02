@@ -34,7 +34,8 @@ tasks.register('verifyVersionPins') {
   def includedDirs = includedBuilds.collect { it.projectDir }
   def scanned = fileTree(root) {
     include '**/*.gradle', '**/*.gradle.kts', '**/*.versions.toml'
-    exclude '**/build/**', '**/.gradle/**', '**/node_modules/**'
+    // Agent worktrees under .claude/ are other checkouts of this repository, not its sources.
+    exclude '**/build/**', '**/.gradle/**', '**/node_modules/**', '.claude/**'
   }
   def inlineVersion = [
     'a dependency with a literal version'      : ~/['"][\w.\-]+:[\w.\-]+:\d[^'"$]*['"]/,
@@ -197,7 +198,8 @@ tasks.register('verifyNoFixedTestPorts') {
     // may run, so the build output directories are left out too: the root's, a build's and a
     // module's (`<build>/<module>/build/`). Only those, so a test package named `build` is still
     // scanned.
-    exclude 'build/**', '*/build/**', '*/*/build/**', '**/.gradle/**', '**/node_modules/**'
+    // Agent worktrees under .claude/ are other checkouts of this repository, not its sources.
+    exclude 'build/**', '*/build/**', '*/*/build/**', '**/.gradle/**', '**/node_modules/**', '.claude/**'
   }
 
   doLast {
