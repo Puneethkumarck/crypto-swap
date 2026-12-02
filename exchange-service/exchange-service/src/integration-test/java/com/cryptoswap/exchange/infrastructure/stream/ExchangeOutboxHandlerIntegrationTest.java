@@ -2,23 +2,29 @@ package com.cryptoswap.exchange.infrastructure.stream;
 
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestamps;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.atLeast;
 
+import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
+import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import io.grpc.StatusRuntimeException;
 import io.namastack.outbox.retry.OutboxRetryPolicy;
 import io.temporal.api.common.v1.WorkflowExecution;
@@ -38,7 +44,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 // The relay on the Temporal dev server and the broker: an Exchange whose record committed gets its Workflow, under
 // its Exchange ID, even when the first start fails, and the relay never stops trying (ADR-0024); a Status change
-// reaches the Status topic keyed by the Exchange ID (ADR-0014). Until
+// reaches the Status topic, and a request the topic of the service that acts on it, keyed by the Exchange ID
+// (ADR-0014). Until
 // the relay has run, Temporal knows no Workflow by that ID. The starter is spied on only to make a
 // start fail once; everything else runs for real.
 class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
@@ -51,6 +58,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   private final ExchangeQueryHandler queryHandler;
   private final String kafkaBrokers;
   private final String statusTopic;
+  private final String postingTopic;
+  private final String screeningTopic;
 
   @MockitoSpyBean
   private TemporalWorkflowStarter workflowStarter;
@@ -66,6 +75,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     this.queryHandler = queryHandler;
     this.kafkaBrokers = Objects.requireNonNull(environment.getProperty(TestcontainersConfiguration.KAFKA_BROKERS));
     this.statusTopic = routing.outputFor(ExchangeStatusChangedEvent.class).destination();
+    this.postingTopic = routing.outputFor(PostingRequestedEvent.class).destination();
+    this.screeningTopic = routing.outputFor(DepositScreeningRequest.class).destination();
   }
 
   @Test
@@ -118,6 +129,52 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
       assertThat(published).singleElement()
         .extracting(record -> objectMapper.readValue(record.value(), ExchangeStatusChangedEvent.class))
         .isEqualTo(confirmingStatusChanged(created.exchangeId(), changedAt));
+    }
+  }
+
+  @Test
+  void shouldPublishTheDepositReceivedPostingOnLedgerServicesRequestTopicKeyedByTheExchangeId() {
+    // given
+    var created = uniqueNewExchange();
+    commandHandler.create(created);
+    commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
+    var key = created.exchangeId().toString();
+
+    // when
+    commandHandler.requestPosting(created.exchangeId());
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class))
+        .usingRecursiveComparison()
+        .isEqualTo(depositReceivedPosting(created.exchangeId(), "0.5", com.cryptoswap.ledger.api.model.Asset.BTC));
+    }
+  }
+
+  @Test
+  void shouldPublishTheScreeningRequestOnComplianceServicesRequestTopicKeyedByTheExchangeId() {
+    // given
+    var created = uniqueNewExchange();
+    commandHandler.create(created);
+    commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
+    commandHandler.requestPosting(created.exchangeId());
+    commandHandler.applyPosting(created.exchangeId(), PostingOutcome.POSTED);
+    var key = created.exchangeId().toString();
+    var depositAddress = queryHandler.get(created.exchangeId()).depositAddress();
+
+    // when
+    commandHandler.requestScreening(created.exchangeId());
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, screeningTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), DepositScreeningRequest.class))
+        .usingRecursiveComparison()
+        .isEqualTo(depositScreeningRequest(created.exchangeId(), depositAddress, SOME_TRANSACTION_HASH, "0.5",
+          com.cryptoswap.compliance.api.model.Asset.BTC));
     }
   }
 

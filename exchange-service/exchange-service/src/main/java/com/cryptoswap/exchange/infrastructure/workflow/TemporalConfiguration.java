@@ -35,11 +35,12 @@ class TemporalConfiguration {
 
   @Bean
   WorkerFactory workerFactory(WorkflowClient client, TemporalProperties properties,
-    DepositActivities depositActivities) {
+    DepositActivities depositActivities, PostingActivities postingActivities,
+    ScreeningActivities screeningActivities) {
     var factory = WorkerFactory.newInstance(client);
     var worker = factory.newWorker(properties.taskQueue());
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
-    worker.registerActivitiesImplementations(depositActivities);
+    worker.registerActivitiesImplementations(depositActivities, postingActivities, screeningActivities);
     return factory;
   }
 

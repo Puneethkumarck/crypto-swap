@@ -26,4 +26,9 @@ public final class DepositScreeningFixtures {
       .transactionHash(SOME_TRANSACTION_HASH)
       .amount(SOME_AMOUNT);
   }
+
+  // compliance-service's decision on the request, under the request's Exchange ID and reference.
+  public static DepositScreeningDecision decisionOn(DepositScreeningRequest request, Decision decision) {
+    return new DepositScreeningDecision(request.exchangeId(), request.reference(), decision);
+  }
 }

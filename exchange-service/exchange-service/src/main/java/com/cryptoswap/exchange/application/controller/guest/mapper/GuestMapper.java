@@ -23,7 +23,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CreateExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
+import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -66,7 +68,11 @@ public interface GuestMapper {
   @Mapping(target = "status", expression = "java(toResponse(exchange.status()))")
   @Mapping(target = "send", source = "pair.send")
   @Mapping(target = "receive", source = "pair.receive")
+  @Mapping(target = "delayed", expression = "java(exchange.isDelayed())")
+  @Mapping(target = "verifyingReason", expression = "java(toResponse(exchange.verifyingReason()))")
   ExchangeResponse toResponse(Exchange exchange);
+
+  com.cryptoswap.exchange.api.model.@Nullable VerifyingReason toResponse(@Nullable VerifyingReason reason);
 
   ExchangeStatus toResponse(Exchange.Status status);
 

@@ -19,8 +19,9 @@ public class MessagingConfiguration {
     return (group, record, exception) -> null;
   }
 
-  // The binder creates a published topic only on the first send, so the Status topic is created at start-up and a
-  // consumer can subscribe before the first change. No partition count is declared: an existing topic is never
+  // The binder creates a published topic only on the first send, so every published topic (the Status topic and the
+  // request topics of the services exchange-service asks) is created at start-up and a consumer can subscribe before
+  // the first record. No partition count is declared: an existing topic is never
   // grown, which would move keys between partitions and break each Exchange's order (ADR-0014).
   @Bean
   KafkaAdmin.NewTopics publishedTopics(EventRouting routing) {

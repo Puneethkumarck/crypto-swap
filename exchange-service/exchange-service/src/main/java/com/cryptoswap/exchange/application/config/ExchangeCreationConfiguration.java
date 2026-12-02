@@ -2,13 +2,15 @@ package com.cryptoswap.exchange.application.config;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 // The clock domain code reads time from (ADR-0011), the deposit window an Exchange is created with, the late-deposit
-// window after it, and the confirmations each Asset's deposit needs.
+// window after it, the confirmations each Asset's deposit needs, and how long the Workflow waits for each result.
 @Configuration(proxyBeanMethods = false)
 public class ExchangeCreationConfiguration {
 
@@ -20,6 +22,18 @@ public class ExchangeCreationConfiguration {
   @Bean
   DepositWindow depositWindow(ExchangeProperties properties) {
     return new DepositWindow(properties.depositWindow());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  PostingTimeout postingTimeout(ExchangeProperties properties) {
+    return new PostingTimeout(properties.postingTimeout());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  ScreeningTimeout screeningTimeout(ExchangeProperties properties) {
+    return new ScreeningTimeout(properties.screeningTimeout());
   }
 
   // Refuses to start when the window is not positive.

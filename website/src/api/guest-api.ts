@@ -48,6 +48,11 @@ export type Exchange = Pair & {
   depositDeadline: string;
   // Left out until exchange-service has seen a deposit.
   deposit?: Deposit;
+  // Present while the Exchange waits for an operator because a step took longer than it should; left out otherwise,
+  // as when the answer does not say.
+  delayed?: true;
+  // Why an Exchange in Verifying is held, kept as exchange-service names it, as the Status is; left out otherwise.
+  verifyingReason?: string;
 };
 // What the Guest asks for. An empty Refund Address or email was not given and is left out.
 export type CreationRequest = EstimateQuery & { recipientAddress: string; refundAddress?: string; email?: string };
@@ -233,6 +238,8 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
         depositAddress: data.depositAddress,
         depositDeadline: data.depositDeadline,
         ...(deposit ? { deposit } : {}),
+        ...(data.delayed === true ? { delayed: true as const } : {}),
+        ...(data.verifyingReason ? { verifyingReason: data.verifyingReason } : {}),
       }
     : undefined;
 }

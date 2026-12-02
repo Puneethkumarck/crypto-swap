@@ -17,6 +17,11 @@ public final class ExchangeStatusFixtures {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.CONFIRMING, changedAt);
   }
 
+  // An Exchange's move to Verifying once screening held its deposit.
+  public static ExchangeStatusChangedEvent verifyingStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.VERIFYING, changedAt);
+  }
+
   // An Exchange's move to Expired once its deadline passed with no deposit.
   public static ExchangeStatusChangedEvent expiredStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.EXPIRED, changedAt);

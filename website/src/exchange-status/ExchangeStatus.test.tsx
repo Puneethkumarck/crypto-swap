@@ -1,5 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 
+import { SUPPORT_EMAIL } from "@/support/support-email";
+import { supportMailto } from "@/support/support-mailto";
+
 import { STORAGE_KEY } from "@/exchange/exchange-store";
 import {
   apiError,
@@ -258,6 +261,81 @@ describe("ExchangeStatus", () => {
       expect(detail("Amount received")).toBe("0.5 BTC");
       expect(screen.queryByText("Confirmations")).not.toBeInTheDocument();
       expect(screen.queryByText(CONFIRMATIONS_NOTICE, { exact: false })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Verifying", () => {
+    const SCREENING_REASON = "Your deposit is held for a compliance review before anything moves.";
+    const REVIEW_REASON = "Your Exchange is held for a review before anything moves.";
+    const CONTACT = `quoting your Exchange ID ${EXCHANGE_ID}`;
+
+    it("says the deposit is held for a compliance review and links an email to support with the Exchange ID", async () => {
+      answers(exchange({ status: "VERIFYING", verifyingReason: "DEPOSIT_SCREENING", deposit: depositBody() }));
+
+      open();
+
+      await screen.findByText("Verifying");
+      expect(screen.getByText(SCREENING_REASON, { exact: false })).toBeInTheDocument();
+      expect(screen.getByText(CONTACT, { exact: false })).toBeInTheDocument();
+      const link = screen.getByRole("link", { name: SUPPORT_EMAIL });
+      expect(link.getAttribute("href")).toBe(
+        supportMailto(SUPPORT_EMAIL, { message: "My Exchange is held for a review.", exchangeId: EXCHANGE_ID }),
+      );
+    });
+
+    it.each([{ verifyingReason: "KYC" }, {}])(
+      "says the Exchange is held for a review for a reason it does not know (%o)",
+      async (reason) => {
+        answers(exchange({ status: "VERIFYING", ...reason }));
+
+        open();
+
+        await screen.findByText("Verifying");
+        expect(screen.getByText(REVIEW_REASON, { exact: false })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: SUPPORT_EMAIL })).toBeInTheDocument();
+      },
+    );
+
+    it("names no screening vendor, result or figure", async () => {
+      answers(exchange({ status: "VERIFYING", verifyingReason: "DEPOSIT_SCREENING" }));
+
+      const { container } = open();
+
+      await screen.findByText("Verifying");
+      expect(container.textContent).not.toMatch(/didit|flagged|score|risk|\d+ (minutes|hours)/i);
+    });
+
+    it("shows no review notice and no support link outside Verifying", async () => {
+      answers(exchange({ status: "CONFIRMING", deposit: depositBody() }));
+
+      open();
+
+      await screen.findByText("Confirming");
+      expect(screen.queryByText(SCREENING_REASON, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByText(REVIEW_REASON, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: SUPPORT_EMAIL })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("taking longer than usual", () => {
+    const DELAYED_NOTICE = "This Exchange is taking longer than usual. Our team has been told and is looking into it.";
+
+    it("says the Exchange is taking longer than usual beside its Status", async () => {
+      answers(exchange({ status: "CONFIRMING", deposit: depositBody({ confirmations: 2 }), delayed: true }));
+
+      open();
+
+      await screen.findByText("Confirming");
+      expect(screen.getByText(DELAYED_NOTICE)).toBeInTheDocument();
+    });
+
+    it("says nothing of it when the Exchange is not delayed", async () => {
+      answers(exchange({ status: "CONFIRMING", deposit: depositBody({ confirmations: 2 }), delayed: false }));
+
+      open();
+
+      await screen.findByText("Confirming");
+      expect(screen.queryByText(DELAYED_NOTICE)).not.toBeInTheDocument();
     });
   });
 

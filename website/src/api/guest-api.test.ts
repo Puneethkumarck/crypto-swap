@@ -208,6 +208,44 @@ describe("guest API", () => {
     });
   });
 
+  it("reads an Exchange held in Verifying with its reason", async () => {
+    service.on(EXCHANGES, () => ({
+      status: 200,
+      body: exchangeBody({ status: "VERIFYING", verifyingReason: "DEPOSIT_SCREENING", deposit: depositBody() }),
+    }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && [result.value.status, result.value.verifyingReason]).toEqual([
+      "VERIFYING",
+      "DEPOSIT_SCREENING",
+    ]);
+  });
+
+  it("keeps a reason for Verifying the document does not list", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ status: "VERIFYING", verifyingReason: "KYC" }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.verifyingReason).toBe("KYC");
+  });
+
+  it("reads an Exchange waiting for an operator as delayed", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ status: "CONFIRMING", delayed: true }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.delayed).toBe(true);
+  });
+
+  it.each([false, undefined])("reads an Exchange whose delayed is %s as not delayed", async (delayed) => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ delayed }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && "delayed" in result.value).toBe(false);
+  });
+
   it("reads an Exchange with no deposit as having none", async () => {
     service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody() }));
 

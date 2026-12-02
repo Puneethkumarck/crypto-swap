@@ -5,27 +5,23 @@ import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.expiredSt
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.expiredExchangeResponse;
+import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import com.cryptoswap.custody.api.model.CustodyTopics;
-import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
-import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
+import com.cryptoswap.exchange.application.config.EventRouting;
+import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
-import com.cryptoswap.exchange.test.TestcontainersConfiguration;
+import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Predicate;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,22 +40,27 @@ class ExchangeExpiryBusinessTest extends BusinessTest {
   private static final Duration PATIENCE = Duration.ofSeconds(60);
 
   private final ObjectMapper objectMapper;
-  private final String kafkaBrokers;
+  private final WorkflowClient workflowClient;
+  private final TestContext context;
 
   private KafkaTestProducer custody;
   private KafkaTestTopic statusTopic;
+  private ExchangeBusinessTestHelper helper;
 
   @Autowired
-  ExchangeExpiryBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, Environment environment) {
+  ExchangeExpiryBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
+    Environment environment, EventRouting routing) {
     super(port, objectMapper);
     this.objectMapper = objectMapper;
-    this.kafkaBrokers = Objects.requireNonNull(environment.getProperty(TestcontainersConfiguration.KAFKA_BROKERS));
+    this.workflowClient = workflowClient;
+    this.context = TestContext.of(environment, routing);
   }
 
   @BeforeEach
   void openTopics() {
-    custody = new KafkaTestProducer(kafkaBrokers);
-    statusTopic = new KafkaTestTopic(kafkaBrokers, ExchangeTopics.STATUS_NOTIFICATIONS);
+    custody = new KafkaTestProducer(context.kafkaBrokers());
+    statusTopic = new KafkaTestTopic(context.kafkaBrokers(), ExchangeTopics.STATUS_NOTIFICATIONS);
+    helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context, custody);
   }
 
   @AfterEach
@@ -74,10 +75,10 @@ class ExchangeExpiryBusinessTest extends BusinessTest {
     var created = created();
 
     // when
-    awaitAnswer(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()));
+    helper.awaitAnswer(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()), PATIENCE);
 
     // then
-    assertThat(statusChanges(statusTopic.await(keyedBy(created), 1, PATIENCE)))
+    assertThat(helper.statusChanges(statusTopic.await(keyedBy(created), 1, PATIENCE)))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(expiredStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
@@ -86,43 +87,24 @@ class ExchangeExpiryBusinessTest extends BusinessTest {
   void shouldReturnAnExpiredExchangeToConfirmingOnALateDeposit() {
     // given
     var created = created();
-    awaitAnswer(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()));
+    helper.awaitAnswer(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()), PATIENCE);
 
     // when
-    publish(depositNotification(created.exchangeId(), 0));
+    helper.publishDeposit(depositNotification(created.exchangeId(), 0));
 
     // then
-    awaitAnswer(confirmingExchangeResponse(created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, 0));
-    assertThat(statusChanges(statusTopic.await(keyedBy(created), 2, PATIENCE)))
+    helper.awaitAnswer(confirmingExchangeResponse(created.exchangeId(), created.depositDeadline(),
+      SOME_TRANSACTION_HASH, 0), PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.await(keyedBy(created), 2, PATIENCE)))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(expiredStatusChanged(created.exchangeId(), Instant.EPOCH),
         confirmingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
+  // An Exchange whose deposit window of a few seconds starts now; it does not wait for the Workflow, whose expiry
+  // timer may fire as soon as it starts.
   private ExchangeResponse created() {
     givenEveryCheckPasses();
     return exchangeServiceClient.createExchange(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
-  }
-
-  // custody-service keys a notification by its Exchange ID.
-  private void publish(DepositNotification notification) {
-    custody.send(CustodyTopics.DEPOSIT_NOTIFICATIONS, String.valueOf(notification.exchangeId()),
-      objectMapper.writeValueAsString(notification));
-  }
-
-  private void awaitAnswer(ExchangeResponse expected) {
-    await().atMost(PATIENCE).untilAsserted(
-      () -> assertThat(exchangeServiceClient.exchange(expected.exchangeId())).isEqualTo(expected));
-  }
-
-  private List<ExchangeStatusChangedEvent> statusChanges(List<ConsumerRecord<String, String>> records) {
-    return records.stream()
-      .map(record -> objectMapper.readValue(record.value(), ExchangeStatusChangedEvent.class))
-      .toList();
-  }
-
-  private static Predicate<ConsumerRecord<String, String>> keyedBy(ExchangeResponse created) {
-    var key = created.exchangeId().toString();
-    return record -> key.equals(record.key());
   }
 }

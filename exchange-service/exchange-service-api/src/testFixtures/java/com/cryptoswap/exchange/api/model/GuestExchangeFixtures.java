@@ -39,14 +39,14 @@ public final class GuestExchangeFixtures {
   public static ExchangeResponse exchangeResponse(UUID exchangeId, Instant depositDeadline) {
     return new ExchangeResponse(exchangeId, ExchangeStatus.WAITING, Asset.BTC, Asset.ETH, Side.SEND,
       new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
-      SOME_DEPOSIT_ADDRESS, depositDeadline, null);
+      SOME_DEPOSIT_ADDRESS, depositDeadline, null, false, null);
   }
 
   // The same Exchange in Expired: no deposit arrived by its deadline.
   public static ExchangeResponse expiredExchangeResponse(UUID exchangeId, Instant depositDeadline) {
     return new ExchangeResponse(exchangeId, ExchangeStatus.EXPIRED, Asset.BTC, Asset.ETH, Side.SEND,
       new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
-      SOME_DEPOSIT_ADDRESS, depositDeadline, null);
+      SOME_DEPOSIT_ADDRESS, depositDeadline, null, false, null);
   }
 
   // The same Exchange in Confirming, with its 0.5 BTC deposit at this many of its 2 confirmations.
@@ -55,6 +55,27 @@ public final class GuestExchangeFixtures {
     return new ExchangeResponse(exchangeId, ExchangeStatus.CONFIRMING, Asset.BTC, Asset.ETH, Side.SEND,
       new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
       SOME_DEPOSIT_ADDRESS, depositDeadline,
-      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), confirmations, 2));
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), confirmations, 2), false,
+      null);
+  }
+
+  // The same Exchange with its 0.5 BTC deposit confirmed, while it waits for an operator because a step failed: its
+  // Posting was refused, or its Posting result or screening decision did not arrive in time.
+  public static ExchangeResponse delayedExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.CONFIRMING, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), true, null);
+  }
+
+  // The same Exchange held in Verifying because screening held its confirmed 0.5 BTC deposit.
+  public static ExchangeResponse verifyingExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.VERIFYING, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), false,
+      VerifyingReason.DEPOSIT_SCREENING);
   }
 }

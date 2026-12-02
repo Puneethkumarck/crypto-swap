@@ -66,6 +66,7 @@ export function exchangeBody(overrides: Record<string, unknown> = {}) {
     receiveAmount: { value: "9.93905", asset: "ETH" },
     depositAddress: "bc1q-deposit",
     depositDeadline: "2026-12-03T14:05:00Z",
+    delayed: false,
     ...overrides,
   };
 }
