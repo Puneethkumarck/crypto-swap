@@ -17,7 +17,7 @@
 ## 3. Documentation and checks
 
 - [x] 3.1 Name the status page and its route in `docs/agents/harness.md`'s website row and verify the row reads correctly
-- [ ] 3.2 Run `make check` and verify it exits 0, including the website's production build of the new dynamic route
+- [x] 3.2 Run `make check` and verify it exits 0, including the website's production build of the new dynamic route
 
 ## Workflow follow-up
 
