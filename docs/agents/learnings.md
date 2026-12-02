@@ -50,7 +50,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Catching `FeignException` after the 4xx catch also catches broken answers
 
-#10, 2026-12-01. Feign's `DecodeException` (a 2xx body that cannot be read) and the plain `FeignException` of a 3xx extend `FeignException`, so a vendor adapter that maps every non-4xx `FeignException` to "unavailable" answers a broken answer 503 instead of ADR-0019's sanitised 500. List the unavailable causes instead: `RetryableException` (timeout, I/O) and `FeignException.FeignServerException` (5xx); see `BitGoWalletAdapter`. A test profile can shorten the client's read timeout (`spring.cloud.openfeign.client.config.<client>.read-timeout`) so a timeout test stays fast.
+#10, 2026-12-01; #102, 2026-12-02. Feign's `DecodeException` (a 2xx body that cannot be read) and the plain `FeignException` of a 3xx extend `FeignException`, so a catch-all after the 4xx catch hides that the vendor sent a broken answer. ADR-0019 answers both 503, but map them to their own exception (`WalletResponseException` in custody-service) so the log says which, and list the unavailable causes by name: `RetryableException` (timeout, I/O) and `FeignException.FeignServerException` (5xx); see `BitGoWalletAdapter`. A test profile can shorten the client's read timeout (`spring.cloud.openfeign.client.config.<client>.read-timeout`) so a timeout test stays fast.
 
 ### Do not trust a vendor's address check to verify checksums; get hash vectors from OpenSSL
 
@@ -210,7 +210,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Every vendor read in an adapter follows ADR-0019, follow-up reads included
 
-#85, 2026-12-02. A second read inside one adapter method (BitGo's replacement read through `replacedBy`) that returned null on a 4xx or an unreadable body turned the webhook's answer into 200, so BitGo never delivered it again; the final review round found it. Classify every vendor call as the method's first call is: unavailable to `WalletServerException` (503), a 4xx to `WalletClientException` (500), an unreadable or empty body to `WalletResponseException`. Note that custody-service answers `WalletResponseException` with 500, not the 503 ADR-0019 gives an unusable answer, so a business test of it expects 500.
+#85, 2026-12-02. A second read inside one adapter method (BitGo's replacement read through `replacedBy`) that returned null on a 4xx or an unreadable body turned the webhook's answer into 200, so BitGo never delivered it again; the final review round found it. Classify every vendor call as the method's first call is: unavailable to `WalletServerException` (503), a 4xx to `WalletClientException` (500), an unreadable or empty body to `WalletResponseException` (503, and tried again on the request path).
 
 ### A mitigation in design.md's Risks is a requirement: build and test it, or drop it
 
@@ -235,3 +235,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A client component's form works as a plain HTML form until hydration
 
 #15, 2026-12-02. Next server-renders `'use client'` components, so a form whose only guard is a React `onSubmit` is submitted natively (a GET to the page with its named fields in the query string) when the Guest presses Enter before the script runs; the review caught a pasted private link's secret going to `/track?exchange=...`. Give a field that can hold a secret no `name`, and prove it from the server markup: `renderToStaticMarkup`, `new DOMParser().parseFromString(...)`, fill the input, and expect `new FormData(form)` to be empty (`website/src/app/track/page.test.tsx`).
+
+### A change that reverses a behaviour must also fix learnings.md and every clause it rewrites
+
+#102, 2026-12-02. #102 made an unusable vendor answer 503 instead of 500, but two learnings entries still told agents to expect 500, and a MODIFIED scenario rewritten for the new status dropped a clause of main's (what a redelivered request does), which archiving would have lost; the review round found all three. Before proposing, `grep -n` learnings.md for the old behaviour and fix or delete what it says; when a MODIFIED block rewrites a THEN, carry over each clause of main's version that still holds.

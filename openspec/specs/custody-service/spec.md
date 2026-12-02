@@ -93,7 +93,15 @@ Every call custody-service makes to the custody vendor SHALL go through its own 
 
 #### Scenario: BitGo sends a broken answer
 - **WHEN** BitGo answers 2xx with a body that cannot be read or lacks the field asked for, or answers 3xx
-- **THEN** the call fails with a sanitised 500 and error code `CSW-CUS-0004`, not a 503, and the failure is logged at ERROR (ADR-0019)
+- **THEN** the call fails with 503 and error code `CSW-CUS-0006`, a message that names no vendor and carries no vendor text, the caller may retry, and the failure is logged at ERROR (ADR-0019: an answer we cannot use is unavailable)
+
+#### Scenario: Broken answer to a Deposit Address issue
+- **WHEN** a Deposit Address is assigned and BitGo answers the address request with a body that cannot be read or without an address
+- **THEN** the assignment is answered 503 with error code `CSW-CUS-0006`, and the reserved slot is released
+
+#### Scenario: Broken answer to an address check
+- **WHEN** an address is validated and BitGo answers the check with a body that cannot be read or without `isValid`
+- **THEN** the validation is answered 503 with error code `CSW-CUS-0006`
 
 #### Scenario: BitGo refuses our configuration
 - **WHEN** BitGo answers any other 4xx to a request built from our configuration (token, wallet ID, coin), even with a `Retry-After` header

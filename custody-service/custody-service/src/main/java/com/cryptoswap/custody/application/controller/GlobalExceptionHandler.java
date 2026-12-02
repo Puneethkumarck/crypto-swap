@@ -13,6 +13,7 @@ import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.custody.domain.exceptions.IdempotencyException;
 import com.cryptoswap.custody.domain.exceptions.InvalidWebhookException;
+import com.cryptoswap.custody.domain.exceptions.WalletResponseException;
 import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.exceptions.WebhookSignatureException;
 import lombok.extern.slf4j.Slf4j;
@@ -116,10 +117,10 @@ public class GlobalExceptionHandler {
     return clientError(status, ROUTE_NOT_SUPPORTED, "This route does not support the request", Map.of(), e);
   }
 
-  // ADR-0019: the custody vendor is down, slow or failing. The caller may retry; the body names
-  // no vendor and carries none of its text.
-  @ExceptionHandler(WalletServerException.class)
-  ResponseEntity<ApiError> custodyVendorUnavailable(WalletServerException e) {
+  // ADR-0019: the custody vendor is down, slow or failing, or sent an answer we cannot use. The
+  // caller may retry; the body names no vendor and carries none of its text.
+  @ExceptionHandler({WalletServerException.class, WalletResponseException.class})
+  ResponseEntity<ApiError> custodyVendorUnavailable(RuntimeException e) {
     log.error("Custody vendor unavailable", e);
     var status = HttpStatus.SERVICE_UNAVAILABLE;
     return ResponseEntity.status(status).body(apiError(CUSTODY_VENDOR_UNAVAILABLE, status,

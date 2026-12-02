@@ -57,9 +57,10 @@ class WalletExceptionsTest {
     var exception = WalletResponseException.unexpectedResponse("no address");
 
     // then
+    // ADR-0019: an answer we cannot use is unavailable, answered 503 and tried again.
     assertThat(exception).hasMessage("The custody vendor sent an unexpected response: no address")
-      .isNotInstanceOf(RetryableException.class)
-      .isInstanceOf(InternalException.class);
+      .isInstanceOf(RetryableException.class)
+      .isNotInstanceOf(InternalException.class);
   }
 
   @Test
@@ -71,7 +72,8 @@ class WalletExceptionsTest {
     assertThat(exception)
       .hasMessage("The custody vendor sent an unexpected response: an unreadable answer to an issue for BTC")
       .hasCause(CAUSE)
-      .isInstanceOf(InternalException.class);
+      .isInstanceOf(RetryableException.class)
+      .isNotInstanceOf(InternalException.class);
   }
 
   @Test

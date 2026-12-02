@@ -479,6 +479,50 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
   }
 
+  // ADR-0019: a check BitGo answered with something we cannot use is unavailable, not a refusal, so
+  // the request is tried again rather than failed or dead-lettered, and sent once.
+  @Test
+  void shouldTryAgainARequestWhoseAddressCheckCannotBeUsedThenSendItOnce() {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    bitGo.stubVerifyAddressAnsweringOnceThen(ETH_COIN, VENUE_ADDRESS, "{}", true);
+    bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
+      "420000000000000"));
+
+    // when
+    publish(command);
+
+    // then
+    var transferId = acceptedTransferIdOf(command);
+    assertThat(bitGo.verifyAddressRequests(ETH_COIN)).isEqualTo(2);
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
+    assertThat(results.readFor(QUIET)).isEmpty();
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+  }
+
+  // ADR-0022: a send whose answer cannot be read may have gone out, so it is never failed; the next
+  // attempt finds it under its sequenceId, confirmed, and completes it without sending again.
+  @Test
+  void shouldCompleteFromTheVendorsRecordWhenTheSendsAnswerCannotBeRead() {
+    // given
+    var command = sweepCommand(UUID.randomUUID());
+    bitGo.stubSendCoinsAnswering(ethSweepCall(), HttpStatus.OK, "not json");
+    bitGo.stubTransferBySequenceId(new SequenceIdCall(ETH_COIN, ETH_WALLET_ID, null), sentTransfer(ETH_COIN,
+      ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, CONFIRMED, "420000000000000"));
+
+    // when
+    publish(command);
+
+    // then
+    var result = theOneResultFor(command);
+    assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt")
+      .isEqualTo(completedEvent(command, AssetCode.ETH, VENUE_ADDRESS, new BigDecimal("0.00042")));
+    var dedupeKey = result.transferId().toString();
+    assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(dedupeKey);
+    assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(dedupeKey);
+    assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
+  }
+
   // BitGo has no transfer under the sequenceId and refuses the resend for another reason than the
   // sequenceId: nothing was sent, so the request fails.
   @Test

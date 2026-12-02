@@ -23,6 +23,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -130,6 +131,23 @@ class InternalAddressControllerIntegrationTest extends RestControllerAbstractTes
   void shouldAnswerAnUnavailableVendorWithServiceUnavailable() throws Exception {
     // given
     bitGo.stubVerifyAddress(BTC_COIN, SOME_BTC_LEGACY_ADDRESS, HttpStatus.BAD_GATEWAY);
+    var expected = new ApiError("CSW-CUS-0006", "Service Unavailable",
+      "A service custody-service depends on is unavailable; try again later",
+      new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of()));
+
+    // when
+    var result = validate(json(new ValidateAddressRequest(AssetCode.BTC, SOME_BTC_LEGACY_ADDRESS)));
+
+    // then
+    assertApiError(result, 503, expected);
+  }
+
+  // ADR-0019: a check answered without isValid, or with a body that cannot be read, is unavailable.
+  @ParameterizedTest
+  @ValueSource(strings = {"{}", "not json"})
+  void shouldAnswerABrokenVendorAnswerWithServiceUnavailable(String answer) throws Exception {
+    // given
+    bitGo.stubVerifyAddressAnswering(BTC_COIN, SOME_BTC_LEGACY_ADDRESS, HttpStatus.OK, answer);
     var expected = new ApiError("CSW-CUS-0006", "Service Unavailable",
       "A service custody-service depends on is unavailable; try again later",
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of()));
