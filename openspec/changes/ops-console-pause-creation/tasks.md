@@ -22,13 +22,13 @@
 ## 4. Ops Console API
 
 - [x] 4.1 `OpsRoutes`, `CreationPauseRequest`, `CreationPauseResponse`, `OperatorActionResponse`, `SubjectType` in `exchange-service-api` with `OpsFixtures`; verify with `CreationPauseRequestTest` (both or neither side, reason rules) and `make fast` (japicmp additions only under `make check`)
-- [ ] 4.2 `CreationPauseController` (list, pause, resume) and `OperatorActionController` (read with paging and validation), their mappers, `@Secured(Roles.OPERATOR)`, the operator from the principal; `CONCURRENT_CHANGE` handling; verify with `CreationPauseControllerIntegrationTest` and `OperatorActionControllerIntegrationTest` (every spec scenario of `creation-pause` and `operator-audit-trail` at the route, 401 without a key) and the mappers' unit tests
+- [x] 4.2 `CreationPauseController` (list, pause, resume) and `OperatorActionController` (read with paging and validation), their mappers, `@Secured(Roles.OPERATOR)`, the operator from the principal; `CONCURRENT_CHANGE` handling; verify with `CreationPauseControllerIntegrationTest` and `OperatorActionControllerIntegrationTest` (every spec scenario of `creation-pause` and `operator-audit-trail` at the route, 401 without a key) and the mappers' unit tests
 
 ## 5. Creation refused while paused
 
 - [x] 5.1 `CreationPausedException` and the pause check in `ExchangeCreationService` after the replay lookup; `CREATION_PAUSED` (`CSW-EXC-0021`, 409) in `ErrorCodes` and `GlobalExceptionHandler`; verify with `ExchangeCreationServiceTest` (refused before estimate, replay still answered) and `GuestExchangeControllerIntegrationTest` (409 with the message, no stub called)
 - [x] 5.2 Regenerate `exchange-service/openapi/guest-api.json` from `OpenApiDriftIntegrationTest` and the website client with `npm run generate:api` through the pinned Node; verify the drift test and `generated-client-drift.test.ts` pass and the document has no `/ops/` path
-- [ ] 5.3 `CreationPauseBusinessTest`: pause a pair over HTTP with the fixture key, creation through `exchange-service-client` refused with `CSW-EXC-0021`, another pair created, an Exchange created before the pause still read and replayed, resume, creation succeeds, operator actions read back; verify it passes under `make check`
+- [x] 5.3 `CreationPauseBusinessTest`: pause a pair over HTTP with the fixture key, creation through `exchange-service-client` refused with `CSW-EXC-0021`, another pair created, an Exchange created before the pause still read and replayed, resume, creation succeeds, operator actions read back; verify it passes under `make check`
 
 ## 6. Documentation and gate
 
