@@ -15,6 +15,10 @@ public interface ExchangeWorkflow {
   @SignalMethod
   void depositSeen(DepositSignal deposit);
 
+  // ledger-service's result for this Exchange's deposit Posting.
+  @SignalMethod
+  void depositPosted(PostingSignal result);
+
   // A deposit screening decision compliance-service published for this Exchange.
   @SignalMethod
   void depositScreened(ScreeningSignal result);

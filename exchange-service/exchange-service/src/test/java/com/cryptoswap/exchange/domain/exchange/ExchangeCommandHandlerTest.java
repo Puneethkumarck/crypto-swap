@@ -9,13 +9,19 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExc
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posted;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postedExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
-import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
@@ -35,12 +41,15 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
-import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
-import com.cryptoswap.exchange.domain.exchange.model.events.DepositConfirmed;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import java.time.Clock;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -65,13 +74,19 @@ class ExchangeCommandHandlerTest {
 
   private ExchangeCommandHandler handler;
 
+  private ExchangeCommandHandler handlerAt(Clock clock) {
+    return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
+      new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+      new ExchangeStateUpdater(),
+      clock);
+  }
+
   @Nested
   class WhenCreating {
 
     @BeforeEach
     void setUp() {
-      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
-        new ScreeningTimeout(SOME_SCREENING_TIMEOUT), new ExchangeStateUpdater(), SOME_CLOCK);
+      handler = handlerAt(SOME_CLOCK);
     }
 
     @Test
@@ -108,8 +123,7 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
-        new ScreeningTimeout(SOME_SCREENING_TIMEOUT), new ExchangeStateUpdater(), SOME_DEPOSIT_CLOCK);
+      handler = handlerAt(SOME_DEPOSIT_CLOCK);
     }
 
     @Test
@@ -241,20 +255,203 @@ class ExchangeCommandHandlerTest {
       then(eventPublisher).shouldHaveNoInteractions();
     }
 
+  }
+
+  @Nested
+  class WhenRequestingPosting {
+
+    @BeforeEach
+    void setUp() {
+      handler = handlerAt(SOME_POSTING_CLOCK);
+    }
+
     @Test
-    void shouldPublishTheDepositReceivedPostingWhenTheDepositIsConfirmed() {
+    void shouldSaveTheExchangeAndPublishTheDepositReceivedPosting() {
       // given
-      var confirming = confirmingExchange();
-      var change = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast();
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirming));
+      var confirmed = confirmedExchange();
+      var change = confirmed.requestPosting(SOME_POSTING_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmed));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      handler.recordDeposit(SOME_EXCHANGE_ID, seenDeposit(2));
+      handler.requestPosting(SOME_EXCHANGE_ID);
 
       // then
+      then(exchanges).should().save(change.exchange());
       then(eventPublisher).should()
-        .publish(new DepositConfirmed(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC)));
+        .publish(new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC)));
+    }
+
+    @Test
+    void shouldSayWhatTheWorkflowWaitsFor() {
+      // given
+      var confirmed = confirmedExchange();
+      var change = confirmed.requestPosting(SOME_POSTING_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmed));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.requestPosting(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(SOME_POSTING_REFERENCE, SOME_POSTING_TIMEOUT));
+    }
+
+    @Test
+    void shouldWriteNothingAndStillSayWhatTheWorkflowWaitsForOnceRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldExchange()));
+
+      // when
+      var actual = handler.requestPosting(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(SOME_POSTING_REFERENCE, SOME_POSTING_TIMEOUT));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseToRequestThePostingBeforeTheDepositIsConfirmed() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmingExchange()));
+
+      // when / then
+      assertThatThrownBy(() -> handler.requestPosting(SOME_EXCHANGE_ID))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange %s cannot move from DEPOSIT_CONFIRMING to DEPOSIT_POSTING_TRIGGERED"
+          .formatted(SOME_EXCHANGE_ID));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenApplyingThePostingResult {
+
+    @BeforeEach
+    void setUp() {
+      handler = handlerAt(SOME_POSTING_CLOCK);
+    }
+
+    @Test
+    void shouldSaveTheCompletedPostingWhenPosted() {
+      // given
+      var posting = postingExchange();
+      var change = posted(posting, PostingOutcome.POSTED).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applyPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSaveTheFailedPostingAndReportThatAnOperatorIsAwaitedWhenRefused(CapturedOutput output) {
+      // given
+      var posting = postingExchange();
+      var change = posted(posting, PostingOutcome.REFUSED).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applyPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      assertThat(change.exchange().getCurrentState()).isEqualTo(Exchange.Stage.DEPOSIT_POSTING_FAILED);
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Deposit Posting refused, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldApplyAPostedResultThatArrivesAfterTheTimeout() {
+      // given
+      var failed = postingFailedExchange();
+      var change = posted(failed, PostingOutcome.POSTED).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(failed));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applyPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @ParameterizedTest
+    @EnumSource(PostingOutcome.class)
+    void shouldWriteNothingWhenTheResultWasAlreadyApplied(PostingOutcome outcome) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postedExchange()));
+
+      // when
+      handler.applyPosting(SOME_EXCHANGE_ID, outcome);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenThePostingTimesOut {
+
+    @BeforeEach
+    void setUp() {
+      handler = handlerAt(SOME_POSTING_CLOCK);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSaveTheFailedPostingAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+      // given
+      var posting = postingExchange();
+      var change = posting.failPosting(SOME_POSTING_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.postingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Deposit Posting timed out, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldWriteNothingWhenAResultWasAppliedFirst() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postedExchange()));
+
+      // when
+      handler.postingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheFailureWasAlreadyRecorded() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postingFailedExchange()));
+
+      // when
+      handler.postingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
     }
   }
 
@@ -263,16 +460,15 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
-        new ScreeningTimeout(SOME_SCREENING_TIMEOUT), new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+      handler = handlerAt(SOME_SCREENING_CLOCK);
     }
 
     @Test
     void shouldSaveTheExchangeAndPublishTheScreeningRequest() {
       // given
-      var confirmed = confirmedExchange();
-      var change = confirmed.requestScreening(SOME_SCREENING_CLOCK);
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmed));
+      var recorded = postedExchange();
+      var change = recorded.requestScreening(SOME_SCREENING_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(recorded));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
@@ -286,16 +482,16 @@ class ExchangeCommandHandlerTest {
     @Test
     void shouldSayWhatTheWorkflowWaitsFor() {
       // given
-      var confirmed = confirmedExchange();
-      var change = confirmed.requestScreening(SOME_SCREENING_CLOCK);
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmed));
+      var recorded = postedExchange();
+      var change = recorded.requestScreening(SOME_SCREENING_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(recorded));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
       var actual = handler.requestScreening(SOME_EXCHANGE_ID);
 
       // then
-      assertThat(actual).isEqualTo(new ScreeningWait(SOME_SCREENING_REFERENCE, SOME_SCREENING_TIMEOUT));
+      assertThat(actual).isEqualTo(new ResultWait(SOME_SCREENING_REFERENCE, SOME_SCREENING_TIMEOUT));
     }
 
     @Test
@@ -321,18 +517,18 @@ class ExchangeCommandHandlerTest {
       var actual = handler.requestScreening(SOME_EXCHANGE_ID);
 
       // then
-      assertThat(actual).isEqualTo(new ScreeningWait(SOME_SCREENING_REFERENCE, SOME_SCREENING_TIMEOUT));
+      assertThat(actual).isEqualTo(new ResultWait(SOME_SCREENING_REFERENCE, SOME_SCREENING_TIMEOUT));
     }
 
     @Test
-    void shouldRefuseToRequestScreeningBeforeTheDepositIsConfirmed() {
+    void shouldRefuseToRequestScreeningBeforeTheDepositIsRecorded() {
       // given
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmingExchange()));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postingExchange()));
 
       // when / then
       assertThatThrownBy(() -> handler.requestScreening(SOME_EXCHANGE_ID))
         .isInstanceOf(ExchangeStateMachineException.class)
-        .hasMessage("Exchange %s cannot move from DEPOSIT_CONFIRMING to DEPOSIT_SCREENING_TRIGGERED"
+        .hasMessage("Exchange %s cannot move from DEPOSIT_POSTING_TRIGGERED to DEPOSIT_SCREENING_TRIGGERED"
           .formatted(SOME_EXCHANGE_ID));
       then(eventPublisher).shouldHaveNoInteractions();
     }
@@ -343,8 +539,7 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
-        new ScreeningTimeout(SOME_SCREENING_TIMEOUT), new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+      handler = handlerAt(SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -416,8 +611,7 @@ class ExchangeCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
-      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, REQUIRED_CONFIRMATIONS,
-        new ScreeningTimeout(SOME_SCREENING_TIMEOUT), new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+      handler = handlerAt(SOME_SCREENING_CLOCK);
     }
 
     @Test

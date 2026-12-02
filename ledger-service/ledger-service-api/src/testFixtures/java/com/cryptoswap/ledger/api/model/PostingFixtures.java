@@ -11,6 +11,7 @@ import java.util.UUID;
 public final class PostingFixtures {
 
   public static final UUID SOME_EXCHANGE_ID = UUID.fromString("0b6f2d1e-5a7c-4e3b-9f10-7c2a4d8e6b31");
+  public static final UUID SOME_POSTING_ID = UUID.fromString("3c9e7a12-6b4d-4f8a-a1e5-9d2b7c4f0e68");
 
   public static PostingEntry debit(Account account, Asset asset, String amount) {
     return new PostingEntry(account, Side.DEBIT, asset, new BigDecimal(amount));
@@ -29,5 +30,16 @@ public final class PostingFixtures {
       .entries(List.of(
         debit(Account.CUSTODY, Asset.BTC, "0.5"),
         credit(Account.OWED_TO_GUESTS, Asset.BTC, "0.5")));
+  }
+
+  // ledger-service's result for a request it recorded, under the Posting's ID.
+  public static PostingProcessedEvent posted(PostingRequestedEvent request) {
+    return new PostingProcessedEvent(request.exchangeId(), request.reference(), PostingOutcome.POSTED, SOME_POSTING_ID,
+      null);
+  }
+
+  // ledger-service's result for a request it refused, with the reason.
+  public static PostingProcessedEvent refused(PostingRequestedEvent request, RefusalReason reason) {
+    return new PostingProcessedEvent(request.exchangeId(), request.reference(), PostingOutcome.REFUSED, null, reason);
   }
 }

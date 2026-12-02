@@ -3,6 +3,8 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSignal;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.given;
@@ -12,8 +14,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.withSettings;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
-import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.temporal.api.common.v1.WorkflowExecution;
@@ -36,30 +39,35 @@ import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 // On Temporal's time-skipping test environment (ADR-0024): sleeping the environment moves Workflow time
-// on without waiting. The deposit Activity is a mock, so a test decides how far each deposit has come.
+// on without waiting. The Activities are mocks, so a test decides how far each deposit has come.
 class ExchangeWorkflowImplTest {
 
   private static final String TASK_QUEUE = "exchange-workflow-test";
   private static final UUID EXCHANGE_ID = UUID.fromString("5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90");
   private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
 
-  private static final String REFERENCE = EXCHANGE_ID + ":DEPOSIT_SCREENING_TRIGGERED";
+  private static final String POSTING_REFERENCE = postingReference(EXCHANGE_ID);
+  private static final Duration POSTING_TIMEOUT = Duration.ofMinutes(20);
+  private static final String SCREENING_REFERENCE = screeningReference(EXCHANGE_ID);
   private static final Duration SCREENING_TIMEOUT = Duration.ofMinutes(30);
 
   private TestWorkflowEnvironment environment;
   private WorkflowClient client;
   private DepositActivities activities;
+  private PostingActivities posting;
   private ScreeningActivities screening;
 
   @BeforeEach
   void startEnvironment() {
     environment = TestWorkflowEnvironment.newInstance();
     activities = mock(DepositActivities.class, withSettings().withoutAnnotations());
+    posting = mock(PostingActivities.class, withSettings().withoutAnnotations());
     screening = mock(ScreeningActivities.class, withSettings().withoutAnnotations());
-    given(screening.requestScreening(EXCHANGE_ID)).willReturn(new ScreeningWait(REFERENCE, SCREENING_TIMEOUT));
+    given(posting.requestPosting(EXCHANGE_ID)).willReturn(new ResultWait(POSTING_REFERENCE, POSTING_TIMEOUT));
+    given(screening.requestScreening(EXCHANGE_ID)).willReturn(new ResultWait(SCREENING_REFERENCE, SCREENING_TIMEOUT));
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
-    worker.registerActivitiesImplementations(activities, screening);
+    worker.registerActivitiesImplementations(activities, posting, screening);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -146,15 +154,16 @@ class ExchangeWorkflowImplTest {
     }
 
     @Test
-    void shouldRecordEachDepositInOrderAndRequestScreeningOnceConfirmed() {
+    void shouldRecordEachDepositInOrderAndRequestThePostingThenScreeningOnceConfirmed() {
       // given
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
       start(now().plus(Duration.ofHours(24)));
       signal(seenDeposit(0));
       signal(seenDeposit(2));
-      screened(REFERENCE, ScreeningDecision.PROCEED);
-      InOrder inOrder = Mockito.inOrder(activities, screening);
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      InOrder inOrder = Mockito.inOrder(activities, posting, screening);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -162,6 +171,7 @@ class ExchangeWorkflowImplTest {
       // then
       then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, depositSignal(0));
       then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, depositSignal(2));
+      then(posting).should(inOrder).requestPosting(EXCHANGE_ID);
       then(screening).should(inOrder).requestScreening(EXCHANGE_ID);
     }
 
@@ -175,7 +185,8 @@ class ExchangeWorkflowImplTest {
       signal(seenDeposit(1));
       signal(seenDeposit(0));
       signal(seenDeposit(2));
-      screened(REFERENCE, ScreeningDecision.PROCEED);
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -208,13 +219,115 @@ class ExchangeWorkflowImplTest {
   }
 
   @Nested
-  class WhenTheDepositIsScreened {
+  class WhenTheDepositIsPosted {
 
     @BeforeEach
     void confirmTheDeposit() {
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
       start(now().plus(Duration.ofHours(24)));
       signal(seenDeposit(2));
+      // Under load the worker may reach the wait after a test has slept past its timeout, so the tests start from it.
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(posting).should().requestPosting(EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldApplyARecordedPostingAndThenRequestScreening() {
+      // given
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      InOrder inOrder = Mockito.inOrder(posting, screening);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(posting).should(inOrder).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(screening).should(inOrder).requestScreening(EXCHANGE_ID);
+      then(posting).should(never()).postingTimedOut(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldApplyARefusedPostingAndNotScreenTheDeposit() {
+      // given
+      posted(POSTING_REFERENCE, PostingOutcome.REFUSED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+      then(screening).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldApplyARedeliveredResultOnce() {
+      // given
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(posting).should().requestPosting(EXCHANGE_ID);
+      then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(posting).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
+    void shouldIgnoreAResultForAnotherReference() {
+      // given
+      posted(EXCHANGE_ID + ":OTHER", PostingOutcome.POSTED);
+
+      // when
+      environment.sleep(Duration.ofMinutes(1));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(posting).should(never()).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(screening).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndKeepWaitingWhenNoResultComesInTime() {
+      // when
+      environment.sleep(POSTING_TIMEOUT.plusMinutes(1));
+
+      // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(posting).should().postingTimedOut(EXCHANGE_ID));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(screening).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldApplyAResultThatArrivesAfterTheTimeout() {
+      // given
+      environment.sleep(POSTING_TIMEOUT.plusHours(5));
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      InOrder inOrder = Mockito.inOrder(posting);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(posting).should(inOrder).postingTimedOut(EXCHANGE_ID);
+      then(posting).should(inOrder).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+  }
+
+  @Nested
+  class WhenTheDepositIsScreened {
+
+    @BeforeEach
+    void confirmAndPostTheDeposit() {
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(2));
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
       // Under load the worker may reach the wait after a test has slept past its timeout, so the tests start from it.
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(screening).should().requestScreening(EXCHANGE_ID));
@@ -224,7 +337,7 @@ class ExchangeWorkflowImplTest {
     @EnumSource(ScreeningDecision.class)
     void shouldApplyTheDecisionForItsReferenceAndComplete(ScreeningDecision decision) {
       // given
-      screened(REFERENCE, decision);
+      screened(SCREENING_REFERENCE, decision);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -237,8 +350,8 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldApplyARedeliveredDecisionOnce() {
       // given
-      screened(REFERENCE, ScreeningDecision.HOLD);
-      screened(REFERENCE, ScreeningDecision.HOLD);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -252,8 +365,8 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldApplyOnlyTheFirstDecisionForItsReference() {
       // given
-      screened(REFERENCE, ScreeningDecision.HOLD);
-      screened(REFERENCE, ScreeningDecision.PROCEED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -291,7 +404,7 @@ class ExchangeWorkflowImplTest {
     void shouldApplyADecisionThatArrivesAfterTheTimeout() {
       // given
       environment.sleep(SCREENING_TIMEOUT.plusHours(5));
-      screened(REFERENCE, ScreeningDecision.HOLD);
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
       InOrder inOrder = Mockito.inOrder(screening);
 
       // when
@@ -303,20 +416,27 @@ class ExchangeWorkflowImplTest {
     }
   }
 
-  // A decision that reaches the Workflow before it asks for screening is kept and applied once it waits for it.
+  // Results that reach the Workflow before it asks for them are kept and applied once it waits for them.
   @Test
-  void shouldApplyADecisionThatArrivesBeforeTheWait() {
+  void shouldApplyResultsThatArriveBeforeTheirWait() {
     // given
     given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
     start(now().plus(Duration.ofHours(24)));
-    screened(REFERENCE, ScreeningDecision.PROCEED);
+    screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+    posted(POSTING_REFERENCE, PostingOutcome.POSTED);
     signal(seenDeposit(2));
 
     // when
     client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
     // then
+    then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
     then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.PROCEED);
+  }
+
+  private void posted(String reference, PostingOutcome outcome) {
+    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString())
+      .depositPosted(new PostingSignal(reference, outcome));
   }
 
   private void screened(String reference, ScreeningDecision decision) {

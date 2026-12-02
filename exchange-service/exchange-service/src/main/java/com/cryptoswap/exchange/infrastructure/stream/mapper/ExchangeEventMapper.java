@@ -4,7 +4,7 @@ import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
-import com.cryptoswap.exchange.domain.exchange.model.events.DepositConfirmed;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.ledger.api.model.Account;
@@ -35,7 +35,7 @@ public interface ExchangeEventMapper {
   com.cryptoswap.ledger.api.model.Asset toLedgerAsset(Asset asset);
 
   // The amount received is at custody (a debit) and owed to the Guest (a credit), in its own Asset.
-  default PostingRequestedEvent toPostingRequest(DepositConfirmed event) {
+  default PostingRequestedEvent toPostingRequest(DepositPostingRequested event) {
     return PostingRequestedEvent.builder()
       .exchangeId(event.publicId())
       .reference(event.reference())

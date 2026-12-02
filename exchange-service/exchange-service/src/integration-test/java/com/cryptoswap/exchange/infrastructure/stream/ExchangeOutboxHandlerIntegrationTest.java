@@ -4,8 +4,8 @@ import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmin
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestamps;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
-import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -18,6 +18,7 @@ import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
@@ -136,10 +137,11 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     // given
     var created = uniqueNewExchange();
     commandHandler.create(created);
+    commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
     var key = created.exchangeId().toString();
 
     // when
-    commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
+    commandHandler.requestPosting(created.exchangeId());
 
     // then
     try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
@@ -157,6 +159,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     var created = uniqueNewExchange();
     commandHandler.create(created);
     commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
+    commandHandler.requestPosting(created.exchangeId());
+    commandHandler.applyPosting(created.exchangeId(), PostingOutcome.POSTED);
     var key = created.exchangeId().toString();
     var depositAddress = queryHandler.get(created.exchangeId()).depositAddress();
 

@@ -1,0 +1,122 @@
+package com.cryptoswap.exchange.common;
+
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningDecision;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.posted;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.refused;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.custody.api.model.CustodyTopics;
+import com.cryptoswap.custody.api.model.DepositNotification;
+import com.cryptoswap.exchange.api.model.ExchangeResponse;
+import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
+import com.cryptoswap.exchange.client.ExchangeServiceClient;
+import com.cryptoswap.exchange.test.KafkaTestProducer;
+import com.cryptoswap.ledger.api.model.Asset;
+import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
+import com.cryptoswap.ledger.api.model.RefusalReason;
+import io.grpc.StatusRuntimeException;
+import io.temporal.api.enums.v1.WorkflowExecutionStatus;
+import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowNotFoundException;
+import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Predicate;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+
+// The steps the Exchange's business tests share: creating an Exchange and waiting for its Workflow, playing the other
+// services' events on their topics as they publish them (each keyed by the Exchange ID), and reading what
+// exchange-service answers and publishes. The topic names come from the service's routing.
+public class ExchangeBusinessTestHelper {
+
+  public static final Duration PATIENCE = Duration.ofSeconds(30);
+
+  private final ExchangeServiceClient exchangeServiceClient;
+  private final ObjectMapper objectMapper;
+  private final WorkflowClient workflowClient;
+  private final TestContext context;
+  private final KafkaTestProducer otherServices;
+
+  // The caller closes the producer.
+  public ExchangeBusinessTestHelper(ExchangeServiceClient exchangeServiceClient, ObjectMapper objectMapper,
+    WorkflowClient workflowClient, TestContext context, KafkaTestProducer otherServices) {
+    this.exchangeServiceClient = exchangeServiceClient;
+    this.objectMapper = objectMapper;
+    this.workflowClient = workflowClient;
+    this.context = context;
+    this.otherServices = otherServices;
+  }
+
+  // Creates an Exchange, its checks stubbed to pass by the caller, and waits for its Workflow to run.
+  public ExchangeResponse createdWithRunningWorkflow() {
+    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+    await().atMost(PATIENCE).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
+      .ignoreExceptionsInstanceOf(WorkflowNotFoundException.class)
+      .untilAsserted(() -> assertThat(workflowStatus(created.exchangeId()))
+        .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING));
+    return created;
+  }
+
+  // custody-service's notification of the Exchange's 0.5 BTC deposit with these confirmations.
+  public void publishDeposit(ExchangeResponse created, int confirmations) {
+    publishDeposit(depositNotification(created.exchangeId(), confirmations));
+  }
+
+  public void publishDeposit(DepositNotification notification) {
+    otherServices.send(CustodyTopics.DEPOSIT_NOTIFICATIONS, String.valueOf(notification.exchangeId()),
+      objectMapper.writeValueAsString(notification));
+  }
+
+  // ledger-service's result for the Exchange's 0.5 BTC deposit Posting: recorded.
+  public void publishPosted(ExchangeResponse created) {
+    publishPostingResult(posted(depositReceivedPosting(created.exchangeId(), "0.5", Asset.BTC)));
+  }
+
+  // ledger-service's result for the Exchange's 0.5 BTC deposit Posting: refused.
+  public void publishRefused(ExchangeResponse created) {
+    publishPostingResult(refused(depositReceivedPosting(created.exchangeId(), "0.5", Asset.BTC),
+      RefusalReason.UNBALANCED));
+  }
+
+  // compliance-service's decision on the Exchange's deposit screening request.
+  public void publishDecision(ExchangeResponse created, Decision decision) {
+    otherServices.send(context.screeningResults(), created.exchangeId().toString(),
+      objectMapper.writeValueAsString(depositScreeningDecision(created.exchangeId(), decision)));
+  }
+
+  public void awaitAnswer(ExchangeResponse expected) {
+    await().atMost(PATIENCE).untilAsserted(
+      () -> assertThat(exchangeServiceClient.exchange(expected.exchangeId())).isEqualTo(expected));
+  }
+
+  public List<ExchangeStatusChangedEvent> statusChanges(List<ConsumerRecord<String, String>> records) {
+    return records.stream()
+      .map(record -> objectMapper.readValue(record.value(), ExchangeStatusChangedEvent.class))
+      .toList();
+  }
+
+  public WorkflowExecutionStatus workflowStatus(UUID exchangeId) {
+    return workflowStatus(workflowClient, exchangeId);
+  }
+
+  // The status of the Exchange's Workflow on Temporal; for a test that plays no other service.
+  public static WorkflowExecutionStatus workflowStatus(WorkflowClient workflowClient, UUID exchangeId) {
+    return workflowClient.newUntypedWorkflowStub(exchangeId.toString()).describe().getStatus();
+  }
+
+  public static Predicate<ConsumerRecord<String, String>> keyedBy(ExchangeResponse created) {
+    var key = created.exchangeId().toString();
+    return record -> key.equals(record.key());
+  }
+
+  private void publishPostingResult(PostingProcessedEvent result) {
+    otherServices.send(context.postingResults(), String.valueOf(result.exchangeId()),
+      objectMapper.writeValueAsString(result));
+  }
+}

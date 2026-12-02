@@ -1,8 +1,8 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
-import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningWait;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -16,7 +16,7 @@ class ScreeningActivitiesImpl implements ScreeningActivities {
   private final ExchangeCommandHandler commandHandler;
 
   @Override
-  public ScreeningWait requestScreening(UUID exchangeId) {
+  public ResultWait requestScreening(UUID exchangeId) {
     return commandHandler.requestScreening(exchangeId);
   }
 

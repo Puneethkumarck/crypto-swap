@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
@@ -42,6 +43,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   public void depositSeen(UUID exchangeId, SeenDeposit deposit) {
     signal(exchangeId, workflow -> workflow.depositSeen(mapper.toSignal(deposit)),
       "Deposit transferId=%s confirmations=%d".formatted(deposit.transferId(), deposit.confirmations()));
+  }
+
+  @Override
+  public void depositPosted(UUID exchangeId, String reference, PostingOutcome outcome) {
+    signal(exchangeId, workflow -> workflow.depositPosted(new PostingSignal(reference, outcome)),
+      "Deposit Posting result reference=%s outcome=%s".formatted(reference, outcome));
   }
 
   @Override

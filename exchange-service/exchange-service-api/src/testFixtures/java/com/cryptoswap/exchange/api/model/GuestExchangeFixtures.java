@@ -52,8 +52,8 @@ public final class GuestExchangeFixtures {
       null);
   }
 
-  // The same Exchange with its 0.5 BTC deposit confirmed, while it waits for an operator because its screening
-  // decision did not arrive in time.
+  // The same Exchange with its 0.5 BTC deposit confirmed, while it waits for an operator because a step failed: its
+  // Posting was refused, or its Posting result or screening decision did not arrive in time.
   public static ExchangeResponse delayedExchangeResponse(UUID exchangeId, Instant depositDeadline,
     String transactionHash) {
     return new ExchangeResponse(exchangeId, ExchangeStatus.CONFIRMING, Asset.BTC, Asset.ETH, Side.SEND,

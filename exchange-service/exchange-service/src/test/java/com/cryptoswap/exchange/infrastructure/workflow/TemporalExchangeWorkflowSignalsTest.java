@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -11,6 +12,7 @@ import static org.mockito.BDDMockito.willThrow;
 
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.grpc.Status;
@@ -155,6 +157,41 @@ class TemporalExchangeWorkflowSignalsTest {
 
     // when / then
     assertThatCode(() -> signals.depositScreened(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, ScreeningDecision.HOLD))
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldSignalThePostingResultUnderItsReference() {
+    // when
+    signals.depositPosted(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.POSTED);
+
+    // then
+    then(workflow).should().depositPosted(new PostingSignal(SOME_POSTING_REFERENCE, PostingOutcome.POSTED));
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForAPostingResult() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow)
+      .depositPosted(new PostingSignal(SOME_POSTING_REFERENCE, PostingOutcome.REFUSED));
+
+    // when / then
+    assertThatThrownBy(() -> signals.depositPosted(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.REFUSED))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldDropThePostingResultOfAClosedWorkflow() {
+    // given
+    willThrow(NOT_FOUND).given(workflow)
+      .depositPosted(new PostingSignal(SOME_POSTING_REFERENCE, PostingOutcome.POSTED));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+
+    // when / then
+    assertThatCode(() -> signals.depositPosted(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.POSTED))
       .doesNotThrowAnyException();
   }
 

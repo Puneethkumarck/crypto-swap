@@ -1,7 +1,9 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -11,6 +13,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import io.grpc.StatusRuntimeException;
@@ -89,7 +92,7 @@ class TemporalExchangeWorkflowSignalsIntegrationTest extends FullContextIntegrat
     workflowClient.newUntypedWorkflowStub(exchangeId.toString()).terminate("closed for the test");
 
     // when
-    signals.depositScreened(exchangeId, exchangeId + ":DEPOSIT_SCREENING_TRIGGERED", ScreeningDecision.HOLD);
+    signals.depositScreened(exchangeId, screeningReference(exchangeId), ScreeningDecision.HOLD);
 
     // then
     assertThat(queryHandler.get(exchangeId).getCurrentState()).isEqualTo(Exchange.Stage.AWAITING_DEPOSIT);
@@ -102,26 +105,74 @@ class TemporalExchangeWorkflowSignalsIntegrationTest extends FullContextIntegrat
 
     // when / then
     assertThatThrownBy(
-      () -> signals.depositScreened(exchangeId, exchangeId + ":DEPOSIT_SCREENING_TRIGGERED", ScreeningDecision.HOLD))
+      () -> signals.depositScreened(exchangeId, screeningReference(exchangeId), ScreeningDecision.HOLD))
       .isInstanceOf(ExchangeWorkflowNotStartedException.class)
       .hasMessage("The Workflow of Exchange %s has not started".formatted(exchangeId))
       .hasCauseInstanceOf(WorkflowNotFoundException.class);
   }
 
   @Test
-  void shouldHaveARunningWorkflowApplyTheScreeningDecisionItWaitsFor() {
+  void shouldHaveARunningWorkflowApplyThePostingResultItWaitsForAndRequestScreening() {
+    // given
+    var exchangeId = postingWithRunningWorkflow();
+
+    // when
+    signals.depositPosted(exchangeId, postingReference(exchangeId), PostingOutcome.POSTED);
+
+    // then
+    await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
+      .isEqualTo(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED));
+  }
+
+  @Test
+  void shouldHaveARunningWorkflowFailThePostingLedgerServiceRefused() {
+    // given
+    var exchangeId = postingWithRunningWorkflow();
+
+    // when
+    signals.depositPosted(exchangeId, postingReference(exchangeId), PostingOutcome.REFUSED);
+
+    // then
+    await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
+      .isEqualTo(Exchange.Stage.DEPOSIT_POSTING_FAILED));
+  }
+
+  @Test
+  void shouldDropThePostingResultOfAClosedWorkflowWithoutFailing() {
     // given
     var exchangeId = createdWithRunningWorkflow();
-    signals.depositSeen(exchangeId, seenDeposit(2));
+    workflowClient.newUntypedWorkflowStub(exchangeId.toString()).terminate("closed for the test");
+
+    // when
+    signals.depositPosted(exchangeId, postingReference(exchangeId), PostingOutcome.POSTED);
+
+    // then
+    assertThat(queryHandler.get(exchangeId).getCurrentState()).isEqualTo(Exchange.Stage.AWAITING_DEPOSIT);
+  }
+
+  @Test
+  void shouldHaveARunningWorkflowApplyTheScreeningDecisionItWaitsFor() {
+    // given
+    var exchangeId = postingWithRunningWorkflow();
+    signals.depositPosted(exchangeId, postingReference(exchangeId), PostingOutcome.POSTED);
     await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
       .isEqualTo(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED));
 
     // when
-    signals.depositScreened(exchangeId, exchangeId + ":DEPOSIT_SCREENING_TRIGGERED", ScreeningDecision.HOLD);
+    signals.depositScreened(exchangeId, screeningReference(exchangeId), ScreeningDecision.HOLD);
 
     // then
     await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
       .isEqualTo(Exchange.Stage.DEPOSIT_HELD));
+  }
+
+  // An Exchange whose confirmed deposit's Workflow waits for ledger-service's result.
+  private UUID postingWithRunningWorkflow() {
+    var exchangeId = createdWithRunningWorkflow();
+    signals.depositSeen(exchangeId, seenDeposit(2));
+    await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
+      .isEqualTo(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED));
+    return exchangeId;
   }
 
   private UUID createdWithRunningWorkflow() {

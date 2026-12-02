@@ -1,14 +1,14 @@
 package com.cryptoswap.exchange.infrastructure.stream.mapper;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_DEPOSIT_RECEIVED_POSTING;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
-import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_RECEIVED_POSTING;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
-import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
-import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,7 +16,7 @@ import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
-import com.cryptoswap.exchange.domain.exchange.model.events.DepositConfirmed;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import java.time.Instant;
@@ -45,7 +45,7 @@ class ExchangeEventMapperTest {
   @Test
   void shouldMapAConfirmedDepositToAPostingOfTheAmountAtCustodyOwedToTheGuest() {
     // given
-    var event = new DepositConfirmed(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC));
+    var event = new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC));
 
     // when
     var actual = MAPPER.toPostingRequest(event);
@@ -58,7 +58,7 @@ class ExchangeEventMapperTest {
   @EnumSource(Asset.class)
   void shouldPostEachAssetAsTheLedgerNamesIt(Asset asset) {
     // given
-    var event = new DepositConfirmed(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("1.5", asset));
+    var event = new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("1.5", asset));
     var expected = depositReceivedPosting(SOME_EXCHANGE_ID, "1.5",
       com.cryptoswap.ledger.api.model.Asset.valueOf(asset.name()));
 

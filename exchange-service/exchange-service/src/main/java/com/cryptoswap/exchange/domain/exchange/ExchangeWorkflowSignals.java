@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import java.util.UUID;
@@ -10,6 +11,10 @@ public interface ExchangeWorkflowSignals {
   // Hands the Workflow a deposit. A Workflow that has closed takes nothing and that is not a failure; throws
   // ExchangeWorkflowNotStartedException when the Workflow has not started yet, so the caller tries again later.
   void depositSeen(UUID exchangeId, SeenDeposit deposit);
+
+  // Hands the Workflow ledger-service's result for the deposit's Posting under its reference, on the same terms as
+  // depositSeen.
+  void depositPosted(UUID exchangeId, String reference, PostingOutcome outcome);
 
   // Hands the Workflow a deposit screening decision under its reference, on the same terms as depositSeen.
   void depositScreened(UUID exchangeId, String reference, ScreeningDecision decision);

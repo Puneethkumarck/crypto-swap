@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_DEPOS
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.workflowStatus;
 import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
@@ -23,10 +24,9 @@ import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
 import com.cryptoswap.exchange.client.ServiceUnavailableException;
 import io.grpc.StatusRuntimeException;
-import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
-import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowNotFoundException;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
@@ -84,7 +84,8 @@ class ExchangeCreationBusinessTest extends BusinessTest {
     assertThat(created.exchangeId().version()).isEqualTo(4);
     assertThat(created.depositDeadline()).isBetween(before.plus(DEPOSIT_WINDOW), Instant.now().plus(DEPOSIT_WINDOW));
     await().atMost(Duration.ofSeconds(20)).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
-      .untilAsserted(() -> assertThat(workflowStatus(created.exchangeId()))
+      .ignoreExceptionsInstanceOf(WorkflowNotFoundException.class)
+      .untilAsserted(() -> assertThat(workflowStatus(workflowClient, created.exchangeId()))
         .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING));
   }
 
@@ -246,12 +247,4 @@ class ExchangeCreationBusinessTest extends BusinessTest {
     assertThat(actual.error().code()).isEqualTo(ServiceUnavailableException.CODE);
   }
 
-  private WorkflowExecutionStatus workflowStatus(UUID exchangeId) {
-    var request = DescribeWorkflowExecutionRequest.newBuilder()
-      .setNamespace(workflowClient.getOptions().getNamespace())
-      .setExecution(WorkflowExecution.newBuilder().setWorkflowId(exchangeId.toString()))
-      .build();
-    return workflowClient.getWorkflowServiceStubs().blockingStub().describeWorkflowExecution(request)
-      .getWorkflowExecutionInfo().getStatus();
-  }
 }

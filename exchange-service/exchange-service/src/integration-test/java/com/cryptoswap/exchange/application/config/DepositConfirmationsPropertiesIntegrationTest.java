@@ -33,7 +33,7 @@ class DepositConfirmationsPropertiesIntegrationTest {
     .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
     .withUserConfiguration(ConfirmationsConfiguration.class)
     .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.creation-timeout=15s",
-      "application.exchange.screening-timeout=PT30M");
+      "application.exchange.posting-timeout=PT30M", "application.exchange.screening-timeout=PT30M");
 
   @Test
   void shouldGiveEachAssetItsConfiguredCount() {

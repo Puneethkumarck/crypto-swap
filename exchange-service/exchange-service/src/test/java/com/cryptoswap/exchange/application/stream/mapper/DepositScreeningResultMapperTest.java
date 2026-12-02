@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.stream.mapper;
 
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningDecision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -21,8 +22,7 @@ class DepositScreeningResultMapperTest {
   @Test
   void shouldMapADecisionToTheDomain() {
     // when
-    var actual = mapper.toDomain(new DepositScreeningDecision(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE,
-      Decision.HOLD));
+    var actual = mapper.toDomain(depositScreeningDecision(SOME_EXCHANGE_ID, Decision.HOLD));
 
     // then
     assertThat(actual).isEqualTo(new DepositScreened(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE,
