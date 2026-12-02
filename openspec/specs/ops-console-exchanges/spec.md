@@ -1,4 +1,10 @@
-## ADDED Requirements
+# ops-console-exchanges Specification
+
+## Purpose
+
+TBD - created by archiving change ops-console-exchange-search. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: Exchanges can be searched and listed
 `GET /ops/v1/exchanges` SHALL answer 200 with the Exchanges that match every filter given, newest first (by creation time, then by storage key), a page at a time: `page` from 0 to 21474836 (default 0) and `size` from 1 to 100 (default 20). The filters SHALL be `exchangeId` (an Exchange ID), `status` (a Status), `address` (matching the Deposit Address, the Recipient Address or the Refund Address) and `transactionHash` (matching the hash of the Exchange's recorded deposit). With no filter, every Exchange SHALL be listed. `address` and `transactionHash` SHALL match the whole value, ignoring letter case. A Status SHALL match every Exchange whose current Stage maps to it. Each entry SHALL carry the Exchange ID, Status, Stage, the send and receive Assets and amounts, the Deposit, Recipient and Refund Addresses, the deposit's transaction hash when a deposit is recorded, and the creation time; the page SHALL carry its number, size, total of entries and total of pages. The list SHALL be read from a database view, never by loading whole Exchanges.
