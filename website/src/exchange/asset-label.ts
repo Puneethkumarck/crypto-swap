@@ -20,3 +20,14 @@ export function assetLabel(asset: Asset): string {
   const where = asset.code === network.nativeCoin ? network.name : (network.tokenStandard ?? network.name);
   return `${asset.code} on ${where}`;
 }
+
+// The network a Guest must send on, with the token standard for a token: "Bitcoin", "Ethereum (ERC-20)".
+export function networkLabel(asset: Asset): string {
+  const network = NETWORKS[asset.network] as NetworkNames | undefined;
+  if (!network) {
+    return asset.network;
+  }
+  return asset.code === network.nativeCoin || !network.tokenStandard
+    ? network.name
+    : `${network.name} (${network.tokenStandard})`;
+}

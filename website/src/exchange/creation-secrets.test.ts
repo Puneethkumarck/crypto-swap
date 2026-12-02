@@ -24,8 +24,8 @@ describe("newAttempt", () => {
   });
 
   it("encodes the random bytes in base64url", () => {
-    vi.spyOn(crypto, "getRandomValues").mockImplementation(<T extends ArrayBufferView | null>(array: T) => {
-      (array as unknown as Uint8Array).fill(0xfb);
+    vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+      (array as Uint8Array).fill(0xfb);
       return array;
     });
 
