@@ -1,0 +1,33 @@
+# Design
+
+## Context
+
+`BitGoFeignClient` is a Spring Cloud OpenFeign client configured by `BitGoFeignConfiguration`. That configuration is not a `@Configuration`, so it applies to this client only. It declares no `feign.Client`, so Feign uses its default `HttpURLConnection` client. `BitGoWalletAdapter.isNotTaken` decides whether a failed send means BitGo never read it: a 429 or 418, or no status with a `ConnectException`, `UnknownHostException` or `NoRouteToHostException` cause. `TransferService` forgets the attempt only in those cases. Every other failure keeps the attempt, so the next delivery looks the send up by `sequenceId` (ADR-0022). venue-service solved the same problem for Binance in `BinanceFeignConfiguration` (#25).
+
+## Goals / Non-Goals
+
+**Goals:**
+- `sendcoins` reaches BitGo at most once per attempt, whatever the transport does.
+- The adapter's split between "not taken" and "unknown" stays right on the new client's exceptions.
+
+**Non-Goals:**
+- No change to how the adapter classifies statuses or answers, and no change to `TransferService`.
+- Connect timeouts stay "unknown", as now. Widening `isNotTaken` is a behaviour decision this issue does not make.
+
+## Decisions
+
+- **A `Client` bean in `BitGoFeignConfiguration`**: `new Http2Client(HttpClient.newBuilder().version(HTTP_1_1).build())`, the same as `BinanceFeignConfiguration`. It is pinned to HTTP/1.1 because the JDK client's cleartext HTTP/2 upgrade is reset by some servers. Feign passes the configured connect and read timeouts with each request, so `spring.cloud.openfeign.client.config.bitgo.*` still applies. The alternative was to switch off `sun.net.http.retryPost`, but that is a JVM-wide system property and so is easy to lose. It would also leave a client that venue-service no longer uses.
+- **The JDK client's own retries**: it retries a connection it could not make (`ConnectException`, which sends nothing). Unless `jdk.httpclient.enableAllMethodRetry` is set, it retries only idempotent requests on an expired pooled connection. So a POST is never written twice.
+- **Exceptions on the new client**: a refused connection still surfaces as a `ConnectException` cause, so `isNotTaken` is unchanged. Timeouts become `HttpTimeoutException` or `HttpConnectTimeoutException` (not `SocketTimeoutException`), and both stay "unknown". A connection closed without an answer is a plain `IOException`, which stays "unknown" and is reported as `WalletServerException`. `BitGoSendNotTakenTest` gains the JDK timeout rows.
+- **Proving a refused connection with the real client**: WireMock cannot refuse a connection. The integration test builds a second BitGo client with Spring Cloud OpenFeign's `FeignClientBuilder` under the same client name. That gives it the same child context, `Client` bean, decoders and timeouts. It points the client at a port taken from a `ServerSocket(0)` that the test has closed (`"http://localhost:" + port`, which `verifyNoFixedTestPorts` allows). The adapter is then built around that client. No second Spring Boot context or container is started.
+- **Proving "stays in flight"**: a business test answers the first send with `EMPTY_RESPONSE` and the look-up with the transfer. It asserts one completed result, exactly one `sendcoins` POST and one look-up. This mirrors `shouldCompleteFromTheVendorsRecordWhenTheFirstSendWasNotConfirmed`.
+
+## Risks / Trade-offs
+
+- [The JDK client's request timeout runs until the response headers arrive. A body that stalls after the headers is not cut by it, as `HttpURLConnection`'s read timeout would cut it.] → BitGo Express sends small JSON bodies at once. ADR-0022's claim already sizes for a delivery that dies holding it, and a stalled delivery is bounded by the consumer's `max.poll.interval.ms`. venue-service accepted the same trade-off in #25.
+- [Another process takes the closed port between the test closing it and the client connecting.] → The window is a few milliseconds on a random ephemeral port. The test would then fail, never pass falsely.
+- [The JDK client drops restricted headers (`Content-Length`, `Host`, `Connection`).] → It sets them itself. The existing integration tests of every BitGo call cover the request shapes, including a `DELETE` with a body.
+
+## Migration Plan
+
+Deploy as usual. Rollback is reverting the bean and the dependency, which restores the default client.
