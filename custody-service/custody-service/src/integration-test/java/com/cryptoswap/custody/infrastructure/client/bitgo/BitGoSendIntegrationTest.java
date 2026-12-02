@@ -17,7 +17,9 @@ import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sent;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.sentTransfer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.cryptoswap.custody.application.config.BitGoProperties;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.exceptions.SendNotTakenException;
@@ -35,7 +37,9 @@ import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import com.cryptoswap.custody.test.stubs.bitgo.SendCoinsCall;
 import com.cryptoswap.custody.test.stubs.bitgo.SequenceIdCall;
 import tools.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.math.BigInteger;
+import java.net.ServerSocket;
 import java.util.Optional;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -43,6 +47,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cloud.openfeign.FeignClientBuilder;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 
 // The BitGo adapter's sends, look-ups by sequenceId and fee estimates against BitGo Express as
@@ -58,12 +64,32 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
   private final BitGoWalletAdapter adapter;
   private final BitGoStubs bitGo;
+  private final ApplicationContext context;
+  private final BitGoProperties properties;
+  private final BitGoWebhookReader webhookReader;
 
   @Autowired
-  BitGoSendIntegrationTest(ObjectMapper objectMapper, BitGoWalletAdapter adapter) {
+  BitGoSendIntegrationTest(ObjectMapper objectMapper, BitGoWalletAdapter adapter, ApplicationContext context,
+    BitGoProperties properties, BitGoWebhookReader webhookReader) {
     super(objectMapper);
     this.adapter = adapter;
     this.bitGo = new BitGoStubs(objectMapper, WireMockHolder.server());
+    this.context = context;
+    this.properties = properties;
+    this.webhookReader = webhookReader;
+  }
+
+  // The BitGo client as the service configures it (its HTTP client, decoders and timeouts), at
+  // another URL.
+  private BitGoFeignClient bitGoClientAt(String url) {
+    return new FeignClientBuilder(context).forType(BitGoFeignClient.class, "bitgo").url(url).build();
+  }
+
+  // A local port nothing listens on: taken from the system, then released.
+  private static String closedPortUrl() throws IOException {
+    try (var socket = new ServerSocket(0)) {
+      return "http://localhost:" + socket.getLocalPort();
+    }
   }
 
   @Nested
@@ -278,6 +304,37 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThatThrownBy(() -> adapter.send(ETH_SWEEP))
         .isInstanceOf(WalletServerException.class)
         .hasMessage("The custody vendor could not send ETH");
+    }
+
+    // The send reached BitGo, so whether coins left is unknown: it is never resent by the client,
+    // and never reported as a send BitGo did not take.
+    @Test
+    void shouldSendOnceAndReportAConnectionClosedWithoutAnAnswerAsUnavailable() {
+      // given
+      bitGo.stubSendCoinsEmptyResponse(ETH_SWEEP_CALL);
+
+      // when
+      var thrown = catchThrowable(() -> adapter.send(ETH_SWEEP));
+
+      // then
+      assertThat(thrown).isExactlyInstanceOf(WalletServerException.class)
+        .hasMessage("The custody vendor could not send ETH");
+      assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(KEY);
+    }
+
+    // The client sends nothing on a connection it could not make, so the send may be made again.
+    @Test
+    void shouldReportARefusedConnectionAsASendBitGoDidNotTake() throws IOException {
+      // given
+      var unreachable = new BitGoWalletAdapter(bitGoClientAt(closedPortUrl()), properties, webhookReader,
+        objectMapper);
+
+      // when
+      var thrown = catchThrowable(() -> unreachable.send(ETH_SWEEP));
+
+      // then
+      assertThat(thrown).isExactlyInstanceOf(SendNotTakenException.class)
+        .hasMessage("The custody vendor did not take the send of ETH");
     }
 
     @ParameterizedTest

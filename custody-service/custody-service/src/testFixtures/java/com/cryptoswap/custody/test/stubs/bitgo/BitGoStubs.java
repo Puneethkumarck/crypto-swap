@@ -201,6 +201,11 @@ public class BitGoStubs {
     server.stubFor(sendCoins.requestMatcher(call).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
   }
 
+  // BitGo takes the send and closes the connection without answering.
+  public void stubSendCoinsEmptyResponse(SendCoinsCall call) {
+    server.stubFor(sendCoins.requestMatcher(call).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+  }
+
   // A slow send, so that two deliveries of one request overlap while BitGo answers.
   public void stubSendCoinsAfter(SendCoinsCall call, BitGoSendCoinsResponse response, Duration delay) {
     server.stubFor(sendCoins.requestMatcher(call)

@@ -371,7 +371,8 @@ public class BitGoWalletAdapter implements Wallet {
 
   // BitGo did not take the request: it could not be connected to, or it limited or banned us
   // before reading it. A timeout or a reset after connecting does not count: the send may have
-  // been read.
+  // been read. The client sends a POST once and retries only a connection it could not make
+  // (BitGoFeignConfiguration), so a ConnectException never follows a send already made.
   static boolean isNotTaken(FeignException e) {
     var status = e.status();
     if (status == TOO_MANY_REQUESTS || status == I_AM_A_TEAPOT) {
