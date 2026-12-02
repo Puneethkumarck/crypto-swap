@@ -6,6 +6,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -13,6 +14,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class ExchangeCommandHandler {
   private final ExchangeRepository exchanges;
   private final EventPublisher<StateChangedEvent> eventPublisher;
   private final DepositWindow depositWindow;
+  private final LateDepositWindow lateDepositWindow;
   private final RequiredConfirmations requiredConfirmations;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
@@ -60,6 +63,24 @@ public class ExchangeCommandHandler {
     log.info("Deposit recorded exchangeId={} transferId={} confirmations={} stage={}", exchangeId,
       seen.transferId(), seen.confirmations(), saved.getCurrentState());
     return saved.depositProgress();
+  }
+
+  // Expires an Exchange whose deposit deadline passed (ADR-0024): a Waiting Exchange moves to Expired and is saved
+  // with its Status event, at the clock's time. On any other Stage it logs and writes nothing, so running this again,
+  // or after a deposit, changes nothing. Returns when the late-deposit window ends. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public Instant expire(UUID exchangeId) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    var changes = stateUpdater.apply(exchange, exchange.expirySteps(clock));
+    if (changes.isEmpty()) {
+      log.info("Expiry changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      exchanges.save(changes.getLast().exchange());
+      changes.forEach(change -> eventPublisher.publish(change.event()));
+      logStageChanges(exchange, changes);
+    }
+    return exchange.lateDepositDeadline(lateDepositWindow);
   }
 
   // Logs every Stage change with its from and to, so the lifecycle can be rebuilt from the logs.

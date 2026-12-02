@@ -32,7 +32,8 @@ class DepositConfirmationsPropertiesIntegrationTest {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
     .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
     .withUserConfiguration(ConfirmationsConfiguration.class)
-    .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.creation-timeout=15s");
+    .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.late-deposit-window=P7D",
+      "application.exchange.creation-timeout=15s");
 
   @Test
   void shouldGiveEachAssetItsConfiguredCount() {

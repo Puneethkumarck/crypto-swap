@@ -1,0 +1,226 @@
+package com.cryptoswap.exchange.infrastructure.workflow;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
+import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import io.temporal.api.enums.v1.WorkflowExecutionStatus;
+import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowOptions;
+import io.temporal.testing.TestWorkflowEnvironment;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
+
+// A deposit that races the expiry timer, on Temporal's time-skipping test environment with the real Activities,
+// command handler and Exchange aggregate over an in-memory record (ADR-0024). The deposit already has the 2
+// confirmations a BTC deposit needs, so the Workflow completes once it is applied, and the record shows the one
+// Stage the Exchange ended in. A deposit signalled exactly as the timer fires cannot be placed on this environment,
+// so the closest race is played instead: the timer has fired and the expiry is running when the deposit arrives.
+class ExchangeWorkflowExpiryRaceTest {
+
+  private static final String TASK_QUEUE = "exchange-workflow-race-test";
+  private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
+  private static final List<Exchange.Stage> ON_TIME = List.of(Exchange.Stage.AWAITING_DEPOSIT,
+    Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED);
+  private static final List<Exchange.Stage> LATE = List.of(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED,
+    Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED);
+
+  private final InMemoryExchanges exchanges = new InMemoryExchanges();
+  private final List<StateChangedEvent> published = new CopyOnWriteArrayList<>();
+
+  private TestWorkflowEnvironment environment;
+  private WorkflowClient client;
+  private RacingActivities activities;
+  private Instant deadline;
+
+  @BeforeEach
+  void startEnvironment() {
+    environment = TestWorkflowEnvironment.newInstance();
+    var handler = new ExchangeCommandHandler(exchanges, published::add, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+      REQUIRED_CONFIRMATIONS, new ExchangeStateUpdater(), new EnvironmentClock(environment));
+    var worker = environment.newWorker(TASK_QUEUE);
+    worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
+    activities = new RacingActivities(new DepositActivitiesImpl(handler, MAPPER));
+    worker.registerActivitiesImplementations(activities);
+    environment.start();
+    client = environment.getWorkflowClient();
+    deadline = handler.create(NEW_EXCHANGE).depositDeadline();
+    var workflow = client.newWorkflowStub(ExchangeWorkflow.class,
+      WorkflowOptions.newBuilder().setTaskQueue(TASK_QUEUE).setWorkflowId(SOME_EXCHANGE_ID.toString()).build());
+    WorkflowClient.start(workflow::run, new ExchangeWorkflowStart(SOME_EXCHANGE_ID, deadline));
+  }
+
+  @AfterEach
+  void stopEnvironment() {
+    environment.close();
+  }
+
+  @Test
+  void shouldNeverExpireAnExchangeWhoseDepositCameASecondBeforeTheDeadline() {
+    // given
+    sleepUntil(deadline.minusSeconds(1));
+
+    // when
+    var actual = outcomeOfADeposit();
+
+    // then
+    assertThat(actual).isEqualTo(new Outcome(ON_TIME, List.of(Exchange.Status.CONFIRMING), 1));
+  }
+
+  @Test
+  void shouldApplyADepositThatArrivesWhileTheExchangeExpiresAfterTheExpiry() {
+    // given
+    activities.signalBeforeExpiring(() -> signal(seenDeposit(2)));
+    sleepUntil(deadline.plusSeconds(1));
+
+    // when
+    var actual = outcomeOnceCompleted();
+
+    // then
+    assertThat(actual).isEqualTo(new Outcome(LATE, List.of(Exchange.Status.EXPIRED, Exchange.Status.CONFIRMING), 1));
+  }
+
+  @Test
+  void shouldReturnAnExchangeWhoseDepositCameASecondAfterTheDeadlineToConfirming() {
+    // given
+    sleepUntil(deadline.plusSeconds(1));
+
+    // when
+    var actual = outcomeOfADeposit();
+
+    // then
+    assertThat(actual).isEqualTo(new Outcome(LATE, List.of(Exchange.Status.EXPIRED, Exchange.Status.CONFIRMING), 1));
+  }
+
+  // Signals the deposit, then reads the outcome once the Workflow has completed.
+  private Outcome outcomeOfADeposit() {
+    signal(seenDeposit(2));
+    return outcomeOnceCompleted();
+  }
+
+  // Moves Workflow time on a minute and waits for the Workflow to complete, then reads what the record and the
+  // outbox hold. It does not wait on the Workflow's result, which would let time skip ahead of the Activities.
+  private Outcome outcomeOnceCompleted() {
+    environment.sleep(Duration.ofMinutes(1));
+    await().atMost(Duration.ofSeconds(30)).until(() -> client.newUntypedWorkflowStub(SOME_EXCHANGE_ID.toString())
+      .describe().getStatus() == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
+    var exchange = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+    var statuses = published.stream()
+      .filter(ExchangeStatusChanged.class::isInstance)
+      .map(event -> ((ExchangeStatusChanged) event).status())
+      .toList();
+    var depositsRecorded = exchange.deposit() == null ? 0 : 1;
+    return new Outcome(exchange.stageHistory().stream().map(StageHistory::stage).toList(), statuses,
+      depositsRecorded);
+  }
+
+  private void signal(SeenDeposit deposit) {
+    client.newWorkflowStub(ExchangeWorkflow.class, SOME_EXCHANGE_ID.toString()).depositSeen(MAPPER.toSignal(deposit));
+  }
+
+  private void sleepUntil(Instant at) {
+    environment.sleep(Duration.between(Instant.ofEpochMilli(environment.currentTimeMillis()), at));
+  }
+
+  private record Outcome(List<Exchange.Stage> stages, List<Exchange.Status> statusesPublished,
+    int depositsRecorded) {
+  }
+
+  // The service's Activities, which can signal the Workflow while the expiry runs, after the timer has fired and
+  // before the Exchange is expired.
+  private static final class RacingActivities implements DepositActivities {
+
+    private final DepositActivities activities;
+    private volatile Runnable beforeExpiring = () -> {
+    };
+
+    private RacingActivities(DepositActivities activities) {
+      this.activities = activities;
+    }
+
+    private void signalBeforeExpiring(Runnable signal) {
+      beforeExpiring = signal;
+    }
+
+    @Override
+    public DepositProgress recordDeposit(UUID exchangeId, DepositSignal deposit) {
+      return activities.recordDeposit(exchangeId, deposit);
+    }
+
+    @Override
+    public Instant expire(UUID exchangeId) {
+      beforeExpiring.run();
+      return activities.expire(exchangeId);
+    }
+  }
+
+  // The record, kept in memory as the repository keeps it in MySQL, by Exchange ID.
+  private static final class InMemoryExchanges implements ExchangeRepository {
+
+    private final Map<UUID, Exchange> byPublicId = new ConcurrentHashMap<>();
+
+    @Override
+    public Optional<Exchange> findByPublicId(UUID publicId) {
+      return Optional.ofNullable(byPublicId.get(publicId));
+    }
+
+    @Override
+    public Exchange save(Exchange exchange) {
+      byPublicId.put(exchange.publicId(), exchange);
+      return exchange;
+    }
+  }
+
+  // The domain's injected clock reads the test environment's time, which the Workflow's timers run on.
+  private static final class EnvironmentClock extends Clock {
+
+    private final TestWorkflowEnvironment environment;
+
+    private EnvironmentClock(TestWorkflowEnvironment environment) {
+      this.environment = environment;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return Instant.ofEpochMilli(environment.currentTimeMillis());
+    }
+  }
+}
