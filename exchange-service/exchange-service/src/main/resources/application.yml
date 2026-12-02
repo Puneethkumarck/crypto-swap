@@ -21,6 +21,49 @@ spring:
     hibernate:
       ddl-auto: validate
   cloud:
+    # Every message consumer bean, ;-separated.
+    function:
+      definition: depositNotification;depositNotificationDeadLetters
+    stream:
+      default-binder: kafka
+      kafka:
+        binder:
+          brokers: ${spring.kafka.bootstrap-servers}
+        # A send returns only once the broker has the record, so the outbox handler sees a failure and the outbox
+        # tries the record again instead of marking it sent.
+        default:
+          producer:
+            sync: true
+        bindings:
+          depositNotification-in-0:
+            consumer:
+              # One record per poll: the retries of one record take 40 s, so the 5 min max.poll.interval.ms
+              # bounds one record, not a batch of them.
+              configuration:
+                max.poll.records: 1
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.deposit-notification}-dlq
+      bindings:
+        # A record is tried five times in all, with waits of 1, 3, 9 and 27 s: 40 s, longer than the outbox relay
+        # takes to start an Exchange's Workflow, so a notification that races its Exchange's creation is applied
+        # rather than dead-lettered (ADR-0024). One that can never succeed is dead-lettered at once (ADR-0014).
+        depositNotification-in-0:
+          destination: ${application.event-routing.inbound.deposit-notification}
+          group: ${spring.application.name}
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 1000
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions:
+              com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              # A body that is not JSON, or not the contract's JSON.
+              tools.jackson.core.JacksonException: false
+        # Logs and counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014).
+        depositNotificationDeadLetters-in-0:
+          destination: ${application.event-routing.inbound.deposit-notification}-dlq
+          group: ${spring.application.name}-dead-letters
     openfeign:
       client:
         config:
@@ -61,6 +104,16 @@ application:
     target: ${TEMPORAL_TARGET}
     namespace: ${TEMPORAL_NAMESPACE:default}
     task-queue: exchange-workflow
+  # The topics exchange-service consumes (inbound, by consumer) and publishes to (outbound, by contract class). A
+  # consumed topic's dead-letter topic is its name with -dlq (ADR-0014).
+  event-routing:
+    inbound:
+      # custody-service's DepositNotification (CustodyTopics.DEPOSIT_NOTIFICATIONS).
+      deposit-notification: custody.deposit-notifications.v1
+    outbound:
+      ExchangeStatusChangedEvent:
+        channel: KAFKA
+        destination: exchange-exchange-status-notifications
   # How often the outbox.records gauge is read from the database.
   outbox-metrics:
     refresh: PT1M

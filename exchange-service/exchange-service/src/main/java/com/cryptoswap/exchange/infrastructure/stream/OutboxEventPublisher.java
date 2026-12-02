@@ -2,7 +2,9 @@ package com.cryptoswap.exchange.infrastructure.stream;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import io.namastack.outbox.Outbox;
 import lombok.RequiredArgsConstructor;
@@ -11,14 +13,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-// Writes the outbox entry for an event in the caller's transaction, so it is relayed only if the change
-// commits. Every entry is keyed by the Exchange ID, so one Exchange's entries stay in order (ADR-0014).
-// A created Exchange asks for its Workflow to start (ADR-0024).
+// Writes the outbox entry for an event in the caller's transaction, so it is relayed only if the change commits.
+// Every entry is keyed by the Exchange ID, so one Exchange's entries stay in order (ADR-0014). A created Exchange
+// asks for its Workflow to start (ADR-0024); a Status change is published on the Status topic as its contract.
 @Component
 @RequiredArgsConstructor
 class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
 
   private final Outbox outbox;
+  private final ExchangeEventMapper mapper;
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
@@ -29,6 +32,8 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
       }
       case ExchangeCreated created -> outbox.schedule(
         new ExchangeWorkflowStart(created.publicId(), created.depositDeadline()), created.publicId().toString());
+      case ExchangeStatusChanged changed -> outbox.schedule(mapper.toContract(changed),
+        changed.publicId().toString());
       default -> throw new IllegalArgumentException("No outbox entry for " + event.getClass().getSimpleName());
     }
   }

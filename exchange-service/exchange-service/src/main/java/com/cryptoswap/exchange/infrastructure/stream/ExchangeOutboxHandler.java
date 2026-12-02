@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
+import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -10,12 +11,21 @@ import io.namastack.outbox.handler.OutboxFallbackDisposition;
 import io.namastack.outbox.handler.OutboxRecordMetadata;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.json.JsonMapper;
+import java.nio.charset.StandardCharsets;
+import org.springframework.cloud.stream.function.StreamBridge;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
+import org.springframework.util.MimeTypeUtils;
 
-// The one relay of exchange-service's outbox. Namastack calls it after the entry's transaction commits,
-// and a failure throws, so the entry is tried again with backoff (ADR-0024: the relay retries a Workflow
-// start until it succeeds). max-retries is Integer.MAX_VALUE, so the fallback, which counts and logs an
-// entry whose retries are spent, is only a guard against a configuration that lowers it.
+// The one relay of exchange-service's outbox. Namastack calls it after the entry's transaction commits, and a
+// failure throws, so the entry is tried again with backoff. A Workflow start goes to Temporal (ADR-0024: the relay
+// retries it until it succeeds). Every other entry is a contract that goes through the Kafka binder, as JSON, to
+// the topic EventRouting names for it, with the entry's key; producer sends are synchronous, so a send the broker
+// does not acknowledge throws. max-retries is Integer.MAX_VALUE, so the fallback, which counts and logs an entry
+// whose retries are spent, is only a guard against a configuration that lowers it.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -24,14 +34,18 @@ class ExchangeOutboxHandler {
   static final String FAILED_RECORDS = "outbox.records.failed";
 
   private final TemporalWorkflowStarter workflowStarter;
+  private final StreamBridge streamBridge;
+  private final EventRouting routing;
+  private final JsonMapper jsonMapper;
   private final MeterRegistry meterRegistry;
 
   @OutboxHandler
   public void handle(Object payload, OutboxRecordMetadata metadata) {
-    switch (payload) {
-      case ExchangeWorkflowStart start -> workflowStarter.start(start);
-      default -> throw new IllegalArgumentException("No relay for " + payload.getClass().getSimpleName());
+    if (payload instanceof ExchangeWorkflowStart start) {
+      workflowStarter.start(start);
+      return;
     }
+    send(payload, metadata.getKey());
   }
 
   @OutboxFallbackHandler(disposition = OutboxFallbackDisposition.FAIL)
@@ -39,5 +53,23 @@ class ExchangeOutboxHandler {
     log.error("Outbox record failed recordId={} key={} type={} failures={}", context.getRecordId(),
       context.getRecordKey(), payload.getClass().getSimpleName(), context.getFailureCount(), context.getLastFailure());
     meterRegistry.counter(FAILED_RECORDS).increment();
+  }
+
+  private void send(Object payload, String key) {
+    var route = routing.outputFor(payload.getClass());
+    var message = MessageBuilder.withPayload(jsonMapper.writeValueAsBytes(payload))
+      // The binder writes keys as bytes, as it does when it dead-letters a record: the key's text in UTF-8.
+      .setHeader(KafkaHeaders.KEY, key.getBytes(StandardCharsets.UTF_8))
+      .setHeader(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON_VALUE)
+      .build();
+    boolean sent;
+    try {
+      sent = streamBridge.send(route.destination(), message);
+    } catch (RuntimeException e) {
+      throw new IllegalStateException("Send failed to " + route.destination(), e);
+    }
+    if (!sent) {
+      throw new IllegalStateException("Send failed to " + route.destination());
+    }
   }
 }

@@ -4,39 +4,75 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
+import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
+import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.namastack.outbox.handler.OutboxFailureContext;
 import io.namastack.outbox.handler.OutboxRecordMetadata;
+import tools.jackson.databind.json.JsonMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cloud.stream.function.StreamBridge;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageDeliveryException;
+import org.springframework.messaging.MessageHeaders;
 
 @ExtendWith(MockitoExtension.class)
 class ExchangeOutboxHandlerTest {
 
+  private static final String TOPIC = "status";
   private static final ExchangeWorkflowStart START = new ExchangeWorkflowStart(SOME_EXCHANGE_ID,
     SOME_DEPOSIT_DEADLINE);
+  private static final ExchangeStatusChangedEvent STATUS_CHANGED = new ExchangeStatusChangedEvent(SOME_EXCHANGE_ID,
+    ExchangeStatus.CONFIRMING, Instant.parse("2026-12-02T11:15:30.123456Z"));
+  private static final String STATUS_CHANGED_JSON = """
+    {"exchangeId":"%s","status":"CONFIRMING","changedAt":"2026-12-02T11:15:30.123456Z"}"""
+    .formatted(SOME_EXCHANGE_ID);
   private static final OutboxRecordMetadata METADATA = new OutboxRecordMetadata(SOME_EXCHANGE_ID.toString(),
     "handler", Instant.parse("2026-12-02T10:15:30Z"), Map.of(), 0, "record-1", "default");
 
   @Mock
   private TemporalWorkflowStarter workflowStarter;
+  @Mock
+  private StreamBridge streamBridge;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private ExchangeOutboxHandler handler;
 
+  // What the handler puts on the wire, without the headers Spring adds to every message.
+  private record Sent(String json, String key, Object contentType) {
+
+    static Sent of(Message<?> message) {
+      return new Sent(new String((byte[]) message.getPayload(), StandardCharsets.UTF_8),
+        new String((byte[]) message.getHeaders().get(KafkaHeaders.KEY), StandardCharsets.UTF_8),
+        message.getHeaders().get(MessageHeaders.CONTENT_TYPE));
+    }
+  }
+
   @BeforeEach
   void setUp() {
-    handler = new ExchangeOutboxHandler(workflowStarter, meterRegistry);
+    var routing = new EventRouting(Map.of(), Map.of(ExchangeStatusChangedEvent.class.getSimpleName(),
+      new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC)));
+    handler = new ExchangeOutboxHandler(workflowStarter, streamBridge, routing, JsonMapper.builder().build(),
+      meterRegistry);
   }
 
   @Test
@@ -46,6 +82,7 @@ class ExchangeOutboxHandlerTest {
 
     // then
     then(workflowStarter).should().start(START);
+    then(streamBridge).shouldHaveNoInteractions();
   }
 
   @Test
@@ -60,12 +97,52 @@ class ExchangeOutboxHandlerTest {
   }
 
   @Test
-  void shouldRefuseAnEntryItCannotRelay() {
+  void shouldSendAStatusChangeAsJsonUnderTheExchangeId() {
+    // given
+    var sent = ArgumentCaptor.<Message<?>>captor();
+    given(streamBridge.send(eq(TOPIC), sent.capture())).willReturn(true);
+
+    // when
+    handler.handle(STATUS_CHANGED, METADATA);
+
+    // then
+    assertThat(Sent.of(sent.getValue()))
+      .isEqualTo(new Sent(STATUS_CHANGED_JSON, SOME_EXCHANGE_ID.toString(), "application/json"));
+  }
+
+  @Test
+  void shouldThrowWhenTheSendFailsSoTheOutboxRetries() {
+    // given
+    given(streamBridge.send(eq(TOPIC), any(Message.class))).willThrow(new MessageDeliveryException("no broker"));
+
+    // when
+    var thrown = catchThrowable(() -> handler.handle(STATUS_CHANGED, METADATA));
+
+    // then
+    assertThat(thrown).isInstanceOf(IllegalStateException.class).hasMessage("Send failed to " + TOPIC)
+      .hasCauseInstanceOf(MessageDeliveryException.class);
+  }
+
+  @Test
+  void shouldThrowWhenTheBinderRefusesTheSendSoTheOutboxRetries() {
+    // given
+    given(streamBridge.send(eq(TOPIC), any(Message.class))).willReturn(false);
+
+    // when
+    var thrown = catchThrowable(() -> handler.handle(STATUS_CHANGED, METADATA));
+
+    // then
+    assertThat(thrown).isInstanceOf(IllegalStateException.class).hasMessage("Send failed to " + TOPIC);
+  }
+
+  @Test
+  void shouldRefuseAnEntryWithNoRoute() {
     // when / then
     assertThatThrownBy(() -> handler.handle("unknown", METADATA))
       .isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("No relay for String");
+      .hasMessage("No outbound route for java.lang.String");
     then(workflowStarter).shouldHaveNoInteractions();
+    then(streamBridge).shouldHaveNoInteractions();
   }
 
   @Test
