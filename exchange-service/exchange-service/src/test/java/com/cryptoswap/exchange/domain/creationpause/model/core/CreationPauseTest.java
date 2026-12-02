@@ -120,12 +120,27 @@ class CreationPauseTest {
   }
 
   @Test
-  void shouldSayWhetherItIsPaused() {
+  void shouldBePausedWhilePaused() {
+    // given
+    var pause = pausedCreation(BTC_ETH_SCOPE);
+
     // when
-    var actual = List.of(pausedCreation(BTC_ETH_SCOPE).isPaused(), resumedCreation(BTC_ETH_SCOPE).isPaused());
+    var actual = pause.isPaused();
 
     // then
-    assertThat(actual).containsExactly(true, false);
+    assertThat(actual).isTrue();
+  }
+
+  @Test
+  void shouldNotBePausedOnceResumed() {
+    // given
+    var pause = resumedCreation(BTC_ETH_SCOPE);
+
+    // when
+    var actual = pause.isPaused();
+
+    // then
+    assertThat(actual).isFalse();
   }
 
   @Test

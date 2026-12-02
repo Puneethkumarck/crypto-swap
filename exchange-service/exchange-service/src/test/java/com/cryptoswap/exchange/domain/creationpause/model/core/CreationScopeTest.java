@@ -104,11 +104,20 @@ class CreationScopeTest {
   }
 
   @Test
-  void shouldReadAsWhatItCovers() {
+  void shouldReadAsAllPairs() {
     // when
-    var actual = List.of(CreationScope.ALL.toString(), BTC_ETH_SCOPE.toString());
+    var actual = CreationScope.ALL.toString();
 
     // then
-    assertThat(actual).containsExactly("all pairs", "BTC to ETH");
+    assertThat(actual).isEqualTo("all pairs");
+  }
+
+  @Test
+  void shouldReadAsItsPair() {
+    // when
+    var actual = BTC_ETH_SCOPE.toString();
+
+    // then
+    assertThat(actual).isEqualTo("BTC to ETH");
   }
 }

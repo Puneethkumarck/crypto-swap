@@ -4,11 +4,9 @@ import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ET
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.pausedCreation;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.resumedCreation;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationPause;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
@@ -29,14 +27,26 @@ class CreationPauseEntityMapperTest {
   }
 
   @Test
-  void shouldStoreTheScopeByItsReferenceAndTheCurrentStatusBesideTheHistory() {
+  void shouldStoreAllPairsAsAllAndAPauseAsPaused() {
+    // given
+    var pause = pausedCreation(CreationScope.ALL);
+
     // when
-    var actual = List.of(mapper.toEntity(pausedCreation(CreationScope.ALL)), mapper.toEntity(
-      resumedCreation(BTC_ETH_SCOPE)));
+    var actual = mapper.toEntity(pause);
 
     // then
-    assertThat(actual).extracting("scope", "status")
-      .containsExactly(tuple("ALL", CreationPause.Status.PAUSED),
-        tuple("BTC-ETH", CreationPause.Status.RESUMED));
+    assertThat(actual).extracting("scope", "status").containsExactly("ALL", CreationPause.Status.PAUSED);
+  }
+
+  @Test
+  void shouldStoreAPairByItsReferenceAndTheCurrentStatusBesideTheHistory() {
+    // given
+    var pause = resumedCreation(BTC_ETH_SCOPE);
+
+    // when
+    var actual = mapper.toEntity(pause);
+
+    // then
+    assertThat(actual).extracting("scope", "status").containsExactly("BTC-ETH", CreationPause.Status.RESUMED);
   }
 }

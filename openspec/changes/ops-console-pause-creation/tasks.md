@@ -2,7 +2,7 @@
 
 ## 1. Operator access
 
-- [x] 1.1 `OpsProperties` with `OperatorEntry`, its `name:hash` converter and the start-up checks; `application.ops.operators: ${OPS_OPERATORS:}` in `application.yml`, a fixture operator in both test profiles and `application-local.yml`; verify with `OpsPropertiesTest` (valid list, empty list, every invalid entry, error names the position and not the hash)
+- [x] 1.1 `OpsProperties` (a `List<String>` of `name:hash` entries, read into `OperatorEntry`s) and its start-up checks; `application.ops.operators: ${OPS_OPERATORS:}` in `application.yml`, a fixture operator in both test profiles and `application-local.yml`; verify with `OpsPropertiesTest` (valid list, empty list, every invalid entry, error names the position and not the hash)
 - [x] 1.2 `OperatorKeys` and `OperatorKeyFilter` (constant-time match over every entry, `Bearer ` prefix only, `/ops/v1/**` only), `Operator` principal and `OperatorAuthentication`, `Roles.OPERATOR`; verify with `OperatorKeysTest` and `OperatorKeyFilterTest`
 - [x] 1.3 Wire the filter and `OPS_ROUTES` into `SecurityConfiguration` with method security; extend `RouteAdmissionIntegrationTest` (admitted lists pinned, missing, unknown and malformed keys get 401, valid key on paths outside every list gets 401, any `Authorization` on a guest route is served, unmapped ops path is 404 with a key and 401 without); `OperatorFixtures` in `testFixtures`
 - [x] 1.4 `make operator-key NAME=<name>`; verify by running it, checking the printed entry's hash with `shasum`, and that it fails without `NAME`
@@ -10,7 +10,7 @@
 ## 2. Operator action record
 
 - [x] 2.1 `OperatorAction`, `OperatorActionType`, `OperatorActionSubject`, `SubjectType`, `OperatorActionPage`, `ListOperatorActionsQuery`, port `OperatorActionRepository`; verify with `OperatorActionTest` (time to micros, required fields)
-- [x] 2.2 Migration `V2__35_creation_pause_and_operator_action.sql` (all three tables), `OperatorActionEntity`, JPA repository, mapper and `OperatorActionRepositoryAdapter`; verify with `OperatorActionRepositoryAdapterIntegrationTest` (save, newest first per subject, paging, other subjects left out) and `OperatorActionEntityMapperTest`
+- [x] 2.2 Migration `V3__35_creation_pause_and_operator_action.sql` (all three tables), `OperatorActionEntity`, JPA repository, mapper and `OperatorActionRepositoryAdapter`; verify with `OperatorActionRepositoryAdapterIntegrationTest` (save, newest first per subject, paging, other subjects left out) and `OperatorActionEntityMapperTest`
 - [x] 2.3 `OperatorActionQueryHandler`; verify with `OperatorActionQueryHandlerTest`
 
 ## 3. Creation pause
