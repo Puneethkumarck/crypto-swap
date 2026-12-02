@@ -12,12 +12,17 @@ spring:
     properties:
       hibernate:
         format_sql: true
-  # Deposit notifications are retried 0.5, 1, 2 and 4 s apart rather than up to 27 s, so a test sees a record
+  # Deposit notifications and screening decisions are retried 0.5, 1, 2 and 4 s apart rather than up to 27 s, so a test sees a record
   # dead-lettered, or a Workflow started between two attempts, within its wait.
   cloud:
     stream:
       bindings:
         depositNotification-in-0:
+          consumer:
+            back-off-initial-interval: 500
+            back-off-multiplier: 2.0
+            back-off-max-interval: 4000
+        depositScreeningResult-in-0:
           consumer:
             back-off-initial-interval: 500
             back-off-multiplier: 2.0

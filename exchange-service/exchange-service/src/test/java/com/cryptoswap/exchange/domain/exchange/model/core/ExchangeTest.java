@@ -240,8 +240,10 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED,
         Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
-      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange.Stage.DEPOSIT_SCREENING_FAILED),
-      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED,
+        Exchange.Stage.DEPOSIT_SCREENING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
+        Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD));
 
     @Test
@@ -595,8 +597,8 @@ class ExchangeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_SCREENING_TRIGGERED", "DEPOSIT_SCREENING_FAILED"},
-      mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_SCREENING_TRIGGERED",
+      "DEPOSIT_SCREENING_FAILED"}, mode = EnumSource.Mode.EXCLUDE)
     void shouldTakeNoStepForADecisionOutsideTheScreeningStep(Exchange.Stage stage) {
       // when
       var actual = TransitionTests.inStage(stage).screeningSteps(ScreeningDecision.HOLD, SOME_SCREENING_CLOCK);

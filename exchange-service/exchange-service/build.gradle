@@ -67,6 +67,8 @@ dependencies {
   implementation "com.cryptoswap.venue:venue-service-client"
   implementation "com.cryptoswap.custody:custody-service-client"
   implementation "com.cryptoswap.compliance:compliance-service-client"
+  // ledger-service's Posting request contract, published through the outbox; there is no synchronous call
+  implementation "com.cryptoswap.ledger:ledger-service-api"
 
   // The Exchange Workflow and its worker (ADR-0005, ADR-0024), started from the transactional outbox
   implementation "io.temporal:temporal-sdk:$temporalVersion"
@@ -84,6 +86,7 @@ dependencies {
   testFixturesApi testFixtures("com.cryptoswap.venue:venue-service-api")
   testFixturesApi testFixtures("com.cryptoswap.custody:custody-service-api")
   testFixturesApi testFixtures("com.cryptoswap.compliance:compliance-service-api")
+  testFixturesApi "com.cryptoswap.ledger:ledger-service-api"
   // Workflow tests on Temporal's time-skipping test environment (ADR-0024)
   testFixturesApi "io.temporal:temporal-testing:$temporalVersion"
   testFixturesApi "org.springframework.boot:spring-boot-starter-test"

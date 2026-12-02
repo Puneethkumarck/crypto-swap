@@ -3,7 +3,9 @@ package com.cryptoswap.exchange.application.controller.guest.mapper;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_SEND_ESTIMATE_RESPONSE;
@@ -18,6 +20,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
@@ -25,6 +29,7 @@ import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
@@ -125,6 +130,42 @@ class GuestMapperTest {
     // then
     assertThat(actual).isEqualTo(
       confirmingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH, 1));
+  }
+
+  @Test
+  void shouldMapAHeldExchangeWithTheReasonItIsInVerifying() {
+    // given
+    var exchange = heldExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(
+      verifyingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH));
+  }
+
+  @Test
+  void shouldMapAnExchangeWaitingForAnOperatorAsDelayed() {
+    // given
+    var exchange = screeningFailedExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(
+      delayedExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH));
+  }
+
+  @ParameterizedTest
+  @EnumSource(VerifyingReason.class)
+  void shouldMapEveryVerifyingReasonByName(VerifyingReason reason) {
+    // when
+    var actual = mapper.toResponse(reason);
+
+    // then
+    assertThat(actual).isEqualTo(com.cryptoswap.exchange.api.model.VerifyingReason.valueOf(reason.name()));
   }
 
   @ParameterizedTest

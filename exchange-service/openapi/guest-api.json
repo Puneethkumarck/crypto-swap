@@ -158,6 +158,9 @@
       },
       "ExchangeResponse" : {
         "properties" : {
+          "delayed" : {
+            "type" : "boolean"
+          },
           "deposit" : {
             "$ref" : "#/components/schemas/DepositResponse"
           },
@@ -192,6 +195,10 @@
           },
           "status" : {
             "enum" : [ "WAITING", "CONFIRMING", "EXCHANGING", "SENDING", "FINISHED", "AWAITING_APPROVAL", "VERIFYING", "FAILED", "REFUND_PENDING", "REFUNDED", "EXPIRED" ],
+            "type" : "string"
+          },
+          "verifyingReason" : {
+            "enum" : [ "DEPOSIT_SCREENING" ],
             "type" : "string"
           }
         },

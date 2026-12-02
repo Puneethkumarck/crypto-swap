@@ -7,7 +7,9 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIP
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
@@ -22,6 +24,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -40,6 +45,7 @@ import com.cryptoswap.exchange.domain.creationpause.CreationPauseCommandHandler;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvider;
 import tools.jackson.databind.ObjectMapper;
@@ -503,6 +509,48 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(confirmingExchangeResponse(
         confirming.publicId(), confirming.depositDeadline(), SOME_TRANSACTION_HASH, 1));
+    }
+
+    @Test
+    void shouldAnswerVerifyingWithItsReasonWhenScreeningHeldTheDeposit() throws Exception {
+      // given
+      var held = screened(uniqueScreeningExchange(), ScreeningDecision.HOLD).getLast().exchange();
+      exchanges.save(held);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, held.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(verifyingExchangeResponse(
+        held.publicId(), held.depositDeadline(), SOME_TRANSACTION_HASH));
+    }
+
+    @Test
+    void shouldAnswerDelayedWhileTheExchangeWaitsForAnOperator() throws Exception {
+      // given
+      var failed = uniqueScreeningExchange().failScreening(SOME_SCREENING_CLOCK).exchange();
+      exchanges.save(failed);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, failed.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(delayedExchangeResponse(
+        failed.publicId(), failed.depositDeadline(), SOME_TRANSACTION_HASH));
+    }
+
+    // A reason only Verifying has is absent from the answer, not null.
+    @Test
+    void shouldLeaveTheVerifyingReasonOutOutsideVerifying() throws Exception {
+      // given
+      var screening = uniqueScreeningExchange();
+      exchanges.save(screening);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, screening.publicId())).andReturn();
+
+      // then
+      assertThat(result.getResponse().getContentAsString()).doesNotContain("verifyingReason");
     }
 
     @Test
