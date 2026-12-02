@@ -27,11 +27,11 @@ When venue-service reports the Venue unavailable, cannot be reached, times out o
 - **THEN** the query answers 503 with the exchange-service Venue-unavailable code and no amount
 
 #### Scenario: venue-service fails
-- **WHEN** a Guest asks for an Estimate while venue-service answers 500, 502 or a 503 without its Venue-unavailable code, or cannot be reached
+- **WHEN** a Guest asks for an Estimate while venue-service answers 500, 502 or a 503 without its Venue-unavailable code, cannot be reached, or its answer breaks off or times out after the headers
 - **THEN** the query answers 503 with the exchange-service Venue-unavailable code and the reason phrase as its message, and the body names no service and carries none of venue-service's code or message
 
 #### Scenario: venue-service fails the limits query
-- **WHEN** a Guest asks for a pair's limits while venue-service answers 500, 502 or a 503 without its Venue-unavailable code, or cannot be reached
+- **WHEN** a Guest asks for a pair's limits while venue-service answers 500, 502 or a 503 without its Venue-unavailable code, cannot be reached, or its answer breaks off or times out after the headers
 - **THEN** the query answers 503 with the exchange-service Venue-unavailable code and the reason phrase as its message
 
 #### Scenario: A failing venue-service is logged at ERROR

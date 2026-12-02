@@ -19,11 +19,13 @@ import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -106,10 +108,11 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
       .hasMessage("venue-service answered 500");
   }
 
-  @Test
-  void shouldReportNoAnswerAsRetryable() {
+  @ParameterizedTest
+  @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "MALFORMED_RESPONSE_CHUNK"})
+  void shouldReportNoAnswerAsRetryable(Fault fault) {
     // given
-    venueService.stubConnectionReset(QuoteQuery.BTC_ETH);
+    venueService.stubFault(QuoteQuery.BTC_ETH, fault);
 
     // when / then
     assertThatThrownBy(() -> adapter.terms(BTC_ETH))

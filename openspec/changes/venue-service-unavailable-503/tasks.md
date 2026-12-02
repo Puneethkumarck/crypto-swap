@@ -15,6 +15,12 @@
 
 - [x] 3.1 Change `GuestEstimateBusinessTest.shouldAnswerASlowVenueServiceBeforeTheClientTimesOut` to expect the client's `VenueUnavailableException` with 503 `CSW-EXC-0012` and "Service Unavailable", add the same test for the limits route, and verify the business tests pass
 
-## 4. Integration
+## 4. A body that breaks off
 
-- [x] 4.1 Run `make check` and verify it exits 0
+- [x] 4.1 In `VenueServiceClientTest`, add a 200 whose body breaks off (`Fault.MALFORMED_RESPONSE_CHUNK`) for the quote and the funding address, expecting status 0 and "could not be reached", and a 200 of broken JSON keeping status 200; see them fail
+- [x] 4.2 In `DefaultVenueServiceClient`, report a `FeignException` with an `IOException` in its cause chain as unreachable; verify the client tests pass
+- [x] 4.3 Add `MALFORMED_RESPONSE_CHUNK` to the no-answer cases of `VenueServiceTermsAdapterIntegrationTest` and to the unreachable tests on both routes of `GuestControllerIntegrationTest`; verify they pass
+
+## 5. Integration
+
+- [x] 5.1 Run `make check` and verify it exits 0

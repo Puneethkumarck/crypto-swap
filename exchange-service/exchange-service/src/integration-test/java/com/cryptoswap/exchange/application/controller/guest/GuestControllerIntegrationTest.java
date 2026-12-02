@@ -29,6 +29,7 @@ import com.cryptoswap.exchange.test.stubs.venue.QuoteQuery;
 import com.cryptoswap.venue.api.model.ApiError;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -469,10 +471,12 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
   }
 
-  @Test
-  void shouldReportAnUnreachableVenueServiceAsUnavailableWithNoEstimate() throws Exception {
+  // A reset connection, or a 200 whose body breaks off after the headers: venue-service gave no answer.
+  @ParameterizedTest
+  @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "MALFORMED_RESPONSE_CHUNK"})
+  void shouldReportAnUnreachableVenueServiceAsUnavailableWithNoEstimate(Fault fault) throws Exception {
     // given
-    venueService.stubConnectionReset(QuoteQuery.BTC_ETH);
+    venueService.stubFault(QuoteQuery.BTC_ETH, fault);
 
     // when
     var result = estimate("BTC", "ETH", "SEND", "0.5");
@@ -481,10 +485,11 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
   }
 
-  @Test
-  void shouldReportAnUnreachableVenueServiceAsUnavailableWithNoLimits() throws Exception {
+  @ParameterizedTest
+  @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "MALFORMED_RESPONSE_CHUNK"})
+  void shouldReportAnUnreachableVenueServiceAsUnavailableWithNoLimits(Fault fault) throws Exception {
     // given
-    venueService.stubConnectionReset(QuoteQuery.BTC_ETH);
+    venueService.stubFault(QuoteQuery.BTC_ETH, fault);
 
     // when
     var result = limits("BTC", "ETH");
