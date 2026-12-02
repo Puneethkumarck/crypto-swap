@@ -5,12 +5,15 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.ApiError;
+import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
 
 // custody-service as exchange-service sees it at creation: address validation and Deposit Address
 // assignment, answered from custody-service-api's own contract types.
@@ -44,6 +47,24 @@ public class CustodyServiceStubs {
 
   public void stubAssignment(DepositAddressResponse response) {
     assignment.respondsWith(DepositAddressAssignment.of(response.exchangeId(), response.asset()), response);
+  }
+
+  // A creation makes its Exchange ID at random: assign the address to whichever Exchange asks.
+  public void stubAssignmentForAnyExchange(AssetCode asset, String address) {
+    assignment.respondsForAnyExchange(asset, address);
+  }
+
+  public void stubAssignmentFailureForAnyExchange(AssetCode asset, int status) {
+    assignment.failsForAnyExchange(asset, status);
+  }
+
+  public void stubAssignmentForAnyExchangeOnTheSecondTry(AssetCode asset, String address) {
+    assignment.respondsForAnyExchangeOnTheSecondTry(asset, address);
+  }
+
+  // The Exchange IDs assignments were asked for, in order.
+  public List<UUID> assignedExchangeIds() {
+    return assignment.exchangeIdsAsked();
   }
 
   public void stubAssignmentError(DepositAddressAssignment request, int status, ApiError error) {

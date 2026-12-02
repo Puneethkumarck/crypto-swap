@@ -12,7 +12,8 @@ public class DependencyRefusedException extends InternalException {
 
   public static DependencyRefusedException refused(String service, int status, @Nullable String code,
     Throwable cause) {
-    return new DependencyRefusedException("%s refused the call with %d %s".formatted(service, status, code), cause);
+    return new DependencyRefusedException("%s refused the call with %d%s".formatted(service, status,
+      code == null ? "" : " " + code), cause);
   }
 
   public static DependencyRefusedException unusableAnswer(String service, String reason,

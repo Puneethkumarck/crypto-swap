@@ -1,0 +1,443 @@
+package com.cryptoswap.exchange.application.controller.guest;
+
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_ACTION_SECRET;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.custody.api.model.AddressRefusalReason;
+import com.cryptoswap.custody.api.model.AddressValidationResponse;
+import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.ValidateAddressRequest;
+import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
+import com.cryptoswap.exchange.api.model.ExchangeResponse;
+import com.cryptoswap.exchange.api.model.GuestRoutes;
+import com.cryptoswap.exchange.application.controller.ErrorCodes;
+import com.cryptoswap.exchange.domain.common.model.Sha256;
+import com.cryptoswap.exchange.test.RestControllerAbstractTest;
+import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvider;
+import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+// The guest-estimate spec's worked example, 0.5 BTC for ETH: custody-service and compliance-service
+// are stubs that answer for whichever Exchange ID creation makes. Each test uses its own key, as the
+// database is shared by the tests of this context.
+class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest {
+
+  private static final ValidateAddressRequest VALIDATE_RECIPIENT = new ValidateAddressRequest(AssetCode.ETH,
+    SOME_RECIPIENT_ADDRESS);
+  private static final ValidateAddressRequest VALIDATE_REFUND = new ValidateAddressRequest(AssetCode.BTC,
+    SOME_REFUND_ADDRESS);
+
+  private final JdbcTemplate jdbcTemplate;
+  private String key;
+
+  @Autowired
+  GuestExchangeControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate) {
+    super(objectMapper, mockMvc);
+    this.jdbcTemplate = jdbcTemplate;
+  }
+
+  @BeforeEach
+  void newKey() {
+    key = UUID.randomUUID().toString();
+  }
+
+  @Nested
+  class WhenEveryCheckPasses {
+
+    @BeforeEach
+    void stubTheCalledServices() {
+      givenEveryCheckPasses();
+    }
+
+    @Test
+    void shouldCreateTheExchangeInWaiting() throws Exception {
+      // given
+      var before = Instant.now();
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      var actual = responseReader.read(result, ExchangeResponse.class);
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.CREATED.value());
+      assertThat(actual).usingRecursiveComparison().ignoringFields("exchangeId", "depositDeadline")
+        .isEqualTo(exchangeResponse(actual.exchangeId(), actual.depositDeadline()));
+      assertThat(actual.exchangeId().version()).isEqualTo(4);
+      assertThat(actual.depositDeadline()).isBetween(before.plus(Duration.ofHours(24)),
+        Instant.now().plus(Duration.ofHours(24)));
+    }
+
+    @Test
+    void shouldRecordTheWebChannelAndOnlyTheHashOfTheSecret() throws Exception {
+      // given
+      var created = responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class);
+
+      // when
+      var actual = jdbcTemplate.queryForMap("select channel, action_secret_hash from exchange where public_id = ?",
+        created.exchangeId().toString());
+
+      // then
+      assertThat(actual).isEqualTo(Map.of("channel", "WEB", "action_secret_hash", Sha256.hex(SOME_ACTION_SECRET)));
+    }
+
+    @Test
+    void shouldAnswerAReplayWithTheSameExchangeAndAskNothingAgain() throws Exception {
+      // given
+      var first = create(key, CREATE_EXCHANGE_REQUEST);
+      var created = responseReader.read(first, ExchangeResponse.class);
+
+      // when
+      var replay = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertThat(replay.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(replay, ExchangeResponse.class)).isEqualTo(created);
+      assertThat(custodyService.validations(VALIDATE_RECIPIENT)).isEqualTo(1);
+      assertThat(custodyService.assignedExchangeIds()).containsExactly(created.exchangeId());
+    }
+
+    @Test
+    void shouldRefuseTheSameKeyWithAnotherRequest() throws Exception {
+      // given
+      create(key, CREATE_EXCHANGE_REQUEST);
+      var other = createExchangeRequestBuilder().amount("0.6").build();
+
+      // when
+      var result = create(key, other);
+
+      // then
+      assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
+        "The Idempotency-Key %s was already used for a different request".formatted(key));
+    }
+
+    @Test
+    void shouldNeverAnswerTheSecretOrItsHash() throws Exception {
+      // given
+      var created = create(key, CREATE_EXCHANGE_REQUEST);
+      var replayed = create(key, CREATE_EXCHANGE_REQUEST);
+      var exchangeId = responseReader.read(created, ExchangeResponse.class).exchangeId();
+
+      // when
+      var read = mockMvc.perform(get(GuestRoutes.EXCHANGE, exchangeId)).andReturn();
+
+      // then
+      assertThat(String.join("", created.getResponse().getContentAsString(),
+        replayed.getResponse().getContentAsString(), read.getResponse().getContentAsString()))
+        .doesNotContain(SOME_ACTION_SECRET)
+        .doesNotContain(Sha256.hex(SOME_ACTION_SECRET));
+    }
+
+    @Test
+    void shouldReadTheExchangeByItsExchangeId() throws Exception {
+      // given
+      var created = responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, created.exchangeId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(created);
+    }
+
+    @Test
+    void shouldNotValidateARefundAddressThatWasNotGiven() throws Exception {
+      // given
+      var request = createExchangeRequestBuilder().refundAddress(null).build();
+
+      // when
+      var result = create(key, request);
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.CREATED.value());
+      assertThat(custodyService.validations(VALIDATE_REFUND)).isZero();
+    }
+  }
+
+  @Nested
+  class WhenACheckRefuses {
+
+    @Test
+    void shouldRefuseAnInvalidRecipientAddressBeforeScreening() throws Exception {
+      // given
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, SOME_RECIPIENT_ADDRESS, false,
+        AddressRefusalReason.WRONG_FORMAT, "Not an Ethereum address"));
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_RECIPIENT_ADDRESS,
+        "The Recipient Address is not a valid ETH address: it does not have the format of an address on the "
+          + "Ethereum network");
+      assertNothingTakenOrRecorded();
+      assertThat(complianceService.screenings()).isZero();
+    }
+
+    @Test
+    void shouldRefuseAnInvalidRefundAddress() throws Exception {
+      // given
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, SOME_REFUND_ADDRESS, false,
+        AddressRefusalReason.NOT_VALID_ON_NETWORK, "Bad checksum"));
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REFUND_ADDRESS,
+        "The Refund Address is not a valid BTC address: it fails the Bitcoin network's check, which is often a "
+          + "typing mistake");
+      assertNothingTakenOrRecorded();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HOLD", "REFUSE"})
+    void shouldRefuseARecipientAddressScreeningDoesNotLetThrough(Decision decision) throws Exception {
+      // given
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
+        SOME_RECIPIENT_ADDRESS, decision);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.RECIPIENT_ADDRESS_REFUSED,
+        "The Recipient Address cannot be used for an Exchange; give another address or contact support");
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldRefuseAPairWithTheSameAssetOnBothSidesAskingNoOne() throws Exception {
+      // given
+      var request = createExchangeRequestBuilder().receive(com.cryptoswap.exchange.api.model.Asset.BTC).build();
+
+      // when
+      var result = create(key, request);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.UNSUPPORTED_PAIR,
+        "A pair needs two different Assets, got BTC and BTC");
+      assertThat(venueService.quoteQueries()).isZero();
+      assertThat(custodyService.validations()).isZero();
+    }
+
+    @Test
+    void shouldRefuseAnAmountBelowTheMinimumBeforeAnyAddressCheck() throws Exception {
+      // given
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      var request = createExchangeRequestBuilder().amount("0.0001").build();
+
+      // when
+      var result = create(key, request);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.BELOW_MINIMUM,
+        "The amount to send is below the minimum of 0.00010061 BTC");
+      assertThat(custodyService.validations()).isZero();
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldRefuseAnUnknownAssetInTheBody() throws Exception {
+      // given
+      var body = objectMapper.writeValueAsString(CREATE_EXCHANGE_REQUEST).replace("\"BTC\"", "\"DOGE\"");
+
+      // when
+      var result = mockMvc.perform(post(GuestRoutes.EXCHANGES).header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, key)
+        .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.UNKNOWN_ASSET,
+        "Unknown Asset; the Assets are BTC, ETH, USDT and USDC");
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(InvalidCreateExchangeRequestProvider.class)
+    void shouldRefuseAMalformedRequestAskingNoOne(String field, CreateExchangeRequest request) throws Exception {
+      // when
+      var result = create(key, request);
+
+      // then
+      assertThat(new Refusal(result.getResponse().getStatus(), responseReader.read(result,
+        com.cryptoswap.exchange.api.model.ApiError.class).code()))
+        .isEqualTo(new Refusal(HttpStatus.BAD_REQUEST.value(), ErrorCodes.INVALID_REQUEST));
+      assertThat(venueService.quoteQueries()).isZero();
+    }
+  }
+
+  @Nested
+  class IdempotencyKeyTests {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "c232ab00-9414-11ec-b3c8-9f6bdeced846"})
+    void shouldRefuseAKeyThatIsNotARandomUuid(String badKey) throws Exception {
+      // when
+      var result = create(badKey, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "The Idempotency-Key header must be a random (version 4) UUID");
+      assertThat(venueService.quoteQueries()).isZero();
+    }
+
+    @Test
+    void shouldRefuseACreationWithNoKey() throws Exception {
+      // when
+      var result = create(null, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Required header 'Idempotency-Key' is not present.");
+    }
+  }
+
+  @Nested
+  class WhenACalledServiceFails {
+
+    @BeforeEach
+    void stubTheQuote() {
+      venueService.stubQuote(BTC_ETH_QUOTE);
+    }
+
+    @Test
+    void shouldAnswerUnavailableWhenCustodyServiceGivesNoAnswer() throws Exception {
+      // given
+      custodyService.stubValidationFault(VALIDATE_RECIPIENT);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldAnswerUnavailableWhenComplianceServiceFails() throws Exception {
+      // given
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningFailureForAnyExchange(500);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldAnswerASanitisedErrorWhenCustodyServiceRefusesTheAssignment() throws Exception {
+      // given
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
+        SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
+      custodyService.stubAssignmentFailureForAnyExchange(AssetCode.BTC, 409);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error");
+      assertThat(exchangesWithKey()).isZero();
+    }
+  }
+
+  @Nested
+  class ReadTests {
+
+    @Test
+    void shouldAnswerNotFoundForAnUnknownExchangeId() throws Exception {
+      // given
+      var unknown = UUID.randomUUID();
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, unknown)).andReturn();
+
+      // then
+      assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.EXCHANGE_NOT_FOUND,
+        "No Exchange has the Exchange ID %s".formatted(unknown));
+    }
+
+    @Test
+    void shouldRefuseAnExchangeIdThatIsNotAUuid() throws Exception {
+      // when
+      var result = mockMvc.perform(get("/v1/guest/exchanges/abc")).andReturn();
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Parameter exchangeId has an invalid value");
+    }
+  }
+
+  private void givenEveryCheckPasses() {
+    venueService.stubQuote(BTC_ETH_QUOTE);
+    custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+    custodyService.stubValidation(valid(VALIDATE_REFUND));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
+      SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
+    custodyService.stubAssignmentForAnyExchange(AssetCode.BTC, SOME_DEPOSIT_ADDRESS);
+  }
+
+  private MvcResult create(@Nullable String idempotencyKey, CreateExchangeRequest request) throws Exception {
+    var builder = post(GuestRoutes.EXCHANGES).contentType(MediaType.APPLICATION_JSON)
+      .content(objectMapper.writeValueAsString(request));
+    if (idempotencyKey != null) {
+      builder.header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, idempotencyKey);
+    }
+    var result = mockMvc.perform(builder).andReturn();
+    return result.getRequest().isAsyncStarted() ? mockMvc.perform(asyncDispatch(result)).andReturn() : result;
+  }
+
+  private void assertNothingTakenOrRecorded() {
+    assertThat(custodyService.assignedExchangeIds()).isEmpty();
+    assertThat(exchangesWithKey()).isZero();
+  }
+
+  private int exchangesWithKey() {
+    var count = jdbcTemplate.queryForObject("select count(*) from exchange where idempotency_key = ?",
+      Integer.class, key);
+    return count == null ? 0 : count;
+  }
+
+  private static AddressValidationResponse valid(ValidateAddressRequest request) {
+    return new AddressValidationResponse(request.asset(), request.address(), true, null, null);
+  }
+
+  private record Refusal(int status, String code) {
+  }
+}

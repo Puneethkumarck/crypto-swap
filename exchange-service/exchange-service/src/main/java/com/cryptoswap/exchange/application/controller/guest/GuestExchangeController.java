@@ -45,7 +45,7 @@ class GuestExchangeController {
   }
 
   @PostMapping(path = GuestRoutes.EXCHANGES, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-  WebAsyncTask<ResponseEntity<ExchangeResponse>> create(
+  WebAsyncTask<ResponseEntity<ExchangeResponse>> createExchange(
     @RequestHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
     @Valid @RequestBody CreateExchangeRequest request) {
     var command = mapper.toCommand(idempotencyKey, request);

@@ -17,6 +17,17 @@ export type AssetResponse = {
     network?: 'BITCOIN' | 'ETHEREUM';
 };
 
+export type CreateExchangeRequest = {
+    actionSecret: string;
+    amount: string;
+    email?: string;
+    receive: 'BTC' | 'ETH' | 'USDT' | 'USDC';
+    recipientAddress: string;
+    refundAddress?: string;
+    send: 'BTC' | 'ETH' | 'USDT' | 'USDC';
+    side: 'SEND' | 'RECEIVE';
+};
+
 export type CryptoAmountResponse = {
     asset?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     value?: string;
@@ -37,6 +48,18 @@ export type EstimateResponse = {
     send?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     sendAmount?: CryptoAmountResponse;
     side?: 'SEND' | 'RECEIVE';
+};
+
+export type ExchangeResponse = {
+    depositAddress?: string;
+    depositDeadline?: string;
+    exchangeId?: string;
+    receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
+    receiveAmount?: CryptoAmountResponse;
+    send?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
+    sendAmount?: CryptoAmountResponse;
+    side?: 'SEND' | 'RECEIVE';
+    status?: 'WAITING' | 'CONFIRMING' | 'EXCHANGING' | 'SENDING' | 'FINISHED' | 'AWAITING_APPROVAL' | 'VERIFYING' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'EXPIRED';
 };
 
 export type LimitsResponse = {
@@ -63,6 +86,14 @@ export type AssetsErrors = {
      * Bad Request
      */
     400: ApiError;
+    /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
     /**
      * Internal Server Error
      */
@@ -102,6 +133,14 @@ export type EstimateErrors = {
      */
     400: ApiError;
     /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
+    /**
      * Internal Server Error
      */
     500: ApiError;
@@ -122,6 +161,93 @@ export type EstimateResponses = {
 
 export type EstimateResponse2 = EstimateResponses[keyof EstimateResponses];
 
+export type CreateExchangeData = {
+    body: CreateExchangeRequest;
+    headers: {
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/guest/exchanges';
+};
+
+export type CreateExchangeErrors = {
+    /**
+     * Bad Request
+     */
+    400: ApiError;
+    /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
+    /**
+     * Internal Server Error
+     */
+    500: ApiError;
+    /**
+     * Service Unavailable
+     */
+    503: ApiError;
+};
+
+export type CreateExchangeError = CreateExchangeErrors[keyof CreateExchangeErrors];
+
+export type CreateExchangeResponses = {
+    /**
+     * OK
+     */
+    200: ExchangeResponse;
+};
+
+export type CreateExchangeResponse = CreateExchangeResponses[keyof CreateExchangeResponses];
+
+export type ExchangeData = {
+    body?: never;
+    path: {
+        exchangeId: string;
+    };
+    query?: never;
+    url: '/v1/guest/exchanges/{exchangeId}';
+};
+
+export type ExchangeErrors = {
+    /**
+     * Bad Request
+     */
+    400: ApiError;
+    /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
+    /**
+     * Internal Server Error
+     */
+    500: ApiError;
+    /**
+     * Service Unavailable
+     */
+    503: ApiError;
+};
+
+export type ExchangeError = ExchangeErrors[keyof ExchangeErrors];
+
+export type ExchangeResponses = {
+    /**
+     * OK
+     */
+    200: ExchangeResponse;
+};
+
+export type ExchangeResponse2 = ExchangeResponses[keyof ExchangeResponses];
+
 export type LimitsData = {
     body?: never;
     path?: never;
@@ -137,6 +263,14 @@ export type LimitsErrors = {
      * Bad Request
      */
     400: ApiError;
+    /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
     /**
      * Internal Server Error
      */
@@ -170,6 +304,14 @@ export type PairsErrors = {
      * Bad Request
      */
     400: ApiError;
+    /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
     /**
      * Internal Server Error
      */

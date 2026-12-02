@@ -4,9 +4,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 
 import com.cryptoswap.compliance.api.model.ApiError;
+import com.cryptoswap.compliance.api.model.Asset;
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 
 // compliance-service as exchange-service sees it at creation: the Recipient Address screening,
@@ -25,8 +28,21 @@ public class ComplianceServiceStubs {
     screening.respondsWith(request, response);
   }
 
+  // A creation makes its Exchange ID at random: decide for whichever Exchange asks.
+  public void stubScreeningForAnyExchange(Asset asset, String address, Decision decision) {
+    screening.respondsForAnyExchange(asset, address, decision);
+  }
+
+  public void stubScreeningFailureForAnyExchange(int status) {
+    screening.failsForAnyExchange(status);
+  }
+
   public void stubScreeningError(RecipientAddressScreeningRequest request, int status, ApiError error) {
     screening.respondsWithError(request, status, error);
+  }
+
+  public void stubScreeningFault(RecipientAddressScreeningRequest request) {
+    screening.respondsWithFault(request, Fault.CONNECTION_RESET_BY_PEER);
   }
 
   public int screenings(RecipientAddressScreeningRequest request) {

@@ -18,10 +18,6 @@ application:
     error-docs-url: https://errors.test/exchange
   estimate:
     margin: 0.005
-  # Shorter than the base file's 15 s, so a slow dependency reaches it within a test; every other stub
-  # answers at once.
-  exchange:
-    creation-timeout: 3s
   # The Temporal container's address is registered at run time (TestcontainersConfiguration).
   temporal:
     target: supplied-by-the-container

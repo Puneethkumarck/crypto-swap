@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AssetsData, AssetsErrors, AssetsResponses, EstimateData, EstimateErrors, EstimateResponses, LimitsData, LimitsErrors, LimitsResponses, PairsData, PairsErrors, PairsResponses } from './types.gen';
+import type { AssetsData, AssetsErrors, AssetsResponses, CreateExchangeData, CreateExchangeErrors, CreateExchangeResponses, EstimateData, EstimateErrors, EstimateResponses, ExchangeData, ExchangeErrors, ExchangeResponses, LimitsData, LimitsErrors, LimitsResponses, PairsData, PairsErrors, PairsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -21,6 +21,17 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 export const assets = <ThrowOnError extends boolean = false>(options?: Options<AssetsData, ThrowOnError>): RequestResult<AssetsResponses, AssetsErrors, ThrowOnError> => (options?.client ?? client).get<AssetsResponses, AssetsErrors, ThrowOnError>({ url: '/v1/guest/assets', ...options });
 
 export const estimate = <ThrowOnError extends boolean = false>(options: Options<EstimateData, ThrowOnError>): RequestResult<EstimateResponses, EstimateErrors, ThrowOnError> => (options.client ?? client).get<EstimateResponses, EstimateErrors, ThrowOnError>({ url: '/v1/guest/estimates', ...options });
+
+export const createExchange = <ThrowOnError extends boolean = false>(options: Options<CreateExchangeData, ThrowOnError>): RequestResult<CreateExchangeResponses, CreateExchangeErrors, ThrowOnError> => (options.client ?? client).post<CreateExchangeResponses, CreateExchangeErrors, ThrowOnError>({
+    url: '/v1/guest/exchanges',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const exchange = <ThrowOnError extends boolean = false>(options: Options<ExchangeData, ThrowOnError>): RequestResult<ExchangeResponses, ExchangeErrors, ThrowOnError> => (options.client ?? client).get<ExchangeResponses, ExchangeErrors, ThrowOnError>({ url: '/v1/guest/exchanges/{exchangeId}', ...options });
 
 export const limits = <ThrowOnError extends boolean = false>(options: Options<LimitsData, ThrowOnError>): RequestResult<LimitsResponses, LimitsErrors, ThrowOnError> => (options.client ?? client).get<LimitsResponses, LimitsErrors, ThrowOnError>({ url: '/v1/guest/limits', ...options });
 

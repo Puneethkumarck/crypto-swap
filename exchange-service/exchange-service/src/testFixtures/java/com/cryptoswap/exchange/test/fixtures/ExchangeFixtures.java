@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEN
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static lombok.AccessLevel.PRIVATE;
 
+import com.cryptoswap.exchange.api.model.GuestExchangeFixtures;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.EnteredAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
@@ -30,17 +31,15 @@ import java.util.UUID;
 public final class ExchangeFixtures {
 
   public static final UUID SOME_EXCHANGE_ID = UUID.fromString("5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90");
-  public static final IdempotencyKey SOME_IDEMPOTENCY_KEY = new IdempotencyKey(
-    UUID.fromString("8d6e4b2a-1f3c-4e5d-8b7a-9c0d1e2f3a4b"));
-  // 32 random bytes in base64url, as the website makes it.
-  public static final String SOME_ACTION_SECRET = "q8Zr2vN5xK0bL7cW3mT9pY4dH6sF1gJ2aE8uR5oI0nM";
+  // The values a Guest sends, the same as exchange-service-api's fixtures.
+  public static final IdempotencyKey SOME_IDEMPOTENCY_KEY = IdempotencyKey.parse(
+    GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY);
+  public static final String SOME_ACTION_SECRET = GuestExchangeFixtures.SOME_ACTION_SECRET;
   public static final ActionSecretHash SOME_ACTION_SECRET_HASH = ActionSecretHash.of(SOME_ACTION_SECRET);
-  // The receive side of BTC to ETH: an Ethereum address (EIP-55).
-  public static final String SOME_RECIPIENT_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7";
-  // The send side: a Bitcoin address.
-  public static final String SOME_REFUND_ADDRESS = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
-  public static final String SOME_EMAIL = "guest@example.com";
-  public static final String SOME_DEPOSIT_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+  public static final String SOME_RECIPIENT_ADDRESS = GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+  public static final String SOME_REFUND_ADDRESS = GuestExchangeFixtures.SOME_REFUND_ADDRESS;
+  public static final String SOME_EMAIL = GuestExchangeFixtures.SOME_EMAIL;
+  public static final String SOME_DEPOSIT_ADDRESS = GuestExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 
   public static final Instant SOME_CREATION_TIME = Instant.parse("2026-12-02T10:15:30.123456Z");
   public static final Clock SOME_CLOCK = Clock.fixed(SOME_CREATION_TIME, ZoneOffset.UTC);
@@ -75,7 +74,13 @@ public final class ExchangeFixtures {
 
   // The same Exchange under another Exchange ID.
   public static Exchange createdExchange(UUID exchangeId) {
-    return Exchange.createNew(new NewExchange(exchangeId, CREATE_EXCHANGE, BTC_ETH_SEND_ESTIMATE,
-      SOME_DEPOSIT_ADDRESS), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+    return createdExchange(exchangeId, SOME_IDEMPOTENCY_KEY);
+  }
+
+  // The same Exchange under another Exchange ID and idempotency key.
+  public static Exchange createdExchange(UUID exchangeId, IdempotencyKey key) {
+    var request = createExchangeBuilder().idempotencyKey(key).build();
+    return Exchange.createNew(new NewExchange(exchangeId, request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS),
+      SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
   }
 }

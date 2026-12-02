@@ -1,11 +1,16 @@
 package com.cryptoswap.exchange.test.stubs.compliance;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 
+import com.cryptoswap.compliance.api.model.Asset;
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.exchange.test.stubs.StubDefinition;
@@ -15,7 +20,8 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 
 // POST /internal/v1/screenings/recipient-address, matched on the Exchange ID, the Asset and the
-// address, with no credential (ADR-0017).
+// address, with no credential (ADR-0017). A creation makes its Exchange ID at random, so a stub can
+// also answer for any Exchange ID, echoing it back as compliance-service does.
 public class RecipientScreeningStubDefinition
   extends
     StubDefinition<RecipientAddressScreeningRequest, ScreeningDecisionResponse> {
@@ -37,5 +43,24 @@ public class RecipientScreeningStubDefinition
   protected RequestPatternBuilder requested(RecipientAddressScreeningRequest request) {
     return postRequestedFor(urlPathEqualTo(PATH))
       .withRequestBody(equalToJson(objectMapper.writeValueAsString(request)));
+  }
+
+  // Answers every screening with the status and an empty error body.
+  public void failsForAnyExchange(int status) {
+    server.stubFor(post(urlPathEqualTo(PATH)).willReturn(aResponse().withStatus(status)
+      .withHeader("Content-Type", "application/json").withBody("{}")));
+  }
+
+  // Decides for the Asset and address, whichever Exchange asks.
+  public void respondsForAnyExchange(Asset asset, String address, Decision decision) {
+    server.stubFor(post(urlPathEqualTo(PATH))
+      .withRequestBody(matchingJsonPath("$.asset", equalTo(asset.name())))
+      .withRequestBody(matchingJsonPath("$.address", equalTo(address)))
+      .withHeader("Authorization", absent())
+      .willReturn(aResponse()
+        .withHeader("Content-Type", "application/json")
+        .withBody("{\"exchangeId\":\"{{jsonPath request.body '$.exchangeId'}}\",\"decision\":\"%s\"}"
+          .formatted(decision))
+        .withTransformers("response-template")));
   }
 }
