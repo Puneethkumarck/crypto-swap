@@ -58,11 +58,12 @@ public record Exchange(
   // Our position in the lifecycle, each Stage with its Status. A deposit seen and gaining confirmations is
   // DEPOSIT_CONFIRMING; one with the confirmations its Asset needs is DEPOSIT_CONFIRMED. Its Posting in the Ledger,
   // then its screening, are each a triplet (Architecture standard): requested (TRIGGERED), then done (COMPLETED), or
-  // refused or not answered in time, so the Exchange waits for an operator (FAILED). A deposit the screening
-  // decision holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38). A clear deposit is then swept to
-  // the Venue (SWEEP), the Venue's credit of it is waited for (VENUE_CREDIT), and the move is recorded in the Ledger
+  // refused or not answered in time, so the Exchange waits for an operator (FAILED). A deposit the screening decision
+  // holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38). A clear deposit is then swept to the Venue
+  // (SWEEP), the Venue's credit of it is waited for (VENUE_CREDIT), and the move is recorded in the Ledger
   // (SWEEP_POSTING), each a triplet in Exchanging (ADR-0002); a sweep that could not be requested is SWEEP_FAILED with
-  // no sweep transfer. An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the late-deposit window.
+  // no sweep transfer. An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit
+  // within the late-deposit window.
   public enum Stage {
 
     AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, EXPIRED;

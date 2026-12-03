@@ -27,19 +27,20 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
-// The Exchange is created in Waiting. The Workflow waits for a deposit or the deposit deadline, whichever comes
-// first. At the deadline an Activity expires the Exchange and answers when its late-deposit window ends; the
-// Workflow then waits for a deposit until then, and completes, the Exchange still Expired, if none comes. Once a
-// deposit is recorded the deadlines no longer apply, and it waits until the deposit has its confirmations.
-// Signals received while the expiry runs stay queued and are applied after it. Deposit signals are applied one at a
-// time, in the order received, each through an Activity, and a redelivered or stale one is skipped. The confirmed
-// deposit is then recorded in the Ledger, and once recorded, screened. A deposit screening lets proceed is swept to
-// the Venue, the Venue's credit of it is waited for, and the sweep is recorded in the Ledger (ADR-0002). Each is a
-// request and a wait (ADR-0024): an Activity requests it, and the Workflow waits for the result under that request's
-// reference, for at most the timeout the Activity returns. Past it, an Activity stops the Exchange for an operator
-// and the wait goes on, so a late result is still applied. The first result for the reference is applied, once; any
-// other is ignored. A refused Posting or a failed sweep leaves the Exchange for an operator and the Workflow goes no
-// further, as does a sweep that could not be requested because the Venue's funding address could not be read. Workflow code is deterministic and takes its time from Temporal (ADR-0011, ADR-0024).
+// The Exchange is created in Waiting. The Workflow waits for a deposit or the deposit deadline, whichever comes first.
+// At the deadline an Activity expires the Exchange and answers when its late-deposit window ends; the Workflow then
+// waits for a deposit until then, and completes, the Exchange still Expired, if none comes. Once a deposit is recorded
+// the deadlines no longer apply, and it waits until the deposit has its confirmations. Signals received while the
+// expiry runs stay queued and are applied after it. Deposit signals are applied one at a time, in the order received,
+// each through an Activity, and a redelivered or stale one is skipped. The confirmed deposit is then recorded in the
+// Ledger, and once recorded, screened. A deposit screening lets proceed is swept to the Venue, the Venue's credit of it
+// is waited for, and the sweep is recorded in the Ledger (ADR-0002). Each is a request and a wait (ADR-0024): an
+// Activity requests it, and the Workflow waits for the result under that request's reference, for at most the timeout
+// the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a late result
+// is still applied. The first result for the reference is applied, once; any other is ignored. A refused Posting or a
+// failed sweep leaves the Exchange for an operator and the Workflow goes no further, as does a sweep that could not be
+// requested because the Venue's funding address could not be read. Workflow code is deterministic and takes its time
+// from Temporal (ADR-0011, ADR-0024).
 //
 // custody-service can drop a deposit it reported (#76). Deposit and drop signals share one queue, in the order
 // received, and a dropped transfer is remembered, so a report of it that arrives after its drop (the two topics are

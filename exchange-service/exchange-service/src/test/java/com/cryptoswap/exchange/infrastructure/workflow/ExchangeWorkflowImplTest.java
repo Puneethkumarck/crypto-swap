@@ -13,9 +13,6 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepReference
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.venueCreditReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
@@ -917,8 +914,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       assertThat(sweepRequests()).isEqualTo(1);
-      then(sweep).should().sweepUnrequested(eq(EXCHANGE_ID),
-        contains(VenueServiceClientException.class.getName()));
+      then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(REFUSED));
       then(venueCredit).shouldHaveNoInteractions();
     }
 
@@ -933,8 +929,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       assertThat(sweepRequests()).isEqualTo(1);
-      then(sweep).should().sweepUnrequested(eq(EXCHANGE_ID),
-        contains(VenueServiceResponseException.class.getName()));
+      then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(OTHER_ASSET));
       then(venueCredit).shouldHaveNoInteractions();
     }
 
@@ -949,8 +944,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       assertThat(sweepRequests()).isEqualTo(10);
-      then(sweep).should().sweepUnrequested(eq(EXCHANGE_ID),
-        contains(VenueServiceServerException.class.getName()));
+      then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(UNAVAILABLE));
       then(venueCredit).shouldHaveNoInteractions();
     }
 
@@ -968,15 +962,14 @@ class ExchangeWorkflowImplTest {
       // then
       assertThat(sweepRequests()).isEqualTo(3);
       then(sweep).should().applySweep(EXCHANGE_ID, FAILED);
-      then(sweep).should(never()).sweepUnrequested(any(),
-        any());
+      assertThat(sweepsUnrequested()).isZero();
     }
 
     @Test
     void shouldWaitForTheSweepResultWhenAnEarlierAttemptRequestedTheSweep() {
       // given
       given(sweep.requestSweep(EXCHANGE_ID)).willThrow(UNAVAILABLE);
-      given(sweep.sweepUnrequested(eq(EXCHANGE_ID), any()))
+      given(sweep.sweepUnrequested(EXCHANGE_ID, causeOf(UNAVAILABLE)))
         .willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
       screenTheDepositClear();
       settled(FAILED);
@@ -997,9 +990,24 @@ class ExchangeWorkflowImplTest {
     }
 
     private long sweepRequests() {
+      return invocationsOf("requestSweep");
+    }
+
+    private long sweepsUnrequested() {
+      return invocationsOf("sweepUnrequested");
+    }
+
+    private long invocationsOf(String method) {
       return Mockito.mockingDetails(sweep).getInvocations().stream()
-        .filter(invocation -> invocation.getMethod().getName().equals("requestSweep"))
+        .filter(invocation -> invocation.getMethod().getName().equals(method))
         .count();
+    }
+
+    // The cause the Workflow passes on: the message of the ApplicationFailure Temporal wraps the Activity's exception
+    // in.
+    private static String causeOf(RuntimeException exception) {
+      return "message='" + exception.getMessage() + "', type='" + exception.getClass().getName()
+        + "', nonRetryable=false";
     }
   }
 

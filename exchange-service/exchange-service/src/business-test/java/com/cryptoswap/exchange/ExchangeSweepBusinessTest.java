@@ -184,9 +184,9 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     // given
     var created = creditRequested();
     helper.publishCredited(created);
+    helper.publishSweepCompleted(created);
 
     // when
-    helper.publishSweepCompleted(created);
     helper.publishCredited(created);
 
     // then

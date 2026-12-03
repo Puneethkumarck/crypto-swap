@@ -964,23 +964,30 @@ class ExchangeCommandHandlerTest {
 
     @ParameterizedTest
     @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_TRIGGERED", "SWEEP_COMPLETED", "SWEEP_FAILED"})
-    void shouldWriteNothingAndGiveTheSweepsWaitWhenTheSweepWasRequested(Exchange.Stage stage) {
+    void shouldWriteNothingWhenTheSweepWasRequested(Exchange.Stage stage) {
       // given
-      var exchange = switch (stage) {
-        case SWEEP_TRIGGERED -> sweepingExchange();
-        case SWEEP_COMPLETED -> sweptExchange();
-        default -> sweepTimedOutExchange();
-      };
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepRequestedExchange(stage)));
+
+      // when
+      handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_TRIGGERED", "SWEEP_COMPLETED", "SWEEP_FAILED"})
+    void shouldGiveTheSweepsWaitWhenTheSweepWasRequested(Exchange.Stage stage) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepRequestedExchange(stage)));
 
       // when
       var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
 
       // then
       assertThat(actual).contains(new ResultWait(SOME_SWEEP_REFERENCE, SOME_SWEEP_TIMEOUT));
-      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
-      then(exchanges).shouldHaveNoMoreInteractions();
-      then(eventPublisher).shouldHaveNoInteractions();
     }
 
     @Test
@@ -989,13 +996,32 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepUnrequestedExchange()));
 
       // when
+      handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldGiveNoWaitWhenAlreadyStopped() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepUnrequestedExchange()));
+
+      // when
       var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
 
       // then
       assertThat(actual).isEmpty();
-      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
-      then(exchanges).shouldHaveNoMoreInteractions();
-      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    private Exchange sweepRequestedExchange(Exchange.Stage stage) {
+      return switch (stage) {
+        case SWEEP_TRIGGERED -> sweepingExchange();
+        case SWEEP_COMPLETED -> sweptExchange();
+        default -> sweepTimedOutExchange();
+      };
     }
   }
 
