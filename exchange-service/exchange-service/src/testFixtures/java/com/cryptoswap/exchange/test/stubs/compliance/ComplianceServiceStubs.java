@@ -67,6 +67,27 @@ public class ComplianceServiceStubs {
     screening.failsForAnyExchange(status);
   }
 
+  // Any status with the body as it is: a 200 or 3xx answer that cannot be used.
+  public void stubScreeningBody(RecipientAddressScreeningRequest request, int status, String body) {
+    screening.respondsWithBody(request, status, body);
+  }
+
+  // The same answer to whichever Exchange asks, such as a decision about one Exchange given to every other.
+  public void stubScreeningAnswerForAnyExchange(ScreeningDecisionResponse response) {
+    screening.respondsToAnyExchangeWith(response);
+  }
+
+  // A creation makes its Exchange ID at random: answer whichever Exchange asks, without a decision.
+  public void stubScreeningWithoutADecisionForAnyExchange() {
+    screening.respondsWithoutADecisionForAnyExchange();
+  }
+
+  // compliance-service answers the status once, then the decision.
+  public void stubScreeningFailingOnceThen(RecipientAddressScreeningRequest request, int status,
+    ScreeningDecisionResponse response) {
+    screening.failsOnceThenRespondsWith(request, status, response);
+  }
+
   public void stubScreeningError(RecipientAddressScreeningRequest request, int status, ApiError error) {
     screening.respondsWithError(request, status, error);
   }

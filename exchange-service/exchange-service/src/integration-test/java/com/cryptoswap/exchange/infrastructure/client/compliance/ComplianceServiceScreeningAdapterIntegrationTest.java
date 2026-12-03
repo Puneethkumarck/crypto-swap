@@ -1,10 +1,15 @@
 package com.cryptoswap.exchange.infrastructure.client.compliance;
 
 import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.complianceApiError;
+import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.screeningLackingADecision;
+import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.screeningNamingNoExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.NOT_JSON;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.RecipientAddressScreeningRequest;
@@ -17,11 +22,11 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
@@ -115,13 +120,148 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
   @Test
   void shouldFailWhenTheDecisionIsAboutAnotherExchange() {
     // given
-    complianceService.stubScreening(SCREEN_RECIPIENT, new ScreeningDecisionResponse(
-      UUID.fromString("0f1e2d3c-4b5a-4968-8776-655443322110"), Decision.PROCEED));
+    complianceService.stubScreening(SCREEN_RECIPIENT, new ScreeningDecisionResponse(OTHER_EXCHANGE_ID,
+      Decision.PROCEED));
 
     // when / then
     assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyRefusedException.class)
-      .hasMessage("compliance-service gave an answer that cannot be used: a decision about another Exchange, or "
-        + "none");
+      .hasMessage("compliance-service gave an answer that cannot be used: a decision about another Exchange");
+  }
+
+  @Test
+  void shouldScreenADecisionAboutAnotherExchangeOnce() {
+    // given
+    complianceService.stubScreening(SCREEN_RECIPIENT, new ScreeningDecisionResponse(OTHER_EXCHANGE_ID,
+      Decision.PROCEED));
+
+    // when
+    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+
+    // then
+    assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldScreenARefusedCallOnce() {
+    // given
+    complianceService.stubScreeningError(SCREEN_RECIPIENT, 400, complianceApiError("CSW-COM-0001", "Bad Request"));
+
+    // when
+    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+
+    // then
+    assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(1);
+  }
+
+  // ADR-0019: an answer that cannot be used is compliance-service being unavailable, so it is retried, then 503.
+  @Test
+  void shouldBeUnavailableWhenTheAnswerHasNoDecision() {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningLackingADecision(SOME_EXCHANGE_ID));
+
+    // when / then
+    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      .isInstanceOf(DependencyUnavailableException.class)
+      .hasMessage("compliance-service gave an answer that cannot be used: an answer without a decision");
+  }
+
+  // An answer about another Exchange is our bug, whatever else it lacks.
+  @Test
+  void shouldFailWhenAnAnswerAboutAnotherExchangeHasNoDecision() {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningLackingADecision(OTHER_EXCHANGE_ID));
+
+    // when / then
+    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      .isInstanceOf(DependencyRefusedException.class)
+      .hasMessage("compliance-service gave an answer that cannot be used: a decision about another Exchange");
+  }
+
+  @Test
+  void shouldBeUnavailableWhenTheAnswerNamesNoExchange() {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningNamingNoExchange());
+
+    // when / then
+    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      .isInstanceOf(DependencyUnavailableException.class)
+      .hasMessage("compliance-service gave an answer that cannot be used: no answer, or one without its Exchange");
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {200, 300})
+  void shouldBeUnavailableWhenTheAnswerIsNotJson(int status) {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, status, NOT_JSON);
+
+    // when / then
+    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      .isInstanceOf(DependencyUnavailableException.class)
+      .hasMessage("compliance-service gave an answer that cannot be used: a %d with a body that cannot be read"
+        .formatted(status));
+  }
+
+  @Test
+  void shouldScreenAnAnswerWithoutADecisionThreeTimes() {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningLackingADecision(SOME_EXCHANGE_ID));
+
+    // when
+    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+
+    // then
+    assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(3);
+  }
+
+  @Test
+  void shouldScreenAnAnswerThatIsNotJsonThreeTimes() {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, NOT_JSON);
+
+    // when
+    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+
+    // then
+    assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(3);
+  }
+
+  @Test
+  void shouldScreenThreeTimesWhenComplianceServiceFails() {
+    // given
+    complianceService.stubScreeningError(SCREEN_RECIPIENT, 500,
+      complianceApiError("CSW-COM-0500", "Internal Server Error"));
+
+    // when
+    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+
+    // then
+    assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(3);
+  }
+
+  @Test
+  void shouldAnswerTheDecisionWhenComplianceServiceRecovers() {
+    // given
+    complianceService.stubScreeningFailingOnceThen(SCREEN_RECIPIENT, 503,
+      new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.PROCEED));
+
+    // when
+    var actual = screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+
+    // then
+    assertThat(actual).isEqualTo(ScreeningDecision.PROCEED);
+  }
+
+  @Test
+  void shouldScreenTwiceWhenComplianceServiceRecovers() {
+    // given
+    complianceService.stubScreeningFailingOnceThen(SCREEN_RECIPIENT, 503,
+      new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.PROCEED));
+
+    // when
+    screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+
+    // then
+    assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(2);
   }
 }
