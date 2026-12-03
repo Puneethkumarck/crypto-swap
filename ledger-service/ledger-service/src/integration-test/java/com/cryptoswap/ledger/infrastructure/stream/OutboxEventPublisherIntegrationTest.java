@@ -47,23 +47,40 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   void shouldPublishACommittedResultKeyedByTheExchangeId() {
     // given
     var exchangeId = UUID.randomUUID();
-    var result = new PostingResult(exchangeId, "deposit", PostingOutcome.REFUSED, null, RefusalReason.UNBALANCED);
+    var result = new PostingResult(exchangeId, null, "deposit", PostingOutcome.REFUSED, null, RefusalReason.UNBALANCED);
 
     // when
     transaction.executeWithoutResult(status -> publisher.publish(result));
 
     // then
-    assertThat(awaitResults(exchangeId)).containsExactly(new PostingProcessedEvent(exchangeId, "deposit",
+    assertThat(awaitResults(exchangeId)).containsExactly(new PostingProcessedEvent(exchangeId, null, "deposit",
       com.cryptoswap.ledger.api.model.PostingOutcome.REFUSED, null,
       com.cryptoswap.ledger.api.model.RefusalReason.UNBALANCED));
+  }
+
+  @Test
+  void shouldPublishAResultWithNoExchangeKeyedByTheDepositAddress() {
+    // given
+    var address = "bc1q" + UUID.randomUUID().toString().replace("-", "");
+    var postingId = UUID.randomUUID();
+    var result = new PostingResult(null, address, "unassigned", PostingOutcome.POSTED, postingId, null);
+
+    // when
+    transaction.executeWithoutResult(status -> publisher.publish(result));
+
+    // then
+    assertThat(await().atMost(Duration.ofSeconds(60)).until(
+      () -> kafka.values(POSTING_RESULTS, address, PostingProcessedEvent.class), results -> !results.isEmpty()))
+      .containsExactly(new PostingProcessedEvent(null, address, "unassigned",
+        com.cryptoswap.ledger.api.model.PostingOutcome.POSTED, postingId, null));
   }
 
   @Test
   void shouldPublishNothingForARolledBackTransaction() {
     // given
     var exchangeId = UUID.randomUUID();
-    var rolledBack = new PostingResult(exchangeId, "rolled-back", PostingOutcome.POSTED, UUID.randomUUID(), null);
-    var marker = new PostingResult(exchangeId, "marker", PostingOutcome.POSTED, UUID.randomUUID(), null);
+    var rolledBack = new PostingResult(exchangeId, null, "rolled-back", PostingOutcome.POSTED, UUID.randomUUID(), null);
+    var marker = new PostingResult(exchangeId, null, "marker", PostingOutcome.POSTED, UUID.randomUUID(), null);
 
     // when
     transaction.executeWithoutResult(status -> {
@@ -79,7 +96,7 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   @Test
   void shouldRefuseToPublishOutsideATransaction() {
     // given
-    var result = new PostingResult(UUID.randomUUID(), "deposit", PostingOutcome.REFUSED, null,
+    var result = new PostingResult(UUID.randomUUID(), null, "deposit", PostingOutcome.REFUSED, null,
       RefusalReason.UNBALANCED);
 
     // when / then

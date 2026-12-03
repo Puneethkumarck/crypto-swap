@@ -17,7 +17,9 @@ public enum Account {
   // Our earnings.
   MARGIN(Side.CREDIT),
   // What we owe Guests: deposits in transit, refunds pending and unclaimed funds.
-  OWED_TO_GUESTS(Side.CREDIT);
+  OWED_TO_GUESTS(Side.CREDIT),
+  // What we owe the senders of deposits to addresses no Exchange holds, until they are returned.
+  OWED_TO_UNKNOWN_SENDERS(Side.CREDIT);
 
   private final Side normalSide;
 

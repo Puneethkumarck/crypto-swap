@@ -13,6 +13,7 @@ public final class PostingFixtures {
 
   public static final UUID SOME_EXCHANGE_ID = UUID.fromString("0b6f2d1e-5a7c-4e3b-9f10-7c2a4d8e6b31");
   public static final UUID SOME_POSTING_ID = UUID.fromString("3c9e7a12-6b4d-4f8a-a1e5-9d2b7c4f0e68");
+  public static final String SOME_DEPOSIT_ADDRESS = "bc1qunassigned0deposit0address0for0tests0q8x7k2";
 
   public static PostingEntry debit(Account account, Asset asset, String amount) {
     return new PostingEntry(account, Side.DEBIT, asset, new BigDecimal(amount));
@@ -33,10 +34,23 @@ public final class PostingFixtures {
         credit(Account.OWED_TO_GUESTS, Asset.BTC, "0.5")));
   }
 
+  // A deposit of 0.5 BTC to an address no Exchange holds, received at custody and owed to its unknown sender: no
+  // Exchange ID, the Deposit Address instead.
+  public static PostingRequestedEvent.PostingRequestedEventBuilder unassignedPostingRequestedEventBuilder() {
+    return PostingRequestedEvent.builder()
+      .exchangeId(null)
+      .depositAddress(SOME_DEPOSIT_ADDRESS)
+      .reference("unassigned-deposit-received:" + SOME_DEPOSIT_ADDRESS)
+      .description("Unassigned deposit received")
+      .entries(List.of(
+        debit(Account.CUSTODY, Asset.BTC, "0.5"),
+        credit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.5")));
+  }
+
   // ledger-service's result for a request it recorded, under the Posting's ID.
   public static PostingProcessedEvent posted(PostingRequestedEvent request) {
-    return new PostingProcessedEvent(request.exchangeId(), request.reference(), PostingOutcome.POSTED, SOME_POSTING_ID,
-      null);
+    return new PostingProcessedEvent(request.exchangeId(), request.depositAddress(), request.reference(),
+      PostingOutcome.POSTED, SOME_POSTING_ID, null);
   }
 
   // A Posting of the Exchange as ledger-service answers it: the deposit of 0.5 BTC received at custody and owed to
@@ -55,6 +69,7 @@ public final class PostingFixtures {
 
   // ledger-service's result for a request it refused, with the reason.
   public static PostingProcessedEvent refused(PostingRequestedEvent request, RefusalReason reason) {
-    return new PostingProcessedEvent(request.exchangeId(), request.reference(), PostingOutcome.REFUSED, null, reason);
+    return new PostingProcessedEvent(request.exchangeId(), request.depositAddress(), request.reference(),
+      PostingOutcome.REFUSED, null, reason);
   }
 }

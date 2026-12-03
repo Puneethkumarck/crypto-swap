@@ -88,7 +88,7 @@ class PostingCommandHandlerTest {
       .isEqualTo(PostingRefusal.createNew(request, RefusalReason.UNBALANCED, SOME_TIME));
     var published = ArgumentCaptor.forClass(PostingResult.class);
     then(eventPublisher).should().publish(published.capture());
-    assertThat(published.getValue()).isEqualTo(new PostingResult(request.exchangeId(), request.reference(),
+    assertThat(published.getValue()).isEqualTo(new PostingResult(request.exchangeId(), null, request.reference(),
       PostingOutcome.REFUSED, null, RefusalReason.UNBALANCED));
     then(postingRepository).should(never()).save(any());
   }

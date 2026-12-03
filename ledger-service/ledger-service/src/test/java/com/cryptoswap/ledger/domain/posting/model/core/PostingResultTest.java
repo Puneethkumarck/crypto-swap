@@ -19,7 +19,7 @@ class PostingResultTest {
     var actual = PostingResult.posted(posting);
 
     // then
-    assertThat(actual).isEqualTo(new PostingResult(SOME_EXCHANGE_ID, SOME_REFERENCE, PostingOutcome.POSTED,
+    assertThat(actual).isEqualTo(new PostingResult(SOME_EXCHANGE_ID, null, SOME_REFERENCE, PostingOutcome.POSTED,
       posting.publicId(), null));
   }
 
@@ -32,7 +32,7 @@ class PostingResultTest {
     var actual = PostingResult.refused(refusal);
 
     // then
-    assertThat(actual).isEqualTo(new PostingResult(SOME_EXCHANGE_ID, SOME_REFERENCE, PostingOutcome.REFUSED, null,
+    assertThat(actual).isEqualTo(new PostingResult(SOME_EXCHANGE_ID, null, SOME_REFERENCE, PostingOutcome.REFUSED, null,
       RefusalReason.UNBALANCED));
   }
 

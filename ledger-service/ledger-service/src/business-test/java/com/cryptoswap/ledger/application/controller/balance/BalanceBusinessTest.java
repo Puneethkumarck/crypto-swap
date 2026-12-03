@@ -58,7 +58,8 @@ class BalanceBusinessTest extends BusinessTest {
       balance(Account.NETWORK_FEES, "0.00000000"),
       balance(Account.VENUE_FEES, "0.00000000"),
       balance(Account.MARGIN, "0.00000000"),
-      balance(Account.OWED_TO_GUESTS, "0.50000000"));
+      balance(Account.OWED_TO_GUESTS, "0.50000000"),
+      balance(Account.OWED_TO_UNKNOWN_SENDERS, "0.00000000"));
     assertThat(afterSweep).containsExactly(
       balance(Account.CUSTODY, "0.00000000"),
       balance(Account.VENUE, "0.50000000"),
@@ -66,10 +67,11 @@ class BalanceBusinessTest extends BusinessTest {
       balance(Account.NETWORK_FEES, "0.00000000"),
       balance(Account.VENUE_FEES, "0.00000000"),
       balance(Account.MARGIN, "0.00000000"),
-      balance(Account.OWED_TO_GUESTS, "0.50000000"));
+      balance(Account.OWED_TO_GUESTS, "0.50000000"),
+      balance(Account.OWED_TO_UNKNOWN_SENDERS, "0.00000000"));
     assertThat(client.findBalances(Account.VENUE, Asset.ETH)).containsExactly(
       new AccountBalanceResponse(Account.VENUE, Asset.ETH, new BigDecimal("0.000000000000000000")));
-    assertThat(client.findBalances(null, null)).hasSize(28);
+    assertThat(client.findBalances(null, null)).hasSize(32);
   }
 
   @Test

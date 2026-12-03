@@ -3,6 +3,7 @@ package com.cryptoswap.ledger.api.model;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.unassignedPostingRequestedEventBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
@@ -37,6 +38,15 @@ class PostingRequestedEventTest {
   }
 
   @Test
+  void shouldAcceptARequestWithADepositAddressAndNoExchange() {
+    // when
+    var actual = VALIDATOR.validate(unassignedPostingRequestedEventBuilder().build());
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
   void shouldAcceptAWellFormedRequest() {
     // when
     var actual = VALIDATOR.validate(postingRequestedEventBuilder().build());
@@ -48,7 +58,10 @@ class PostingRequestedEventTest {
   static Stream<Arguments> brokenRequests() {
     var entry = debit(Account.CUSTODY, Asset.BTC, "0.5");
     return Stream.of(
-      Arguments.of(postingRequestedEventBuilder().exchangeId(null).build(), "exchangeId"),
+      Arguments.of(postingRequestedEventBuilder().depositAddress("").build(), "depositAddress"),
+      Arguments.of(postingRequestedEventBuilder().depositAddress(" ").build(), "depositAddress"),
+      Arguments.of(postingRequestedEventBuilder().depositAddress("bc1q address").build(), "depositAddress"),
+      Arguments.of(postingRequestedEventBuilder().depositAddress("a".repeat(129)).build(), "depositAddress"),
       Arguments.of(postingRequestedEventBuilder().reference(" ").build(), "reference"),
       Arguments.of(postingRequestedEventBuilder().reference("r".repeat(129)).build(), "reference"),
       Arguments.of(postingRequestedEventBuilder().description("").build(), "description"),

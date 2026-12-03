@@ -1,10 +1,10 @@
 ## 1. ledger-service: a Posting with no Exchange
 
-- [ ] 1.1 `ledger-service-api`: add `OWED_TO_UNKNOWN_SENDERS` to `Account`; make `exchangeId` nullable and add a nullable `depositAddress` (1 to 128 characters) to `PostingRequestedEvent` and `PostingProcessedEvent`; update the `-api` fixtures and `PostingRequestedEventTest`
-- [ ] 1.2 Domain, test-first: `Account.OWED_TO_UNKNOWN_SENDERS` (credit); `PostingRequest` takes a nullable Exchange ID and Deposit Address and refuses neither; its fingerprint is unchanged for a request with an Exchange ID and no Deposit Address and covers the Deposit Address; `Posting`, `PostingRefusal` and `PostingResult` carry both
-- [ ] 1.3 Persistence: Flyway `V3__44_posting_deposit_address.sql` (nullable `exchange_id`, `deposit_address VARCHAR(128) NULL` on `posting` and `posting_refusal`); entities and mappers; repository adapter integration test of a Posting and a refusal with a Deposit Address and no Exchange ID
-- [ ] 1.4 Outbox key: the Exchange ID, else the Deposit Address; consumer tests: a request with only a Deposit Address is posted and its result keyed by it; a request with neither is dead-lettered and counted; a balances read shows `OWED_TO_UNKNOWN_SENDERS`
-- [ ] 1.5 Business test: a Posting request with a Deposit Address and no Exchange ID gets a `POSTED` result keyed by the Deposit Address
+- [x] 1.1 `ledger-service-api`: add `OWED_TO_UNKNOWN_SENDERS` to `Account`; make `exchangeId` nullable and add a nullable `depositAddress` (1 to 128 characters) to `PostingRequestedEvent` and `PostingProcessedEvent`; update the `-api` fixtures and `PostingRequestedEventTest`
+- [x] 1.2 Domain, test-first: `Account.OWED_TO_UNKNOWN_SENDERS` (credit); `PostingRequest` takes a nullable Exchange ID and Deposit Address and refuses neither; its fingerprint is unchanged for a request with an Exchange ID and no Deposit Address and covers the Deposit Address; `Posting`, `PostingRefusal` and `PostingResult` carry both
+- [x] 1.3 Persistence: Flyway `V3__44_posting_deposit_address.sql` (nullable `exchange_id`, `deposit_address VARCHAR(128) NULL` on `posting` and `posting_refusal`); entities and mappers; repository adapter integration test of a Posting and a refusal with a Deposit Address and no Exchange ID
+- [x] 1.4 Outbox key: the Exchange ID, else the Deposit Address; consumer tests: a request with only a Deposit Address is posted and its result keyed by it; a request with neither is dead-lettered and counted; a balances read shows `OWED_TO_UNKNOWN_SENDERS`
+- [x] 1.5 Business test: a Posting request with a Deposit Address and no Exchange ID gets a `POSTED` result keyed by the Deposit Address
 
 ## 2. exchange-service domain: the unassigned deposit
 

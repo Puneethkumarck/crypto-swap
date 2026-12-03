@@ -3,6 +3,7 @@ package com.cryptoswap.ledger.infrastructure.db.posting;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.credit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.debit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.postingRequestBuilder;
+import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.unassignedPostingRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -62,6 +63,34 @@ class PostingRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
       .containsExactly("10.000000000000000001", "10.000000000000000001");
     assertThat(actual.entries()).extracting(entry -> entry.account())
       .containsExactly(Account.VENUE, Account.OWED_TO_GUESTS);
+  }
+
+  @Test
+  void shouldReadBackAPostingWithADepositAddressAndNoExchange() {
+    // given
+    var posting = Posting.createNew(unassignedPostingRequestBuilder().reference("unassigned:" + UUID.randomUUID())
+      .build(), POSTED_AT);
+
+    // when
+    inTransaction(() -> postings.save(posting));
+    var actual = inTransaction(() -> postings.findByReference(posting.reference())).orElseThrow();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().ignoringFields("entries").isEqualTo(posting);
+  }
+
+  @Test
+  void shouldReadBackARefusalWithADepositAddressAndNoExchange() {
+    // given
+    var request = unassignedPostingRequestBuilder().reference("unassigned-refused:" + UUID.randomUUID()).build();
+    var refusal = PostingRefusal.createNew(request, RefusalReason.UNBALANCED, POSTED_AT);
+
+    // when
+    inTransaction(() -> refusals.save(refusal));
+    var actual = inTransaction(() -> refusals.findByReference(request.reference())).orElseThrow();
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(refusal);
   }
 
   @Test
