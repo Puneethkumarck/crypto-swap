@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-sweep Specification
 
 ## Purpose
 
 How exchange-service moves a screened deposit to our account on the Venue (ADR-0002): it asks custody-service to sweep it, asks venue-service to report the Venue's credit, and asks ledger-service to record the move, each a request through the outbox whose result reaches the Exchange Workflow as a signal (ADR-0014, ADR-0024).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A clear deposit is swept to the Venue's funding address
 After a proceed decision, an Activity SHALL read the Venue's funding address for the deposit's Asset from venue-service, then in one transaction through the outbox move the Exchange to `SWEEP_TRIGGERED`, record its sweep transfer and publish a sweep request to custody-service, keyed by the Exchange ID: purpose `SWEEP_TO_VENUE`, the Asset, the amount received, the funding address and the reference `{exchangeId}:SWEEP_TRIGGERED`.

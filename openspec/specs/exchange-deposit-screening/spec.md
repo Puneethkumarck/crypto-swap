@@ -52,11 +52,11 @@ The screening result consumer SHALL try a record a bounded number of times and t
 - **THEN** it is sent to the dead-letter topic without being retried and no Workflow is signalled
 
 ### Requirement: A proceed result completes screening
-When the Workflow receives a proceed decision for the reference it is waiting on, an Activity SHALL move the Exchange to `DEPOSIT_SCREENING_COMPLETED`. Its Status SHALL stay Confirming, and no Status change SHALL be published; the sweep that follows is #24.
+When the Workflow receives a proceed decision for the reference it is waiting on, an Activity SHALL move the Exchange to `DEPOSIT_SCREENING_COMPLETED`. Its Status SHALL stay Confirming, and that Activity SHALL publish no Status change. The Workflow SHALL then sweep the deposit to the Venue (exchange-sweep), which moves the Exchange to Exchanging.
 
 #### Scenario: Clear deposit
 - **WHEN** the Workflow of an Exchange in `DEPOSIT_SCREENING_TRIGGERED` receives proceed for its reference
-- **THEN** the Exchange is in `DEPOSIT_SCREENING_COMPLETED`, reads as Confirming, and no Status change is published
+- **THEN** the Exchange passes `DEPOSIT_SCREENING_COMPLETED`, the Activity that applies the decision publishes no Status change, and the Workflow requests the sweep
 
 ### Requirement: A hold result holds the Exchange in Verifying
 When the Workflow receives a hold decision for the reference it is waiting on, an Activity SHALL move the Exchange to `DEPOSIT_SCREENING_COMPLETED` and then to `DEPOSIT_HELD`, whose Status is Verifying, and SHALL publish one Status change to Verifying. A refuse decision SHALL be applied as a hold: nothing moves without an operator's review (#38).
@@ -120,7 +120,7 @@ The business tests SHALL read the deposit screening request exchange-service pub
 
 #### Scenario: Clear deposit end to end
 - **WHEN** a business test confirms an Exchange's deposit, publishes ledger-service's recorded result, reads its screening request and publishes proceed for its reference
-- **THEN** the public API answers Confirming and the Status topic carries no Verifying record
+- **THEN** a sweep request for the Exchange is published, the public API answers Exchanging, and the Status topic carries no Verifying record
 
 #### Scenario: Flagged deposit end to end
 - **WHEN** a business test confirms an Exchange's deposit, publishes ledger-service's recorded result, reads its screening request and publishes hold for its reference
