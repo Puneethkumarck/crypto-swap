@@ -10,6 +10,11 @@ public class IdempotencyException extends RuntimeException {
     super(message);
   }
 
+  public static IdempotencyException returnKeyReused(String key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used for a different return".formatted(key));
+  }
+
   public static IdempotencyException keyReused(IdempotencyKey key) {
     return new IdempotencyException(
       "The Idempotency-Key %s was already used for a different request".formatted(key));

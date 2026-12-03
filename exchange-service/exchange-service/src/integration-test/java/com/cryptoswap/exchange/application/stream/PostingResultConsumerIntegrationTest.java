@@ -132,7 +132,7 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
     var exchangeId = UUID.randomUUID();
 
     // when
-    send(new PostingProcessedEvent(exchangeId, postingReference(exchangeId), null, null, null));
+    send(new PostingProcessedEvent(exchangeId, null, postingReference(exchangeId), null, null, null));
 
     // then
     assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);

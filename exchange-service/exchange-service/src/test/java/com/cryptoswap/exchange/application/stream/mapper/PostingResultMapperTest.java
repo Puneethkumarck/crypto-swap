@@ -76,7 +76,7 @@ class PostingResultMapperTest {
   @Test
   void shouldRefuseAResultWithNoOutcome() {
     // given
-    var result = new PostingProcessedEvent(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, null, null, null);
+    var result = new PostingProcessedEvent(SOME_EXCHANGE_ID, null, SOME_POSTING_REFERENCE, null, null, null);
 
     // when / then
     assertThatThrownBy(() -> mapper.toDomain(result))

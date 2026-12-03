@@ -44,7 +44,7 @@ public class OperatorActionEntity {
   private @Nullable OperatorActionType action;
 
   @Enumerated(EnumType.STRING)
-  @Column(name = "subject_type", nullable = false, length = 16)
+  @Column(name = "subject_type", nullable = false, length = 32)
   private @Nullable SubjectType subjectType;
 
   @Column(name = "subject", nullable = false, length = 64)

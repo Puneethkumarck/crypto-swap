@@ -7,9 +7,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
 // Asset and the common cause, so the Guest can fix it.
 public class InvalidAddressException extends RuntimeException {
 
-  // Which of the Guest's addresses was refused.
+  // Which address was refused: one of the Guest's, or the one an operator returns an unassigned deposit to.
   public enum Role {
-    RECIPIENT, REFUND
+    RECIPIENT, REFUND, RETURN
   }
 
   private final Role role;
@@ -20,7 +20,11 @@ public class InvalidAddressException extends RuntimeException {
   }
 
   public static InvalidAddressException of(Role role, Asset asset, AddressVerdict verdict) {
-    var name = role == Role.RECIPIENT ? "Recipient Address" : "Refund Address";
+    var name = switch (role) {
+      case RECIPIENT -> "Recipient Address";
+      case REFUND -> "Refund Address";
+      case RETURN -> "return address";
+    };
     var network = switch (asset.network()) {
       case BITCOIN -> "Bitcoin";
       case ETHEREUM -> "Ethereum";

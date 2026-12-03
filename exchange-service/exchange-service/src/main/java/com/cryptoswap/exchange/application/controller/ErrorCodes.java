@@ -58,6 +58,15 @@ public final class ErrorCodes {
   public static final String CREATION_PAUSED = code(21);
   // Another operator changed the same record at the same moment; the change may be sent again (#35).
   public static final String CONCURRENT_CHANGE = code(22);
+  // No unassigned deposit has the ID (#44).
+  public static final String UNASSIGNED_DEPOSIT_NOT_FOUND = code(23);
+  // The unassigned deposit cannot be returned now: its Posting is not recorded, it was dropped, or a return is in
+  // flight or done (#44).
+  public static final String DEPOSIT_NOT_RETURNABLE = code(24);
+  // The unassigned deposit is no larger than the network fee its return would cost (#44).
+  public static final String DEPOSIT_BELOW_NETWORK_FEE = code(25);
+  // custody-service judged the address an unassigned deposit is returned to not valid for its Asset (#44).
+  public static final String INVALID_RETURN_ADDRESS = code(26);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {
