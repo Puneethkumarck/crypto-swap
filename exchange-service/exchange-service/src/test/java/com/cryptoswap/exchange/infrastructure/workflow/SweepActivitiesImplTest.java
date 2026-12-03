@@ -15,6 +15,7 @@ import com.cryptoswap.exchange.domain.exchange.SweepRequester;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -71,5 +72,30 @@ class SweepActivitiesImplTest {
 
     // then
     then(commandHandler).should().sweepTimedOut(SOME_EXCHANGE_ID);
+  }
+
+  @Test
+  void shouldSayWhatToWaitForWhenTheSweepWasRequestedAfterAll() {
+    // given
+    var wait = new ResultWait(SOME_SWEEP_REFERENCE, SOME_SWEEP_TIMEOUT);
+    given(commandHandler.sweepUnrequested(SOME_EXCHANGE_ID, "cause")).willReturn(Optional.of(wait));
+
+    // when
+    var actual = activities.sweepUnrequested(SOME_EXCHANGE_ID, "cause");
+
+    // then
+    assertThat(actual).isEqualTo(wait);
+  }
+
+  @Test
+  void shouldGiveNothingToWaitForOnceTheExchangeIsStopped() {
+    // given
+    given(commandHandler.sweepUnrequested(SOME_EXCHANGE_ID, "cause")).willReturn(Optional.empty());
+
+    // when
+    var actual = activities.sweepUnrequested(SOME_EXCHANGE_ID, "cause");
+
+    // then
+    assertThat(actual).isNull();
   }
 }

@@ -26,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -272,6 +273,32 @@ public class ExchangeCommandHandler {
       logStageChanges(exchange, changes);
     }
     return sweepWait(exchange);
+  }
+
+  // The Activity that requests the sweep failed for good, its cause given (ADR-0024). When the sweep was requested
+  // after all, by an attempt that committed before a later one failed, nothing changes and the sweep's wait is
+  // returned, so the Workflow waits for its result. Otherwise a screened Exchange stops for an operator in the sweep's
+  // failed Stage, with no sweep transfer, which the ERROR line reports, and nothing is returned; once stopped it
+  // changes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public Optional<ResultWait> sweepUnrequested(UUID exchangeId, String cause) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.SWEEP_TRIGGERED)) {
+      log.info("Sweep already requested, its result is awaited exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return Optional.of(sweepWait(exchange));
+    }
+    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED) {
+      log.info("Unrequested sweep changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return Optional.empty();
+    }
+    var change = exchange.failSweepRequest(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Sweep could not be requested, the Exchange waits for an operator exchangeId={} cause={}", exchangeId,
+      cause);
+    return Optional.empty();
   }
 
   // Applies custody-service's result for the sweep that the Workflow received (ADR-0024): a completed sweep records

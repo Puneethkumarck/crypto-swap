@@ -61,8 +61,8 @@ public record Exchange(
   // refused or not answered in time, so the Exchange waits for an operator (FAILED). A deposit the screening
   // decision holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38). A clear deposit is then swept to
   // the Venue (SWEEP), the Venue's credit of it is waited for (VENUE_CREDIT), and the move is recorded in the Ledger
-  // (SWEEP_POSTING), each a triplet in Exchanging (ADR-0002). An Exchange whose deadline passed with no deposit is
-  // EXPIRED, and still takes a first deposit within the late-deposit window.
+  // (SWEEP_POSTING), each a triplet in Exchanging (ADR-0002); a sweep that could not be requested is SWEEP_FAILED with
+  // no sweep transfer. An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the late-deposit window.
   public enum Stage {
 
     AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, EXPIRED;
@@ -106,7 +106,8 @@ public record Exchange(
 
   // Every Stage change the record allows (#40 adds the operator's retries of a failed step). A change that moves the
   // Status publishes it on the Status topic (ADR-0006); entering the sweep is one, and its request to custody-service
-  // is published by recordSweep, the step after it. A triggered Posting asks ledger-service to record the confirmed
+  // is published by recordSweep, the step after it; so is a sweep that could not be requested, which goes straight to
+  // its failed Stage. A triggered Posting asks ledger-service to record the confirmed
   // deposit, a triggered screening asks compliance-service for it, a triggered Venue credit asks venue-service to
   // report the sweep's credit, and a triggered sweep Posting asks ledger-service to record the sweep (ADR-0024); a
   // late result is still applied after a timeout. A late deposit takes an Expired Exchange to Confirming, and a
@@ -127,6 +128,7 @@ public record Exchange(
     .withTransition(Stage.DEPOSIT_SCREENING_FAILED, Stage.DEPOSIT_SCREENING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.DEPOSIT_HELD, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.SWEEP_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.SWEEP_FAILED, Exchange::statusChanged)
     .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_FAILED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
@@ -426,6 +428,12 @@ public record Exchange(
       return settled.changeStage(Stage.SWEEP_FAILED, clock.instant());
     }
     return new ExchangeChangeResult(settled, null);
+  }
+
+  // The sweep could not be requested, as the Venue's funding address could not be read (ADR-0024): the Exchange moves
+  // to Exchanging in the sweep's failed Stage, with no sweep transfer, and waits for an operator (#40).
+  public ExchangeChangeResult failSweepRequest(Clock clock) {
+    return changeStage(Stage.SWEEP_FAILED, clock.instant());
   }
 
   // No sweep result came in time: the step failed and the Exchange waits for an operator (ADR-0024). The transfer

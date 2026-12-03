@@ -153,6 +153,31 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     assertThat(watchTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
+  // A refused funding-address read is our configuration, which no retry fixes (ADR-0019): the Exchange stops for an
+  // operator at once, with no sweep requested (ADR-0024).
+  @Test
+  void shouldAnswerDelayedAndRequestNoSweepWhenVenueServiceRefusesTheFundingAddressRead() {
+    // given
+    givenEveryCheckPasses();
+    venueService.stubFundingAddressBody(com.cryptoswap.venue.api.model.Asset.BTC, 400, "");
+    var created = helper.createdWithRunningWorkflow();
+    helper.publishDeposit(created, 2);
+    postingTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishPosted(created);
+    screeningTopic.await(keyedBy(created), 1, PATIENCE);
+
+    // when
+    helper.publishDecision(created, Decision.PROCEED);
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
+      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+    assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(exchangingExchangeResponse(
+      created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, true));
+    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    assertThat(venueService.fundingAddressQueries(com.cryptoswap.venue.api.model.Asset.BTC)).isEqualTo(1);
+  }
+
   // custody-service and venue-service publish at least once, so a result can arrive twice.
   @Test
   void shouldAskForTheCreditAndTheSweepPostingOnceWhenResultsAreRedelivered() {

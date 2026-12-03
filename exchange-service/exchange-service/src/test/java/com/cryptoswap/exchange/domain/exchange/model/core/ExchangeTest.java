@@ -70,6 +70,7 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingEx
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
@@ -309,6 +310,7 @@ class ExchangeTest {
         Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.SWEEP_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.SWEEP_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_TRIGGERED, Exchange.Stage.SWEEP_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_TRIGGERED, Exchange.Stage.SWEEP_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.SWEEP_COMPLETED),
@@ -1045,6 +1047,50 @@ class ExchangeTest {
       assertThatThrownBy(() -> screened.settleSweep(COMPLETED_SWEEP, SOME_SWEEP_CLOCK))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Exchange %s has no sweep".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldStopInExchangingWithNoSweepWhenTheSweepCouldNotBeRequested() {
+      // given
+      var screened = screenedExchange();
+      var expected = new ExchangeChangeResult(withStages(screened, Exchange.Stage.SWEEP_FAILED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.EXCHANGING, SOME_SWEEP_TIME));
+
+      // when
+      var actual = screened.failSweepRequest(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldBeDelayedOnceTheSweepCouldNotBeRequested() {
+      // when
+      var actual = sweepUnrequestedExchange().isDelayed();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldTakeNoStepForATransferResultWhenTheSweepWasNeverRequested() {
+      // when
+      var actual = sweepUnrequestedExchange().sweepResultSteps(COMPLETED_SWEEP, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRefuseToStopTheSweepRequestBeforeScreeningCompleted() {
+      // given
+      var screening = screeningExchange();
+
+      // when / then
+      assertThatThrownBy(() -> screening.failSweepRequest(SOME_SWEEP_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange %s cannot move from DEPOSIT_SCREENING_TRIGGERED to SWEEP_FAILED"
+          .formatted(SOME_EXCHANGE_ID));
     }
 
     @Test

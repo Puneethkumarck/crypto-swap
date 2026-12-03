@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
@@ -7,6 +9,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
+import io.temporal.failure.ActivityFailure;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
@@ -36,7 +39,7 @@ import org.jspecify.annotations.Nullable;
 // reference, for at most the timeout the Activity returns. Past it, an Activity stops the Exchange for an operator
 // and the wait goes on, so a late result is still applied. The first result for the reference is applied, once; any
 // other is ignored. A refused Posting or a failed sweep leaves the Exchange for an operator and the Workflow goes no
-// further. Workflow code is deterministic and takes its time from Temporal (ADR-0011, ADR-0024).
+// further, as does a sweep that could not be requested because the Venue's funding address could not be read. Workflow code is deterministic and takes its time from Temporal (ADR-0011, ADR-0024).
 //
 // custody-service can drop a deposit it reported (#76). Deposit and drop signals share one queue, in the order
 // received, and a dropped transfer is remembered, so a report of it that arrives after its drop (the two topics are
@@ -46,7 +49,8 @@ import org.jspecify.annotations.Nullable;
 // a drop received while the Workflow still runs goes to the same Activity, which alerts an operator.
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
-  // Every Activity is idempotent, so it is retried until it succeeds, at most a minute apart.
+  // Every Activity is idempotent, so it is retried until it succeeds, at most a minute apart; all but the sweep's
+  // request, below.
   private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
     .setStartToCloseTimeout(Duration.ofSeconds(30))
     .setRetryOptions(RetryOptions.newBuilder()
@@ -54,11 +58,23 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       .setMaximumInterval(Duration.ofMinutes(1))
       .build())
     .build();
+  // The sweep's request reads the Venue's funding address from venue-service before any Stage changes, so it has no
+  // result wait and no timeout of its own (ADR-0024). A refusal or an answer that is not a funding address for the
+  // Asset is not retried (ADR-0019); any other failure is tried at most ten times, about five minutes with the
+  // backoff above. Past that, the Exchange stops for an operator.
+  static final int SWEEP_REQUEST_ATTEMPTS = 10;
+  private static final ActivityOptions SWEEP_REQUEST = ActivityOptions.newBuilder(ACTIVITY)
+    .setRetryOptions(RetryOptions.newBuilder(ACTIVITY.getRetryOptions())
+      .setMaximumAttempts(SWEEP_REQUEST_ATTEMPTS)
+      .setDoNotRetry(VenueServiceClientException.class.getName(), VenueServiceResponseException.class.getName())
+      .build())
+    .build();
 
   private final DepositActivities activities = Workflow.newActivityStub(DepositActivities.class, ACTIVITY);
   private final PostingActivities posting = Workflow.newActivityStub(PostingActivities.class, ACTIVITY);
   private final ScreeningActivities screening = Workflow.newActivityStub(ScreeningActivities.class, ACTIVITY);
   private final SweepActivities sweep = Workflow.newActivityStub(SweepActivities.class, ACTIVITY);
+  private final SweepActivities sweepRequest = Workflow.newActivityStub(SweepActivities.class, SWEEP_REQUEST);
   private final VenueCreditActivities venueCredit = Workflow.newActivityStub(VenueCreditActivities.class, ACTIVITY);
   private final SweepPostingActivities sweepPosting = Workflow.newActivityStub(SweepPostingActivities.class,
     ACTIVITY);
@@ -125,8 +141,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       // TODO(#38): wait for the operator's review of a held deposit.
       return;
     }
-    if (sweep(exchangeId) == TransferOutcome.FAILED) {
-      // TODO(#40): wait for the operator's retry of a failed sweep, or the return of the deposit.
+    if (sweep(exchangeId) != TransferOutcome.COMPLETED) {
+      // TODO(#40): wait for the operator's retry of a failed or unrequested sweep, or the return of the deposit.
       return;
     }
     awaitVenueCredit(exchangeId);
@@ -214,13 +230,28 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     return decision;
   }
 
-  // Requests the sweep, waits for custody-service's result, past the timeout if need be, and applies it.
-  private TransferOutcome sweep(UUID exchangeId) {
-    var wait = sweep.requestSweep(exchangeId);
+  // Requests the sweep, waits for custody-service's result, past the timeout if need be, and applies it. Null when
+  // the sweep could not be requested and the Exchange stopped for an operator.
+  private @Nullable TransferOutcome sweep(UUID exchangeId) {
+    var wait = requestSweep(exchangeId);
+    if (wait == null) {
+      return null;
+    }
     var result = await(wait, transferResults, signal -> signal.answers(wait.reference()),
       () -> sweep.sweepTimedOut(exchangeId));
     sweep.applySweep(exchangeId, result);
     return result.outcome();
+  }
+
+  // Requests the sweep within its bound. Once the request has failed for good, an Activity gives the sweep's wait when
+  // an earlier attempt requested it after all, and otherwise stops the Exchange for an operator and gives null.
+  private @Nullable ResultWait requestSweep(UUID exchangeId) {
+    try {
+      return sweepRequest.requestSweep(exchangeId);
+    } catch (ActivityFailure failure) {
+      var cause = failure.getCause() == null ? failure.getMessage() : failure.getCause().getMessage();
+      return sweep.sweepUnrequested(exchangeId, String.valueOf(cause));
+    }
   }
 
   // Asks for the Venue's credit of the sweep, waits for it, past the timeout if need be, and applies it.

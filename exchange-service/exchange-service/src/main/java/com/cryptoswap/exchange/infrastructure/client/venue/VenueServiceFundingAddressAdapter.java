@@ -11,8 +11,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 // The Venue's funding address through venue-service-client, read by the sweep's Activity before it records anything
-// (ADR-0002, ADR-0014). Every failure is thrown, and the Activity is tried again: an unavailable Venue, venue-service
-// giving no answer or a 5xx, a 4xx, an answer that is not a funding address, and one for another Asset than asked.
+// (ADR-0002, ADR-0024). Every failure is thrown. An unavailable Venue and venue-service giving no answer or a 5xx are
+// retryable, so the Activity is tried again within its bound; a 4xx (VenueServiceClientException), an answer that is
+// not a funding address and one for another Asset than asked (VenueServiceResponseException) are not, and the
+// Exchange stops for an operator at once (ADR-0019).
 @Component
 @RequiredArgsConstructor
 class VenueServiceFundingAddressAdapter implements FundingAddressProvider {

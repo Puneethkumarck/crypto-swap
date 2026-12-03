@@ -53,6 +53,7 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
@@ -909,6 +910,89 @@ class ExchangeCommandHandlerTest {
       handler.sweepTimedOut(SOME_EXCHANGE_ID);
 
       // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenTheSweepCannotBeRequested {
+
+    private static final String CAUSE = "venue-service refused the funding address query with 400";
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopTheExchangeInExchangingAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+      // given
+      var screened = screenedExchange();
+      var change = screened.failSweepRequest(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep could not be requested, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID
+          + " cause=" + CAUSE);
+    }
+
+    @Test
+    void shouldGiveNoWaitOnceStopped() {
+      // given
+      var screened = screenedExchange();
+      var change = screened.failSweepRequest(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_TRIGGERED", "SWEEP_COMPLETED", "SWEEP_FAILED"})
+    void shouldWriteNothingAndGiveTheSweepsWaitWhenTheSweepWasRequested(Exchange.Stage stage) {
+      // given
+      var exchange = switch (stage) {
+        case SWEEP_TRIGGERED -> sweepingExchange();
+        case SWEEP_COMPLETED -> sweptExchange();
+        default -> sweepTimedOutExchange();
+      };
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+
+      // when
+      var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      assertThat(actual).contains(new ResultWait(SOME_SWEEP_REFERENCE, SOME_SWEEP_TIMEOUT));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenAlreadyStopped() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepUnrequestedExchange()));
+
+      // when
+      var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      assertThat(actual).isEmpty();
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();

@@ -127,6 +127,12 @@ public final class SweepFixtures {
     return sweepingExchange().failSweep(SOME_SWEEP_CLOCK).exchange();
   }
 
+  // The fixtures' Exchange stopped for an operator because its sweep could not be requested: the funding address
+  // could not be read.
+  public static Exchange sweepUnrequestedExchange() {
+    return screenedExchange().failSweepRequest(SOME_SWEEP_CLOCK).exchange();
+  }
+
   // The fixtures' Exchange once custody-service reported its sweep failed.
   public static Exchange sweepRefusedExchange() {
     return swept(sweepingExchange(), FAILED_SWEEP).getLast().exchange();

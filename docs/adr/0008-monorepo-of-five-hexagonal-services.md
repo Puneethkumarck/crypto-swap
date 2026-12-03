@@ -32,4 +32,4 @@ ADR-0010 refines this: services own MySQL databases under the shared engineering
 
 ADR-0014 refines this: all asynchronous communication between services, requests as well as events, travels as Kafka events; SQS and SNS are not used.
 
-ADR-0024 refines this: Activities do not call the other services over HTTP. They publish Kafka request events through the outbox, and the results reach the Workflow as signals.
+ADR-0024 refines this: Activities do not call the other services over HTTP. They publish Kafka request events through the outbox, and the results reach the Workflow as signals. The one exception is the Venue's funding address, read from venue-service by the Activity that requests the sweep (#24, listed in ADR-0024).

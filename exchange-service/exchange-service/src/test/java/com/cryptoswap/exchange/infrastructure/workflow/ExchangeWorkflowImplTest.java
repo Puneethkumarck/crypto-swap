@@ -13,12 +13,18 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepReference
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.venueCreditReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.withSettings;
 
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
@@ -885,6 +891,115 @@ class ExchangeWorkflowImplTest {
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(sweepPosting).should().sweepPostingTimedOut(EXCHANGE_ID));
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+  }
+
+  // The sweep's request reads the Venue's funding address from venue-service first (ADR-0024): a refusal or an
+  // unusable answer is not retried, other failures are retried a bounded number of times, and then the Exchange stops
+  // for an operator unless an earlier attempt requested the sweep after all.
+  @Nested
+  class WhenTheFundingAddressCannotBeRead {
+
+    private static final RuntimeException REFUSED = VenueServiceClientException.refused("funding address query", 400,
+      "CSW-VEN-0001", "Unsupported asset", new IllegalStateException("400 from venue-service"));
+    private static final RuntimeException OTHER_ASSET = VenueServiceResponseException.otherAsset("BTC", "ETH");
+    private static final RuntimeException UNAVAILABLE = VenueServiceServerException.of(503,
+      new IllegalStateException("503 from venue-service"));
+
+    @Test
+    void shouldStopForAnOperatorAfterOneAttemptWhenVenueServiceRefusesTheRead() {
+      // given
+      given(sweep.requestSweep(EXCHANGE_ID)).willThrow(REFUSED);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(sweepRequests()).isEqualTo(1);
+      then(sweep).should().sweepUnrequested(eq(EXCHANGE_ID),
+        contains(VenueServiceClientException.class.getName()));
+      then(venueCredit).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAfterOneAttemptWhenTheAddressIsForAnotherAsset() {
+      // given
+      given(sweep.requestSweep(EXCHANGE_ID)).willThrow(OTHER_ASSET);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(sweepRequests()).isEqualTo(1);
+      then(sweep).should().sweepUnrequested(eq(EXCHANGE_ID),
+        contains(VenueServiceResponseException.class.getName()));
+      then(venueCredit).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAfterTenAttemptsWhenVenueServiceStaysUnavailable() {
+      // given
+      given(sweep.requestSweep(EXCHANGE_ID)).willThrow(UNAVAILABLE);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(sweepRequests()).isEqualTo(10);
+      then(sweep).should().sweepUnrequested(eq(EXCHANGE_ID),
+        contains(VenueServiceServerException.class.getName()));
+      then(venueCredit).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRequestTheSweepWhenVenueServiceAnswersWithinTheBound() {
+      // given
+      given(sweep.requestSweep(EXCHANGE_ID)).willThrow(UNAVAILABLE, UNAVAILABLE)
+        .willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
+      screenTheDepositClear();
+      settled(FAILED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(sweepRequests()).isEqualTo(3);
+      then(sweep).should().applySweep(EXCHANGE_ID, FAILED);
+      then(sweep).should(never()).sweepUnrequested(any(),
+        any());
+    }
+
+    @Test
+    void shouldWaitForTheSweepResultWhenAnEarlierAttemptRequestedTheSweep() {
+      // given
+      given(sweep.requestSweep(EXCHANGE_ID)).willThrow(UNAVAILABLE);
+      given(sweep.sweepUnrequested(eq(EXCHANGE_ID), any()))
+        .willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
+      screenTheDepositClear();
+      settled(FAILED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweep).should().applySweep(EXCHANGE_ID, FAILED);
+    }
+
+    private void screenTheDepositClear() {
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(2));
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+    }
+
+    private long sweepRequests() {
+      return Mockito.mockingDetails(sweep).getInvocations().stream()
+        .filter(invocation -> invocation.getMethod().getName().equals("requestSweep"))
+        .count();
     }
   }
 
