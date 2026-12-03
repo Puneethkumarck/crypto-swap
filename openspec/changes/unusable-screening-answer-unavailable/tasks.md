@@ -14,4 +14,4 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Run `make check-changed` and verify it exits 0
+- [x] 3.1 Run `make check-changed` and verify it exits 0
