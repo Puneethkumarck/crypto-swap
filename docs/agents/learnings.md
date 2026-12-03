@@ -269,3 +269,19 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Another service's contract change is the user's decision: raise it at the proposal
 
 #44, 2026-12-03. Recording coins no Exchange holds needed ledger-service's `PostingRequestedEvent` to take a Deposit Address in place of an Exchange ID, a new account (`OWED_TO_UNKNOWN_SENDERS`) and an amendment to ADR-0014's keying exception; the return also needed a fee policy no spec gave. None of that is design.md's to settle. When an issue's acceptance criteria need a contract, account or policy another service or ADR does not give, hand off at the proposal with a proposed answer, as #44's first run did.
+
+### An operator's Idempotency-Key is not a Guest's: give an Ops Console route its own resolver
+
+#44, 2026-12-03. `application.controller.guest.argumentresolver.IdempotencyKeyArgumentResolver` accepts only a random UUID (ADR-0012); reusing it on an Ops Console route refuses the standard's 3 to 36 character keys. Ops routes take `@OperatorIdempotencyKeyHeader String` (`application.controller.ops.argumentresolver`), and the header name is `OpsRoutes.IDEMPOTENCY_KEY_HEADER`.
+
+### Keep every attempt's Idempotency-Key, not only the latest
+
+#44, 2026-12-03. An aggregate whose failed step can be asked again (a return after a failed return) must check a request's key against every earlier attempt, or a late retry of the first request starts a third send. Store the keys in a child table unique on (aggregate, key), as `exchange_unassigned_deposit_return_order` does.
+
+### The HTTP client resends a GET after a reset connection: count tries on a 5xx stub
+
+#44, 2026-12-03. With WireMock's `CONNECTION_RESET_BY_PEER` fault on a GET, an adapter with `@Retryable` up to three tries shows six calls, because the client retries an idempotent request once on its own. Assert the try count with a 500 or 503 stub, and only the exception for a fault.
+
+### Commit a test class as soon as it compiles, even mid-task
+
+#44, 2026-12-03. The first apply run of #44 ended mid-task with its unit tests, a repository test and fixtures uncommitted in a worktree, so a resuming run had to find and verify them by hand. Commit and push work in progress (the skill's "every commit is pushed") at each test class, not only at a task's end.
