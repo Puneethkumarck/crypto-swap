@@ -29,3 +29,12 @@
 
 - [x] 5.1 Add the venue-service funding-address stub and helper steps to `ExchangeBusinessTestHelper` (sweep request, custody result, watch request, credit, sweep Posting), update `ExchangeDepositScreeningBusinessTest`'s clear-deposit case to Exchanging, and add `ExchangeSweepBusinessTest` for the swept-and-credited path and the failed sweep
 - [x] 5.2 Update the exchange-service row of `docs/agents/harness.md` for the sweep, the credit, the sweep Posting, the new topics and timeouts; verify `make check-changed` exits 0
+
+## 6. Funding-address read: ADR amendment, bounded retries, operator stop (decision on #24, option a)
+
+- [ ] 6.1 Amend ADR-0024's Consequences to list the Venue's funding address, read by the Activity that requests the sweep (side-effect free, must be fresh, answered within venue-service's budget or 503, ADR-0019), and ADR-0008's ADR-0024 refinement note to match; drop the ADR-0014 argument from `FundingAddressProvider`, `VenueServiceFundingAddressAdapter`, `SweepRequester` and the `harness.md` row
+- [ ] 6.2 Add the `DEPOSIT_SCREENING_COMPLETED` to `SWEEP_FAILED` transition (Status change published) and `Exchange.failSweepRequest`; extend `ExchangeTest`'s transition, Status and delayed tests first
+- [ ] 6.3 Add `ExchangeCommandHandler.sweepUnrequested(exchangeId, cause)`: stops a screened Exchange in `SWEEP_FAILED` with the Status change and an ERROR log and returns no wait; returns the sweep's wait when the sweep was requested; changes nothing when already stopped; `ExchangeCommandHandlerTest` covers the three cases
+- [ ] 6.4 Add `SweepActivities.sweepUnrequested` and its implementation; run `requestSweep` on a stub with `doNotRetry` for `VenueServiceClientException` and `VenueServiceResponseException` and at most 10 attempts, and on its final failure have the Workflow call `sweepUnrequested`, then wait for the sweep's result when it returns a wait and end otherwise; `ExchangeWorkflowImplTest` proves a 4xx and an answer for another Asset stop after one attempt, a 503 stops after 10, and a returned wait continues into the sweep's wait
+- [ ] 6.5 Add the 4xx case to `VenueServiceFundingAddressAdapterIntegrationTest`, and a business test in which venue-service refuses the read: the guest read answers Exchanging with `delayed` true, no transfer request is published and the Workflow completes
+- [ ] 6.6 Update the `harness.md` exchange-service row for the bound and the stop; `make check-changed` exits 0

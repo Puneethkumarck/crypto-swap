@@ -17,13 +17,43 @@ After a proceed decision, an Activity SHALL read the Venue's funding address for
 - **WHEN** the sweep of a USDT Exchange is requested
 - **THEN** venue-service is asked for the funding address of USDT, and the request names that address
 
-#### Scenario: Venue unavailable
-- **WHEN** venue-service cannot give the funding address (it answers 503, or does not answer)
-- **THEN** no Stage changes, nothing is published, and the Activity is tried again until venue-service answers
+#### Scenario: Venue unavailable for a while
+- **WHEN** venue-service cannot give the funding address (it answers 503, or does not answer) and then gives it on a later attempt
+- **THEN** no Stage changes and nothing is published until it answers, and the sweep is then requested as above
 
 #### Scenario: Activity run twice
 - **WHEN** the Activity that requests the sweep runs again for the same Exchange
 - **THEN** the Exchange and the outbox are as after its first run, one transfer request was published, and venue-service is not asked again
+
+### Requirement: The funding-address read is retried within a bound
+The Activity that requests the sweep SHALL NOT be retried when venue-service refuses the funding-address read (a 4xx) or answers with something that is not a funding address for the Asset asked for (another Asset, or an unreadable body). Any other failure (venue-service answering 5xx or not answering, the Venue unavailable, a database failure) SHALL be retried at most 10 times in all, at most a minute apart. Either way, once it has failed for good the Exchange stops for an operator (next requirement).
+
+#### Scenario: venue-service refuses the read
+- **WHEN** venue-service answers the funding-address read for the deposit's Asset with a 4xx
+- **THEN** the read is tried once and the Exchange stops for an operator
+
+#### Scenario: Funding address for another Asset
+- **WHEN** venue-service answers the funding-address read for BTC with an address for ETH
+- **THEN** the read is tried once and the Exchange stops for an operator
+
+#### Scenario: venue-service unavailable past the bound
+- **WHEN** venue-service answers 503 to every funding-address read, on Temporal's time-skipping test environment
+- **THEN** the Activity is tried 10 times, then the Exchange stops for an operator
+
+### Requirement: A funding address that cannot be read stops the Exchange for an operator
+When the Activity that requests the sweep has failed for good and the sweep was not requested, an Activity SHALL move the Exchange to `SWEEP_FAILED` with no sweep transfer, publish the Status change to Exchanging, and log at ERROR, with the failure, that it waits for an operator. The guest read SHALL answer `delayed` true, and the Workflow SHALL go no further (#40). When an earlier attempt did request the sweep, that Activity SHALL change nothing and the Workflow SHALL wait for the sweep's result as usual.
+
+#### Scenario: Exchange stopped
+- **WHEN** venue-service refuses the funding-address read of an Exchange whose deposit screening let it proceed
+- **THEN** the Exchange is in `SWEEP_FAILED` with no sweep transfer, reads as Exchanging with `delayed` true, one Status change to Exchanging is published, no transfer request is published, and the Workflow completes
+
+#### Scenario: Sweep requested by an attempt that then failed
+- **WHEN** the Activity has failed for good but an earlier attempt moved the Exchange to `SWEEP_TRIGGERED`
+- **THEN** the Exchange is unchanged, and the Workflow waits for the sweep's result and applies it
+
+#### Scenario: Stop run twice
+- **WHEN** the Activity that stops the Exchange runs again
+- **THEN** the Exchange and the outbox are as after its first run
 
 ### Requirement: The Status is Exchanging from the sweep onwards
 The move to `SWEEP_TRIGGERED` SHALL change the Status from Confirming to Exchanging and SHALL publish that Status change once, in the same transaction as the sweep request. Every later sweep, Venue credit and sweep Posting Stage SHALL read as Exchanging and SHALL publish no Status change.
