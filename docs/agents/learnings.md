@@ -261,3 +261,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### NullAway checks `testFixtures` but not the test source sets
 
 #36, 2026-12-02. A fixture that passes `null` to another service's contract record (to stub an answer that lacks a field) fails `compileTestFixturesJava` with NullAway's "passing @Nullable parameter", while the same line compiles in `src/integration-test`. Give such an answer as a JSON string and stub it with the stub definition's `respondsWithBody` (`ComplianceServiceFixtures.recordLackingAList`).
+
+### `gh issue view` prints nothing in the agent shell; read issues as JSON
+
+#44, 2026-12-03. `gh issue view <n> --comments` exits 0 with no output when its output is not a terminal, so an issue looks empty and its later decisions are missed. Read it with `gh issue view <n> --json title,body,labels,comments` and print the fields, as `docs/agents/issue-tracker.md`'s list command already does with `--json`.
+
+### A Posting needs an Exchange ID: money with no Exchange is a contract decision
+
+#44, 2026-12-03. ledger-service's `PostingRequestedEvent.exchangeId` is `@NotNull`, its tables hold `exchange_id NOT NULL`, and the ledger-postings spec dead-letters a request without one; ADR-0014 names the deposit notification as the one event keyed by something else. An issue asking for Postings, a return amount or a fee policy for coins no Exchange holds is a decision for the user, not for design.md: raise it at the proposal.
