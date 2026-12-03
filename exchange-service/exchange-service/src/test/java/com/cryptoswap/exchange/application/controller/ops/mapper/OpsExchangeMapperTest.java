@@ -1,0 +1,160 @@
+package com.cryptoswap.exchange.application.controller.ops.mapper;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_TIME;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_EXCHANGE_SUMMARY;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTED_AT;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_ID;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.depositPosting;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
+import com.cryptoswap.compliance.api.model.ReviewFixtures;
+import com.cryptoswap.exchange.api.model.Asset;
+import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
+import com.cryptoswap.exchange.api.model.EntrySide;
+import com.cryptoswap.exchange.api.model.ExchangeStage;
+import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.LedgerAccount;
+import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
+import com.cryptoswap.exchange.api.model.OpsDepositResponse;
+import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
+import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
+import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.ReviewOutcome;
+import com.cryptoswap.exchange.api.model.ScreeningDecision;
+import com.cryptoswap.exchange.api.model.ScreeningResult;
+import com.cryptoswap.exchange.api.model.Side;
+import com.cryptoswap.exchange.api.model.StageHistoryResponse;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mapstruct.factory.Mappers;
+
+class OpsExchangeMapperTest {
+
+  private static final CryptoAmountResponse HALF_A_BITCOIN = new CryptoAmountResponse("0.5", Asset.BTC);
+
+  private final OpsExchangeMapper mapper = Mappers.getMapper(OpsExchangeMapper.class);
+
+  @Test
+  void shouldMapTheSearchToTheDomainsQuery() {
+    // when
+    var actual = mapper.toQuery(SOME_EXCHANGE_ID, ExchangeStatus.CONFIRMING, SOME_DEPOSIT_ADDRESS,
+      SOME_TRANSACTION_HASH, 2, 50);
+
+    // then
+    assertThat(actual).isEqualTo(new ListExchangesQuery(SOME_EXCHANGE_ID, Exchange.Status.CONFIRMING,
+      SOME_DEPOSIT_ADDRESS, SOME_TRANSACTION_HASH, 2, 50));
+  }
+
+  @Test
+  void shouldMapASearchWithNoStatus() {
+    // when
+    var actual = mapper.toQuery(null, null, null, null, 0, 20);
+
+    // then
+    assertThat(actual).isEqualTo(new ListExchangesQuery(null, null, null, null, 0, 20));
+  }
+
+  @ParameterizedTest
+  @EnumSource(Exchange.Stage.class)
+  void shouldNameEveryStage(Exchange.Stage stage) {
+    // when
+    var actual = mapper.toResponse(stage);
+
+    // then
+    assertThat(actual.name()).isEqualTo(stage.name());
+  }
+
+  @Test
+  void shouldMapASummaryWithItsStatusAndStage() {
+    // given
+    var receive = createdExchange().receiveAmount();
+
+    // when
+    var actual = mapper.toResponse(SOME_EXCHANGE_SUMMARY);
+
+    // then
+    assertThat(actual).isEqualTo(new OpsExchangeSummaryResponse(SOME_EXCHANGE_ID, ExchangeStatus.WAITING,
+      ExchangeStage.AWAITING_DEPOSIT, HALF_A_BITCOIN, new CryptoAmountResponse(receive.toPlainString(), Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, null, SOME_CREATION_TIME));
+  }
+
+  @Test
+  void shouldMapAnExchangeWithItsDepositAndStageHistory() {
+    // given
+    var exchange = confirmedExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(new OpsExchangeResponse(SOME_EXCHANGE_ID, ExchangeStatus.CONFIRMING,
+      ExchangeStage.DEPOSIT_CONFIRMED, Side.SEND, HALF_A_BITCOIN,
+      new CryptoAmountResponse(exchange.receiveAmount().toPlainString(), Asset.ETH), SOME_DEPOSIT_ADDRESS,
+      SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, SOME_DEPOSIT_DEADLINE, SOME_CREATION_TIME, false,
+      new OpsDepositResponse(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, HALF_A_BITCOIN, 2, 2),
+      List.of(new StageHistoryResponse(ExchangeStage.AWAITING_DEPOSIT, SOME_CREATION_TIME, "system", null),
+        new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME, "system", null),
+        new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME, "system", null))));
+  }
+
+  @Test
+  void shouldMapAnExchangeWithNoDeposit() {
+    // when
+    var actual = mapper.toResponse(createdExchange());
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchangeResponseOf(createdExchange()));
+  }
+
+  @Test
+  void shouldMapAPostingWithItsEntries() {
+    // when
+    var actual = mapper.toResponse(depositPosting(SOME_POSTING_ID, SOME_POSTING_REFERENCE, SOME_POSTED_AT));
+
+    // then
+    assertThat(actual).isEqualTo(new OpsPostingResponse(SOME_POSTING_ID, SOME_POSTING_REFERENCE, "Deposit received",
+      SOME_POSTED_AT, List.of(
+        new OpsPostingEntryResponse(LedgerAccount.CUSTODY, EntrySide.DEBIT, HALF_A_BITCOIN),
+        new OpsPostingEntryResponse(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, HALF_A_BITCOIN))));
+  }
+
+  @Test
+  void shouldMapAComplianceRecordWithEveryList() {
+    // when
+    var actual = mapper.toResponse(fullComplianceRecord(SOME_EXCHANGE_ID));
+
+    // then
+    assertThat(actual).isEqualTo(new OpsComplianceRecordResponse(SOME_EXCHANGE_ID,
+      List.of(new OpsComplianceRecordResponse.RecipientAddressScreening(Asset.ETH,
+        ComplianceRecordFixtures.SOME_SCREENED_ADDRESS, ScreeningResult.CLEAR, ScreeningDecision.PROCEED,
+        ComplianceRecordFixtures.SOME_SCREENED_AT)),
+      List.of(new OpsComplianceRecordResponse.DepositScreening(SOME_EXCHANGE_ID + ":DEPOSIT_SCREENING_TRIGGERED",
+        ComplianceRecordFixtures.SOME_DEPOSIT_ADDRESS, ComplianceRecordFixtures.SOME_TRANSACTION_HASH,
+        HALF_A_BITCOIN, ScreeningResult.FLAGGED, ScreeningDecision.HOLD,
+        ComplianceRecordFixtures.SOME_DEPOSIT_SCREENED_AT)),
+      List.of(new OpsComplianceRecordResponse.ReviewDecision(ReviewFixtures.SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+        ReviewFixtures.SOME_OPERATOR, ComplianceRecordFixtures.SOME_DECIDED_AT)),
+      List.of(new OpsComplianceRecordResponse.KycDocument(ComplianceRecordFixtures.SOME_KYC_IDEMPOTENCY_KEY,
+        ReviewFixtures.SOME_DOCUMENT_REFERENCE, ReviewFixtures.SOME_OPERATOR,
+        ComplianceRecordFixtures.SOME_LINKED_AT))));
+  }
+}
