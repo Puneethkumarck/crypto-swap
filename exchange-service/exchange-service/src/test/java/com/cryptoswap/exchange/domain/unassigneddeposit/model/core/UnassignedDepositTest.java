@@ -1,0 +1,573 @@
+package com.cryptoswap.exchange.domain.unassigneddeposit.model.core;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DROP_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_USER;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.DEPOSIT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FAILURE_REASON;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_PAID;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.OTHER_RETURN_KEY;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_KEY;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedDeposit;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
+import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositStateMachineException;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
+import com.cryptoswap.exchange.domain.statemachine.StateMachine;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import java.math.BigDecimal;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+class UnassignedDepositTest {
+
+  private static final String KEY = UnassignedDeposit.keyOf(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS);
+
+  private static CryptoAmount btc(String value) {
+    return new CryptoAmount(new BigDecimal(value), Asset.BTC);
+  }
+
+  @Nested
+  class WhenCreated {
+
+    @Test
+    void shouldBeConfirmingWithTheDepositAndTheConfirmationsItsAssetNeeds() {
+      // when
+      var actual = UnassignedDeposit.createNew(UNASSIGNED_ADDRESS, unassignedSeenDeposit(1), 2, SOME_DEPOSIT_CLOCK);
+
+      // then
+      var deposit = actual.unassignedDeposit();
+      assertThat(actual.event()).isNull();
+      assertThat(deposit).isEqualTo(
+        UnassignedDeposit.builder()
+          .id(deposit.id())
+          .publicId(deposit.publicId())
+          .transferId(SOME_TRANSFER_ID)
+          .depositAddress(UNASSIGNED_ADDRESS)
+          .transactionHash(SOME_TRANSACTION_HASH)
+          .amount(DEPOSIT_AMOUNT)
+          .confirmations(1)
+          .requiredConfirmations(2)
+          .firstSeenAt(SOME_DEPOSIT_TIME)
+          .statusHistory(List.of(new StatusHistory(UnassignedDeposit.Status.CONFIRMING,
+            SOME_DEPOSIT_TIME.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, null)))
+          .build());
+    }
+
+    @Test
+    void shouldDeriveItsKeyFromTheTransferAndTheAddress() {
+      // when
+      var actual = confirmingDeposit().key();
+
+      // then
+      assertThat(actual).isEqualTo("449332a971451e89a32d1c725d3a50004e467092").hasSize(UnassignedDeposit.KEY_LENGTH);
+    }
+
+    @Test
+    void shouldGiveTwoAddressesCreditedByOneTransferTwoKeys() {
+      // when
+      var first = UnassignedDeposit.keyOf("ab", "c");
+      var second = UnassignedDeposit.keyOf("a", "bc");
+
+      // then
+      assertThat(first).isNotEqualTo(second);
+    }
+
+    @Test
+    void shouldReadTheKeyAReferenceStartsWith() {
+      // when
+      var actual = List.of(UnassignedDeposit.keyOfReference(KEY + ":RETURN_TRIGGERED:2"),
+        UnassignedDeposit.keyOfReference(KEY));
+
+      // then
+      assertThat(actual).containsExactly(KEY, KEY);
+    }
+
+    @Test
+    void shouldRefuseABlankDepositAddress() {
+      // when / then
+      assertThatThrownBy(() -> confirmingDeposit().toBuilder().depositAddress(" ").build())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("An unassigned deposit has a Deposit Address");
+    }
+
+    @Test
+    void shouldRefuseAnEmptyHistory() {
+      // when / then
+      assertThatThrownBy(() -> confirmingDeposit().toBuilder().statusHistory(List.of()).build())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("An unassigned deposit has at least one status");
+    }
+  }
+
+  @Nested
+  class WhenReported {
+
+    @Test
+    void shouldRaiseTheConfirmationsBelowTheCount() {
+      // given
+      var deposit = UnassignedDeposit.createNew(UNASSIGNED_ADDRESS, unassignedSeenDeposit(0), 2, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit();
+
+      // when
+      var steps = deposit.depositSteps(unassignedSeenDeposit(1), SOME_DEPOSIT_CLOCK);
+      var actual = steps.getFirst().apply(deposit);
+
+      // then
+      assertThat(steps).hasSize(1);
+      assertThat(actual.event()).isNull();
+      assertThat(actual.unassignedDeposit()).isEqualTo(deposit.toBuilder().confirmations(1).build());
+    }
+
+    @Test
+    void shouldConfirmAndRequestThePostingOnceTheCountIsReached() {
+      // given
+      var deposit = confirmingDeposit();
+
+      // when
+      var actual = depositPostingTriggered(deposit);
+
+      // then
+      assertThat(actual.confirmations()).isEqualTo(2);
+      assertThat(actual.statusHistory()).extracting(StatusHistory::status).containsExactly(
+        UnassignedDeposit.Status.CONFIRMING, UnassignedDeposit.Status.CONFIRMED,
+        UnassignedDeposit.Status.DEPOSIT_POSTING_TRIGGERED);
+      assertThat(actual.awaitedReference()).contains(KEY + ":DEPOSIT_POSTING_TRIGGERED");
+    }
+
+    @Test
+    void shouldRequestThePostingOfTheAmountAtCustodyOwedToItsSender() {
+      // given
+      var confirmed = confirmingDeposit().confirmed(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+
+      // when
+      var actual = confirmed.depositPostingTriggered(SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual.event()).isEqualTo(new UnassignedDepositPostingRequested(confirmed.publicId(),
+        UNASSIGNED_ADDRESS, KEY + ":DEPOSIT_POSTING_TRIGGERED", UnassignedDeposit.DEPOSIT_RECEIVED, List.of(
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+          new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.CREDIT, DEPOSIT_AMOUNT))));
+    }
+
+    @Test
+    void shouldChangeNothingOnceConfirmed() {
+      // when
+      var actual = depositPostingTriggered().depositSteps(unassignedSeenDeposit(5), SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldChangeNothingForAReportWithNoMoreConfirmations() {
+      // when
+      var actual = confirmingDeposit().depositSteps(unassignedSeenDeposit(1), SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRefuseConfirmationsThatDoNotRise() {
+      // when / then
+      assertThatThrownBy(() -> confirmingDeposit().confirmationsRose(1))
+        .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void shouldDropWhileConfirming() {
+      // when
+      var actual = droppedDeposit();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(UnassignedDeposit.Status.DROPPED);
+      assertThat(actual.statusHistory().getLast().reason())
+        .isEqualTo("The custody vendor reports the transfer dropped");
+      assertThat(actual.depositSteps(unassignedSeenDeposit(2), SOME_DEPOSIT_CLOCK)).isEmpty();
+    }
+  }
+
+  @Nested
+  class WhenPosted {
+
+    @Test
+    void shouldCompleteForAPostedResult() {
+      // when
+      var actual = depositPostingTriggered().depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual.event()).isNull();
+      assertThat(actual.unassignedDeposit().getCurrentState())
+        .isEqualTo(UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED);
+      assertThat(actual.unassignedDeposit().isReturnable()).isTrue();
+      assertThat(actual.unassignedDeposit().awaitedReference()).isEmpty();
+    }
+
+    @Test
+    void shouldFailForARefusedResult() {
+      // when
+      var actual = depositPostingTriggered().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED);
+      assertThat(actual.statusHistory().getLast().reason()).isEqualTo("ledger-service refused the Posting");
+      assertThat(actual.isReturnable()).isFalse();
+    }
+  }
+
+  @Nested
+  class WhenReturnRequested {
+
+    @Test
+    void shouldSendTheDepositLessTheFeeEstimateUnderItsFirstReference() {
+      // given
+      var deposit = depositPostingCompleted();
+
+      // when
+      var actual = deposit.returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK);
+
+      // then
+      var returned = actual.unassignedDeposit();
+      assertThat(returned.depositReturn()).isEqualTo(new DepositReturn(1, SOME_RETURN_KEY, RETURN_ADDRESS,
+        SOME_REASON, ALICE_USER.name(), btc("0.00995"), FEE_ESTIMATE, null, null, null));
+      assertThat(returned.statusHistory().getLast()).isEqualTo(StatusHistory.newStatus(
+        UnassignedDeposit.Status.RETURN_TRIGGERED, ALICE_USER, SOME_REASON, SOME_ACTION_CLOCK));
+      assertThat(actual.event()).isEqualTo(new UnassignedDepositReturnRequested(deposit.publicId(),
+        UNASSIGNED_ADDRESS, SOME_TRANSFER_ID, KEY + ":RETURN_TRIGGERED:1", RETURN_ADDRESS, btc("0.00995")));
+      assertThat(returned.returnReference()).hasSizeLessThanOrEqualTo(64);
+    }
+
+    @Test
+    void shouldSendATokenWholeWithholdingNothing() {
+      // given
+      var usdt = new CryptoAmount(new BigDecimal("25"), Asset.USDT);
+      var deposit = depositPostingCompleted(usdt);
+
+      // when
+      var actual = deposit.returnRequested(SOME_RETURN_ORDER, null, SOME_ACTION_CLOCK).unassignedDeposit();
+
+      // then
+      assertThat(actual.depositReturn()).extracting(DepositReturn::amount, DepositReturn::withheld)
+        .containsExactly(usdt, new CryptoAmount(BigDecimal.ZERO, Asset.USDT));
+    }
+
+    @Test
+    void shouldRefuseADepositNoLargerThanTheFee() {
+      // given
+      var deposit = depositPostingCompleted(btc("0.00005"));
+
+      // when / then
+      assertThatThrownBy(() -> deposit.returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK))
+        .isInstanceOf(DepositBelowNetworkFeeException.class)
+        .hasMessage("Unassigned deposit %s of 0.00005 BTC is no larger than the network fee of 0.00005 BTC"
+          .formatted(deposit.publicId()));
+    }
+
+    @Test
+    void shouldRefuseABtcReturnWithNoFeeEstimate() {
+      // when / then
+      assertThatThrownBy(() -> depositPostingCompleted().returnRequested(SOME_RETURN_ORDER, null, SOME_ACTION_CLOCK))
+        .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void shouldRefuseAFeeInAnotherAsset() {
+      // given
+      var fee = new CryptoAmount(new BigDecimal("0.001"), Asset.ETH);
+
+      // when / then
+      assertThatThrownBy(() -> depositPostingCompleted().returnRequested(SOME_RETURN_ORDER, fee, SOME_ACTION_CLOCK))
+        .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldRefuseADepositThatCannotBeReturnedNow() {
+      // given
+      var deposits = List.of(confirmingDeposit(), droppedDeposit(), depositPostingTriggered(), returnTriggered(),
+        returnCompleted(), returnPostingTriggered());
+
+      // when
+      var refused = deposits.stream().filter(deposit -> {
+        try {
+          deposit.returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK);
+          return false;
+        } catch (DepositNotReturnableException e) {
+          return true;
+        }
+      }).toList();
+
+      // then
+      assertThat(refused).isEqualTo(deposits);
+    }
+
+    @Test
+    void shouldSendAgainAfterAFailureUnderTheNextReference() {
+      // given
+      var order = new ReturnOrder(OTHER_RETURN_KEY, RETURN_ADDRESS, "Second try", BOB_USER);
+
+      // when
+      var actual = returnFailed().returnRequested(order, FEE_ESTIMATE, SOME_ACTION_CLOCK);
+
+      // then
+      assertThat(actual.unassignedDeposit().depositReturn()).extracting(DepositReturn::attempt,
+        DepositReturn::idempotencyKey, DepositReturn::failureReason).containsExactly(2, OTHER_RETURN_KEY, null);
+      assertThat(actual.event()).extracting("reference").isEqualTo(KEY + ":RETURN_TRIGGERED:2");
+    }
+
+    @Test
+    void shouldKnowAReplayOfItsLatestReturn() {
+      // when
+      var actual = List.of(returnTriggered().isReplayOf(SOME_RETURN_ORDER),
+        returnTriggered().isReplayOf(new ReturnOrder(OTHER_RETURN_KEY, RETURN_ADDRESS, SOME_REASON, ALICE_USER)),
+        depositPostingCompleted().isReplayOf(SOME_RETURN_ORDER));
+
+      // then
+      assertThat(actual).containsExactly(true, false, false);
+    }
+
+    @Test
+    void shouldRefuseItsKeyWithAnotherPayload() {
+      // given
+      var order = new ReturnOrder(SOME_RETURN_KEY, "bc1qanother0address", SOME_REASON, ALICE_USER);
+
+      // when / then
+      assertThatThrownBy(() -> returnTriggered().isReplayOf(order))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key %s was already used for a different return".formatted(SOME_RETURN_KEY));
+    }
+  }
+
+  @Nested
+  class WhenReturnSettled {
+
+    @Test
+    void shouldKeepTheHashAndFeeOfACompletedReturn() {
+      // when
+      var actual = returnCompleted();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(UnassignedDeposit.Status.RETURN_COMPLETED);
+      assertThat(actual.depositReturn()).extracting(DepositReturn::transactionHash, DepositReturn::networkFee)
+        .containsExactly(RETURN_HASH, FEE_PAID);
+    }
+
+    @Test
+    void shouldKeepTheReasonOfAFailedReturnAndBeReturnableAgain() {
+      // when
+      var actual = returnFailed();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(UnassignedDeposit.Status.RETURN_FAILED);
+      assertThat(actual.depositReturn()).extracting(DepositReturn::failureReason).isEqualTo(FAILURE_REASON);
+      assertThat(actual.statusHistory().getLast().reason()).isEqualTo(FAILURE_REASON);
+      assertThat(actual.isReturnable()).isTrue();
+    }
+
+    @Test
+    void shouldCutAFailureReasonLongerThanItsColumn() {
+      // when
+      var actual = returnTriggered().returnFailed(null, "x".repeat(2000), null, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit();
+
+      // then
+      assertThat(actual.statusHistory().getLast().reason()).hasSize(StatusHistory.MAX_REASON_LENGTH);
+    }
+
+    @Test
+    void shouldRequestTheReturnPostingWithTheWithheldAndPaidFee() {
+      // given
+      var completed = returnCompleted();
+
+      // when
+      var actual = completed.returnPostingTriggered(SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual.event()).isEqualTo(new UnassignedDepositPostingRequested(completed.publicId(),
+        UNASSIGNED_ADDRESS, KEY + ":RETURN_POSTING_TRIGGERED:1", UnassignedDeposit.DEPOSIT_RETURNED, List.of(
+          new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, btc("0.00995")),
+          new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.CREDIT, FEE_ESTIMATE),
+          new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, FEE_PAID),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, FEE_PAID))));
+      assertThat(actual.unassignedDeposit().awaitedReference()).contains(KEY + ":RETURN_POSTING_TRIGGERED:1");
+    }
+
+    @Test
+    void shouldRecordATokenReturnWithItsEthFeeAndNothingWithheld() {
+      // given
+      var usdt = new CryptoAmount(new BigDecimal("25"), Asset.USDT);
+      var ethFee = new CryptoAmount(new BigDecimal("0.0004"), Asset.ETH);
+      var completed = depositPostingCompleted(usdt).returnRequested(SOME_RETURN_ORDER, null, SOME_ACTION_CLOCK)
+        .unassignedDeposit().returnCompleted(RETURN_HASH, ethFee, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+
+      // when
+      var actual = completed.returnPostingTriggered(SOME_DEPOSIT_CLOCK).event();
+
+      // then
+      assertThat(actual).extracting("entries").isEqualTo(List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, usdt),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, usdt),
+        new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, ethFee),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, ethFee)));
+    }
+
+    @Test
+    void shouldRecordNoFeeWhenNoneWasReported() {
+      // given
+      var completed = returnTriggered().returnCompleted(RETURN_HASH, null, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+
+      // when
+      var actual = completed.returnPostingTriggered(SOME_DEPOSIT_CLOCK).event();
+
+      // then
+      assertThat(actual).extracting("entries").isEqualTo(List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, btc("0.00995")),
+        new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.CREDIT, FEE_ESTIMATE)));
+    }
+
+    @Test
+    void shouldCompleteOrFailTheReturnPosting() {
+      // when
+      var actual = List.of(
+        returnPostingTriggered().returnPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit()
+          .getCurrentState(),
+        returnPostingTriggered().returnPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK).unassignedDeposit()
+          .getCurrentState());
+
+      // then
+      assertThat(actual).containsExactly(UnassignedDeposit.Status.RETURN_POSTING_COMPLETED,
+        UnassignedDeposit.Status.RETURN_POSTING_FAILED);
+    }
+
+    @Test
+    void shouldWaitOnNoReferenceOnceSettled() {
+      // when
+      var actual = List.of(confirmingDeposit().awaitedReference(), returnFailed().awaitedReference(),
+        returnPostingTriggered().returnPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit()
+          .awaitedReference());
+
+      // then
+      assertThat(actual).containsOnly(Optional.empty());
+    }
+  }
+
+  @Nested
+  class StateMachineTable {
+
+    private static final Set<StateMachine.Transition<UnassignedDeposit.Status>> LISTED = Set.of(
+      transition(UnassignedDeposit.Status.CONFIRMING, UnassignedDeposit.Status.CONFIRMED),
+      transition(UnassignedDeposit.Status.CONFIRMING, UnassignedDeposit.Status.DROPPED),
+      transition(UnassignedDeposit.Status.CONFIRMED, UnassignedDeposit.Status.DEPOSIT_POSTING_TRIGGERED),
+      transition(UnassignedDeposit.Status.DEPOSIT_POSTING_TRIGGERED,
+        UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED),
+      transition(UnassignedDeposit.Status.DEPOSIT_POSTING_TRIGGERED, UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED),
+      transition(UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED, UnassignedDeposit.Status.RETURN_TRIGGERED),
+      transition(UnassignedDeposit.Status.RETURN_FAILED, UnassignedDeposit.Status.RETURN_TRIGGERED),
+      transition(UnassignedDeposit.Status.RETURN_TRIGGERED, UnassignedDeposit.Status.RETURN_COMPLETED),
+      transition(UnassignedDeposit.Status.RETURN_TRIGGERED, UnassignedDeposit.Status.RETURN_FAILED),
+      transition(UnassignedDeposit.Status.RETURN_COMPLETED, UnassignedDeposit.Status.RETURN_POSTING_TRIGGERED),
+      transition(UnassignedDeposit.Status.RETURN_POSTING_TRIGGERED, UnassignedDeposit.Status.RETURN_POSTING_COMPLETED),
+      transition(UnassignedDeposit.Status.RETURN_POSTING_TRIGGERED, UnassignedDeposit.Status.RETURN_POSTING_FAILED));
+
+    private static StateMachine.Transition<UnassignedDeposit.Status> transition(UnassignedDeposit.Status from,
+      UnassignedDeposit.Status to) {
+      return new StateMachine.Transition<>(from, to);
+    }
+
+    @Test
+    void shouldListExactlyTheAllowedStatusChanges() {
+      // when
+      var actual = UnassignedDeposit.STATE_MACHINE.transitions();
+
+      // then
+      assertThat(actual).isEqualTo(LISTED);
+    }
+
+    @Test
+    void shouldRefuseEveryStatusChangeNotListed() {
+      // given
+      var notListed = new ArrayList<StateMachine.Transition<UnassignedDeposit.Status>>();
+      for (var from : UnassignedDeposit.Status.values()) {
+        for (var to : UnassignedDeposit.Status.values()) {
+          var candidate = transition(from, to);
+          if (!LISTED.contains(candidate)) {
+            notListed.add(candidate);
+          }
+        }
+      }
+
+      // when
+      var refused = notListed.stream().filter(candidate -> refuses(inStatus(candidate.from()), candidate.to()))
+        .toList();
+
+      // then
+      assertThat(refused).isEqualTo(notListed);
+    }
+
+    @Test
+    void shouldNameTheDepositAndBothStatusesWhenRefusing() {
+      // given
+      var deposit = confirmingDeposit();
+
+      // when / then
+      assertThatThrownBy(() -> deposit.returnPosted(PostingOutcome.POSTED, SOME_DROP_CLOCK))
+        .isInstanceOf(UnassignedDepositStateMachineException.class)
+        .hasMessage("Unassigned deposit %s cannot move from CONFIRMING to RETURN_POSTING_COMPLETED"
+          .formatted(deposit.publicId()));
+    }
+
+    private static UnassignedDeposit inStatus(UnassignedDeposit.Status status) {
+      var deposit = returnTriggered();
+      var history = new ArrayList<>(deposit.statusHistory());
+      history.add(StatusHistory.newStatus(status, UserDetails.SYSTEM_USER, null, SOME_DEPOSIT_CLOCK));
+      return deposit.toBuilder().statusHistory(history).build();
+    }
+
+    private static boolean refuses(UnassignedDeposit deposit, UnassignedDeposit.Status to) {
+      try {
+        UnassignedDeposit.STATE_MACHINE.getTransitionAction(deposit, to);
+        return false;
+      } catch (UnassignedDepositStateMachineException e) {
+        return true;
+      }
+    }
+  }
+}

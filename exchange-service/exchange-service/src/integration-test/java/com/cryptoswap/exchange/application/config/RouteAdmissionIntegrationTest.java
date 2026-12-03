@@ -61,7 +61,8 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
       "[GET] /v1/guest/exchanges/{exchangeId}", "[GET] /ops/v1/creation-pauses", "[POST] /ops/v1/creation-pauses/pause",
       "[POST] /ops/v1/creation-pauses/resume", "[GET] /ops/v1/operator-actions", "[GET] /ops/v1/exchanges",
       "[GET] /ops/v1/exchanges/{exchangeId}", "[GET] /ops/v1/exchanges/{exchangeId}/postings",
-      "[GET] /ops/v1/exchanges/{exchangeId}/compliance-record");
+      "[GET] /ops/v1/exchanges/{exchangeId}/compliance-record", "[GET] /ops/v1/unassigned-deposits",
+      "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/return");
   }
 
   @Test
@@ -146,6 +147,17 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
       // then
       assertThat(result.getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/ops/v1/unassigned-deposits",
+      "/ops/v1/unassigned-deposits/0b6f3f0e-7c1d-4b8e-9a2f-3c4d5e6f7a8b/return"})
+    void shouldRefuseTheUnassignedDepositRoutesWithoutAKey(String path) throws Exception {
+      // when
+      var result = mockMvc.perform(path.endsWith("/return") ? post(path) : get(path)).andReturn();
+
+      // then
+      assertNotAdmitted(result);
     }
 
     @Test

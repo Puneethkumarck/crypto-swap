@@ -1,0 +1,141 @@
+package com.cryptoswap.exchange.domain.unassigneddeposit;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FAILURE_REASON;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_PAID;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+
+import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundException;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnSettled;
+import java.util.Objects;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+@ExtendWith(MockitoExtension.class)
+class UnassignedDepositReturnSettledHandlerTest {
+
+  private static final String KEY = UnassignedDeposit.keyOf(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS);
+  private static final String REFERENCE = KEY + ":RETURN_TRIGGERED:1";
+
+  @Mock
+  private UnassignedDepositRepository deposits;
+  @Mock
+  private EventPublisher<StateChangedEvent> publisher;
+
+  private UnassignedDepositReturnSettledHandler handler;
+
+  @BeforeEach
+  void setUp() {
+    handler = new UnassignedDepositReturnSettledHandler(deposits, new UnassignedDepositStateUpdater(), publisher,
+      SOME_DEPOSIT_CLOCK);
+  }
+
+  @Test
+  void shouldCompleteTheReturnAndRequestItsPosting() {
+    // given
+    var deposit = returnTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    var completed = deposit.returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+    var triggered = completed.returnPostingTriggered(SOME_DEPOSIT_CLOCK);
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, FEE_PAID, null));
+
+    // then
+    then(deposits).should().save(triggered.unassignedDeposit());
+    then(publisher).should().publish(Objects.requireNonNull(triggered.event()));
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldWarnOfACompletedReturnWithNoFee(CapturedOutput output) {
+    // given
+    var deposit = returnTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, null, null));
+
+    // then
+    assertThat(output.getAll()).containsPattern("WARN .*Unassigned deposit returned with no network fee reported, its "
+      + "Posting records none publicId=" + deposit.publicId());
+  }
+
+  @Test
+  void shouldFailTheReturnWithItsReason() {
+    // given
+    var deposit = returnTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, false, null, null, FAILURE_REASON));
+
+    // then
+    then(deposits).should().save(deposit.returnFailed(null, FAILURE_REASON, null, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit());
+    then(publisher).should().publish(null);
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldAlertAnOperatorOfAFeeAFailedReturnPaid(CapturedOutput output) {
+    // given
+    var deposit = returnTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, false, RETURN_HASH, FEE_PAID, FAILURE_REASON));
+
+    // then
+    then(deposits).should().save(deposit.returnFailed(RETURN_HASH, FAILURE_REASON, FEE_PAID, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit());
+    assertThat(output.getAll()).containsPattern("ERROR .*Failed return of an unassigned deposit paid a network fee "
+      + "the Ledger does not record publicId=" + deposit.publicId() + " reference=" + REFERENCE
+      + " networkFee=0.00004 BTC");
+  }
+
+  @Test
+  void shouldIgnoreAResultTheDepositNoLongerWaitsOn() {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(returnCompleted()), Optional.of(returnFailed()));
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, FEE_PAID, null));
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, false, null, null, FAILURE_REASON));
+
+    // then
+    then(deposits).should(org.mockito.Mockito.times(2)).findByKey(KEY);
+    then(deposits).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRefuseAReferenceNoDepositHas() {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.empty());
+    var settled = new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, FEE_PAID, null);
+
+    // when / then
+    assertThatThrownBy(() -> handler.handle(settled))
+      .isInstanceOf(UnassignedDepositNotFoundException.class)
+      .hasMessage("No unassigned deposit has the reference " + REFERENCE);
+  }
+}

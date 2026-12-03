@@ -10,8 +10,8 @@ import org.springframework.stereotype.Service;
 // Takes custody-service's deposit drops to the Exchange's Workflow, which applies them through an Activity
 // (ADR-0024, #76); nothing is written here. A drop of a deposit that already has its confirmations changes nothing
 // and is logged at ERROR for an operator without a signal, so it reaches one even when the Workflow has completed
-// (its Workflow also alerts for a drop it receives once the deposit is confirmed). A drop with no Exchange is
-// skipped, as its deposit was (#44).
+// (its Workflow also alerts for a drop it receives once the deposit is confirmed). A drop with no Exchange goes
+// from the consumer to UnassignedDepositDroppedHandler (#44); one that reaches here anyway is skipped.
 @Slf4j
 @Service
 @RequiredArgsConstructor

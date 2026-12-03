@@ -77,7 +77,7 @@ class CustodyServiceAddressAdapter implements AddressValidator, DepositAddressPr
   // A FeignException with no status got no answer at all, and neither did one whose body broke off for
   // an I/O failure after the headers (a reset, a broken chunk or a read timeout): Feign gives it the
   // status of the headers that came. Any other with a status is an answer, whatever its type.
-  static <T> T call(Supplier<T> request) {
+  private static <T> T call(Supplier<T> request) {
     try {
       return request.get();
     } catch (CustodyServiceUnavailableException e) {
