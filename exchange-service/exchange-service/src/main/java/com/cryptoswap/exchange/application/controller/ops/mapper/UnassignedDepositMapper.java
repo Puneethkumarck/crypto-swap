@@ -7,7 +7,6 @@ import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
-import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.UnassignedDepositSummary;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.DepositReturn;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.ReturnOrder;
@@ -41,8 +40,8 @@ public interface UnassignedDepositMapper {
         com.cryptoswap.exchange.api.model.Asset.valueOf(amount.asset().name()));
   }
 
-  default ReturnOrder toReturnOrder(IdempotencyKey key, ReturnUnassignedDepositRequest request, Operator operator) {
-    return new ReturnOrder(key.toString(), request.destinationAddress(), request.reason(),
+  default ReturnOrder toReturnOrder(String key, ReturnUnassignedDepositRequest request, Operator operator) {
+    return new ReturnOrder(key, request.destinationAddress(), request.reason(),
       new UserDetails(operator.name()));
   }
 }

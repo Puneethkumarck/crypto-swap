@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.stream;
 
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.SOME_STATUS_CHANGE_TIME;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_DEPOSIT_RECEIVED_POSTING;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
@@ -9,8 +10,15 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmoun
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.then;
 
@@ -21,9 +29,12 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequ
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import io.namastack.outbox.Outbox;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +46,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class OutboxEventPublisherTest {
 
+  private static final ExchangeEventMapper MAPPER = Mappers.getMapper(ExchangeEventMapper.class);
+
   @Mock
   private Outbox outbox;
 
@@ -42,7 +55,7 @@ class OutboxEventPublisherTest {
 
   @BeforeEach
   void setUp() {
-    publisher = new OutboxEventPublisher(outbox, Mappers.getMapper(ExchangeEventMapper.class));
+    publisher = new OutboxEventPublisher(outbox, MAPPER);
   }
 
   @Test
@@ -84,6 +97,47 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(SOME_DEPOSIT_SCREENING_REQUEST, SOME_EXCHANGE_ID.toString());
+  }
+
+  // An unassigned deposit has no Exchange: its requests are keyed by its Deposit Address (ADR-0014, #44).
+  @Test
+  void shouldAskLedgerServiceForAnUnassignedDepositsPostingKeyedByItsDepositAddress() {
+    // given
+    var confirmed = confirmingDeposit().confirmed(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+    var event = (UnassignedDepositPostingRequested) Objects.requireNonNull(
+      confirmed.depositPostingTriggered(SOME_DEPOSIT_CLOCK).event());
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toPostingRequest(event), UNASSIGNED_ADDRESS);
+  }
+
+  @Test
+  void shouldAskCustodyServiceForAReturnKeyedByTheDepositAddress() {
+    // given
+    var event = (UnassignedDepositReturnRequested) Objects.requireNonNull(depositPostingCompleted()
+      .returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK).event());
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toTransferRequest(event), UNASSIGNED_ADDRESS);
+  }
+
+  @Test
+  void shouldAskLedgerServiceForAReturnsPostingKeyedByTheDepositAddress() {
+    // given
+    var event = (UnassignedDepositPostingRequested) Objects.requireNonNull(
+      returnCompleted().returnPostingTriggered(SOME_DEPOSIT_CLOCK).event());
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toPostingRequest(event), UNASSIGNED_ADDRESS);
   }
 
   @Test

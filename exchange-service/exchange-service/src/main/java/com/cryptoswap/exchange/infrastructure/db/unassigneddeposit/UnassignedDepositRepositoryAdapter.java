@@ -43,7 +43,7 @@ public class UnassignedDepositRepositoryAdapter implements UnassignedDepositRepo
 
   @Override
   public UnassignedDepositPage findAll(ListUnassignedDepositsQuery query) {
-    var page = rows.findAllByOrderByFirstSeenAtAscIdAsc(PageRequest.of(query.page(), query.size()));
+    var page = rows.findAllByOrderByFirstSeenAtDescIdDesc(PageRequest.of(query.page(), query.size()));
     return new UnassignedDepositPage(page.getContent().stream().map(mapper::toSummary).toList(), query.page(),
       query.size(), page.getTotalElements());
   }

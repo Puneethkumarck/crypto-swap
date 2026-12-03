@@ -86,6 +86,16 @@ public final class UnassignedDepositFixtures {
       SOME_DEPOSIT_CLOCK).unassignedDeposit();
   }
 
+  // A deposit of this transfer, address and amount recorded in the Ledger, so tests that share a database each have
+  // their own.
+  public static UnassignedDeposit depositPostingCompleted(String transferId, String depositAddress,
+    CryptoAmount amount) {
+    var confirming = UnassignedDeposit.createNew(depositAddress, unassignedSeenDeposit(transferId, amount, 0), 1,
+      SOME_DEPOSIT_CLOCK).unassignedDeposit();
+    return depositPostingTriggered(confirming).depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit();
+  }
+
   // The fixtures' deposit whose return ops-alice asked for with SOME_RETURN_ORDER, less FEE_ESTIMATE.
   public static UnassignedDeposit returnTriggered() {
     return depositPostingCompleted().returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK)

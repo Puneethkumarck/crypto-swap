@@ -8,5 +8,5 @@ import org.springframework.data.repository.Repository;
 interface UnassignedDepositViewJpaRepository extends Repository<UnassignedDepositViewEntity, UUID> {
 
   // Oldest first seen first, then by id, so a page is stable.
-  Page<UnassignedDepositViewEntity> findAllByOrderByFirstSeenAtAscIdAsc(Pageable pageable);
+  Page<UnassignedDepositViewEntity> findAllByOrderByFirstSeenAtDescIdDesc(Pageable pageable);
 }

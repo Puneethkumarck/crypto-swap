@@ -119,7 +119,7 @@ class UnassignedDepositRepositoryAdapterIntegrationTest extends FullContextInteg
   }
 
   @Test
-  void shouldListTheDepositsOldestFirstSeenFirstWithTheirLastChange() {
+  void shouldListTheDepositsNewestFirstSeenFirstWithTheirLastChange() {
     // given
     var returned = deposits.save(returnTriggered());
     var later = UnassignedDeposit.createNew("bc1qlater0address", unassignedSeenDeposit(0), 2,
@@ -132,10 +132,10 @@ class UnassignedDepositRepositoryAdapterIntegrationTest extends FullContextInteg
 
     // then
     assertThat(firstPage.total()).isEqualTo(2);
-    assertThat(firstPage.items()).containsExactly(new UnassignedDepositSummary(returned.publicId(),
+    assertThat(secondPage.items()).containsExactly(new UnassignedDepositSummary(returned.publicId(),
       returned.transferId(), returned.depositAddress(), returned.transactionHash(), returned.amount(),
       returned.confirmations(), returned.requiredConfirmations(), UnassignedDeposit.Status.RETURN_TRIGGERED,
       SOME_DEPOSIT_TIME, returned.statusHistory().getLast().changedAt().toInstant(), returned.depositReturn()));
-    assertThat(secondPage.items()).extracting(UnassignedDepositSummary::publicId).containsExactly(later.publicId());
+    assertThat(firstPage.items()).extracting(UnassignedDepositSummary::publicId).containsExactly(later.publicId());
   }
 }

@@ -266,6 +266,6 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #44, 2026-12-03. `gh issue view <n> --comments` exits 0 with no output when its output is not a terminal, so an issue looks empty and its later decisions are missed. Read it with `gh issue view <n> --json title,body,labels,comments` and print the fields, as `docs/agents/issue-tracker.md`'s list command already does with `--json`.
 
-### A Posting needs an Exchange ID: money with no Exchange is a contract decision
+### Another service's contract change is the user's decision: raise it at the proposal
 
-#44, 2026-12-03. ledger-service's `PostingRequestedEvent.exchangeId` is `@NotNull`, its tables hold `exchange_id NOT NULL`, and the ledger-postings spec dead-letters a request without one; ADR-0014 names the deposit notification as the one event keyed by something else. An issue asking for Postings, a return amount or a fee policy for coins no Exchange holds is a decision for the user, not for design.md: raise it at the proposal.
+#44, 2026-12-03. Recording coins no Exchange holds needed ledger-service's `PostingRequestedEvent` to take a Deposit Address in place of an Exchange ID, a new account (`OWED_TO_UNKNOWN_SENDERS`) and an amendment to ADR-0014's keying exception; the return also needed a fee policy no spec gave. None of that is design.md's to settle. When an issue's acceptance criteria need a contract, account or policy another service or ADR does not give, hand off at the proposal with a proposed answer, as #44's first run did.

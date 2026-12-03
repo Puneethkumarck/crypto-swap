@@ -13,7 +13,7 @@ public class UnassignedDepositQueryHandler {
 
   private final UnassignedDepositRepository deposits;
 
-  // A page of every unassigned deposit, oldest first seen first.
+  // A page of every unassigned deposit, newest first seen first.
   @Transactional(readOnly = true)
   public UnassignedDepositPage list(ListUnassignedDepositsQuery query) {
     return deposits.findAll(query);

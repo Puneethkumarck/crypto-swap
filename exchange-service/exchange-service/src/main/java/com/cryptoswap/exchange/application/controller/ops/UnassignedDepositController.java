@@ -3,11 +3,10 @@ package com.cryptoswap.exchange.application.controller.ops;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
-import com.cryptoswap.exchange.application.controller.guest.argumentresolver.IdempotencyKeyHeader;
+import com.cryptoswap.exchange.application.controller.ops.argumentresolver.OperatorIdempotencyKeyHeader;
 import com.cryptoswap.exchange.application.controller.ops.mapper.UnassignedDepositMapper;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
-import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositQueryHandler;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositReturnService;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.query.ListUnassignedDepositsQuery;
@@ -30,8 +29,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 // Ops Console routes for the deposits custody-service saw at addresses no Exchange held (#44; ADR-0025): the list,
-// a page at a time, oldest first seen first, and an operator's return of one to its sender. A return takes an
-// Idempotency-Key: sent again with the same address and reason, it answers the deposit as it is and changes
+// a page at a time, newest first seen first, and an operator's return of one to its sender. A return takes an
+// Idempotency-Key of 3 to 36 visible ASCII characters: sent again with the same address and reason, it answers the deposit as it is and changes
 // nothing. The operator is the one whose key admitted the request. A page out of bounds is refused with 400.
 @RestController
 @RequiredArgsConstructor
@@ -57,7 +56,7 @@ class UnassignedDepositController {
   @Secured(Roles.OPERATOR)
   @PostMapping(path = OpsRoutes.RETURN_UNASSIGNED_DEPOSIT, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   UnassignedDepositResponse returnUnassignedDeposit(@AuthenticationPrincipal Operator operator,
-    @PathVariable UUID unassignedDepositId, @IdempotencyKeyHeader IdempotencyKey idempotencyKey,
+    @PathVariable UUID unassignedDepositId, @OperatorIdempotencyKeyHeader String idempotencyKey,
     @Valid @RequestBody ReturnUnassignedDepositRequest request) {
     var deposit = returnService.requestReturn(unassignedDepositId,
       mapper.toReturnOrder(idempotencyKey, request, operator));

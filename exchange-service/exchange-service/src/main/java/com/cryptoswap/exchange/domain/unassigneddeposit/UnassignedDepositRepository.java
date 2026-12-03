@@ -16,7 +16,7 @@ public interface UnassignedDepositRepository {
   // The deposit, locked against every other change until the caller's transaction ends.
   Optional<UnassignedDeposit> getAndLock(UUID publicId);
 
-  // A page of every unassigned deposit, oldest first seen first.
+  // A page of every unassigned deposit, newest first seen first.
   UnassignedDepositPage findAll(ListUnassignedDepositsQuery query);
 
   // Throws ConcurrentChangeException when another change to the same deposit was kept first, or two first
