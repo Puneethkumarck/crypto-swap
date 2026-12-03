@@ -72,6 +72,11 @@ public class ComplianceServiceStubs {
     screening.respondsWithBody(request, status, body);
   }
 
+  // The same answer to whichever Exchange asks, such as a decision about one Exchange given to every other.
+  public void stubScreeningAnswerForAnyExchange(ScreeningDecisionResponse response) {
+    screening.respondsToAnyExchangeWith(response);
+  }
+
   // A creation makes its Exchange ID at random: answer whichever Exchange asks, without a decision.
   public void stubScreeningWithoutADecisionForAnyExchange() {
     screening.respondsWithoutADecisionForAnyExchange();

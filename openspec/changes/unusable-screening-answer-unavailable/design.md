@@ -40,8 +40,11 @@ Alternative considered: copy `translate` into the screening adapter. Rejected: t
 
 ### Answer checks in the screening adapter
 
-- `null` answer, `exchangeId` missing, or `decision` missing: `DependencyUnavailableException.unusableAnswer(SERVICE, "no decision, or a decision without its Exchange", null)`, retried.
-- `exchangeId` present and not the asked Exchange: `DependencyRefusedException.unusableAnswer(SERVICE, "a decision about another Exchange", null)`, not retried (ADR-0019: our bug), logged at ERROR by the handler as every `InternalException` is.
+In this order, as the compliance-record adapter checks its answer:
+
+- `null` answer or `exchangeId` missing: `DependencyUnavailableException.unusableAnswer(SERVICE, "no answer, or one without its Exchange", null)`, retried.
+- `exchangeId` present and not the asked Exchange, whatever else the answer lacks: `DependencyRefusedException.unusableAnswer(SERVICE, "a decision about another Exchange", null)`, not retried (ADR-0019: our bug), logged at ERROR by the handler as every `InternalException` is.
+- `decision` missing: `DependencyUnavailableException.unusableAnswer(SERVICE, "an answer without a decision", null)`, retried.
 - A decision that names no known value fails Jackson's decoding, so it is a 200 that cannot be read: unavailable.
 
 ### Retry annotation

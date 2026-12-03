@@ -22,6 +22,7 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUO
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
@@ -33,6 +34,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -487,6 +489,23 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
       // then
       assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
+      assertNothingTakenOrRecorded();
+    }
+
+    // ADR-0019: a decision about another Exchange is our bug, not compliance-service being unavailable.
+    @Test
+    void shouldAnswerASanitisedErrorWhenTheScreeningDecidesAboutAnotherExchange() throws Exception {
+      // given
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningAnswerForAnyExchange(new ScreeningDecisionResponse(OTHER_EXCHANGE_ID,
+        Decision.PROCEED));
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error");
       assertNothingTakenOrRecorded();
     }
 

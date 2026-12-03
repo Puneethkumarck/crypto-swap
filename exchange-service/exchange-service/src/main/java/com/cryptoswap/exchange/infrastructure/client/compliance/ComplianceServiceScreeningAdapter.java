@@ -38,12 +38,14 @@ class ComplianceServiceScreeningAdapter implements RecipientScreening {
     } catch (ComplianceServiceException e) {
       throw ComplianceServiceFailures.translate(e);
     }
-    if (answer == null || answer.exchangeId() == null || answer.decision() == null) {
-      throw DependencyUnavailableException.unusableAnswer(SERVICE, "no decision, or a decision without its Exchange",
-        null);
+    if (answer == null || answer.exchangeId() == null) {
+      throw DependencyUnavailableException.unusableAnswer(SERVICE, "no answer, or one without its Exchange", null);
     }
     if (!exchangeId.equals(answer.exchangeId())) {
       throw DependencyRefusedException.unusableAnswer(SERVICE, "a decision about another Exchange", null);
+    }
+    if (answer.decision() == null) {
+      throw DependencyUnavailableException.unusableAnswer(SERVICE, "an answer without a decision", null);
     }
     return switch (answer.decision()) {
       case PROCEED -> ScreeningDecision.PROCEED;

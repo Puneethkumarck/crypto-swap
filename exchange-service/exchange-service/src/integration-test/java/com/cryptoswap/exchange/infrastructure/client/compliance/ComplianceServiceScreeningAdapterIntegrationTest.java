@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.client.compliance;
 
 import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.complianceApiError;
 import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.screeningLackingADecision;
+import static com.cryptoswap.exchange.test.fixtures.ComplianceServiceFixtures.screeningNamingNoExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.NOT_JSON;
@@ -162,8 +163,30 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     // when / then
     assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyUnavailableException.class)
-      .hasMessage("compliance-service gave an answer that cannot be used: no decision, or a decision without its "
-        + "Exchange");
+      .hasMessage("compliance-service gave an answer that cannot be used: an answer without a decision");
+  }
+
+  // An answer about another Exchange is our bug, whatever else it lacks.
+  @Test
+  void shouldFailWhenAnAnswerAboutAnotherExchangeHasNoDecision() {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningLackingADecision(OTHER_EXCHANGE_ID));
+
+    // when / then
+    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      .isInstanceOf(DependencyRefusedException.class)
+      .hasMessage("compliance-service gave an answer that cannot be used: a decision about another Exchange");
+  }
+
+  @Test
+  void shouldBeUnavailableWhenTheAnswerNamesNoExchange() {
+    // given
+    complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningNamingNoExchange());
+
+    // when / then
+    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      .isInstanceOf(DependencyUnavailableException.class)
+      .hasMessage("compliance-service gave an answer that cannot be used: no answer, or one without its Exchange");
   }
 
   @ParameterizedTest
@@ -226,10 +249,19 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     var actual = screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
 
     // then
-    assertThat(new Screened(actual, complianceService.screenings(SCREEN_RECIPIENT)))
-      .isEqualTo(new Screened(ScreeningDecision.PROCEED, 2));
+    assertThat(actual).isEqualTo(ScreeningDecision.PROCEED);
   }
 
-  private record Screened(ScreeningDecision decision, int calls) {
+  @Test
+  void shouldScreenTwiceWhenComplianceServiceRecovers() {
+    // given
+    complianceService.stubScreeningFailingOnceThen(SCREEN_RECIPIENT, 503,
+      new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.PROCEED));
+
+    // when
+    screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+
+    // then
+    assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(2);
   }
 }

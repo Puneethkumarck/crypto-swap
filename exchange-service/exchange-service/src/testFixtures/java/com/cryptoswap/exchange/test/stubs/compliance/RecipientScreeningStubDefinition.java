@@ -60,6 +60,11 @@ public class RecipientScreeningStubDefinition
       .willReturn(okJson(objectMapper.writeValueAsString(response))));
   }
 
+  // Answers every screening with the same answer, whichever Exchange asks.
+  public void respondsToAnyExchangeWith(ScreeningDecisionResponse response) {
+    server.stubFor(post(urlPathEqualTo(PATH)).willReturn(okJson(objectMapper.writeValueAsString(response))));
+  }
+
   // Answers every screening 200 with the Exchange ID that asked and no decision.
   public void respondsWithoutADecisionForAnyExchange() {
     server.stubFor(post(urlPathEqualTo(PATH)).willReturn(aResponse()

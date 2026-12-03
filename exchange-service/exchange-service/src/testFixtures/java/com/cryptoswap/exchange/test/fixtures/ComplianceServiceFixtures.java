@@ -23,6 +23,12 @@ public final class ComplianceServiceFixtures {
       {"exchangeId":"%s"}""".formatted(exchangeId);
   }
 
+  // A screening answer with a decision that names no Exchange.
+  public static String screeningNamingNoExchange() {
+    return """
+      {"decision":"PROCEED"}""";
+  }
+
   // The Exchange's compliance record without its list of Recipient Address screenings.
   public static String recordLackingAList(UUID exchangeId) {
     return """
