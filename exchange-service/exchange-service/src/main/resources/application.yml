@@ -222,6 +222,9 @@ application:
       url: ${CUSTODY_SERVICE_URL}
     compliance:
       url: ${COMPLIANCE_SERVICE_URL}
+    # ledger-service, for the Ops Console's read of an Exchange's Postings (#36).
+    ledger:
+      url: ${LEDGER_SERVICE_URL}
 
 # The transactional outbox (Architecture standard). A Workflow start is retried until it succeeds
 # (ADR-0024): waits double up to a minute, and max-retries is the largest Namastack takes
