@@ -84,6 +84,7 @@ class UnassignedDepositTest {
           .confirmations(1)
           .requiredConfirmations(2)
           .firstSeenAt(SOME_DEPOSIT_TIME)
+          .returnOrders(List.of())
           .statusHistory(List.of(new StatusHistory(UnassignedDeposit.Status.CONFIRMING,
             SOME_DEPOSIT_TIME.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, null)))
           .build());
@@ -369,6 +370,35 @@ class UnassignedDepositTest {
 
       // when / then
       assertThatThrownBy(() -> returnTriggered().isReplayOf(order))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key %s was already used for a different return".formatted(SOME_RETURN_KEY));
+    }
+    // A key names one request for good: once a later attempt replaced its return, the key is still that request's
+    // (Architecture standard, Idempotency keys).
+    @Test
+    void shouldKnowAReplayOfAnEarlierAttempt() {
+      // given
+      var secondOrder = new ReturnOrder(OTHER_RETURN_KEY, RETURN_ADDRESS, SOME_REASON, ALICE_USER);
+      var retried = returnFailed().returnRequested(secondOrder, FEE_ESTIMATE, SOME_ACTION_CLOCK).unassignedDeposit()
+        .returnFailed(null, FAILURE_REASON, null, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+
+      // when
+      var actual = retried.isReplayOf(SOME_RETURN_ORDER);
+
+      // then
+      assertThat(actual).isTrue();
+      assertThat(retried.returnOrders()).containsExactly(SOME_RETURN_ORDER, secondOrder);
+    }
+
+    @Test
+    void shouldRefuseAnEarlierAttemptsKeyWithAnotherPayload() {
+      // given
+      var retried = returnFailed().returnRequested(new ReturnOrder(OTHER_RETURN_KEY, RETURN_ADDRESS, SOME_REASON,
+        ALICE_USER), FEE_ESTIMATE, SOME_ACTION_CLOCK).unassignedDeposit();
+      var order = new ReturnOrder(SOME_RETURN_KEY, "bc1qanother0address", SOME_REASON, ALICE_USER);
+
+      // when / then
+      assertThatThrownBy(() -> retried.isReplayOf(order))
         .isInstanceOf(IdempotencyException.class)
         .hasMessage("The Idempotency-Key %s was already used for a different return".formatted(SOME_RETURN_KEY));
     }

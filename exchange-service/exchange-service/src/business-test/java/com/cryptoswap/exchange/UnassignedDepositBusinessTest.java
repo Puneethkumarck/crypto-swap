@@ -1,35 +1,38 @@
 package com.cryptoswap.exchange;
 
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.transferSettled;
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.unassignedDepositNotification;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.posted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
-import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.custody.api.model.TransferPurpose;
-import com.cryptoswap.custody.api.model.TransferSettledEvent;
+import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
+import com.cryptoswap.exchange.api.model.DepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
 import com.cryptoswap.exchange.api.model.UnassignedDepositStatus;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.TestContext;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.Asset;
-import com.cryptoswap.ledger.api.model.PostingEntry;
-import com.cryptoswap.ledger.api.model.PostingOutcome;
-import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
-import com.cryptoswap.ledger.api.model.Side;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -63,6 +66,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   private static final String RETURN_HASH = "1f2e3d4c5b6a7980f1e2d3c4b5a69788f1e2d3c4b5a69788f1e2d3c4b5a69788";
   private static final String REASON = "Sender asked for it back";
   private static final Instant SOME_TIME = Instant.parse("2026-12-03T09:00:00Z");
+  private static final String KEY = UnassignedDeposit.keyOf(TRANSFER_ID, DEPOSIT_ADDRESS);
 
   private final ObjectMapper objectMapper;
   private final TestContext context;
@@ -104,8 +108,8 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
 
     // when: the deposit is confirmed and recorded in the Ledger
-    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, new DepositNotification(null, DEPOSIT_ADDRESS, TRANSFER_ID,
-      DEPOSIT_HASH, 2, AssetCode.BTC, new BigDecimal("0.01"), SOME_TIME));
+    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, unassignedDepositNotification(DEPOSIT_ADDRESS, TRANSFER_ID,
+      DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
     var depositPosting = only(postingRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 1, PATIENCE),
       PostingRequestedEvent.class);
     publish(context.postingResults(), posted(depositPosting));
@@ -115,48 +119,41 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     var returned = requestReturn(recorded.id());
     var transfer = only(transferRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 1, PATIENCE),
       RequestTransferCommand.class);
-    publish(CustodyTopics.TRANSFER_RESULTS, completed(transfer));
+    publish(CustodyTopics.TRANSFER_RESULTS, transferSettled(transfer, TransferOutcome.COMPLETED, RETURN_HASH,
+      new BigDecimal("0.00004"), AssetCode.BTC, null, SOME_TIME));
     var postings = postingRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 2, PATIENCE);
     var returnPosting = objectMapper.readValue(postings.getLast().value(), PostingRequestedEvent.class);
     publish(context.postingResults(), posted(returnPosting));
 
     // then
     assertThat(returned.status()).isEqualTo(UnassignedDepositStatus.RETURN_TRIGGERED);
-    assertThat(depositPosting).usingRecursiveComparison().ignoringFields("description", "reference")
-      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-      .isEqualTo(new PostingRequestedEvent(null, DEPOSIT_ADDRESS, "", "", List.of(
-        entry(Account.CUSTODY, Side.DEBIT, "0.01"),
-        entry(Account.OWED_TO_UNKNOWN_SENDERS, Side.CREDIT, "0.01"))));
-    assertThat(transfer).usingRecursiveComparison().ignoringFields("idempotencyReference")
-      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-      .isEqualTo(new RequestTransferCommand("", TransferPurpose.RETURN_DEPOSIT, null, AssetCode.BTC,
-        new BigDecimal("0.00995"), RETURN_ADDRESS, TRANSFER_ID, DEPOSIT_ADDRESS));
-    assertThat(returnPosting).usingRecursiveComparison().ignoringFields("description", "reference")
-      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-      .isEqualTo(new PostingRequestedEvent(null, DEPOSIT_ADDRESS, "", "", List.of(
-        entry(Account.OWED_TO_UNKNOWN_SENDERS, Side.DEBIT, "0.01"),
-        entry(Account.CUSTODY, Side.CREDIT, "0.00995"),
-        entry(Account.NETWORK_FEES, Side.CREDIT, "0.00005"),
-        entry(Account.NETWORK_FEES, Side.DEBIT, "0.00004"),
-        entry(Account.CUSTODY, Side.CREDIT, "0.00004"))));
-    var listed = awaitStatus(UnassignedDepositStatus.RETURN_POSTING_COMPLETED);
-    assertThat(listed.depositReturn()).isNotNull();
-    assertThat(listed.depositReturn().transactionHash()).isEqualTo(RETURN_HASH);
+    assertThat(depositPosting).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(new PostingRequestedEvent(null, DEPOSIT_ADDRESS, KEY + ":DEPOSIT_POSTING_TRIGGERED",
+        UnassignedDeposit.DEPOSIT_RECEIVED, List.of(
+          debit(Account.CUSTODY, Asset.BTC, "0.01"),
+          credit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.01"))));
+    assertThat(transfer).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(new RequestTransferCommand(KEY + ":RETURN_TRIGGERED:1", TransferPurpose.RETURN_DEPOSIT, null,
+        AssetCode.BTC, new BigDecimal("0.00995"), RETURN_ADDRESS, TRANSFER_ID, DEPOSIT_ADDRESS));
+    assertThat(returnPosting).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(new PostingRequestedEvent(null, DEPOSIT_ADDRESS, KEY + ":RETURN_POSTING_TRIGGERED:1",
+        UnassignedDeposit.DEPOSIT_RETURNED, List.of(
+          debit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.01"),
+          credit(Account.CUSTODY, Asset.BTC, "0.00995"),
+          credit(Account.NETWORK_FEES, Asset.BTC, "0.00005"),
+          debit(Account.NETWORK_FEES, Asset.BTC, "0.00004"),
+          credit(Account.CUSTODY, Asset.BTC, "0.00004"))));
+    // The first-seen and status-change times are the service's clock.
+    assertThat(awaitStatus(UnassignedDepositStatus.RETURN_POSTING_COMPLETED)).usingRecursiveComparison()
+      .ignoringFields("firstSeenAt", "statusChangedAt")
+      .isEqualTo(new UnassignedDepositResponse(recorded.id(), TRANSFER_ID, DEPOSIT_ADDRESS, DEPOSIT_HASH,
+        btc("0.01"), 2, 2, UnassignedDepositStatus.RETURN_POSTING_COMPLETED, Instant.EPOCH, null, Instant.EPOCH,
+        new DepositReturnResponse(1, RETURN_ADDRESS, REASON, ALICE, btc("0.00995"), btc("0.00005"), RETURN_HASH,
+          btc("0.00004"), null)));
   }
 
-  private static PostingEntry entry(Account account, Side side, String amount) {
-    return new PostingEntry(account, side, Asset.BTC, new BigDecimal(amount));
-  }
-
-  private static PostingProcessedEvent posted(PostingRequestedEvent request) {
-    return new PostingProcessedEvent(null, DEPOSIT_ADDRESS, request.reference(), PostingOutcome.POSTED,
-      UUID.randomUUID(), null);
-  }
-
-  private static TransferSettledEvent completed(RequestTransferCommand transfer) {
-    return new TransferSettledEvent(UUID.randomUUID(), transfer.idempotencyReference(), TransferPurpose.RETURN_DEPOSIT,
-      null, AssetCode.BTC, transfer.amount(), RETURN_ADDRESS, TRANSFER_ID, DEPOSIT_ADDRESS, TransferOutcome.COMPLETED,
-      null, RETURN_HASH, new BigDecimal("0.00004"), AssetCode.BTC, null, SOME_TIME);
+  private static CryptoAmountResponse btc(String value) {
+    return new CryptoAmountResponse(value, com.cryptoswap.exchange.api.model.Asset.BTC);
   }
 
   // Every record of this deposit, from any service, is keyed by its Deposit Address (ADR-0014).

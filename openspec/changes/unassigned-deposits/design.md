@@ -13,7 +13,7 @@ ledger-service requires an Exchange ID on every Posting. The human's decisions o
   - USDT and USDC: the whole token amount, with the ETH fee as our expense.
 - **Smaller points:**
   - Identity is the pair (transfer ID, Deposit Address), and the reference derives from both.
-  - Only a confirmed, not-dropped deposit is returned.
+  - Only a confirmed, not-dropped deposit is returned: a drop after the Posting is kept as `droppedAt`, which blocks the return and leaves the Ledger record for an operator (review of #44).
   - A failed return can be sent again under a new reference.
   - The aggregate is a state machine with no timers of its own (ADR-0011).
 
@@ -100,10 +100,10 @@ Statuses and transitions (the triplets are DEPOSIT_POSTING, RETURN and RETURN_PO
 - `UnassignedDepositCommandHandler.requestReturn` runs in one transaction (ADR-0026). It locks the deposit with `getAndLock` (pessimistic write, the standard's rule for an irreversible operation) and re-checks the replay and the status under the lock.
 - It then applies `returnRequested`, saves, publishes the transfer request through the outbox, and saves the `OperatorAction`: type `RETURN_UNASSIGNED_DEPOSIT`, subject `UNASSIGNED_DEPOSIT` and the public ID.
 - `exchange_operator_action.subject_type` widens to `VARCHAR(32)` (`UNASSIGNED_DEPOSIT` is 18 characters).
-- The `Idempotency-Key` is scoped to the deposit's current return: the same key with the same destination and reason is a replay (200, nothing new), and with another payload it gets 422 `CSW-EXC-0018`. Two different keys at once serialise on the lock, and the second meets a status that cannot be returned (409).
+- Every return's order (key, destination, reason, operator) is kept in `exchange_unassigned_deposit_return_order`, unique on (deposit, key), so a key names one request for good (Architecture standard, Idempotency keys): the same key with the same destination and reason, for the current return or an earlier attempt, is a replay (200, nothing new), and with another payload it gets 422 `CSW-EXC-0018`. Two different keys at once serialise on the lock, and the second meets a status that cannot be returned (409).
 
 ### Inbound routing
-- `DepositNotifiedHandler` and `DepositDroppedHandler` hand an event with no Exchange ID to the new `UnassignedDepositNotifiedHandler` and `UnassignedDepositDroppedHandler`. These are `@Transactional` and idempotent from the aggregate's state.
+- The deposit notification and drop consumers map an event with no Exchange ID to its own event and call the new `UnassignedDepositNotifiedHandler` or `UnassignedDepositDroppedHandler`, one handler per listener call (Coding standard, Message listeners). These are `@Transactional` and idempotent from the aggregate's state.
 - `PostingResultConsumer` maps a result with an Exchange ID to `DepositPosted` as now, and one with only a Deposit Address to `UnassignedDepositPosted`.
 - A new `TransferResultConsumer` on `custody.transfer-results.v1` maps a `RETURN_DEPOSIT` result with no Exchange ID to `UnassignedDepositReturnSettled` and skips everything else with an INFO line.
 - A reference whose key no deposit has is an `UnassignedDepositNotFoundException`. It is not retryable, so it is dead-lettered.

@@ -1,5 +1,8 @@
 package com.cryptoswap.exchange.application.stream;
 
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransferCommandBuilder;
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.transferSettled;
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.unassignedDepositNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FAILURE_REASON;
@@ -14,9 +17,9 @@ import static org.awaitility.Awaitility.await;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.DepositDroppedNotification;
 import com.cryptoswap.custody.api.model.DepositNotification;
+import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.custody.api.model.TransferPurpose;
-import com.cryptoswap.custody.api.model.TransferSettledEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositRepository;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
@@ -49,6 +52,8 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
   private static final Duration PATIENCE = Duration.ofSeconds(20);
   private static final String KEY = UnassignedDeposit.keyOf(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS);
   private static final Instant SOME_TIME = Instant.parse("2026-12-03T09:00:00Z");
+  private static final Duration QUIET = Duration.ofSeconds(3);
+  private static final BigDecimal RETURN_FEE = new BigDecimal("0.00004");
 
   private final String kafkaBrokers;
   private final EventRouting routing;
@@ -83,9 +88,11 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
 
   @Test
   void shouldKeepADepositNoExchangeHeldAndRequestItsPostingOnceConfirmed() {
-    // when
+    // given
     send("deposit-notification", notification(1));
     await().atMost(PATIENCE).until(() -> statusOf(KEY) == UnassignedDeposit.Status.CONFIRMING);
+
+    // when
     send("deposit-notification", notification(2));
 
     // then
@@ -142,8 +149,8 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
     var deposit = deposits.save(returnTriggered());
 
     // when
-    send("transfer-result", transferResult(deposit.returnReference(), TransferPurpose.RETURN_DEPOSIT,
-      TransferOutcome.COMPLETED, RETURN_HASH, null));
+    send("transfer-result", transferSettled(returnCommand(deposit.returnReference(), TransferPurpose.RETURN_DEPOSIT),
+      TransferOutcome.COMPLETED, RETURN_HASH, RETURN_FEE, AssetCode.BTC, null, SOME_TIME));
 
     // then
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(statusOf(KEY))
@@ -156,8 +163,8 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
     var deposit = deposits.save(returnTriggered());
 
     // when
-    send("transfer-result", transferResult(deposit.returnReference(), TransferPurpose.RETURN_DEPOSIT,
-      TransferOutcome.FAILED, null, FAILURE_REASON));
+    send("transfer-result", transferSettled(returnCommand(deposit.returnReference(), TransferPurpose.RETURN_DEPOSIT),
+      TransferOutcome.FAILED, null, null, null, FAILURE_REASON, SOME_TIME));
 
     // then
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(statusOf(KEY))
@@ -165,25 +172,52 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
   }
 
   @Test
-  void shouldSkipATransferResultOfAnotherKindAndDeadLetterAnUnusableOne() {
+  void shouldSkipATransferResultOfAnotherPurposeWithoutDeadLetteringIt() {
     // given
-    var deposit = deposits.save(returnTriggered());
+    deposits.save(returnTriggered());
     var topic = routing.inbound().get("transfer-result");
     var before = deadLettersCounted(topic);
 
     // when
+    send("transfer-result", transferSettled(returnCommand(KEY + ":RETURN_TRIGGERED:1", TransferPurpose.REFUND),
+      TransferOutcome.COMPLETED, RETURN_HASH, RETURN_FEE, AssetCode.BTC, null, SOME_TIME));
+
+    // then
+    await().during(QUIET).atMost(QUIET.plus(PATIENCE)).untilAsserted(() -> {
+      assertThat(deadLettersCounted(topic)).isEqualTo(before);
+      assertThat(statusOf(KEY)).isEqualTo(UnassignedDeposit.Status.RETURN_TRIGGERED);
+    });
+  }
+
+  @Test
+  void shouldDeadLetterACompletedReturnWithoutAHashAndCountIt() {
+    // given
+    deposits.save(returnTriggered());
+    var topic = routing.inbound().get("transfer-result");
+    var before = deadLettersCounted(topic);
+
+    // when
+    send("transfer-result", transferSettled(returnCommand(KEY + ":RETURN_TRIGGERED:1", TransferPurpose.RETURN_DEPOSIT),
+      TransferOutcome.COMPLETED, null, null, null, null, SOME_TIME));
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted(topic)).isEqualTo(before + 1));
+    assertThat(statusOf(KEY)).isEqualTo(UnassignedDeposit.Status.RETURN_TRIGGERED);
+  }
+
+  @Test
+  void shouldDeadLetterATransferResultThatIsNotJson() {
+    // given
+    var topic = routing.inbound().get("transfer-result");
+    var key = UUID.randomUUID().toString();
+
+    // when
     try (var deadLetters = new KafkaTestTopic(kafkaBrokers, topic + EventRouting.DEAD_LETTER_SUFFIX)) {
-      send("transfer-result", transferResult(deposit.returnReference(), TransferPurpose.REFUND,
-        TransferOutcome.COMPLETED, RETURN_HASH, null));
-      send("transfer-result", transferResult(deposit.returnReference(), TransferPurpose.RETURN_DEPOSIT,
-        TransferOutcome.COMPLETED, null, null));
-      producer.send(topic, UNASSIGNED_ADDRESS, "not json");
+      producer.send(topic, key, "not json");
 
       // then
-      assertThat(deadLetters.await(record -> UNASSIGNED_ADDRESS.equals(record.key()), 2, PATIENCE)).hasSize(2);
+      assertThat(deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE)).hasSize(1);
     }
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted(topic)).isEqualTo(before + 2));
-    assertThat(statusOf(KEY)).isEqualTo(UnassignedDeposit.Status.RETURN_TRIGGERED);
   }
 
   @Test
@@ -195,8 +229,8 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
 
     // when
     try (var deadLetters = new KafkaTestTopic(kafkaBrokers, topic + EventRouting.DEAD_LETTER_SUFFIX)) {
-      send("transfer-result", transferResult(reference, TransferPurpose.RETURN_DEPOSIT, TransferOutcome.COMPLETED,
-        RETURN_HASH, null));
+      send("transfer-result", transferSettled(returnCommand(reference, TransferPurpose.RETURN_DEPOSIT),
+        TransferOutcome.COMPLETED, RETURN_HASH, RETURN_FEE, AssetCode.BTC, null, SOME_TIME));
 
       // then
       assertThat(deadLetters.await(record -> record.value().contains(reference), 1, PATIENCE)).hasSize(1);
@@ -204,16 +238,16 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted(topic)).isEqualTo(before + 1));
   }
 
-  private DepositNotification notification(int confirmations) {
-    return new DepositNotification(null, UNASSIGNED_ADDRESS, SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, confirmations,
-      AssetCode.BTC, new BigDecimal("0.01"), SOME_TIME);
+  private static DepositNotification notification(int confirmations) {
+    return unassignedDepositNotification(UNASSIGNED_ADDRESS, SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, confirmations,
+      AssetCode.BTC, "0.01", SOME_TIME);
   }
 
-  private static TransferSettledEvent transferResult(String reference, TransferPurpose purpose,
-    TransferOutcome outcome, @Nullable String hash, @Nullable String failureReason) {
-    return new TransferSettledEvent(UUID.randomUUID(), reference, purpose, null, AssetCode.BTC,
-      new BigDecimal("0.00995"), RETURN_ADDRESS, SOME_TRANSFER_ID, UNASSIGNED_ADDRESS, outcome, null, hash,
-      hash == null ? null : new BigDecimal("0.00004"), hash == null ? null : AssetCode.BTC, failureReason, SOME_TIME);
+  // The return the fixtures' deposit asks custody-service for, under this reference and purpose.
+  private static RequestTransferCommand returnCommand(String reference, TransferPurpose purpose) {
+    return requestTransferCommandBuilder().idempotencyReference(reference).purpose(purpose).exchangeId(null)
+      .asset(AssetCode.BTC).amount(new BigDecimal("0.00995")).destinationAddress(RETURN_ADDRESS)
+      .depositTransferId(SOME_TRANSFER_ID).depositAddress(UNASSIGNED_ADDRESS).build();
   }
 
   // custody-service and ledger-service key a record with no Exchange by its Deposit Address (ADR-0014).

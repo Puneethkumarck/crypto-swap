@@ -55,7 +55,7 @@ When an unassigned deposit reaches the confirmations its Asset needs, exchange-s
 - **THEN** nothing changes and no second Posting request is published
 
 ### Requirement: A dropped unassigned deposit is never recorded or returned
-A deposit-dropped notification with no Exchange ID SHALL move a `CONFIRMING` unassigned deposit to `DROPPED`, which is final. A drop that comes before its first deposit notification SHALL be kept as a `DROPPED` unassigned deposit. A later notification of a dropped deposit SHALL change nothing. A drop of a deposit past `CONFIRMING` SHALL change nothing and SHALL be logged at ERROR for an operator.
+A deposit-dropped notification with no Exchange ID SHALL move a `CONFIRMING` unassigned deposit to `DROPPED`, which is final. A drop that comes before its first deposit notification SHALL be kept as a `DROPPED` unassigned deposit. A later notification of a dropped deposit SHALL change nothing. A drop of a deposit past `CONFIRMING` SHALL keep its status and Ledger record, SHALL make it impossible to return, and SHALL be logged at ERROR for an operator.
 
 #### Scenario: Dropped while confirming
 - **WHEN** a deposit-dropped notification with no Exchange ID names a `CONFIRMING` unassigned deposit
@@ -67,14 +67,14 @@ A deposit-dropped notification with no Exchange ID SHALL move a `CONFIRMING` una
 
 #### Scenario: Drop after the Posting
 - **WHEN** a drop names an unassigned deposit in `DEPOSIT_POSTING_TRIGGERED` or any later status
-- **THEN** nothing changes, nothing is published and an ERROR names the unassigned deposit and its transfer
+- **THEN** its status stays, nothing is published, the list shows when it was dropped, a return of it answers 409 with `CSW-EXC-0024`, and an ERROR names the unassigned deposit and its transfer
 
 #### Scenario: Drop redelivered
 - **WHEN** the same drop is consumed twice
 - **THEN** the unassigned deposit is `DROPPED` once and nothing else changes
 
 ### Requirement: Operators list unassigned deposits
-`GET /ops/v1/unassigned-deposits` SHALL answer 200 with unassigned deposits, newest first, a page at a time: `page` from 0 to 21474836 (default 0), `size` from 1 to 100 (default 20). It SHALL read a database view. An entry SHALL carry the unassigned deposit's ID, the vendor's transfer ID, Deposit Address, Asset, amount, hash, confirmations reached and needed, status, first-seen time and its latest return, if any.
+`GET /ops/v1/unassigned-deposits` SHALL answer 200 with unassigned deposits, newest first, a page at a time: `page` from 0 to 21474836 (default 0), `size` from 1 to 100 (default 20). It SHALL read a database view. An entry SHALL carry the unassigned deposit's ID, the vendor's transfer ID, Deposit Address, Asset, amount, hash, confirmations reached and needed, status, first-seen time, when it was reported dropped, if it was, and its latest return, if any.
 
 #### Scenario: Deposits listed
 - **WHEN** two unassigned deposits are kept and an operator lists them
@@ -151,14 +151,14 @@ For BTC and ETH the return SHALL send the deposit less custody-service's current
 - **THEN** the answer is a sanitised 500 with error code `CSW-EXC-0500`, and nothing changes
 
 ### Requirement: A return request changes state once per key
-A return posted again with the same `Idempotency-Key`, destination and reason for the same unassigned deposit SHALL answer 200 with the deposit as it stands. It SHALL publish nothing, record nothing and call no other service. The same key with another destination or reason SHALL be refused with 422 and `CSW-EXC-0018`. Two returns at once SHALL send one request.
+A return posted again with the same `Idempotency-Key`, destination and reason for the same unassigned deposit, whether for its current return or an earlier attempt, SHALL answer 200 with the deposit as it stands. It SHALL publish nothing, record nothing and call no other service. The same key with another destination or reason SHALL be refused with 422 and `CSW-EXC-0018`. Two returns at once SHALL send one request.
 
 #### Scenario: Replayed return
 - **WHEN** an operator posts the same return twice with the same key
 - **THEN** both answers are 200, one transfer request is published and one operator action is recorded
 
 #### Scenario: Key reused with another destination
-- **WHEN** an operator posts a return with a key already used for this deposit's current return but another destination
+- **WHEN** an operator posts a return with a key already used for any of this deposit's returns but another destination
 - **THEN** the answer is 422 with error code `CSW-EXC-0018` and nothing changes
 
 #### Scenario: Two keys at once

@@ -6,8 +6,13 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDep
 // the Ledger, it was dropped, or a return is in flight or done (409).
 public class DepositNotReturnableException extends RuntimeException {
 
-  public DepositNotReturnableException(UnassignedDeposit deposit) {
-    super("Unassigned deposit %s cannot be returned in status %s".formatted(deposit.publicId(),
-      deposit.getCurrentState()));
+  private DepositNotReturnableException(String message) {
+    super(message);
+  }
+
+  public static DepositNotReturnableException of(UnassignedDeposit deposit) {
+    return new DepositNotReturnableException(deposit.droppedAt() == null
+      ? "Unassigned deposit %s cannot be returned in status %s".formatted(deposit.publicId(), deposit.getCurrentState())
+      : "Unassigned deposit %s cannot be returned: custody-service reported it dropped".formatted(deposit.publicId()));
   }
 }

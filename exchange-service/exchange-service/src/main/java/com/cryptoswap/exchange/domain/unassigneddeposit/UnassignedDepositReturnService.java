@@ -35,7 +35,7 @@ public class UnassignedDepositReturnService {
       return deposit;
     }
     if (!deposit.isReturnable()) {
-      throw new DepositNotReturnableException(deposit);
+      throw DepositNotReturnableException.of(deposit);
     }
     var asset = deposit.amount().asset();
     var verdict = addressValidator.validate(asset, order.destinationAddress());

@@ -4,11 +4,13 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.UnassignedDepositSummary;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.DepositReturn;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.ReturnOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.StatusHistory;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.infrastructure.db.unassigneddeposit.DepositReturnJson;
 import com.cryptoswap.exchange.infrastructure.db.unassigneddeposit.UnassignedDepositEntity;
 import com.cryptoswap.exchange.infrastructure.db.unassigneddeposit.UnassignedDepositHistoryEmbeddable;
+import com.cryptoswap.exchange.infrastructure.db.unassigneddeposit.UnassignedDepositReturnOrderEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.unassigneddeposit.UnassignedDepositViewEntity;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -41,6 +43,12 @@ public interface UnassignedDepositEntityMapper {
   UnassignedDepositSummary toSummary(UnassignedDepositViewEntity row);
 
   UnassignedDepositHistoryEmbeddable toEmbeddable(StatusHistory history);
+
+  @Mapping(target = "requestedBy", source = "operator.name")
+  UnassignedDepositReturnOrderEmbeddable toEmbeddable(ReturnOrder order);
+
+  @Mapping(target = "operator", source = "requestedBy")
+  ReturnOrder toReturnOrder(UnassignedDepositReturnOrderEmbeddable row);
 
   StatusHistory toStatusHistory(UnassignedDepositHistoryEmbeddable row);
 

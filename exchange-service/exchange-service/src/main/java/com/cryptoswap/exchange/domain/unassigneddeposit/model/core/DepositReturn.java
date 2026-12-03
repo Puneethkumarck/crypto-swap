@@ -37,12 +37,6 @@ public record DepositReturn(
     }
   }
 
-  // Whether order is the one this return was made from: the same key, address and reason.
-  public boolean isMadeFrom(ReturnOrder order) {
-    return idempotencyKey.equals(order.idempotencyKey()) && destinationAddress.equals(order.destinationAddress())
-      && reason.equals(order.reason());
-  }
-
   DepositReturn completed(String hash, @Nullable CryptoAmount fee) {
     return new DepositReturn(attempt, idempotencyKey, destinationAddress, reason, requestedBy, amount, withheld,
       hash, fee, null);

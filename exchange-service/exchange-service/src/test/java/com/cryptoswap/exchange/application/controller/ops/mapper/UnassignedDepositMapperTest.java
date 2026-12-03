@@ -47,7 +47,7 @@ class UnassignedDepositMapperTest {
     var deposit = confirmingDeposit();
     var seenAt = SOME_DEPOSIT_TIME.truncatedTo(ChronoUnit.MICROS);
     var expected = new UnassignedDepositResponse(deposit.publicId(), SOME_TRANSFER_ID, UNASSIGNED_ADDRESS,
-      SOME_TRANSACTION_HASH, DEPOSIT, 1, 2, UnassignedDepositStatus.CONFIRMING, seenAt, seenAt, null);
+      SOME_TRANSACTION_HASH, DEPOSIT, 1, 2, UnassignedDepositStatus.CONFIRMING, seenAt, null, seenAt, null);
 
     // when
     var actual = mapper.toResponse(deposit);
@@ -62,7 +62,7 @@ class UnassignedDepositMapperTest {
     var deposit = returnPostingTriggered();
     var expected = new UnassignedDepositResponse(deposit.publicId(), SOME_TRANSFER_ID, UNASSIGNED_ADDRESS,
       SOME_TRANSACTION_HASH, DEPOSIT, 2, 2, UnassignedDepositStatus.RETURN_POSTING_TRIGGERED,
-      SOME_DEPOSIT_TIME.truncatedTo(ChronoUnit.MICROS), SOME_DEPOSIT_TIME.truncatedTo(ChronoUnit.MICROS),
+      SOME_DEPOSIT_TIME.truncatedTo(ChronoUnit.MICROS), null, SOME_DEPOSIT_TIME.truncatedTo(ChronoUnit.MICROS),
       new DepositReturnResponse(1, RETURN_ADDRESS, SOME_REASON, ALICE, new CryptoAmountResponse("0.00995", Asset.BTC),
         new CryptoAmountResponse("0.00005", Asset.BTC), RETURN_HASH, new CryptoAmountResponse("0.00004", Asset.BTC),
         null));
@@ -89,7 +89,7 @@ class UnassignedDepositMapperTest {
     var returned = returnPostingTriggered();
     var summary = new UnassignedDepositSummary(returned.publicId(), SOME_TRANSFER_ID, UNASSIGNED_ADDRESS,
       SOME_TRANSACTION_HASH, DEPOSIT_AMOUNT, 2, 2, UnassignedDeposit.Status.RETURN_POSTING_TRIGGERED,
-      SOME_DEPOSIT_TIME, SOME_ACTION_TIME_IN_MICROS, returned.depositReturn());
+      SOME_DEPOSIT_TIME, null, SOME_ACTION_TIME_IN_MICROS, returned.depositReturn());
 
     // when
     var actual = mapper.toResponse(summary);
@@ -97,7 +97,7 @@ class UnassignedDepositMapperTest {
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(new UnassignedDepositResponse(returned.publicId(),
       SOME_TRANSFER_ID, UNASSIGNED_ADDRESS, SOME_TRANSACTION_HASH, DEPOSIT, 2, 2,
-      UnassignedDepositStatus.RETURN_POSTING_TRIGGERED, SOME_DEPOSIT_TIME, SOME_ACTION_TIME_IN_MICROS,
+      UnassignedDepositStatus.RETURN_POSTING_TRIGGERED, SOME_DEPOSIT_TIME, null, SOME_ACTION_TIME_IN_MICROS,
       mapper.toResponse(returned.depositReturn())));
   }
 

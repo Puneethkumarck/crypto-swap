@@ -146,7 +146,7 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertThat(page.content().getLast()).usingRecursiveComparison()
         .isEqualTo(new UnassignedDepositResponse(older.publicId(), older.transferId(), BTC_DEPOSIT_ADDRESS,
           older.transactionHash(), new CryptoAmountResponse("0.01", com.cryptoswap.exchange.api.model.Asset.BTC), 1,
-          1, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED, SOME_DEPOSIT_CLOCK.instant(),
+          1, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED, SOME_DEPOSIT_CLOCK.instant(), null,
           SOME_DEPOSIT_CLOCK.instant(), null));
     }
 
@@ -320,6 +320,25 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertThat(custodyService.validations()).isZero();
       assertThat(custodyService.networkFeeEstimates()).isZero();
       assertUnchanged(deposit);
+    }
+
+    // The coins may never have reached custody: the deposit keeps its Ledger record for an operator (#44 review).
+    @Test
+    void shouldRefuseADepositDroppedAfterItsPosting() throws Exception {
+      // given
+      var deposit = deposits.save(postingCompleted(BTC_DEPOSIT_ADDRESS, BTC_DEPOSIT)
+        .droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit());
+
+      // when
+      var result = sendReturn(deposit, "op-dropped", BTC_RETURN_ADDRESS);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.DEPOSIT_NOT_RETURNABLE,
+        "Unassigned deposit %s cannot be returned: custody-service reported it dropped".formatted(deposit.publicId()));
+      assertThat(custodyService.validations()).isZero();
+      assertUnchanged(deposit);
+      assertThat(list("").content()).singleElement().extracting(UnassignedDepositResponse::droppedAt)
+        .isEqualTo(SOME_DEPOSIT_CLOCK.instant());
     }
 
     @Test
@@ -507,6 +526,49 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertThat(custodyService.validations()).isEqualTo(1);
       assertThat(onlyTransferRequests(deposit)).hasSize(1);
       assertThat(actionsOn(deposit)).hasSize(1);
+    }
+
+    // A late retry of a first attempt's request, after a second attempt replaced its return, sends nothing more.
+    @Test
+    void shouldAnswerAReplayOfAnEarlierAttempt() throws Exception {
+      // given
+      var deposit = deposits.save(postingCompleted(BTC_DEPOSIT_ADDRESS, BTC_DEPOSIT)
+        .returnRequested(new ReturnOrder("op-first", BTC_RETURN_ADDRESS, SOME_REASON, ALICE_USER),
+          new CryptoAmount(BTC_FEE, Asset.BTC), SOME_ACTION_CLOCK)
+        .unassignedDeposit()
+        .returnFailed(null, "The custody vendor reports the send as failed", null, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit());
+      validAddress(AssetCode.BTC, BTC_RETURN_ADDRESS);
+      custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, BTC_FEE));
+      sendReturn(deposit, "op-second", BTC_RETURN_ADDRESS);
+
+      // when
+      var result = sendReturn(deposit, "op-first", BTC_RETURN_ADDRESS);
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(onlyTransferRequests(deposit)).extracting(RequestTransferCommand::idempotencyReference)
+        .containsExactly(deposit.key() + ":RETURN_TRIGGERED:2");
+      assertThat(actionsOn(deposit)).hasSize(1);
+    }
+
+    @Test
+    void shouldRefuseAnEarlierAttemptsKeyWithAnotherDestination() throws Exception {
+      // given
+      var deposit = deposits.save(postingCompleted(BTC_DEPOSIT_ADDRESS, BTC_DEPOSIT)
+        .returnRequested(new ReturnOrder("op-first", BTC_RETURN_ADDRESS, SOME_REASON, ALICE_USER),
+          new CryptoAmount(BTC_FEE, Asset.BTC), SOME_ACTION_CLOCK)
+        .unassignedDeposit()
+        .returnFailed(null, "The custody vendor reports the send as failed", null, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit());
+
+      // when
+      var result = sendReturn(deposit, "op-first", "bc1qanother0sender0address0for0the0test0z7y6");
+
+      // then
+      assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
+        "The Idempotency-Key op-first was already used for a different return");
+      assertUnchanged(deposit);
     }
 
     @Test

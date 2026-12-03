@@ -135,7 +135,7 @@ class UnassignedDepositRepositoryAdapterIntegrationTest extends FullContextInteg
     assertThat(secondPage.items()).containsExactly(new UnassignedDepositSummary(returned.publicId(),
       returned.transferId(), returned.depositAddress(), returned.transactionHash(), returned.amount(),
       returned.confirmations(), returned.requiredConfirmations(), UnassignedDeposit.Status.RETURN_TRIGGERED,
-      SOME_DEPOSIT_TIME, returned.statusHistory().getLast().changedAt().toInstant(), returned.depositReturn()));
+      SOME_DEPOSIT_TIME, null, returned.statusHistory().getLast().changedAt().toInstant(), returned.depositReturn()));
     assertThat(firstPage.items()).extracting(UnassignedDepositSummary::publicId).containsExactly(later.publicId());
   }
 }

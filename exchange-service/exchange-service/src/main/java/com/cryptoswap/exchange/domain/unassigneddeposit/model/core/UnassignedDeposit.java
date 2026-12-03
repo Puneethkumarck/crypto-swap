@@ -53,7 +53,9 @@ public record UnassignedDeposit(
   int confirmations,
   int requiredConfirmations,
   Instant firstSeenAt,
+  @Nullable Instant droppedAt,
   @Nullable DepositReturn depositReturn,
+  List<ReturnOrder> returnOrders,
   List<StatusHistory> statusHistory) implements StateProvider<UnassignedDeposit.Status> {
 
   public static final int KEY_LENGTH = 40;
@@ -92,6 +94,7 @@ public record UnassignedDeposit(
     Objects.requireNonNull(transactionHash, "transactionHash");
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(firstSeenAt, "firstSeenAt");
+    returnOrders = List.copyOf(Objects.requireNonNull(returnOrders, "returnOrders"));
     statusHistory = List.copyOf(Objects.requireNonNull(statusHistory, "statusHistory"));
     if (statusHistory.isEmpty()) {
       throw new IllegalArgumentException("An unassigned deposit has at least one status");
@@ -115,7 +118,9 @@ public record UnassignedDeposit(
       .confirmations(deposit.confirmations())
       .requiredConfirmations(requiredConfirmations)
       .firstSeenAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
+      .droppedAt(null)
       .depositReturn(null)
+      .returnOrders(List.of())
       .statusHistory(List.of(StatusHistory.newStatus(Status.CONFIRMING, UserDetails.SYSTEM_USER, null, clock)))
       .build();
     return new UnassignedDepositChangeResult(created, null);
@@ -165,17 +170,22 @@ public record UnassignedDeposit(
     return confirmations >= requiredConfirmations;
   }
 
+  // A deposit custody-service reported dropped is never returned, whatever its status: its coins may not be ours.
   public boolean isReturnable() {
-    return RETURNABLE.contains(getCurrentState());
+    return droppedAt == null && RETURNABLE.contains(getCurrentState());
   }
 
-  // Whether the operator's order was already applied as the latest return; the same key with another address or
-  // reason is refused, as a key never means two requests.
+  // Whether the operator's order was already applied, by this or an earlier return; the same key with another
+  // address or reason is refused, as a key never means two requests (Architecture standard, Idempotency keys).
   public boolean isReplayOf(ReturnOrder order) {
-    if (depositReturn == null || !depositReturn.idempotencyKey().equals(order.idempotencyKey())) {
+    var applied = returnOrders.stream()
+      .filter(earlier -> earlier.idempotencyKey().equals(order.idempotencyKey()))
+      .findFirst();
+    if (applied.isEmpty()) {
       return false;
     }
-    if (!depositReturn.isMadeFrom(order)) {
+    if (!applied.get().destinationAddress().equals(order.destinationAddress())
+      || !applied.get().reason().equals(order.reason())) {
       throw IdempotencyException.returnKeyReused(order.idempotencyKey());
     }
     return true;
@@ -214,8 +224,20 @@ public record UnassignedDeposit(
   }
 
   public UnassignedDepositChangeResult dropped(Clock clock) {
-    return changeState(Status.DROPPED, UserDetails.SYSTEM_USER, "The custody vendor reports the transfer dropped",
+    return toBuilder().droppedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build().changeState(Status.DROPPED,
+      UserDetails.SYSTEM_USER, "The custody vendor reports the transfer dropped",
       clock);
+  }
+
+  // A drop once the deposit has its confirmations: its status and Ledger record stay for an operator, but it can no
+  // longer be returned. Nothing is announced.
+  public UnassignedDepositChangeResult droppedAfterConfirmations(Clock clock) {
+    if (getCurrentState() == Status.CONFIRMING || droppedAt != null) {
+      throw new IllegalStateException("Unassigned deposit %s cannot be dropped after its confirmations in %s"
+        .formatted(publicId, getCurrentState()));
+    }
+    return new UnassignedDepositChangeResult(
+      toBuilder().droppedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build(), null);
   }
 
   public UnassignedDepositChangeResult depositPostingTriggered(Clock clock) {
@@ -234,14 +256,16 @@ public record UnassignedDeposit(
   public UnassignedDepositChangeResult returnRequested(ReturnOrder order, @Nullable CryptoAmount feeEstimate,
     Clock clock) {
     if (!isReturnable()) {
-      throw new DepositNotReturnableException(this);
+      throw DepositNotReturnableException.of(this);
     }
     var withheld = withheldFor(feeEstimate);
     var sent = new CryptoAmount(amount.value().subtract(withheld.value()), amount.asset());
     var attempt = depositReturn == null ? 1 : depositReturn.attempt() + 1;
     var asked = new DepositReturn(attempt, order.idempotencyKey(), order.destinationAddress(), order.reason(),
       order.operator().name(), sent, withheld, null, null, null);
-    return toBuilder().depositReturn(asked).build()
+    var orders = new ArrayList<>(returnOrders);
+    orders.add(order);
+    return toBuilder().depositReturn(asked).returnOrders(orders).build()
       .changeState(Status.RETURN_TRIGGERED, order.operator(), order.reason(), clock);
   }
 
@@ -287,7 +311,7 @@ public record UnassignedDeposit(
         amount.asset(), fee));
     }
     if (!amount.isGreaterThan(fee)) {
-      throw new DepositBelowNetworkFeeException(publicId, amount, fee);
+      throw DepositBelowNetworkFeeException.of(publicId, amount, fee);
     }
     return fee;
   }

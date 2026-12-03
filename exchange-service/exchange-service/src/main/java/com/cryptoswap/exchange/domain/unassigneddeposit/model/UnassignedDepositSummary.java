@@ -20,6 +20,7 @@ public record UnassignedDepositSummary(
   int requiredConfirmations,
   UnassignedDeposit.Status status,
   Instant firstSeenAt,
+  @Nullable Instant droppedAt,
   Instant statusChangedAt,
   @Nullable DepositReturn depositReturn) {
 

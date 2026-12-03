@@ -65,6 +65,9 @@ public class UnassignedDepositViewEntity {
   @Column(name = "first_seen_at", nullable = false)
   private @Nullable Instant firstSeenAt;
 
+  @Column(name = "dropped_at")
+  private @Nullable Instant droppedAt;
+
   @Column(name = "status_changed_at", nullable = false)
   private @Nullable Instant statusChangedAt;
 

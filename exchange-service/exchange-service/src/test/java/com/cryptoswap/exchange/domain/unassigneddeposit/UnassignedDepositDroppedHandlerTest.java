@@ -38,7 +38,8 @@ class UnassignedDepositDroppedHandlerTest {
 
   @BeforeEach
   void setUp() {
-    handler = new UnassignedDepositDroppedHandler(deposits, REQUIRED_CONFIRMATIONS, SOME_DEPOSIT_CLOCK);
+    handler = new UnassignedDepositDroppedHandler(deposits, REQUIRED_CONFIRMATIONS, new UnassignedDepositStateUpdater(),
+      SOME_DEPOSIT_CLOCK);
   }
 
   @Test
@@ -80,9 +81,11 @@ class UnassignedDepositDroppedHandlerTest {
     then(deposits).shouldHaveNoMoreInteractions();
   }
 
+  // The coins may no longer be in custody: the deposit keeps its Ledger record for an operator, and is never
+  // returned (#44 review).
   @Test
   @ExtendWith(OutputCaptureExtension.class)
-  void shouldAlertAnOperatorForADropAfterTheConfirmations(CapturedOutput output) {
+  void shouldKeepADropAfterTheConfirmationsSoTheDepositIsNotReturned(CapturedOutput output) {
     // given
     var deposit = depositPostingCompleted();
     given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
@@ -91,9 +94,24 @@ class UnassignedDepositDroppedHandlerTest {
     handler.handle(DROPPED);
 
     // then
-    then(deposits).shouldHaveNoMoreInteractions();
-    assertThat(output.getAll()).containsPattern("ERROR .*Unassigned deposit dropped after its confirmations, nothing "
-      + "changed, it waits for an operator publicId=" + deposit.publicId() + " transferId="
+    then(deposits).should().save(deposit.droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    assertThat(deposit.droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit().isReturnable()).isFalse();
+    assertThat(output.getAll()).containsPattern("ERROR .*Unassigned deposit dropped after its confirmations, it "
+      + "cannot be returned and waits for an operator publicId=" + deposit.publicId() + " transferId="
       + deposit.transferId() + " status=DEPOSIT_POSTING_COMPLETED");
   }
+
+  @Test
+  void shouldChangeNothingForADropAlreadyKept() {
+    // given
+    var deposit = depositPostingCompleted().droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(DROPPED);
+
+    // then
+    then(deposits).shouldHaveNoMoreInteractions();
+  }
+
 }
