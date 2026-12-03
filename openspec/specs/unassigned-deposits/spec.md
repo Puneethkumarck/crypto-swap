@@ -1,8 +1,10 @@
+# unassigned-deposits Specification
+
 ## Purpose
 
 exchange-service keeps every deposit custody-service reports at an address no Exchange holds as an unassigned deposit. It records the deposit in the Ledger and lets an operator return it to the sender, so such coins are never left unhandled (#3, story 80).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A deposit to an address no Exchange holds is kept as an unassigned deposit
 exchange-service SHALL keep each deposit notification that carries no Exchange ID as one unassigned deposit per vendor transfer ID and Deposit Address. It SHALL record the transaction hash, the amount in its Asset, the confirmations, and the confirmations its Asset needs (`DEPOSIT_CONFIRMATIONS_*`). Later notifications SHALL only raise the confirmations.
