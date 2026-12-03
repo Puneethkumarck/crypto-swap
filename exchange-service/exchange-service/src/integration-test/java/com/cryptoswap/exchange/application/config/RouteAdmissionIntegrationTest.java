@@ -59,7 +59,9 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     assertThat(actual).containsExactlyInAnyOrder("[GET] /v1/guest/assets", "[GET] /v1/guest/pairs",
       "[GET] /v1/guest/limits", "[GET] /v1/guest/estimates", "[POST] /v1/guest/exchanges",
       "[GET] /v1/guest/exchanges/{exchangeId}", "[GET] /ops/v1/creation-pauses", "[POST] /ops/v1/creation-pauses/pause",
-      "[POST] /ops/v1/creation-pauses/resume", "[GET] /ops/v1/operator-actions");
+      "[POST] /ops/v1/creation-pauses/resume", "[GET] /ops/v1/operator-actions", "[GET] /ops/v1/exchanges",
+      "[GET] /ops/v1/exchanges/{exchangeId}", "[GET] /ops/v1/exchanges/{exchangeId}/postings",
+      "[GET] /ops/v1/exchanges/{exchangeId}/compliance-record");
   }
 
   @Test
@@ -179,7 +181,7 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
     // /ops/v1/** matches /ops/v1 itself, so a key admits it and no controller maps it.
     @ParameterizedTest
-    @ValueSource(strings = {"/ops/v1/exchanges", "/ops/v1"})
+    @ValueSource(strings = {"/ops/v1/unmapped", "/ops/v1"})
     void shouldAnswerNotFoundForAnUnmappedOpsPathWithAKey(String path) throws Exception {
       // when
       var result = mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))).andReturn();
@@ -190,7 +192,7 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/ops/v1/exchanges", "/ops/v1"})
+    @ValueSource(strings = {"/ops/v1/unmapped", "/ops/v1"})
     void shouldRefuseAnUnmappedOpsPathWithoutAKey(String path) throws Exception {
       // when
       var result = mockMvc.perform(get(path)).andReturn();

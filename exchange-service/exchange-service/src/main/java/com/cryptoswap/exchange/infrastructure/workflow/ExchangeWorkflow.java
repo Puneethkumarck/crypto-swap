@@ -15,6 +15,10 @@ public interface ExchangeWorkflow {
   @SignalMethod
   void depositSeen(DepositSignal deposit);
 
+  // custody-service's drop of a deposit's transfer for this Exchange (#76).
+  @SignalMethod
+  void depositDropped(DepositDroppedSignal drop);
+
   // ledger-service's result for one of this Exchange's Postings, the deposit's or the sweep's, told apart by its
   // reference.
   @SignalMethod

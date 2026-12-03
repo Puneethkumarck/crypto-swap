@@ -31,6 +31,8 @@ application:
       url: ${CUSTODY_SERVICE_URL:http://localhost:8071}
     compliance:
       url: ${COMPLIANCE_SERVICE_URL:http://localhost:8074}
+    ledger:
+      url: ${LEDGER_SERVICE_URL:http://localhost:8073}
   # One operator for local development (ADR-0025), unless OPS_OPERATORS lists others. Its key, for the
   # Authorization header (Bearer <key>), is g-vuuAWDeSEEF-Djtv9wiwQoOvRyWE6hwwBkbn31DMM. Never use it
   # anywhere but a laptop.

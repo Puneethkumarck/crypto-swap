@@ -4,6 +4,7 @@ import static lombok.AccessLevel.PRIVATE;
 
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -36,6 +37,20 @@ public final class PostingFixtures {
   public static PostingProcessedEvent posted(PostingRequestedEvent request) {
     return new PostingProcessedEvent(request.exchangeId(), request.reference(), PostingOutcome.POSTED, SOME_POSTING_ID,
       null);
+  }
+
+  // A Posting of the Exchange as ledger-service answers it: the deposit of 0.5 BTC received at custody and owed to
+  // the Guest, under the reference given, posted at the time given.
+  public static PostingResponse postingResponse(UUID exchangeId, UUID postingId, String reference,
+    Instant postedAt) {
+    return new PostingResponse(postingId, exchangeId, reference, "Deposit received", postedAt, List.of(
+      debit(Account.CUSTODY, Asset.BTC, "0.5"),
+      credit(Account.OWED_TO_GUESTS, Asset.BTC, "0.5")));
+  }
+
+  // A page of Postings as ledger-service answers it.
+  public static PostingPageResponse postingPage(List<PostingResponse> items, int page, int size, long totalItems) {
+    return new PostingPageResponse(items, page, size, totalItems);
   }
 
   // ledger-service's result for a request it refused, with the reason.

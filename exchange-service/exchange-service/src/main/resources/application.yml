@@ -23,7 +23,7 @@ spring:
   cloud:
     # Every message consumer bean, ;-separated.
     function:
-      definition: depositNotification;postingResult;depositScreeningResult;transferResult;venueCredit;depositNotificationDeadLetters
+      definition: depositNotification;depositDropped;postingResult;depositScreeningResult;transferResult;venueCredit;depositNotificationDeadLetters
     stream:
       default-binder: kafka
       kafka:
@@ -47,6 +47,13 @@ spring:
               enable-dlq: true
               dlq-name: ${application.event-routing.inbound.deposit-notification}-dlq
           # As the deposit notifications: one record per poll, and the same bound on one record's attempts.
+          depositDropped-in-0:
+            consumer:
+              configuration:
+                max.poll.records: 1
+                max.poll.interval.ms: 900000
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.deposit-dropped-notification}-dlq
           postingResult-in-0:
             consumer:
               configuration:
@@ -91,6 +98,20 @@ spring:
               com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
               org.springframework.messaging.converter.MessageConversionException: false
               # A body that is not JSON, or not the contract's JSON.
+              tools.jackson.core.JacksonException: false
+        # custody-service's deposit drops (#76), signalled to the Exchange's Workflow, retried as the deposit
+        # notifications are: a drop can race the Workflow's start no more than a deposit can.
+        depositDropped-in-0:
+          destination: ${application.event-routing.inbound.deposit-dropped-notification}
+          group: ${spring.application.name}
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 1000
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions:
+              com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
               tools.jackson.core.JacksonException: false
         # ledger-service's Posting results, signalled to the Exchange's Workflow (ADR-0024), retried as the deposit
         # notifications are.
@@ -152,7 +173,7 @@ spring:
         # Logs and counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014): every
         # consumed topic's dead-letter topic, on one consumer group.
         depositNotificationDeadLetters-in-0:
-          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq,${application.event-routing.inbound.venue-credit}-dlq
+          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.deposit-dropped-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq,${application.event-routing.inbound.venue-credit}-dlq
           group: ${spring.application.name}-dead-letters
     openfeign:
       client:
@@ -223,6 +244,8 @@ application:
     inbound:
       # custody-service's DepositNotification (CustodyTopics.DEPOSIT_NOTIFICATIONS).
       deposit-notification: custody.deposit-notifications.v1
+      # custody-service's DepositDroppedNotification (CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS).
+      deposit-dropped-notification: custody.deposit-dropped-notifications.v1
       # ledger-service's PostingProcessedEvent: its prefix variable and topic name, so both services agree.
       posting-result: ${RESOURCE_NAME_PREFIX:}ledger-posting-results
       # compliance-service's DepositScreeningDecision: its variable and default, so both services agree.
@@ -262,6 +285,9 @@ application:
       url: ${CUSTODY_SERVICE_URL}
     compliance:
       url: ${COMPLIANCE_SERVICE_URL}
+    # ledger-service, for the Ops Console's read of an Exchange's Postings (#36).
+    ledger:
+      url: ${LEDGER_SERVICE_URL}
 
 # The transactional outbox (Architecture standard). A Workflow start is retried until it succeeds
 # (ADR-0024): waits double up to a minute, and max-retries is the largest Namastack takes

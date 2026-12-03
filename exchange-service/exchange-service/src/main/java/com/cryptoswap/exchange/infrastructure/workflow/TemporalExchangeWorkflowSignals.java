@@ -49,6 +49,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   }
 
   @Override
+  public void depositDropped(UUID exchangeId, String transferId) {
+    signal(exchangeId, workflow -> workflow.depositDropped(new DepositDroppedSignal(transferId)),
+      "Deposit dropped transferId=%s".formatted(transferId));
+  }
+
+  @Override
   public void depositPosted(UUID exchangeId, String reference, PostingOutcome outcome) {
     signal(exchangeId, workflow -> workflow.depositPosted(new PostingSignal(reference, outcome)),
       "Deposit Posting result reference=%s outcome=%s".formatted(reference, outcome));

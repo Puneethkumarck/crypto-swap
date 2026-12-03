@@ -18,6 +18,7 @@ import static org.awaitility.Awaitility.await;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -29,6 +30,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -43,10 +45,12 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -206,6 +210,11 @@ class ExchangeWorkflowExpiryRaceTest {
     }
 
     @Override
+    public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
+      return activities.dropDeposit(exchangeId, transferId);
+    }
+
+    @Override
     public Instant expire(UUID exchangeId) {
       beforeExpiring.run();
       return activities.expire(exchangeId);
@@ -220,6 +229,17 @@ class ExchangeWorkflowExpiryRaceTest {
     @Override
     public Optional<Exchange> findByPublicId(UUID publicId) {
       return Optional.ofNullable(byPublicId.get(publicId));
+    }
+
+    @Override
+    public boolean existsByPublicId(UUID publicId) {
+      return byPublicId.containsKey(publicId);
+    }
+
+    // The Workflow never searches.
+    @Override
+    public ExchangeSummaryPage search(ListExchangesQuery query, @Nullable Set<Exchange.Stage> stages) {
+      throw new UnsupportedOperationException("The Workflow never searches Exchanges");
     }
 
     @Override

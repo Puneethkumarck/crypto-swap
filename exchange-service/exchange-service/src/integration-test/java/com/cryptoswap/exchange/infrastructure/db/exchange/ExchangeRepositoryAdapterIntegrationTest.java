@@ -1,29 +1,47 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.CreationRequestRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -172,6 +190,171 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(stored).isEqualTo(exchange.actionSecretHash().value());
+    }
+  }
+
+  @Nested
+  class SearchTests {
+
+    private static final Instant FIRST = Instant.parse("2026-12-01T09:00:00.000001Z");
+    private static final Instant SECOND = FIRST.plusSeconds(60);
+    private static final Instant THIRD = FIRST.plusSeconds(120);
+    private static final String DEPOSIT_A = "bc1qdepositaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private static final String DEPOSIT_B = "bc1qdepositbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    private static final String DEPOSIT_C = "bc1qdepositcccccccccccccccccccccccccccccccc";
+    private static final String RECIPIENT_A = "0xAbCdEf0000000000000000000000000000000001";
+    private static final String RECIPIENT_B = "0xAbCdEf0000000000000000000000000000000002";
+    private static final String REFUND_A = "bc1qrefundaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private static final String REFUND_B = "bc1qrefundbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    private Exchange first;
+    private Exchange second;
+    private Exchange third;
+
+    // Three Waiting Exchanges, oldest first; the second and third share a Recipient Address.
+    @BeforeEach
+    void saveThreeExchanges() {
+      first = exchanges.save(exchangeCreatedAt(FIRST, DEPOSIT_A, RECIPIENT_A, REFUND_A));
+      second = exchanges.save(exchangeCreatedAt(SECOND, DEPOSIT_B, RECIPIENT_B, REFUND_B));
+      third = exchanges.save(exchangeCreatedAt(THIRD, DEPOSIT_C, RECIPIENT_B, REFUND_B));
+    }
+
+    @Test
+    void shouldListEveryExchangeNewestFirst() {
+      // when
+      var actual = exchanges.search(query(null, null), null);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
+        List.of(summaryOf(third), summaryOf(second), summaryOf(first)), 0, 20, 3));
+    }
+
+    @Test
+    void shouldFindAnExchangeByItsExchangeId() {
+      // when
+      var actual = exchanges.search(new ListExchangesQuery(second.publicId(), null, null, null, 0, 20), null);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
+        List.of(summaryOf(second)), 0, 20, 1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {DEPOSIT_A, RECIPIENT_A, REFUND_A})
+    void shouldFindAnExchangeByAnyOfItsAddresses(String address) {
+      // when
+      var actual = exchanges.search(query(address, null), null);
+
+      // then
+      assertThat(actual.items()).extracting(ExchangeSummary::exchangeId).containsExactly(first.publicId());
+    }
+
+    @Test
+    void shouldFindAnAddressWrittenInAnotherLetterCase() {
+      // when
+      var actual = exchanges.search(query(RECIPIENT_A.toUpperCase(Locale.ROOT), null), null);
+
+      // then
+      assertThat(actual.items()).extracting(ExchangeSummary::exchangeId).containsExactly(first.publicId());
+    }
+
+    @Test
+    void shouldNotFindPartOfAnAddress() {
+      // when
+      var actual = exchanges.search(query(DEPOSIT_A.substring(0, 10), null), null);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeSummaryPage(List.of(), 0, 20, 0));
+    }
+
+    @Test
+    void shouldFindTheExchangesInTheStagesGiven() {
+      // given
+      var confirming = withDeposit(second);
+
+      // when
+      var actual = exchanges.search(query(null, null), Set.of(Exchange.Stage.DEPOSIT_CONFIRMING));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
+        List.of(summaryOf(confirming)), 0, 20, 1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldFindAnExchangeByItsDepositsTransactionHash(boolean upperCase) {
+      // given
+      var confirming = withDeposit(second);
+      var hash = upperCase ? SOME_TRANSACTION_HASH.toUpperCase(Locale.ROOT) : SOME_TRANSACTION_HASH;
+
+      // when
+      var actual = exchanges.search(query(null, hash), null);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
+        List.of(summaryOf(confirming)), 0, 20, 1));
+    }
+
+    // A hash longer than the search takes is still recorded; the search finds it by its first 128 characters.
+    @Test
+    void shouldKeepADepositWhoseHashIsLongerThanASearchTakes() {
+      // given
+      var longHash = "ab".repeat(100);
+      var confirming = exchanges.save(depositSeen(second, new SeenDeposit(SOME_TRANSFER_ID, longHash,
+        cryptoAmount("0.5", Asset.BTC), 1), REQUIRED_CONFIRMATIONS).getLast().exchange());
+
+      // when
+      var actual = exchanges.search(query(null, longHash.substring(0, 128)), null);
+
+      // then
+      assertThat(actual.items()).extracting(ExchangeSummary::exchangeId).containsExactly(confirming.publicId());
+    }
+
+    @Test
+    void shouldMatchEveryFilterGiven() {
+      // when
+      var actual = exchanges.search(query(RECIPIENT_A, null), Set.of(Exchange.Stage.EXPIRED));
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeSummaryPage(List.of(), 0, 20, 0));
+    }
+
+    @Test
+    void shouldReadOnePageAtATime() {
+      // when
+      var actual = exchanges.search(new ListExchangesQuery(null, null, null, null, 1, 2), null);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
+        List.of(summaryOf(first)), 1, 2, 3));
+    }
+
+    @Test
+    void shouldAnswerThatAnExchangeExists() {
+      // when
+      var actual = exchanges.existsByPublicId(first.publicId());
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldAnswerThatNoExchangeHasAnUnknownId() {
+      // when
+      var actual = exchanges.existsByPublicId(OTHER_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    private static ListExchangesQuery query(@Nullable String address, @Nullable String transactionHash) {
+      return new ListExchangesQuery(null, null, address, transactionHash, 0, 20);
+    }
+
+    // The Exchange once its deposit was seen, in Confirming, saved.
+    private Exchange withDeposit(Exchange waiting) {
+      var confirming = depositSeen(waiting, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
+      return exchanges.save(confirming);
     }
   }
 

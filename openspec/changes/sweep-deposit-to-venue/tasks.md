@@ -14,7 +14,7 @@
 
 ## 3. Infrastructure: persistence, outbox, venue client, Temporal
 
-- [x] 3.1 Add `V4__24_add_exchange_sweep.sql`, `SweepJson`, the entity column and mapper; a repository integration test round-trips a sweep with and without hash and fee (amounts compared after the round trip)
+- [x] 3.1 Add `V5__24_add_exchange_sweep.sql`, `SweepJson`, the entity column and mapper; a repository integration test round-trips a sweep with and without hash and fee (amounts compared after the round trip)
 - [x] 3.2 Map `SweepRequested` to `RequestTransferCommand`, `VenueCreditRequested` to `WatchDepositCommand`, `SweepPostingRequested` to `PostingRequestedEvent` (`Sweep to the Venue`; `VENUE`/`CUSTODY` for the amount, `NETWORK_FEES`/`CUSTODY` for a fee in its Asset), schedule them in `OutboxEventPublisher`, and route both new contracts in `application.yml`; `ExchangeEventMapperTest`, `OutboxEventPublisherTest` and `ExchangeOutboxHandlerIntegrationTest` prove topic, key and body
 - [x] 3.3 Add `VenueServiceFundingAddressAdapter` with failure translation as `VenueServiceTermsAdapter`; WireMock integration tests for an address, a 503, a 500 and an answer for another Asset
 - [x] 3.4 Add `SweepActivities`, `VenueCreditActivities`, `SweepPostingActivities` with implementations, `TransferSignal` and `CreditSignal`, the two signal methods, `TemporalExchangeWorkflowSignals` support, and register the Activities; unit tests for the Activities and the signal adapter

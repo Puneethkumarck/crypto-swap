@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
@@ -258,6 +259,51 @@ class TemporalExchangeWorkflowSignalsTest {
       .isInstanceOf(ExchangeWorkflowUnavailableException.class)
       .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
       .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldSignalTheDropOfTheTransfer() {
+    // when
+    signals.depositDropped(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+
+    // then
+    then(workflow).should().depositDropped(new DepositDroppedSignal(SOME_TRANSFER_ID));
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForADrop() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).depositDropped(new DepositDroppedSignal(SOME_TRANSFER_ID));
+
+    // when / then
+    assertThatThrownBy(() -> signals.depositDropped(SOME_EXCHANGE_ID, SOME_TRANSFER_ID))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldDropTheDropOfAClosedWorkflow() {
+    // given
+    willThrow(NOT_FOUND).given(workflow).depositDropped(new DepositDroppedSignal(SOME_TRANSFER_ID));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+
+    // when / then
+    assertThatCode(() -> signals.depositDropped(SOME_EXCHANGE_ID, SOME_TRANSFER_ID))
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldTryAgainWhenTheWorkflowOfADropHasNotStarted() {
+    // given
+    willThrow(NOT_FOUND).given(workflow).depositDropped(new DepositDroppedSignal(SOME_TRANSFER_ID));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willThrow(NOT_FOUND);
+
+    // when / then
+    assertThatThrownBy(() -> signals.depositDropped(SOME_EXCHANGE_ID, SOME_TRANSFER_ID))
+      .isInstanceOf(ExchangeWorkflowNotStartedException.class);
   }
 
   private static WorkflowExecutionDescription described(WorkflowExecutionStatus status) {

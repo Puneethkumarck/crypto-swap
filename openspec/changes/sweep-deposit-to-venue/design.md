@@ -38,7 +38,7 @@ The two later triggers have one event each: `SWEEP_COMPLETED -> VENUE_CREDIT_TRI
 
 ### The sweep transfer is a JSON value on the Exchange
 
-`SweepTransfer(reference, amount, destination, state, transactionHash?, networkFee?)` in `domain.exchange.model.core`, with `TransferState { REQUESTED, COMPLETED, FAILED }`, stored in a new nullable JSON column `sweep` (`V4__24_add_exchange_sweep.sql`) as `SweepJson` with amounts as decimal strings, as `DepositJson` is. It has no identity of its own (the reference is derived from the Exchange ID), so it is not an aggregate. Its state is not the Stage: after a timeout the Stage is `SWEEP_FAILED` while the transfer is still `REQUESTED`, and a late failed result then makes it `FAILED` without a Stage change. `networkFee` is a `CryptoAmount` in its own Asset (ETH for an ERC-20 sweep).
+`SweepTransfer(reference, amount, destination, state, transactionHash?, networkFee?)` in `domain.exchange.model.core`, with `TransferState { REQUESTED, COMPLETED, FAILED }`, stored in a new nullable JSON column `sweep` (`V5__24_add_exchange_sweep.sql`) as `SweepJson` with amounts as decimal strings, as `DepositJson` is. It has no identity of its own (the reference is derived from the Exchange ID), so it is not an aggregate. Its state is not the Stage: after a timeout the Stage is `SWEEP_FAILED` while the transfer is still `REQUESTED`, and a late failed result then makes it `FAILED` without a Stage change. `networkFee` is a `CryptoAmount` in its own Asset (ETH for an ERC-20 sweep).
 
 ### Results and signals
 
@@ -71,4 +71,4 @@ After `applyScreening` with proceed, `run` calls `sweep(exchangeId)`: `requestSw
 
 ## Migration Plan
 
-`V4__24_add_exchange_sweep.sql` adds a nullable `sweep` JSON column; existing rows stay null. No backfill. Rollback: the column is unused by the previous version.
+`V5__24_add_exchange_sweep.sql` adds a nullable `sweep` JSON column; existing rows stay null. No backfill. Rollback: the column is unused by the previous version.

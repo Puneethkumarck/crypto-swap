@@ -1,13 +1,16 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DROP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.droppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
@@ -1218,6 +1221,108 @@ class ExchangeCommandHandlerTest {
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
       new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
+  }
+
+  @Nested
+  class WhenADepositIsDropped {
+
+    @BeforeEach
+    void setUp() {
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_DROP_CLOCK);
+    }
+
+    @Test
+    void shouldSaveTheExchangeInWaitingAndPublishItsStatus() {
+      // given
+      var confirming = confirmingExchange();
+      var change = confirming.returnToWaiting(SOME_DROP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirming));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.dropDeposit(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @Test
+    void shouldReportTheExchangeWaiting() {
+      // given
+      var confirming = confirmingExchange();
+      var change = confirming.returnToWaiting(SOME_DROP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirming));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.dropDeposit(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.WAITING);
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheDropIsAppliedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(droppedExchange()));
+
+      // when
+      var actual = handler.dropDeposit(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.WAITING);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingForTheDropOfAnotherTransfer() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmingExchange()));
+
+      // when
+      var actual = handler.dropDeposit(SOME_EXCHANGE_ID, OTHER_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.CONFIRMING);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldWriteNothingAndAlertAnOperatorWhenTheDepositHasItsConfirmations(CapturedOutput output) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postingExchange()));
+
+      // when
+      var actual = handler.dropDeposit(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.CONFIRMED);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+      assertThat(output.getAll()).containsPattern("ERROR .*Deposit dropped after its confirmations, nothing changed, "
+        + "the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID + " transferId=" + SOME_TRANSFER_ID);
+    }
+
+    @Test
+    void shouldSayWhenNoExchangeHasTheId() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+      // when / then
+      assertThatThrownBy(() -> handler.dropDeposit(SOME_EXCHANGE_ID, SOME_TRANSFER_ID))
+        .isInstanceOf(ExchangeNotFoundException.class);
+    }
   }
 
   @Nested

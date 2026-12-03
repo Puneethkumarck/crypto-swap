@@ -65,7 +65,7 @@ custody-service SHALL use a signed webhook's body only to choose which transfer 
 - **THEN** a 4xx is answered with a sanitised 500 and error code `CSW-CUS-0004`; an answer that cannot be used is answered 503 with error code `CSW-CUS-0006`, and the vendor may deliver it again; in both nothing is recorded (ADR-0019)
 
 ### Requirement: A deposit is published when first seen and as it gains confirmations
-For each address of our wallet that a fetched incoming transfer credits, custody-service SHALL publish a deposit notification the first time that transfer and address are seen, and again each time the vendor reports more confirmations than the last notification carried.
+For each address of our wallet that a fetched incoming transfer credits, custody-service SHALL publish a deposit notification the first time that transfer and address are seen, and again each time the vendor reports more confirmations than the last notification carried, until the deposit is dropped (deposit-drop): a dropped deposit is never published again.
 
 #### Scenario: First sight of a deposit
 - **WHEN** the vendor first reports an unconfirmed transfer of 0.5 ETH into a Deposit Address

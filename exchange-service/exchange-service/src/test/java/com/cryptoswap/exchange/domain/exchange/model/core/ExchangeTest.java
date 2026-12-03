@@ -4,11 +4,14 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSF
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DROP_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DROP_TIME;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.droppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
@@ -291,6 +294,7 @@ class ExchangeTest {
     private static final Set<StateMachine.Transition<Exchange.Stage>> LISTED = Set.of(
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.DEPOSIT_CONFIRMING),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.AWAITING_DEPOSIT),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Stage.DEPOSIT_POSTING_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED, Exchange.Stage.DEPOSIT_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED, Exchange.Stage.DEPOSIT_POSTING_FAILED),
@@ -396,7 +400,7 @@ class ExchangeTest {
         .hasMessage("Exchange %s cannot move from AWAITING_DEPOSIT to AWAITING_DEPOSIT".formatted(SOME_EXCHANGE_ID));
     }
 
-    private static Exchange inStage(Exchange.Stage stage) {
+    static Exchange inStage(Exchange.Stage stage) {
       return switch (stage) {
         case AWAITING_DEPOSIT -> createdExchange();
         case DEPOSIT_CONFIRMING -> confirmingExchange();
@@ -1320,6 +1324,111 @@ class ExchangeTest {
 
       // then
       assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class WhenDepositDropped {
+
+    @Test
+    void shouldReturnAConfirmingExchangeToWaitingWithoutItsDepositAndPublishItsStatus() {
+      // given
+      var confirming = confirmingExchange();
+      var waiting = confirming.toBuilder()
+        .deposit(null)
+        .stageHistory(List.of(confirming.stageHistory().get(0), confirming.stageHistory().get(1),
+          StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_DROP_TIME)))
+        .build();
+      var expected = List.of(new ExchangeChangeResult(waiting,
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.WAITING, SOME_DROP_TIME)));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(confirming,
+        confirming.dropSteps(SOME_TRANSFER_ID, SOME_DROP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldKeepItsDepositAddressAndDeadline() {
+      // when
+      var actual = droppedExchange();
+
+      // then
+      assertThat(List.<Object>of(actual.depositAddress(), actual.depositDeadline()))
+        .containsExactly(SOME_DEPOSIT_ADDRESS, SOME_DEPOSIT_DEADLINE);
+    }
+
+    @Test
+    void shouldTakeNoStepForTheDropOfAnotherTransfer() {
+      // when
+      var actual = confirmingExchange().dropSteps(OTHER_TRANSFER_ID, SOME_DROP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldTakeNoStepWhenTheDropIsAppliedAgain() {
+      // when
+      var actual = droppedExchange().dropSteps(SOME_TRANSFER_ID, SOME_DROP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldTakeNoStepOnceTheDepositHasItsConfirmations() {
+      // when
+      var actual = confirmedExchange().dropSteps(SOME_TRANSFER_ID, SOME_DROP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldTakeANewDepositAsItsFirstOnceWaitingAgain() {
+      // given
+      var dropped = droppedExchange();
+      var replacement = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 0);
+
+      // when
+      var actual = dropped.fitOf(replacement);
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.FITS);
+    }
+
+    @Test
+    void shouldExpireAgainOnceWaiting() {
+      // given
+      var dropped = droppedExchange();
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(dropped, dropped.expirySteps(SOME_EXPIRY_CLOCK));
+
+      // then
+      assertThat(actual.getLast().exchange().stageHistory()).extracting(StageHistory::stage).containsExactly(
+        Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.AWAITING_DEPOSIT,
+        Exchange.Stage.EXPIRED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldSayWhatADropOfTheRecordedTransferMeansInEachStage(Exchange.Stage stage) {
+      // given
+      var expected = switch (stage) {
+        case AWAITING_DEPOSIT, EXPIRED -> DropFit.NOT_RECORDED;
+        case DEPOSIT_CONFIRMING -> DropFit.RETURNS_TO_WAITING;
+        default -> DropFit.AFTER_CONFIRMATION;
+      };
+
+      // when
+      var actual = TransitionTests.inStage(stage).dropFitOf(SOME_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(expected);
     }
   }
 

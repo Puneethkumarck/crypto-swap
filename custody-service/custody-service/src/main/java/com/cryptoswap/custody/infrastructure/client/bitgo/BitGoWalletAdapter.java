@@ -7,6 +7,7 @@ import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import com.cryptoswap.custody.domain.common.model.Network;
 import com.cryptoswap.custody.domain.deposit.model.core.Credit;
 import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer;
+import com.cryptoswap.custody.domain.deposit.model.core.IncomingTransfer.ReceiveState;
 import com.cryptoswap.custody.domain.deposit.model.core.TransferNotice;
 import com.cryptoswap.custody.domain.exceptions.SendNotTakenException;
 import com.cryptoswap.custody.domain.exceptions.TransferUnconfirmedException;
@@ -62,6 +63,9 @@ public class BitGoWalletAdapter implements Wallet {
   static final String CONFIRMED = "confirmed";
   // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
   static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
+  // A receive BitGo reports in these states no longer brings its coins: its transaction was taken
+  // off the chain by a re-org (removed), failed, or was replaced by another transfer (#76).
+  static final Set<String> DROPPED_RECEIVE_STATES = Set.of("removed", "failed", "replaced");
   // Sends BitGo reports in these states did not move coins: rejected (its approval was refused, so
   // it was never signed), failed (it could not be broadcast) and removed (dropped from the mempool
   // without being mined). They are reported as nothing sent.
@@ -201,9 +205,21 @@ public class BitGoWalletAdapter implements Wallet {
         Objects.requireNonNullElse(response.txid(), ""),
         Math.max(0, Objects.requireNonNullElse(response.confirmations(),
           0)),
-        RECEIVE.equals(response.type()), false, List.of()));
+        RECEIVE.equals(response.type()), receiveStateOf(response), response.state(), List.of()));
     }
     return new VendorTransfer.Receive(toIncomingTransfer(notice, wallet, response));
+  }
+
+  // How far BitGo says a receive got; a missing or unknown state is never taken for a drop.
+  private static ReceiveState receiveStateOf(BitGoTransferResponse response) {
+    var state = response.state();
+    if (state == null) {
+      return ReceiveState.OTHER;
+    }
+    if (LIVE_STATES.contains(state)) {
+      return ReceiveState.LIVE;
+    }
+    return DROPPED_RECEIVE_STATES.contains(state) ? ReceiveState.DROPPED : ReceiveState.OTHER;
   }
 
   // A send out of one of our wallets, with what BitGo reports about it.
@@ -673,14 +689,15 @@ public class BitGoWalletAdapter implements Wallet {
     BitGoTransferResponse response) {
     var transferId = notice.transferId();
     var incoming = RECEIVE.equals(response.type());
-    var live = response.state() != null && LIVE_STATES.contains(response.state());
-    if (!incoming || !live) {
-      // Not a deposit: nothing of it is published, so a send or a failed transfer that lacks a
+    var state = receiveStateOf(response);
+    if (!incoming || state != ReceiveState.LIVE) {
+      // Not a deposit: nothing of it is published, so a send or a dropped transfer that lacks a
       // hash or a confirmation count is acknowledged rather than refused.
       log.info("BitGo transfer is not a deposit transferId={} type={} state={}", transferId, response.type(),
         response.state());
       return new IncomingTransfer(transferId, Objects.requireNonNullElse(response.txid(), ""),
-        Math.max(0, Objects.requireNonNullElse(response.confirmations(), 0)), incoming, live, List.of());
+        Math.max(0, Objects.requireNonNullElse(response.confirmations(), 0)), incoming, state, response.state(),
+        List.of());
     }
     var txid = response.txid();
     if (txid == null || txid.isBlank()) {
@@ -694,9 +711,9 @@ public class BitGoWalletAdapter implements Wallet {
     if (received.isEmpty()) {
       log.error("BitGo reported a transfer in a coin no Asset uses; nothing is published transferId={} coin={} "
         + "walletId={}", transferId, response.coin(), wallet.walletId());
-      return new IncomingTransfer(transferId, txid, confirmations, incoming, live, List.of());
+      return new IncomingTransfer(transferId, txid, confirmations, incoming, state, response.state(), List.of());
     }
-    return new IncomingTransfer(transferId, txid, confirmations, incoming, live,
+    return new IncomingTransfer(transferId, txid, confirmations, incoming, state, response.state(),
       creditsOf(notice, wallet.walletId(), received.get(), response.entries()));
   }
 

@@ -15,6 +15,12 @@ public interface DepositActivities {
   @ActivityMethod
   DepositProgress recordDeposit(UUID exchangeId, DepositSignal deposit);
 
+  // Applies custody-service's drop of a deposit's transfer (#76): an Exchange whose deposit still gains confirmations
+  // returns to Waiting, with its Stage change and Status event, in one transaction; a drop after the confirmations
+  // changes nothing and alerts an operator. Says how far the deposit has come. Running it again changes nothing.
+  @ActivityMethod
+  DepositProgress dropDeposit(UUID exchangeId, String transferId);
+
   // Expires an Exchange whose deadline passed with no deposit, with its Stage change and Status event, in one
   // transaction, and says when its late-deposit window ends. Running it again, or on an Exchange that took a
   // deposit, changes nothing.

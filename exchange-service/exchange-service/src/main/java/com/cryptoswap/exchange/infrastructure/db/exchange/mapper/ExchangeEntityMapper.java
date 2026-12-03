@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.infrastructure.db.exchange.mapper;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
@@ -13,6 +14,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.github.f4b6a3.uuid.UuidCreator;
@@ -52,6 +54,14 @@ public interface ExchangeEntityMapper {
   @Mapping(target = "receiveAmount", expression = "java(new CryptoAmount("
     + "Objects.requireNonNull(entity.getReceiveAmount()), Objects.requireNonNull(entity.getReceiveAsset())))")
   Exchange toDomain(ExchangeEntity entity);
+
+  @Mapping(target = "exchangeId", source = "publicId")
+  @Mapping(target = "sendAmount", expression = "java(new CryptoAmount(Objects.requireNonNull(row.getSendAmount()), "
+    + "Objects.requireNonNull(row.getSendAsset())))")
+  @Mapping(target = "receiveAmount", expression = "java(new CryptoAmount(Objects.requireNonNull(row.getReceiveAmount()), "
+    + "Objects.requireNonNull(row.getReceiveAsset())))")
+  @Mapping(target = "transactionHash", source = "depositTransactionHash")
+  ExchangeSummary toSummary(ExchangeSearchViewEntity row);
 
   @Mapping(target = "id", expression = "java(UuidCreator.getTimeOrderedEpoch())")
   @Mapping(target = "idempotencyKey", source = "idempotencyKey.value")

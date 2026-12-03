@@ -9,6 +9,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.OTHER_TRANSFE
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.credit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.deposit;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -82,16 +83,50 @@ class DepositRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
     // given
     var seen = deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 0));
     var credit = credit(SOME_ETH_ADDRESS, eth("0.5"));
-    var further = seen.confirmedFurther(deposit(4, credit), credit, CONFIRM_CLOCK).orElseThrow();
+    var further = seen.confirmedFurther(deposit(4, credit), credit, CONFIRM_CLOCK).orElseThrow().deposit();
 
     // when
     var saved = deposits.save(further);
 
     // then
-    var expected = new Deposit(further.id(), further.transferId(), further.address(), further.exchangeId(),
-      further.amount(), further.transactionHash(), 4, further.firstSeenAt(), further.updatedAt(), 1L);
+    var expected = new Deposit(further.id(), further.publicId(), 1L, further.transferId(), further.address(),
+      further.exchangeId(), further.amount(), further.transactionHash(), 4, further.firstSeenAt(),
+      further.updatedAt(), further.statusHistory());
     assertThat(saved).isEqualTo(expected);
     assertThat(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).contains(expected);
+  }
+
+  @Test
+  void shouldSaveADropWithItsStatusHistory() {
+    // given
+    var seen = deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 2));
+    var dropped = seen.drop(droppedTransfer(), CONFIRM_CLOCK).deposit();
+
+    // when
+    var saved = deposits.save(dropped);
+
+    // then
+    var expected = new Deposit(dropped.id(), dropped.publicId(), 1L, dropped.transferId(), dropped.address(),
+      dropped.exchangeId(), dropped.amount(), dropped.transactionHash(), dropped.confirmations(),
+      dropped.firstSeenAt(), dropped.updatedAt(), dropped.statusHistory());
+    assertThat(saved).isEqualTo(expected);
+    assertThat(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).contains(expected);
+    assertThat(jdbcTemplate.queryForObject("SELECT status FROM deposit WHERE id = ?", String.class,
+      dropped.id().toString())).isEqualTo("DROPPED");
+  }
+
+  @Test
+  void shouldFindEveryDepositOfATransferInAddressOrder() {
+    // given
+    var second = deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 0));
+    var first = deposits.save(seenDeposit(OTHER_ETH_ADDRESS, eth("1"), null, 0));
+
+    // when
+    var actual = deposits.findByTransferId(SOME_TRANSFER_ID);
+
+    // then
+    assertThat(actual).containsExactly(first, second);
+    assertThat(deposits.findByTransferId(OTHER_TRANSFER_ID)).isEmpty();
   }
 
   @Test

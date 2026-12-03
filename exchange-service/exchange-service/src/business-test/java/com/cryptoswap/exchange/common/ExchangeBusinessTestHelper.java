@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.common;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.failed;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositDroppedNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningDecision;
@@ -83,6 +84,12 @@ public class ExchangeBusinessTestHelper {
   public void publishDeposit(DepositNotification notification) {
     otherServices.send(CustodyTopics.DEPOSIT_NOTIFICATIONS, String.valueOf(notification.exchangeId()),
       objectMapper.writeValueAsString(notification));
+  }
+
+  // custody-service's drop of the Exchange's 0.5 BTC deposit (#76).
+  public void publishDropped(ExchangeResponse created) {
+    otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
+      objectMapper.writeValueAsString(depositDroppedNotification(created.exchangeId())));
   }
 
   // ledger-service's result for the Exchange's 0.5 BTC deposit Posting: recorded.
