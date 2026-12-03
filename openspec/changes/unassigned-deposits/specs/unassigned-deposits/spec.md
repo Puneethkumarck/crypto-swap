@@ -1,0 +1,235 @@
+## Purpose
+
+exchange-service keeps every deposit custody-service reports at an address no Exchange holds as an unassigned deposit. It records the deposit in the Ledger and lets an operator return it to the sender, so such coins are never left unhandled (#3, story 80).
+
+## ADDED Requirements
+
+### Requirement: A deposit to an address no Exchange holds is kept as an unassigned deposit
+exchange-service SHALL keep each deposit notification that carries no Exchange ID as one unassigned deposit per vendor transfer ID and Deposit Address. It SHALL record the transaction hash, the amount in its Asset, the confirmations, and the confirmations its Asset needs (`DEPOSIT_CONFIRMATIONS_*`). Later notifications SHALL only raise the confirmations.
+
+#### Scenario: First notification
+- **WHEN** a deposit notification with no Exchange ID reports 0.5 ETH with 0 confirmations at a Deposit Address
+- **THEN** one unassigned deposit is kept, in status `CONFIRMING`, with the transfer ID, Deposit Address, hash, 0.5 ETH, 0 confirmations and the 12 ETH needs
+
+#### Scenario: Confirmations rise
+- **WHEN** a later notification of the same transfer and address reports 3 confirmations
+- **THEN** the unassigned deposit has 3 confirmations and stays `CONFIRMING`
+
+#### Scenario: Notification redelivered
+- **WHEN** the same notification is consumed twice, or a notification reports fewer confirmations than recorded
+- **THEN** there is still one unassigned deposit and nothing changes
+
+#### Scenario: One transfer credits two addresses
+- **WHEN** notifications with no Exchange ID report one transfer ID at two Deposit Addresses
+- **THEN** two unassigned deposits are kept, one per address
+
+#### Scenario: Notification for an Exchange
+- **WHEN** a deposit notification carries an Exchange ID
+- **THEN** no unassigned deposit is kept
+
+### Requirement: A confirmed unassigned deposit is recorded in the Ledger
+When an unassigned deposit reaches the confirmations its Asset needs, exchange-service SHALL publish through its outbox, in the same transaction, a Posting request with no Exchange ID. The request SHALL carry the Deposit Address, be keyed by it, and use the reference `{key}:DEPOSIT_POSTING_TRIGGERED`, where `{key}` is 40 hexadecimal characters derived from the transfer ID and the Deposit Address. Its entries SHALL be `DEBIT CUSTODY` and `CREDIT OWED_TO_UNKNOWN_SENDERS`, each for the amount received.
+
+#### Scenario: Confirmations reached
+- **WHEN** a notification brings a BTC unassigned deposit of 0.01 BTC to the 2 confirmations BTC needs
+- **THEN** it moves to `DEPOSIT_POSTING_TRIGGERED`, and one Posting request keyed by its Deposit Address debits `CUSTODY` 0.01 BTC and credits `OWED_TO_UNKNOWN_SENDERS` 0.01 BTC
+
+#### Scenario: Confirmed at first sight
+- **WHEN** the first notification of a deposit already has the confirmations its Asset needs
+- **THEN** the unassigned deposit is kept and its Posting request is published in the same transaction
+
+#### Scenario: Posted
+- **WHEN** ledger-service's result `POSTED` for that reference is consumed
+- **THEN** the unassigned deposit moves to `DEPOSIT_POSTING_COMPLETED`
+
+#### Scenario: Refused
+- **WHEN** ledger-service's result `REFUSED` for that reference is consumed
+- **THEN** the unassigned deposit moves to `DEPOSIT_POSTING_FAILED`, an ERROR is logged naming it as waiting for an operator, and it cannot be returned
+
+#### Scenario: Result redelivered or stale
+- **WHEN** a Posting result names a reference the unassigned deposit is not waiting on, or is consumed again after it was applied
+- **THEN** nothing changes and the record is not dead-lettered
+
+#### Scenario: Confirmations rise after the Posting
+- **WHEN** a notification reports more confirmations for a deposit whose Posting was requested
+- **THEN** nothing changes and no second Posting request is published
+
+### Requirement: A dropped unassigned deposit is never recorded or returned
+A deposit-dropped notification with no Exchange ID SHALL move a `CONFIRMING` unassigned deposit to `DROPPED`, which is final. A drop that comes before its first deposit notification SHALL be kept as a `DROPPED` unassigned deposit. A later notification of a dropped deposit SHALL change nothing. A drop of a deposit past `CONFIRMING` SHALL change nothing and SHALL be logged at ERROR for an operator.
+
+#### Scenario: Dropped while confirming
+- **WHEN** a deposit-dropped notification with no Exchange ID names a `CONFIRMING` unassigned deposit
+- **THEN** it moves to `DROPPED` and no Posting request is published
+
+#### Scenario: Drop before the deposit
+- **WHEN** a deposit-dropped notification with no Exchange ID arrives before any notification of that transfer and address, and the deposit's notification follows
+- **THEN** one unassigned deposit is kept in `DROPPED`, and the later notification changes nothing
+
+#### Scenario: Drop after the Posting
+- **WHEN** a drop names an unassigned deposit in `DEPOSIT_POSTING_TRIGGERED` or any later status
+- **THEN** nothing changes, nothing is published and an ERROR names the unassigned deposit and its transfer
+
+#### Scenario: Drop redelivered
+- **WHEN** the same drop is consumed twice
+- **THEN** the unassigned deposit is `DROPPED` once and nothing else changes
+
+### Requirement: Operators list unassigned deposits
+`GET /ops/v1/unassigned-deposits` SHALL answer 200 with unassigned deposits, newest first, a page at a time: `page` from 0 to 21474836 (default 0), `size` from 1 to 100 (default 20). It SHALL read a database view. An entry SHALL carry the unassigned deposit's ID, the vendor's transfer ID, Deposit Address, Asset, amount, hash, confirmations reached and needed, status, first-seen time and its latest return, if any.
+
+#### Scenario: Deposits listed
+- **WHEN** two unassigned deposits are kept and an operator lists them
+- **THEN** the answer is 200 with both, the newer first, each identified by its vendor transfer ID, with a total of 2
+
+#### Scenario: Returned deposit shows its hash
+- **WHEN** an unassigned deposit's return has completed and an operator lists it
+- **THEN** its entry carries the return's destination address, amount, transaction hash and network fee, and a status at or after `RETURN_COMPLETED`
+
+#### Scenario: Paged
+- **WHEN** three unassigned deposits are kept and an operator lists them with `size=2&page=1`
+- **THEN** the answer holds the oldest one, page 1, size 2, a total of 3 entries and 2 pages
+
+#### Scenario: Page out of bounds
+- **WHEN** an operator lists with `size=0`, `size=101`, `page=-1` or `page=21474837`
+- **THEN** the answer is 400 with error code `CSW-EXC-0001`
+
+#### Scenario: List without a key
+- **WHEN** the list route is called without an operator's key
+- **THEN** the answer is 401 with error code `CSW-EXC-0002`
+
+### Requirement: An operator returns an unassigned deposit to an address they give
+`POST /ops/v1/unassigned-deposits/{unassignedDepositId}/return` SHALL take an `Idempotency-Key` (3 to 36 visible ASCII characters), a destination address and a reason. It SHALL return a deposit whose Posting is recorded, or whose last return failed. In one transaction it SHALL move the deposit to `RETURN_TRIGGERED`, publish a `RETURN_DEPOSIT` transfer request keyed by the Deposit Address, and record the operator action. It SHALL answer 200 with the deposit.
+
+#### Scenario: Return requested
+- **WHEN** operator `ops-alice` returns a `DEPOSIT_POSTING_COMPLETED` USDT deposit of 100 USDT to a valid Ethereum address, with reason `Sender asked for it back`
+- **THEN** the answer is 200 with the deposit in `RETURN_TRIGGERED`, and one transfer request is published. It has purpose `RETURN_DEPOSIT`, no Exchange ID, Asset `USDT_ERC20`, amount 100, that destination, the deposit's transfer ID and Deposit Address, and reference `{key}:RETURN_TRIGGERED:1`, keyed by the Deposit Address. One operator action `RETURN_UNASSIGNED_DEPOSIT` by `ops-alice` is recorded against subject type `UNASSIGNED_DEPOSIT` and the deposit's ID, with that reason.
+
+#### Scenario: Address not valid for the Asset
+- **WHEN** an operator returns an ETH deposit to an address custody-service judges not valid for ETH
+- **THEN** the answer is 400 with error code `CSW-EXC-0026`, nothing changes, no request is published and no operator action is recorded
+
+#### Scenario: Not returnable now
+- **WHEN** an operator returns an unassigned deposit in `CONFIRMING`, `DROPPED`, `DEPOSIT_POSTING_TRIGGERED`, `DEPOSIT_POSTING_FAILED`, `RETURN_TRIGGERED` or any later status of a completed return
+- **THEN** the answer is 409 with error code `CSW-EXC-0024`, custody-service is not called and nothing is recorded
+
+#### Scenario: Unknown unassigned deposit
+- **WHEN** an operator returns an ID no unassigned deposit has
+- **THEN** the answer is 404 with error code `CSW-EXC-0023`
+
+#### Scenario: Invalid return request
+- **WHEN** an operator returns without an `Idempotency-Key`, with a key of 2 or 37 characters, with a path ID that is not a UUID, or with a destination or reason that is missing, blank, longer than its bound (128 and 255) or not well-formed Unicode
+- **THEN** the answer is 400 with error code `CSW-EXC-0001` and nothing is recorded
+
+#### Scenario: Return without a key
+- **WHEN** the return route is called without an operator's key
+- **THEN** the answer is 401 with error code `CSW-EXC-0002`
+
+#### Scenario: Recording the action fails
+- **WHEN** the operator action cannot be written
+- **THEN** the unassigned deposit stays as it was and no transfer request is published
+
+### Requirement: The return sends the deposit less its fee, or the whole token amount
+For BTC and ETH the return SHALL send the deposit less custody-service's current network fee estimate for its Asset, and SHALL be refused when the deposit is no larger than that estimate. For USDT and USDC it SHALL send the whole deposit and SHALL NOT ask for an estimate; custody-service pays the ETH fee.
+
+#### Scenario: BTC less the estimate
+- **WHEN** a 0.01 BTC deposit is returned while custody-service estimates a BTC fee of 0.00005 BTC
+- **THEN** the transfer request's amount is 0.00995 BTC
+
+#### Scenario: Token amount whole
+- **WHEN** a 100 USDC deposit is returned
+- **THEN** the transfer request's amount is 100 USDC, and no fee estimate is asked
+
+#### Scenario: Deposit no larger than the fee
+- **WHEN** a 0.00005 BTC deposit is returned while the estimate is 0.00005 BTC
+- **THEN** the answer is 400 with error code `CSW-EXC-0025`, nothing changes and no operator action is recorded
+
+#### Scenario: Estimate unavailable
+- **WHEN** custody-service gives no answer, answers 5xx, or answers with a fee that is missing, not positive, in another Asset or with more decimals than its Asset has, on every try
+- **THEN** it is tried three times, the answer is 503 with error code `CSW-EXC-0020`, and nothing changes
+
+#### Scenario: Estimate refused
+- **WHEN** custody-service answers the estimate with a 4xx
+- **THEN** the answer is a sanitised 500 with error code `CSW-EXC-0500`, and nothing changes
+
+### Requirement: A return request changes state once per key
+A return posted again with the same `Idempotency-Key`, destination and reason for the same unassigned deposit SHALL answer 200 with the deposit as it stands. It SHALL publish nothing, record nothing and call no other service. The same key with another destination or reason SHALL be refused with 422 and `CSW-EXC-0018`. Two returns at once SHALL send one request.
+
+#### Scenario: Replayed return
+- **WHEN** an operator posts the same return twice with the same key
+- **THEN** both answers are 200, one transfer request is published and one operator action is recorded
+
+#### Scenario: Key reused with another destination
+- **WHEN** an operator posts a return with a key already used for this deposit's current return but another destination
+- **THEN** the answer is 422 with error code `CSW-EXC-0018` and nothing changes
+
+#### Scenario: Two keys at once
+- **WHEN** two returns with different keys are posted for the same deposit at the same moment
+- **THEN** one is applied, and the other answers 409 and publishes nothing
+
+### Requirement: custody-service's transfer result settles the return
+exchange-service SHALL consume `custody.transfer-results.v1`. A `RETURN_DEPOSIT` result with no Exchange ID whose reference is the return the deposit waits on SHALL settle it. `COMPLETED` records the hash and network fee, moves to `RETURN_COMPLETED` and requests the return's Posting. `FAILED` records the reason and moves to `RETURN_FAILED`. Any other result SHALL change nothing and SHALL NOT be dead-lettered.
+
+#### Scenario: Return completed
+- **WHEN** a `COMPLETED` result for the deposit's current return reference arrives, with a hash and a network fee of 0.00004 BTC
+- **THEN** the deposit records the hash and fee, its history shows `RETURN_COMPLETED` and then `RETURN_POSTING_TRIGGERED`, and the return's Posting request is published
+
+#### Scenario: Return failed
+- **WHEN** a `FAILED` result with reason "The custody vendor reports the send as failed" arrives for the current return
+- **THEN** the deposit moves to `RETURN_FAILED` with that reason in its history, and an operator can return it again
+
+#### Scenario: Returned again after a failure
+- **WHEN** an operator returns a `RETURN_FAILED` deposit with a new key
+- **THEN** the transfer request's reference is `{key}:RETURN_TRIGGERED:2`
+
+#### Scenario: Result of another kind
+- **WHEN** a transfer result carries an Exchange ID, another purpose, or the reference of an earlier attempt, or arrives again after it was applied
+- **THEN** nothing changes and the record is not dead-lettered
+
+#### Scenario: Result names no unassigned deposit
+- **WHEN** a `RETURN_DEPOSIT` result with no Exchange ID names a reference no unassigned deposit has
+- **THEN** it is dead-lettered without retries and counted on `messaging.dlq.messages`
+
+#### Scenario: Failed send that paid a fee
+- **WHEN** a `FAILED` result carries a network fee
+- **THEN** the deposit moves to `RETURN_FAILED` and an ERROR names the deposit and the fee as not recorded in the Ledger
+
+### Requirement: A completed return is recorded in the Ledger
+The return's Posting request SHALL carry the Deposit Address, no Exchange ID, the reference `{key}:RETURN_POSTING_TRIGGERED:{attempt}`, and be keyed by the Deposit Address. It SHALL debit `OWED_TO_UNKNOWN_SENDERS` the deposit and credit `CUSTODY` the amount sent. Any amount withheld SHALL be credited to `NETWORK_FEES`. A reported fee SHALL debit `NETWORK_FEES` and credit `CUSTODY` in the fee's Asset. `POSTED` and `REFUSED` SHALL end it as `RETURN_POSTING_COMPLETED` or `RETURN_POSTING_FAILED` (logged at ERROR).
+
+#### Scenario: BTC return posted
+- **WHEN** a 0.01 BTC deposit returned as 0.00995 BTC completes with a fee of 0.00004 BTC
+- **THEN** the Posting request has five entries, all in BTC:
+  - debit `OWED_TO_UNKNOWN_SENDERS` 0.01;
+  - credit `CUSTODY` 0.00995;
+  - credit `NETWORK_FEES` 0.00005;
+  - debit `NETWORK_FEES` 0.00004;
+  - credit `CUSTODY` 0.00004.
+
+#### Scenario: Token return posted
+- **WHEN** a 100 USDT return completes with a fee of 0.002 ETH
+- **THEN** the Posting request debits `OWED_TO_UNKNOWN_SENDERS` 100 USDT and credits `CUSTODY` 100 USDT, and debits `NETWORK_FEES` 0.002 ETH and credits `CUSTODY` 0.002 ETH
+
+#### Scenario: No fee reported
+- **WHEN** a return completes without a network fee
+- **THEN** the Posting request has no fee entries, and a WARN names the deposit
+
+#### Scenario: Return Posting recorded or refused
+- **WHEN** ledger-service answers `POSTED`, or `REFUSED`, for the return's Posting reference
+- **THEN** the deposit moves to `RETURN_POSTING_COMPLETED`, or to `RETURN_POSTING_FAILED` with an ERROR for an operator
+
+### Requirement: The transfer-result consumer has bounded retries and a dead-letter topic
+The consumer of `custody.transfer-results.v1` SHALL try a record a bounded number of times and then send it to `custody.transfer-results.v1-dlq`, keyed as it was read. A record that is not the contract's JSON, or a return result with no Exchange ID that lacks its reference, outcome, or (when completed) its hash, SHALL go there at once. Every dead letter SHALL be logged at ERROR and counted on `messaging.dlq.messages`.
+
+#### Scenario: Unreadable record
+- **WHEN** a record on the transfer result topic is not JSON
+- **THEN** it is sent to `custody.transfer-results.v1-dlq` without being retried, and `messaging.dlq.messages` for that topic rises by one
+
+#### Scenario: Completed return without a hash
+- **WHEN** a `COMPLETED` `RETURN_DEPOSIT` result with no Exchange ID has no transaction hash
+- **THEN** it is sent to the dead-letter topic without being retried and the deposit does not change
+
+### Requirement: Business tests drive an unassigned deposit to its return
+exchange-service's business tests SHALL publish custody-service's deposit notification and ledger-service's and custody-service's results on Kafka. They SHALL stub custody-service's address check and fee estimate with WireMock, call the Ops Console routes, and assert on the requests published and the deposit as listed.
+
+#### Scenario: Deposit returned end to end
+- **WHEN** a business test publishes a confirmed BTC deposit with no Exchange ID, its Posting result, an operator's return, the transfer's completed result and the return's Posting result
+- **THEN** the list shows the deposit in `RETURN_POSTING_COMPLETED` with the return's hash, and the deposit Posting, the transfer request and the return Posting are on their topics, keyed by the Deposit Address
