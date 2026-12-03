@@ -1,10 +1,10 @@
 ---
 name: illustrated-pr-summary
-description: Post an illustrated PM summary on a crypto-swap pull request (Mermaid figures, product language), or update the one already there.
+description: Post an illustrated summary on a crypto-swap pull request (Mermaid figures, product language), or update the one already there.
 disable-model-invocation: true
 ---
 
-One run leaves exactly one **PM summary** comment on one pull request. A product manager can then read what the PR changes for Guests, operators and the money without reading code. `/issue-to-pr` runs this at step 7 for every pull request; a person runs it as `/illustrated-pr-summary <pr>`.
+One run leaves exactly one **illustrated summary** comment on one pull request. A reader who does not read code can then see what the PR changes for Guests, operators and the money without reading code. `/issue-to-pr` runs this at step 7 for every pull request; a person runs it as `/illustrated-pr-summary <pr>`.
 
 The method (persona, storyboard, Mermaid rules, closing sections) belongs to the `illustrated-feature-guide` skill in its PR-summary mode. This file adds only what is particular to crypto-swap. When that skill is not installed, say so and end the run without posting anything.
 
@@ -33,7 +33,7 @@ Done when every figure has been rendered and seen. For **enabling work** and **d
 
 ### 4. Post or update
 
-The comment starts with the marker line `<!-- pm-summary -->`. Find an earlier one with `gh api repos/{owner}/{repo}/issues/<pr>/comments --jq '.[] | select(.body | startswith("<!-- pm-summary -->")) | .id'`.
+The comment starts with the marker line `<!-- illustrated-summary -->`, then the heading `# Illustrated summary: <PR title>`, which replaces the method's heading. Find an earlier one with `gh api repos/{owner}/{repo}/issues/<pr>/comments --jq '.[] | select(.body | startswith("<!-- illustrated-summary -->")) | .id'`.
 - If one exists, edit it with `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<file>`.
 - Otherwise post a new one with `gh pr comment <pr> --body-file <file>`.
 

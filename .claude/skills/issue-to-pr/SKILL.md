@@ -60,9 +60,9 @@ Done when the change folder is under `openspec/changes/archive/` and `openspec v
 
 ### 7. Open the pull request
 
-`gh pr create` against `main`. The body starts with `Closes #<n>`, since the issues it blocks are released only when it closes. It then lists each acceptance criterion with the test that proves it, and any `## Review findings not fixed`. Then post the PM summary by following `.claude/skills/illustrated-pr-summary/SKILL.md`; when a later commit changes behaviour, run it again so the summary is updated in place.
+`gh pr create` against `main`. The body starts with `Closes #<n>`, since the issues it blocks are released only when it closes. It then lists each acceptance criterion with the test that proves it, and any `## Review findings not fixed`. Then post the illustrated summary by following `.claude/skills/illustrated-pr-summary/SKILL.md`; when a later commit changes behaviour, run it again so the summary is updated in place.
 
-Done when the pull request is open, its body starts with `Closes #<n>`, its head is the branch's last commit, and it carries one `<!-- pm-summary -->` comment.
+Done when the pull request is open, its body starts with `Closes #<n>`, its head is the branch's last commit, and it carries one `<!-- illustrated-summary -->` comment.
 
 ### 8. Merge, then watch `main`
 
