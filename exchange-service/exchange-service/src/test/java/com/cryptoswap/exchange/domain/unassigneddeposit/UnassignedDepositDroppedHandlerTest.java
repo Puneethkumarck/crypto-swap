@@ -93,6 +93,7 @@ class UnassignedDepositDroppedHandlerTest {
     // then
     then(deposits).shouldHaveNoMoreInteractions();
     assertThat(output.getAll()).containsPattern("ERROR .*Unassigned deposit dropped after its confirmations, nothing "
-      + "changed, it waits for an operator publicId=" + deposit.publicId() + " status=DEPOSIT_POSTING_COMPLETED");
+      + "changed, it waits for an operator publicId=" + deposit.publicId() + " transferId="
+      + deposit.transferId() + " status=DEPOSIT_POSTING_COMPLETED");
   }
 }

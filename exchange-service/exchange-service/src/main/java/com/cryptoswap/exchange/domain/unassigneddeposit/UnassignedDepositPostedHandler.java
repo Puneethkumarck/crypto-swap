@@ -29,12 +29,14 @@ public class UnassignedDepositPostedHandler implements EventHandler<UnassignedDe
     var deposit = deposits.findByKey(UnassignedDeposit.keyOfReference(event.reference()))
       .filter(found -> found.depositAddress().equals(event.depositAddress()))
       .orElseThrow(() -> UnassignedDepositNotFoundException.ofReference(event.reference()));
-    if (!deposit.awaitedReference().map(event.reference()::equals).orElse(false)) {
+    var from = deposit.getCurrentState();
+    var waitsOnAPosting = from == UnassignedDeposit.Status.DEPOSIT_POSTING_TRIGGERED
+      || from == UnassignedDeposit.Status.RETURN_POSTING_TRIGGERED;
+    if (!waitsOnAPosting || !deposit.awaitedReference().map(event.reference()::equals).orElse(false)) {
       log.info("Posting result the unassigned deposit no longer waits on ignored publicId={} reference={} status={}",
         deposit.publicId(), event.reference(), deposit.getCurrentState());
       return;
     }
-    var from = deposit.getCurrentState();
     var changed = from == UnassignedDeposit.Status.DEPOSIT_POSTING_TRIGGERED
       ? deposit.depositPosted(event.outcome(), clock).unassignedDeposit()
       : deposit.returnPosted(event.outcome(), clock).unassignedDeposit();

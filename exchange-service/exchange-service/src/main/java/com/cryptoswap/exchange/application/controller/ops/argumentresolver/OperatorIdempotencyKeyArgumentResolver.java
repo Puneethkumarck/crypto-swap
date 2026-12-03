@@ -1,6 +1,6 @@
 package com.cryptoswap.exchange.application.controller.ops.argumentresolver;
 
-import com.cryptoswap.exchange.api.model.GuestRoutes;
+import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -27,9 +27,9 @@ public class OperatorIdempotencyKeyArgumentResolver implements HandlerMethodArgu
   @Override
   public String resolveArgument(MethodParameter parameter, @Nullable ModelAndViewContainer mavContainer,
     NativeWebRequest webRequest, @Nullable WebDataBinderFactory binderFactory) throws MissingRequestHeaderException {
-    var key = webRequest.getHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER);
+    var key = webRequest.getHeader(OpsRoutes.IDEMPOTENCY_KEY_HEADER);
     if (key == null) {
-      throw new MissingRequestHeaderException(GuestRoutes.IDEMPOTENCY_KEY_HEADER, parameter);
+      throw new MissingRequestHeaderException(OpsRoutes.IDEMPOTENCY_KEY_HEADER, parameter);
     }
     if (!VISIBLE_ASCII.matcher(key).matches()) {
       throw InvalidIdempotencyKeyException.notVisibleAscii();

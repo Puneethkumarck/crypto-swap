@@ -47,7 +47,7 @@ public class UnassignedDepositReturnSettledHandler implements EventHandler<Unass
     if (event.completed()) {
       var hash = Objects.requireNonNull(event.transactionHash(), "transactionHash");
       steps = List.of(found -> found.returnCompleted(hash, fee, clock), found -> found.returnPostingTriggered(clock));
-      if (fee == null) {
+      if (fee == null || fee.value().signum() == 0) {
         log.warn("Unassigned deposit returned with no network fee reported, its Posting records none publicId={} "
           + "reference={}", deposit.publicId(), event.reference());
       }

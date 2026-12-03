@@ -45,7 +45,8 @@ public class UnassignedDepositDroppedHandler implements EventHandler<UnassignedD
       }
       case DROPPED -> log.info("Unassigned deposit already dropped publicId={}", deposit.publicId());
       default -> log.error("Unassigned deposit dropped after its confirmations, nothing changed, it waits for an "
-        + "operator publicId={} status={}", deposit.publicId(), deposit.getCurrentState());
+        + "operator publicId={} transferId={} status={}", deposit.publicId(), deposit.transferId(),
+        deposit.getCurrentState());
     }
   }
 }

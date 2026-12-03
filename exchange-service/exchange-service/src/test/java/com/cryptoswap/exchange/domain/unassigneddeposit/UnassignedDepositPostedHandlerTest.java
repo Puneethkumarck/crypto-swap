@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -91,6 +92,19 @@ class UnassignedDepositPostedHandlerTest {
 
     // when
     handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, DEPOSIT_REFERENCE, PostingOutcome.POSTED));
+
+    // then
+    then(deposits).shouldHaveNoMoreInteractions();
+  }
+
+  // A return's transfer reference is awaited in RETURN_TRIGGERED, but only by custody-service's result.
+  @Test
+  void shouldIgnoreAPostingResultNamingTheReturnsTransfer() {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(returnTriggered()));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, KEY + ":RETURN_TRIGGERED:1", PostingOutcome.POSTED));
 
     // then
     then(deposits).shouldHaveNoMoreInteractions();

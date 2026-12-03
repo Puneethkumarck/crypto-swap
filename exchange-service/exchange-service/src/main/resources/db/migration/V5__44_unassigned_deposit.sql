@@ -21,6 +21,7 @@ CREATE TABLE exchange_unassigned_deposit (
   PRIMARY KEY (id),
   CONSTRAINT uq_exchange_unassigned_deposit_public_id UNIQUE (public_id),
   CONSTRAINT uq_exchange_unassigned_deposit_key UNIQUE (deposit_key),
+  CONSTRAINT uq_exchange_unassigned_deposit_transfer UNIQUE (transfer_id, deposit_address),
   INDEX idx_exchange_unassigned_deposit_first_seen (first_seen_at, id)
 );
 

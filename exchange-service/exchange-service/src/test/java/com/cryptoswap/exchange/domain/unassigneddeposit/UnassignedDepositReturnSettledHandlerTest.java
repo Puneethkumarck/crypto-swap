@@ -15,6 +15,8 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundException;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
@@ -73,6 +75,23 @@ class UnassignedDepositReturnSettledHandlerTest {
 
     // when
     handler.handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, null, null));
+
+    // then
+    assertThat(output.getAll()).containsPattern("WARN .*Unassigned deposit returned with no network fee reported, its "
+      + "Posting records none publicId=" + deposit.publicId());
+  }
+
+  // A zero fee records no fee entries either, so it is warned of as a missing one is.
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldWarnOfACompletedReturnWithAZeroFee(CapturedOutput output) {
+    // given
+    var deposit = returnTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH,
+      new CryptoAmount(java.math.BigDecimal.ZERO, Asset.BTC), null));
 
     // then
     assertThat(output.getAll()).containsPattern("WARN .*Unassigned deposit returned with no network fee reported, its "

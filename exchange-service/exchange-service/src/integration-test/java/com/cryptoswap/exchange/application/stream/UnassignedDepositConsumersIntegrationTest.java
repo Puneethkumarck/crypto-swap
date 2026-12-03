@@ -186,6 +186,24 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
     assertThat(statusOf(KEY)).isEqualTo(UnassignedDeposit.Status.RETURN_TRIGGERED);
   }
 
+  @Test
+  void shouldDeadLetterAReturnResultNamingNoDepositWithoutRetryingAndCountIt() {
+    // given
+    var topic = routing.inbound().get("transfer-result");
+    var reference = UnassignedDeposit.keyOf("transfer-nobody-holds", UNASSIGNED_ADDRESS) + ":RETURN_TRIGGERED:1";
+    var before = deadLettersCounted(topic);
+
+    // when
+    try (var deadLetters = new KafkaTestTopic(kafkaBrokers, topic + EventRouting.DEAD_LETTER_SUFFIX)) {
+      send("transfer-result", transferResult(reference, TransferPurpose.RETURN_DEPOSIT, TransferOutcome.COMPLETED,
+        RETURN_HASH, null));
+
+      // then
+      assertThat(deadLetters.await(record -> record.value().contains(reference), 1, PATIENCE)).hasSize(1);
+    }
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted(topic)).isEqualTo(before + 1));
+  }
+
   private DepositNotification notification(int confirmations) {
     return new DepositNotification(null, UNASSIGNED_ADDRESS, SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, confirmations,
       AssetCode.BTC, new BigDecimal("0.01"), SOME_TIME);

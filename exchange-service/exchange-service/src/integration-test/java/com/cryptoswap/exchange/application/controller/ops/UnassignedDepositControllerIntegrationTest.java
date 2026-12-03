@@ -26,7 +26,6 @@ import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.DepositReturnResponse;
-import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.api.model.OperatorActionResponse;
 import com.cryptoswap.exchange.api.model.OperatorActionType;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
@@ -416,6 +415,22 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertUnchanged(deposit);
     }
 
+    @Test
+    void shouldRefuseADestinationThatIsNotWellFormedUnicode() throws Exception {
+      // given
+      var deposit = deposits.save(postingCompleted(BTC_DEPOSIT_ADDRESS, BTC_DEPOSIT));
+
+      // when
+      var result = postReturn(deposit.publicId(), ALICE_KEY, "op-surrogate-address",
+        "{\"destinationAddress\": \"bc1q\\ud800sender\", \"reason\": \"" + SOME_REASON + "\"}");
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid",
+        Map.of("destinationAddress", List.of("must be well-formed Unicode")));
+      assertThat(custodyService.validations()).isZero();
+      assertUnchanged(deposit);
+    }
+
     @ParameterizedTest
     @CsvSource({"ab", "a23456789012345678901234567890123456z", "'op key'", "op-é1"})
     void shouldRefuseAKeyThatIsNotThreeToThirtySixVisibleCharacters(String key) throws Exception {
@@ -449,7 +464,7 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     void shouldRefuseAPathIdThatIsNotAUuid() throws Exception {
       // when
       var result = mockMvc.perform(post("/ops/v1/unassigned-deposits/not-a-uuid/return")
-        .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY)).header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, "op-path")
+        .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY)).header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "op-path")
         .contentType(MediaType.APPLICATION_JSON).content(body(BTC_RETURN_ADDRESS, SOME_REASON))).andReturn();
 
       // then
@@ -463,7 +478,7 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
 
       // when
       var result = mockMvc.perform(post(OpsRoutes.RETURN_UNASSIGNED_DEPOSIT, deposit.publicId())
-        .header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, "op-no-operator").contentType(MediaType.APPLICATION_JSON)
+        .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "op-no-operator").contentType(MediaType.APPLICATION_JSON)
         .content(body(BTC_RETURN_ADDRESS, SOME_REASON))).andReturn();
 
       // then
@@ -636,7 +651,7 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     var request = post(OpsRoutes.RETURN_UNASSIGNED_DEPOSIT, publicId)
       .header(HttpHeaders.AUTHORIZATION, bearer(operatorKey)).contentType(MediaType.APPLICATION_JSON).content(body);
     if (key != null) {
-      request.header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, key);
+      request.header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, key);
     }
     return mockMvc.perform(request).andReturn();
   }

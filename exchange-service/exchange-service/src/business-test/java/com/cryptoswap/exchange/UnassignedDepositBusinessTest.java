@@ -15,7 +15,6 @@ import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.custody.api.model.TransferSettledEvent;
-import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
@@ -196,7 +195,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     var path = OpsRoutes.RETURN_UNASSIGNED_DEPOSIT.replace("{unassignedDepositId}", id.toString());
     var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
       .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
-      .header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, "business-return-1")
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "business-return-1")
       .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
       .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
       .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
