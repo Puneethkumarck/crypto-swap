@@ -41,4 +41,4 @@
 ## 7. Docs and checks
 
 - [x] 7.1 Amend ADR-0014's exception; add `OWED_TO_UNKNOWN_SENDERS` to CONTEXT.md's Ledger entry; update the exchange-service and ledger-service rows of `docs/agents/harness.md`; rewrite the learnings entry "A Posting needs an Exchange ID"
-- [ ] 7.2 `make check-changed` passes on the committed branch
+- [x] 7.2 `make check-changed` passes on the committed branch
