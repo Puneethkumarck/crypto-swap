@@ -17,6 +17,11 @@ public final class ExchangeStatusFixtures {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.CONFIRMING, changedAt);
   }
 
+  // An Exchange's return to Waiting once custody-service dropped its deposit (#76).
+  public static ExchangeStatusChangedEvent waitingStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.WAITING, changedAt);
+  }
+
   // An Exchange's move to Verifying once screening held its deposit.
   public static ExchangeStatusChangedEvent verifyingStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.VERIFYING, changedAt);

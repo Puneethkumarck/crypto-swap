@@ -14,7 +14,7 @@ The Exchange SHALL have an internal Stage and a Guest-facing Status. Every Stage
 - **THEN** each Stage maps to exactly one Status, `AWAITING_DEPOSIT` maps to `WAITING`, `DEPOSIT_CONFIRMING`, `DEPOSIT_CONFIRMED`, the three `DEPOSIT_POSTING_*` Stages, `DEPOSIT_SCREENING_TRIGGERED`, `DEPOSIT_SCREENING_COMPLETED` and `DEPOSIT_SCREENING_FAILED` map to `CONFIRMING`, `DEPOSIT_HELD` maps to `VERIFYING`, and `EXPIRED` maps to `EXPIRED`
 
 ### Requirement: The Exchange record allows only listed Stage changes
-The Exchange aggregate SHALL hold its Stage changes in one state machine table and SHALL refuse any Stage change the table does not list, with a retryable exception. The record SHALL keep every Stage it has had, with the time from the injected clock. The table lists `AWAITING_DEPOSIT` to `DEPOSIT_CONFIRMING`, `DEPOSIT_CONFIRMING` to `DEPOSIT_CONFIRMED`, `DEPOSIT_CONFIRMED` to `DEPOSIT_POSTING_TRIGGERED`, `DEPOSIT_POSTING_TRIGGERED` to `DEPOSIT_POSTING_COMPLETED` and to `DEPOSIT_POSTING_FAILED`, `DEPOSIT_POSTING_FAILED` to `DEPOSIT_POSTING_COMPLETED`, `DEPOSIT_POSTING_COMPLETED` to `DEPOSIT_SCREENING_TRIGGERED`, `DEPOSIT_SCREENING_TRIGGERED` to `DEPOSIT_SCREENING_COMPLETED` and to `DEPOSIT_SCREENING_FAILED`, `DEPOSIT_SCREENING_FAILED` to `DEPOSIT_SCREENING_COMPLETED`, `DEPOSIT_SCREENING_COMPLETED` to `DEPOSIT_HELD`, `AWAITING_DEPOSIT` to `EXPIRED` and `EXPIRED` to `DEPOSIT_CONFIRMING`. A listed change that moves the Status publishes it.
+The Exchange aggregate SHALL hold its Stage changes in one state machine table and SHALL refuse any Stage change the table does not list, with a retryable exception. The record SHALL keep every Stage it has had, with the time from the injected clock. The table lists `AWAITING_DEPOSIT` to `DEPOSIT_CONFIRMING`, `DEPOSIT_CONFIRMING` to `DEPOSIT_CONFIRMED` and to `AWAITING_DEPOSIT`, `DEPOSIT_CONFIRMED` to `DEPOSIT_POSTING_TRIGGERED`, `DEPOSIT_POSTING_TRIGGERED` to `DEPOSIT_POSTING_COMPLETED` and to `DEPOSIT_POSTING_FAILED`, `DEPOSIT_POSTING_FAILED` to `DEPOSIT_POSTING_COMPLETED`, `DEPOSIT_POSTING_COMPLETED` to `DEPOSIT_SCREENING_TRIGGERED`, `DEPOSIT_SCREENING_TRIGGERED` to `DEPOSIT_SCREENING_COMPLETED` and to `DEPOSIT_SCREENING_FAILED`, `DEPOSIT_SCREENING_FAILED` to `DEPOSIT_SCREENING_COMPLETED`, `DEPOSIT_SCREENING_COMPLETED` to `DEPOSIT_HELD`, `AWAITING_DEPOSIT` to `EXPIRED` and `EXPIRED` to `DEPOSIT_CONFIRMING`. A listed change that moves the Status publishes it.
 
 #### Scenario: Transition test
 - **WHEN** the transition test tries every pair of Stages
@@ -36,6 +36,10 @@ The Exchange aggregate SHALL hold its Stage changes in one state machine table a
 - **WHEN** an Expired Exchange receives its first deposit
 - **THEN** its Stage history holds `AWAITING_DEPOSIT`, `EXPIRED` and `DEPOSIT_CONFIRMING`, in that order, and a Status change to Confirming is published
 
+#### Scenario: Stage history after a dropped deposit
+- **WHEN** an Exchange's deposit is dropped while it is gaining confirmations
+- **THEN** its Stage history holds `AWAITING_DEPOSIT`, `DEPOSIT_CONFIRMING` and `AWAITING_DEPOSIT`, in that order, and a Status change to Waiting is published
+
 ### Requirement: The Exchange Workflow is started through the outbox
 Creating an Exchange SHALL write the Exchange record and a Workflow start entry to exchange-service's transactional outbox in one transaction, keyed by the Exchange ID (ADR-0024). After that transaction commits, the outbox relay SHALL start the Exchange Workflow on Temporal with the Exchange ID as its Workflow ID. The relay SHALL retry until the start succeeds. A start that finds a Workflow with that ID already started, whether running or closed, SHALL count as done and SHALL NOT start a second one. A creation that does not commit SHALL start no Workflow.
 
@@ -56,7 +60,7 @@ Creating an Exchange SHALL write the Exchange record and a Workflow start entry 
 - **THEN** no start entry is written and no Workflow is started
 
 ### Requirement: The Workflow starts in Waiting and arms the expiry timer
-The Exchange Workflow SHALL start with the Exchange in Status Waiting. It SHALL wait for a deposit signal or for a durable timer that fires at the Exchange's deposit deadline, whichever comes first, the deadline taken from the start entry rather than from when the start ran, so a start that lags creation does not move the deadline. Once a deposit is recorded, the deadline SHALL no longer apply. Workflow code SHALL take its time from Temporal.
+The Exchange Workflow SHALL start with the Exchange in Status Waiting. It SHALL wait for a deposit signal or for a durable timer that fires at the Exchange's deposit deadline, whichever comes first, the deadline taken from the start entry rather than from when the start ran, so a start that lags creation does not move the deadline. Once a deposit is recorded, the deadline SHALL no longer apply, unless a drop of that deposit returns the Exchange to Waiting; the deadline then applies again from the start (exchange-deposit). Workflow code SHALL take its time from Temporal.
 
 #### Scenario: Timer armed to the deadline
 - **WHEN** a Workflow starts for an Exchange whose deadline is 24 hours away, on Temporal's time-skipping test environment

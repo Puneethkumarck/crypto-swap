@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSignal;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
@@ -27,6 +28,7 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -309,6 +311,148 @@ class ExchangeWorkflowImplTest {
   }
 
   @Nested
+  class WhenADepositIsDropped {
+
+    @Test
+    void shouldExpireTheExchangeAtItsDeadlineWhenItsDepositIsDroppedBeforeIt() {
+      // given
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.WAITING);
+      start(now().plus(Duration.ofHours(24)));
+      environment.sleep(Duration.ofHours(1));
+      signal(seenDeposit(0));
+      environment.sleep(Duration.ofHours(1));
+      dropped(SOME_TRANSFER_ID);
+      environment.sleep(Duration.ofHours(21));
+      var beforeDeadline = expiries();
+
+      // when
+      environment.sleep(Duration.ofHours(1).plusSeconds(1));
+
+      // then
+      assertThat(new Expiries(beforeDeadline, expiries())).isEqualTo(new Expiries(0, 1));
+    }
+
+    // Under load the worker may not have run the Workflow task within the minute, so the test waits in real time.
+    @Test
+    void shouldExpireTheExchangeAtOnceWhenItsDepositIsDroppedAfterTheDeadline() {
+      // given
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.WAITING);
+      start(now().plus(Duration.ofHours(24)));
+      environment.sleep(Duration.ofHours(2));
+      signal(seenDeposit(0));
+      environment.sleep(Duration.ofHours(28));
+      dropped(SOME_TRANSFER_ID);
+
+      // when
+      environment.sleep(Duration.ofMinutes(1));
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(() -> assertThat(expiries()).isEqualTo(1));
+    }
+
+    @Test
+    void shouldExpireTheExchangeAgainAndCompleteWhenTheWindowEndsAfterALateDepositIsDropped() {
+      // given
+      var deadline = now().plus(Duration.ofHours(24));
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.WAITING);
+      start(deadline);
+      environment.sleep(Duration.ofHours(24).plus(Duration.ofDays(3)));
+      signal(seenDeposit(0));
+      environment.sleep(Duration.ofDays(1));
+      dropped(SOME_TRANSFER_ID);
+      environment.sleep(Duration.ofDays(2).plusHours(23));
+      var beforeWindowEnds = new Ending(status(), expiries(), depositsRecorded());
+
+      // when
+      environment.sleep(Duration.ofHours(1).plusSeconds(1));
+
+      // then
+      assertThat(List.of(beforeWindowEnds, new Ending(status(), expiries(), depositsRecorded()))).containsExactly(
+        new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 2, 1),
+        new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED, 2, 1));
+    }
+
+    @Test
+    void shouldNeverRecordADepositReportedAfterItsDrop() {
+      // given
+      start(now().plus(Duration.ofHours(24)));
+      dropped(SOME_TRANSFER_ID);
+      signal(seenDeposit(0));
+
+      // when
+      environment.sleep(Duration.ofHours(1));
+
+      // then
+      assertThat(new Calls(depositsRecorded(), invocationsOf("dropDeposit"))).isEqualTo(new Calls(0, 0));
+    }
+
+    @Test
+    void shouldApplyAReplacementSeenBeforeTheDropOnceTheExchangeWaitsAgain() {
+      // given
+      var replacement = depositSignal(OTHER_TRANSFER_ID, 1);
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, replacement)).willReturn(DepositProgress.CONFIRMING);
+      given(activities.dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.WAITING);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(0));
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(replacement);
+      dropped(SOME_TRANSFER_ID);
+      InOrder inOrder = Mockito.inOrder(activities);
+
+      // when
+      environment.sleep(Duration.ofHours(1));
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(() -> assertThat(depositsRecorded()).isEqualTo(3));
+      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, depositSignal(0));
+      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, replacement);
+      then(activities).should(inOrder).dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID);
+      then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, replacement);
+    }
+
+    @Test
+    void shouldApplyARedeliveredDropOnce() {
+      // given
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.WAITING);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(0));
+      dropped(SOME_TRANSFER_ID);
+      dropped(SOME_TRANSFER_ID);
+
+      // when
+      environment.sleep(Duration.ofHours(1));
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(() -> assertThat(invocationsOf("dropDeposit")).isEqualTo(1));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+
+    @Test
+    void shouldHaveTheActivityAlertForADropOnceTheDepositIsConfirmed() {
+      // given
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+      given(activities.dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(2));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(posting).should().requestPosting(EXCHANGE_ID));
+      dropped(SOME_TRANSFER_ID);
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(activities).should().dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID);
+      then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.PROCEED);
+    }
+  }
+
+  @Nested
   class WhenTheDepositIsPosted {
 
     @BeforeEach
@@ -534,6 +678,11 @@ class ExchangeWorkflowImplTest {
       .depositScreened(new ScreeningSignal(reference, decision));
   }
 
+  private void dropped(String transferId) {
+    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString())
+      .depositDropped(new DepositDroppedSignal(transferId));
+  }
+
   private void signal(SeenDeposit deposit) {
     client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(MAPPER.toSignal(deposit));
   }
@@ -580,6 +729,9 @@ class ExchangeWorkflowImplTest {
   }
 
   private record Expiries(long beforeDeadline, long atDeadline) {
+  }
+
+  private record Calls(long depositsRecorded, long dropsApplied) {
   }
 
   private record Statuses(WorkflowExecutionStatus before, WorkflowExecutionStatus after) {

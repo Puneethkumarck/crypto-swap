@@ -22,6 +22,11 @@ spring:
             back-off-initial-interval: 500
             back-off-multiplier: 2.0
             back-off-max-interval: 4000
+        depositDropped-in-0:
+          consumer:
+            back-off-initial-interval: 500
+            back-off-multiplier: 2.0
+            back-off-max-interval: 4000
         postingResult-in-0:
           consumer:
             back-off-initial-interval: 500

@@ -201,6 +201,11 @@ class ExchangeWorkflowExpiryRaceTest {
     }
 
     @Override
+    public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
+      return activities.dropDeposit(exchangeId, transferId);
+    }
+
+    @Override
     public Instant expire(UUID exchangeId) {
       beforeExpiring.run();
       return activities.expire(exchangeId);

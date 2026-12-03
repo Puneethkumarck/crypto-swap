@@ -114,7 +114,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### A record that publishes an event is a standard aggregate from its first change
 
-#23, 2026-12-01. ADR-0020 exempts only custody-service's pool slot from the Architecture standard's aggregate (public ID, `ChangeResult`, static `StateMachine` table with its exception, `statusHistory`, status map) and says "Nowhere else". A new record whose change publishes an event, such as venue-service's deposit watch, needs all of it in the proposal; a code reviewer flags a hand-rolled record with guarded methods. Plan it in `design.md` and `tasks.md` before applying. venue-service's `domain.statemachine` and `DepositWatch` are the first full one to copy. Where the standard's sample does not fit here: `StatusHistory.newStatus` takes the `Clock` (ADR-0011), the outbox key stays the Exchange ID (ADR-0014), an internal id a job pages by stays `getTimeOrderedEpoch`, and a query by status needs the current status copied to a column beside the history table.
+#23, 2026-12-01; #76, 2026-12-02. ADR-0020 exempts only custody-service's pool slot from the Architecture standard's aggregate (public ID, `ChangeResult`, static `StateMachine` table with its exception, `statusHistory` whose entries carry status, time, actor and a nullable `reason`, status map) and says "Nowhere else"; #76 left the `reason` out of a new history and a reviewer flagged it. A new record whose change publishes an event, such as venue-service's deposit watch, needs all of it in the proposal; a code reviewer flags a hand-rolled record with guarded methods. Plan it in `design.md` and `tasks.md` before applying. venue-service's `domain.statemachine` and `DepositWatch` are the first full one to copy. Where the standard's sample does not fit here: `StatusHistory.newStatus` takes the `Clock` (ADR-0011), the outbox key stays the Exchange ID (ADR-0014), an internal id a job pages by stays `getTimeOrderedEpoch`, and a query by status needs the current status copied to a column beside the history table.
 
 ### The standard's scheduled-job attempt rule needs an ADR before a job may depart from it
 
@@ -249,6 +249,10 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### After merging `main`, refresh each MODIFIED block from main's spec before archiving
 
 #29, 2026-12-02. A MODIFIED block replaces main's whole requirement, so when another issue merged while yours was open and added a scenario or sentence to the same requirement, `openspec archive` refuses ("current spec contains scenario(s) not present in the modified block") and changes nothing. Copy main's current requirement from `openspec/specs/<capability>/spec.md` into the delta, re-apply your edit, run `openspec validate <change> --type change`, and archive again.
+
+### A pool lock serialises only the paths that take it before their first read
+
+#76, 2026-12-02. custody-service serialises webhook deliveries with the Deposit Address pool row lock (`DepositAddressRepository.lockPool`) under READ_COMMITTED, so a read made before the lock does not see a concurrent delivery's uncommitted insert. #76's drop path first read the transfer's deposits to learn which pools to lock, and a review found that a live report and a drop of one transfer delivered together could then lose the drop for good. Every path into a handler that another path can race must take its locks before its first read; when the input names no key to lock (a dropped BitGo transfer lists no credits), lock every pool in the same order the other paths use, and pin the order with an `InOrder` unit test.
 
 ### A change that touches `ledger-service/` or `custody-service/` waits for a human, fixtures included
 

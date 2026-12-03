@@ -12,6 +12,9 @@ public interface ExchangeWorkflowSignals {
   // ExchangeWorkflowNotStartedException when the Workflow has not started yet, so the caller tries again later.
   void depositSeen(UUID exchangeId, SeenDeposit deposit);
 
+  // Hands the Workflow custody-service's drop of a deposit's transfer (#76), on the same terms as depositSeen.
+  void depositDropped(UUID exchangeId, String transferId);
+
   // Hands the Workflow ledger-service's result for the deposit's Posting under its reference, on the same terms as
   // depositSeen.
   void depositPosted(UUID exchangeId, String reference, PostingOutcome outcome);

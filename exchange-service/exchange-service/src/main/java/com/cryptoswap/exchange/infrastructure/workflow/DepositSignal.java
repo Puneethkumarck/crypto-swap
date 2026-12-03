@@ -11,7 +11,7 @@ public record DepositSignal(
   String transactionHash,
   BigDecimal amount,
   Asset asset,
-  int confirmations) {
+  int confirmations) implements DepositReport {
 
   public DepositSignal {
     Objects.requireNonNull(transferId, "transferId");

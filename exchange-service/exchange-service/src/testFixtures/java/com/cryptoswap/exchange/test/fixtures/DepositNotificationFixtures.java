@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.DepositDroppedNotification;
 import com.cryptoswap.custody.api.model.DepositNotification;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
@@ -19,10 +20,22 @@ import org.jspecify.annotations.Nullable;
 public final class DepositNotificationFixtures {
 
   public static final Instant SOME_FIRST_SEEN_AT = Instant.parse("2026-12-02T11:15:30.123456Z");
+  public static final Instant SOME_DROPPED_AT = Instant.parse("2026-12-02T11:45:00.654321Z");
 
   // The fixtures' deposit for this Exchange, with this many confirmations.
   public static DepositNotification depositNotification(@Nullable UUID exchangeId, int confirmations) {
     return depositNotification(exchangeId, SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, confirmations);
+  }
+
+  // custody-service's drop of the fixtures' deposit for this Exchange (#76).
+  public static DepositDroppedNotification depositDroppedNotification(@Nullable UUID exchangeId) {
+    return depositDroppedNotification(exchangeId, SOME_TRANSFER_ID);
+  }
+
+  public static DepositDroppedNotification depositDroppedNotification(@Nullable UUID exchangeId,
+    String transferId) {
+    return new DepositDroppedNotification(exchangeId, SOME_DEPOSIT_ADDRESS, transferId, SOME_TRANSACTION_HASH,
+      AssetCode.BTC, new BigDecimal("0.5"), SOME_DROPPED_AT);
   }
 
   public static DepositNotification depositNotification(@Nullable UUID exchangeId, String transferId,
