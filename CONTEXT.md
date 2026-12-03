@@ -17,7 +17,7 @@ Our earnings on an Exchange, built into the Estimate's rate together with the ne
 _Avoid_: Fee, commission, spread (as the name for our earnings)
 
 **Ledger**:
-Our double-entry record of where every coin is and whose it is, across custody, the Venue, fees, Margin and what we owe Guests.
+Our double-entry record of where every coin is and whose it is, across custody, the Venue, fees, Margin, what we owe Guests, and what we owe the senders of deposits no Exchange holds (`OWED_TO_UNKNOWN_SENDERS`, whose balance is what those deposits still wait to be returned).
 _Avoid_: Books, balance sheet, accounting
 
 **Posting**:

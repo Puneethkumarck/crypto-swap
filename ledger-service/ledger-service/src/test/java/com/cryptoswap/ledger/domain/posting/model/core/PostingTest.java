@@ -6,6 +6,7 @@ import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.SOME_TIME;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.credit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.debit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.postingRequestBuilder;
+import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.unassignedPostingRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -38,6 +39,42 @@ class PostingTest {
       credit(Account.VENUE, Asset.BTC, "0.5"),
       credit(Account.OWED_TO_GUESTS, Asset.ETH, "10"),
       debit(Account.OWED_TO_GUESTS, Asset.BTC, "0.5"))).build();
+
+    // when
+    var actual = Posting.refusalReasonOf(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  // The return of a BTC deposit no Exchange holds (#44): D 0.01 owed, 0.00995 sent, 0.00005 withheld toward the
+  // fee, and a fee of 0.00004 paid, so CUSTODY is credited twice and NETWORK_FEES both ways.
+  @Test
+  void shouldAcceptTheReturnOfABtcDepositWithItsWithheldAndPaidFee() {
+    // given
+    var request = unassignedPostingRequestBuilder().entries(List.of(
+      debit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.01"),
+      credit(Account.CUSTODY, Asset.BTC, "0.00995"),
+      credit(Account.NETWORK_FEES, Asset.BTC, "0.00005"),
+      debit(Account.NETWORK_FEES, Asset.BTC, "0.00004"),
+      credit(Account.CUSTODY, Asset.BTC, "0.00004"))).build();
+
+    // when
+    var actual = Posting.refusalReasonOf(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  // The return of a USDT deposit no Exchange holds (#44): the whole amount sent, and its ETH fee ours.
+  @Test
+  void shouldAcceptTheReturnOfATokenDepositWithItsFeeInEth() {
+    // given
+    var request = unassignedPostingRequestBuilder().entries(List.of(
+      debit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.USDT, "25"),
+      credit(Account.CUSTODY, Asset.USDT, "25"),
+      debit(Account.NETWORK_FEES, Asset.ETH, "0.0004"),
+      credit(Account.CUSTODY, Asset.ETH, "0.0004"))).build();
 
     // when
     var actual = Posting.refusalReasonOf(request);

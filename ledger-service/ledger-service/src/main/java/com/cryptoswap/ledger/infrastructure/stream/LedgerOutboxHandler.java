@@ -31,7 +31,7 @@ class LedgerOutboxHandler {
   public void handle(Object payload, OutboxRecordMetadata metadata) {
     var route = routing.outputFor(payload.getClass());
     var message = MessageBuilder.withPayload(payload)
-      // The Kafka key is the Exchange ID (ADR-0014).
+      // The Kafka key is the Exchange ID, or the Deposit Address of a Posting with no Exchange (ADR-0014).
       .setHeader(KafkaHeaders.KEY, metadata.getKey())
       .build();
     if (!streamBridge.send(route.destination(), message)) {

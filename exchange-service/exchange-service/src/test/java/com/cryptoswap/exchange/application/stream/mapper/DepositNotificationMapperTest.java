@@ -14,6 +14,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositNotified;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositNotified;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,6 +41,28 @@ class DepositNotificationMapperTest {
 
     // then
     assertThat(actual).isEqualTo(new DepositNotified(null, seenDeposit(0)));
+  }
+
+  // A deposit to an address no Exchange holds is named by that address (#44).
+  @Test
+  void shouldMapANotificationWithNoExchangeToAnUnassignedDeposit() {
+    // when
+    var actual = mapper.toUnassigned(depositNotification(null, 1));
+
+    // then
+    assertThat(actual).isEqualTo(new UnassignedDepositNotified(SOME_DEPOSIT_ADDRESS, seenDeposit(1)));
+  }
+
+  @Test
+  void shouldRefuseAnUnassignedNotificationWithNoDepositAddress() {
+    // given
+    var notification = new DepositNotification(null, null, SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, 0,
+      AssetCode.BTC, new BigDecimal("0.5"), SOME_FIRST_SEEN_AT);
+
+    // when / then
+    assertThatThrownBy(() -> mapper.toUnassigned(notification))
+      .isInstanceOf(NullPointerException.class)
+      .hasMessage("A deposit notification has no Deposit Address");
   }
 
   @ParameterizedTest

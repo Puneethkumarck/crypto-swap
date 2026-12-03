@@ -29,8 +29,12 @@ public class PostingRefusalEntity {
   private @Nullable UUID id;
 
   @JdbcTypeCode(SqlTypes.VARCHAR)
-  @Column(name = "exchange_id", nullable = false, length = 36)
+  // Null for a deposit no Exchange holds, which names its Deposit Address instead (ADR-0014).
+  @Column(name = "exchange_id", length = 36)
   private @Nullable UUID exchangeId;
+
+  @Column(name = "deposit_address", length = 128)
+  private @Nullable String depositAddress;
 
   @Column(nullable = false, unique = true, length = 128)
   private @Nullable String reference;

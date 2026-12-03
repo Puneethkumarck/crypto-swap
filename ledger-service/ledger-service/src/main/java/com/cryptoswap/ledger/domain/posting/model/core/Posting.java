@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 // One balanced entry in the Ledger, recording a single movement of funds. It is append-only: it has no lifecycle,
 // so no state machine, status history or ChangeResult. Its debits equal its credits in every Asset it names.
@@ -20,7 +21,8 @@ import java.util.UUID;
 public record Posting(
   UUID id,
   UUID publicId,
-  UUID exchangeId,
+  @Nullable UUID exchangeId,
+  @Nullable String depositAddress,
   String reference,
   String description,
   String fingerprint,
@@ -30,7 +32,9 @@ public record Posting(
   public Posting {
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(publicId, "publicId");
-    Objects.requireNonNull(exchangeId, "exchangeId");
+    if (exchangeId == null && depositAddress == null) {
+      throw new IllegalArgumentException("A Posting names an Exchange or a Deposit Address");
+    }
     Objects.requireNonNull(reference, "reference");
     Objects.requireNonNull(description, "description");
     Objects.requireNonNull(fingerprint, "fingerprint");
@@ -62,6 +66,7 @@ public record Posting(
       .id(UuidCreator.getTimeOrderedEpoch())
       .publicId(UuidCreator.getTimeOrderedEpoch())
       .exchangeId(request.exchangeId())
+      .depositAddress(request.depositAddress())
       .reference(request.reference())
       .description(request.description())
       .fingerprint(request.fingerprint())

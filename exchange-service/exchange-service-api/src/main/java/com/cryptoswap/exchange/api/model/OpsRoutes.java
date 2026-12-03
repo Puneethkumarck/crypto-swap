@@ -17,4 +17,9 @@ public final class OpsRoutes {
   public static final String EXCHANGE = "/ops/v1/exchanges/{exchangeId}";
   public static final String EXCHANGE_POSTINGS = "/ops/v1/exchanges/{exchangeId}/postings";
   public static final String EXCHANGE_COMPLIANCE_RECORD = "/ops/v1/exchanges/{exchangeId}/compliance-record";
+  public static final String UNASSIGNED_DEPOSITS = "/ops/v1/unassigned-deposits";
+  public static final String RETURN_UNASSIGNED_DEPOSIT = "/ops/v1/unassigned-deposits/{unassignedDepositId}/return";
+  // The header a return names its key in: 3 to 36 visible ASCII characters, so a retry of the same return changes
+  // nothing.
+  public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 }

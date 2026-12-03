@@ -1,9 +1,12 @@
 package com.cryptoswap.ledger.domain.posting.model.core;
 
+import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.credit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.debit;
 import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.postingRequestBuilder;
+import static com.cryptoswap.ledger.test.fixtures.PostingFixtures.unassignedPostingRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.ledger.domain.common.model.Asset;
 import java.util.List;
@@ -23,6 +26,52 @@ class PostingRequestTest {
 
     // then
     assertThat(actual).isEqualTo(second.fingerprint()).hasSize(64).matches("[0-9a-f]+");
+  }
+
+  @Test
+  void shouldKeepTheFingerprintOfARequestWithAnExchangeAndNoDepositAddress() {
+    // given
+    var request = postingRequestBuilder().build();
+
+    // when
+    var actual = request.fingerprint();
+
+    // then
+    assertThat(actual).isEqualTo("7c23e6c29bf9d845103f9031ef74a3ba3aaac7c98ebf3a23af8f896ce48aa067");
+  }
+
+  @Test
+  void shouldTellApartRequestsThatDifferOnlyInTheirDepositAddress() {
+    // given
+    var first = unassignedPostingRequestBuilder().build();
+    var second = unassignedPostingRequestBuilder().depositAddress("bc1qanother0address").build();
+
+    // when
+    var actual = first.fingerprint();
+
+    // then
+    assertThat(actual).isNotEqualTo(second.fingerprint());
+  }
+
+  @Test
+  void shouldTellAnExchangeFromAnExchangeWithADepositAddress() {
+    // given
+    var withoutAddress = postingRequestBuilder().build();
+    var withAddress = postingRequestBuilder().depositAddress(SOME_DEPOSIT_ADDRESS).build();
+
+    // when
+    var actual = withoutAddress.fingerprint();
+
+    // then
+    assertThat(actual).isNotEqualTo(withAddress.fingerprint());
+  }
+
+  @Test
+  void shouldRefuseARequestWithNeitherAnExchangeNorADepositAddress() {
+    // when/then
+    assertThatThrownBy(() -> unassignedPostingRequestBuilder().depositAddress(null).build())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A Posting request names an Exchange or a Deposit Address");
   }
 
   @Test
