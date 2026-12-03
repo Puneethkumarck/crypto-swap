@@ -17,6 +17,12 @@ public final class ComplianceServiceFixtures {
       Map.of()));
   }
 
+  // A screening answer about the Exchange that carries no decision.
+  public static String screeningLackingADecision(UUID exchangeId) {
+    return """
+      {"exchangeId":"%s"}""".formatted(exchangeId);
+  }
+
   // The Exchange's compliance record without its list of Recipient Address screenings.
   public static String recordLackingAList(UUID exchangeId) {
     return """

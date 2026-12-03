@@ -474,6 +474,22 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertNothingTakenOrRecorded();
     }
 
+    // ADR-0019, #115: an answer compliance-service gave without a decision is compliance-service unavailable.
+    @Test
+    void shouldAnswerUnavailableWhenTheScreeningAnswerHasNoDecision() throws Exception {
+      // given
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningWithoutADecisionForAnyExchange();
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
+      assertNothingTakenOrRecorded();
+    }
+
     @Test
     void shouldAnswerASanitisedErrorWhenCustodyServiceRefusesTheAssignment() throws Exception {
       // given
