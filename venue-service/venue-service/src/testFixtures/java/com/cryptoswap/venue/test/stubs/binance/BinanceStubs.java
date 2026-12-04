@@ -246,10 +246,30 @@ public class BinanceStubs {
       List.of(fills));
   }
 
+  // A SELL's placement answer for an order that offered origQty of the base Asset, of which executedQty executed.
+  public static OrderResponse placedOffering(Market market, String status, String origQty, String executedQty,
+    String cummulativeQuoteQty, FillResponse... fills) {
+    return order(market, NewOrderStubDefinition.CLIENT_ORDER_ID, "SELL", status, origQty, executedQty,
+      cummulativeQuoteQty, List.of(fills));
+  }
+
+  // A SELL's placement answer that leaves out origQty, as no Binance answer should.
+  public static OrderResponse placedWithoutOrigQty(Market market, String status, String executedQty,
+    String cummulativeQuoteQty, FillResponse... fills) {
+    return order(market, NewOrderStubDefinition.CLIENT_ORDER_ID, "SELL", status, null, executedQty,
+      cummulativeQuoteQty, List.of(fills));
+  }
+
   // A query's answer: an order carries no fills.
   public static OrderResponse found(Market market, String clientOrderId, String side, String status,
     String executedQty, String cummulativeQuoteQty) {
     return order(market, clientOrderId, side, status, executedQty, cummulativeQuoteQty, null);
+  }
+
+  // A SELL's query answer for an order that offered origQty of the base Asset, of which executedQty executed.
+  public static OrderResponse foundOffering(Market market, String clientOrderId, String status, String origQty,
+    String executedQty, String cummulativeQuoteQty) {
+    return order(market, clientOrderId, "SELL", status, origQty, executedQty, cummulativeQuoteQty, null);
   }
 
   public static FillResponse fill(String price, String qty, String commission, String commissionAsset) {
@@ -262,11 +282,18 @@ public class BinanceStubs {
       commissionAsset, 1764547260000L, false, false, true);
   }
 
+  // A SELL offered what it executed unless told otherwise; a BUY spending quoteOrderQty offers no base quantity.
   private static OrderResponse order(Market market, String clientOrderId, String side, String status,
     String executedQty, String cummulativeQuoteQty, @Nullable List<FillResponse> fills) {
-    return new OrderResponse(market.symbol(), ORDER_ID, -1L, clientOrderId, 1764547260000L, "0.00000000",
-      "SELL".equals(side) ? executedQty : "0.00000000", executedQty, "0.00000000", cummulativeQuoteQty, status,
-      "GTC", "MARKET", side, 1764547260000L, "EXPIRE_MAKER", fills);
+    return order(market, clientOrderId, side, status, "SELL".equals(side) ? executedQty : "0.00000000", executedQty,
+      cummulativeQuoteQty, fills);
+  }
+
+  private static OrderResponse order(Market market, String clientOrderId, String side, String status,
+    @Nullable String origQty, String executedQty, String cummulativeQuoteQty, @Nullable List<FillResponse> fills) {
+    return new OrderResponse(market.symbol(), ORDER_ID, -1L, clientOrderId, 1764547260000L, "0.00000000", origQty,
+      executedQty, "0.00000000", cummulativeQuoteQty, status, "GTC", "MARKET", side, 1764547260000L, "EXPIRE_MAKER",
+      fills);
   }
 
   // Each Asset's deposit address on its own network, as Binance answers it.
@@ -339,6 +366,15 @@ public class BinanceStubs {
   }
 
   public static ExchangeInfoResponse exchangeInfoOf(Market market, String status) {
+    return exchangeInfoOf(market, status, true);
+  }
+
+  // A market whose minimum notional Binance does not apply to MARKET orders.
+  public static ExchangeInfoResponse exchangeInfoWithoutMarketMinimumOf(Market market) {
+    return exchangeInfoOf(market, TRADING, false);
+  }
+
+  private static ExchangeInfoResponse exchangeInfoOf(Market market, String status, boolean applyMinToMarket) {
     return new ExchangeInfoResponse("UTC", 1764547200000L, List.of(new SymbolResponse(market.symbol(), status,
       market.base(), market.quote(), List.of(
         Map.of("filterType", "PRICE_FILTER", "minPrice", "0.01000000", "maxPrice", "1000000.00000000", "tickSize",
@@ -347,7 +383,7 @@ public class BinanceStubs {
           market.minQty()),
         Map.of("filterType", "MARKET_LOT_SIZE", "minQty", "0.00000000", "maxQty", "162.89177506", "stepSize",
           "0.00000000"),
-        Map.of("filterType", "NOTIONAL", "minNotional", market.minNotional(), "applyMinToMarket", true,
+        Map.of("filterType", "NOTIONAL", "minNotional", market.minNotional(), "applyMinToMarket", applyMinToMarket,
           "maxNotional", market.maxNotional(), "applyMaxToMarket", false, "avgPriceMins", 5)))));
   }
 

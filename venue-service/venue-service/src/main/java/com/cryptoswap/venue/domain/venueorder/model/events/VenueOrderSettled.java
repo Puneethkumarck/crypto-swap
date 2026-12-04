@@ -27,7 +27,8 @@ public record VenueOrderSettled(
   @Nullable CryptoAmount venueFee,
   @Nullable BigDecimal price,
   @Nullable String failureReason,
-  Instant settledAt) implements StateChangedEvent {
+  Instant settledAt,
+  @Nullable CryptoAmount tradableRemainder) implements StateChangedEvent {
 
   // The action of both settling transitions, built from the settled order.
   public static VenueOrderSettled of(VenueOrder order) {
@@ -35,6 +36,6 @@ public record VenueOrderSettled(
       order.sendAsset(), order.receiveAsset(), order.amount(),
       order.getCurrentState() == VenueOrder.Status.PLACE_COMPLETED, order.venueOrderReference(), order.sold(),
       order.unfilled(), order.proceeds(), order.venueFee(), order.price(), order.failureReason(),
-      Objects.requireNonNull(order.settledAt(), "a settled order has its time"));
+      Objects.requireNonNull(order.settledAt(), "a settled order has its time"), order.tradableRemainder());
   }
 }

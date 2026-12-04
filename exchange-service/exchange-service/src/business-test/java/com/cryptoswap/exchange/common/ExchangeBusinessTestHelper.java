@@ -30,7 +30,9 @@ import com.cryptoswap.exchange.client.ExchangeServiceClient;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
+import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.RefusalReason;
+import com.cryptoswap.venue.api.model.VenueOrderSettledEvent;
 import io.grpc.StatusRuntimeException;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
@@ -130,6 +132,16 @@ public class ExchangeBusinessTestHelper {
   // ledger-service's result for the Exchange's sweep Posting: recorded.
   public void publishSweepPosted(ExchangeResponse created) {
     publishPostingResult(posted(sweepPosting(created.exchangeId(), Asset.BTC, "0.5", Asset.BTC, "0.0001")));
+  }
+
+  // venue-service's result for one of the Exchange's Venue Orders.
+  public void publishOrderResult(VenueOrderSettledEvent result) {
+    otherServices.send(context.orderResults(), result.exchangeId().toString(), objectMapper.writeValueAsString(result));
+  }
+
+  // ledger-service's result for a Posting the Exchange requested: recorded.
+  public void publishPosted(PostingRequestedEvent request) {
+    publishPostingResult(posted(request));
   }
 
   public void awaitAnswer(ExchangeResponse expected) {

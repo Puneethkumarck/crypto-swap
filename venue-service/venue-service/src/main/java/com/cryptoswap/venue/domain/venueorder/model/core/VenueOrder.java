@@ -34,7 +34,8 @@ import org.jspecify.annotations.Nullable;
 // client order ID the Venue is given on every attempt. placementAttemptedAt is committed just before
 // the Venue is asked to place it: from then on the order is looked up before it is placed again.
 // sold, proceeds and venueFee are held to their Asset's decimals, never overstating what was
-// received: sold and the fee are rounded up, the proceeds down.
+// received: sold and the fee are rounded up, the proceeds down. tradableRemainder is the part of what
+// was not sold that a further order can still sell, rounded down and never more than the remainder.
 @Builder(toBuilder = true, access = PACKAGE)
 public record VenueOrder(
   UUID id,
@@ -51,6 +52,7 @@ public record VenueOrder(
   @Nullable CryptoAmount sold,
   @Nullable CryptoAmount proceeds,
   @Nullable CryptoAmount venueFee,
+  @Nullable CryptoAmount tradableRemainder,
   @Nullable String failureReason,
   @Nullable Instant settledAt,
   List<StatusHistory> statusHistory) implements StateProvider<VenueOrder.Status> {
@@ -214,10 +216,19 @@ public record VenueOrder(
       .sold(soldAmount)
       .proceeds(CryptoAmount.roundedDown(fill.proceeds(), receiveAsset))
       .venueFee(CryptoAmount.roundedUp(fill.fee(), receiveAsset))
+      .tradableRemainder(tradableOf(fill, soldAmount))
       .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .claimedUntil(null)
       .build()
       .changeState(Status.PLACE_COMPLETED, clock, null);
+  }
+
+  // The fill's tradable remainder held to the Asset's decimals, rounded down, and never more than what
+  // was asked and not sold.
+  private CryptoAmount tradableOf(VenueFill fill, CryptoAmount soldAmount) {
+    var tradable = CryptoAmount.roundedDown(fill.tradableRemainder(), sendAsset());
+    var unfilled = CryptoAmount.difference(amount, soldAmount);
+    return unfilled.isLessThan(tradable) ? unfilled : tradable;
   }
 
   // Nothing was placed, for the reason given, cut to MAX_REASON_LENGTH so it can always be stored.

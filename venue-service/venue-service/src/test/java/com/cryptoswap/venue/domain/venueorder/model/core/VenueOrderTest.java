@@ -15,6 +15,7 @@ import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.aPlaceVenueO
 import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.completedOrder;
 import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.failedOrder;
 import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.newOrder;
+import static com.cryptoswap.venue.test.fixtures.VenueOrderFixtures.venueFill;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -31,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -118,6 +120,7 @@ class VenueOrderTest {
         .sold(eth("0.5"))
         .proceeds(usdt("1500.25"))
         .venueFee(usdt("1.500125"))
+        .tradableRemainder(eth("0"))
         .settledAt(SETTLED_AT)
         .claimedUntil(null)
         .statusHistory(List.of(TRIGGERED_AT_REQUEST, settledAs(VenueOrder.Status.PLACE_COMPLETED, null)))
@@ -130,28 +133,56 @@ class VenueOrderTest {
       assertThat(result).usingRecursiveComparison().isEqualTo(new VenueOrderChangeResult(expected,
         new VenueOrderSettled(order.publicId(), order.exchangeId(), order.idempotencyReference(), Asset.ETH,
           Asset.USDT, eth("0.5"), true, VENUE_ORDER_REFERENCE, eth("0.5"), eth("0"), usdt("1500.25"),
-          usdt("1.500125"), new BigDecimal("3000.5"), null, SETTLED_AT)));
+          usdt("1.500125"), new BigDecimal("3000.5"), null, SETTLED_AT, eth("0"))));
     }
 
     @Test
     void shouldReportTheUnfilledRemainderOfAPartFill() {
       // given
       var order = newOrder(aPlaceVenueOrder().amount(eth("2")).build());
-      var fill = new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal("1.2"), new BigDecimal("3600"),
-        new BigDecimal("3.6"));
+      var fill = venueFill("1.2", "3600", "3.6", "0.8");
+      record Remainders(@Nullable CryptoAmount unfilled, @Nullable CryptoAmount tradable) {
+      }
 
       // when
       var completed = order.complete(fill, SETTLE_CLOCK).venueOrder();
 
       // then
-      assertThat(completed.unfilled()).isEqualTo(eth("0.8"));
+      assertThat(new Remainders(completed.unfilled(), completed.tradableRemainder()))
+        .isEqualTo(new Remainders(eth("0.8"), eth("0.8")));
+    }
+
+    @Test
+    void shouldRoundTheTradableRemainderDownToTheAsset() {
+      // given
+      var order = newOrder(aPlaceVenueOrder().amount(usdt("1000")).receiveAsset(Asset.BTC).build());
+      var fill = venueFill("600.0000001", "0.012", "0.000012", "399.9999999");
+
+      // when
+      var completed = order.complete(fill, SETTLE_CLOCK).venueOrder();
+
+      // then
+      assertThat(completed.tradableRemainder()).isEqualTo(usdt("399.999999"));
+    }
+
+    @Test
+    void shouldHoldTheTradableRemainderToWhatWasNotSold() {
+      // given
+      var order = newOrder();
+      var fill = venueFill("0.2", "600", "0.6", "0.4");
+
+      // when
+      var completed = order.complete(fill, SETTLE_CLOCK).venueOrder();
+
+      // then
+      assertThat(completed.tradableRemainder()).isEqualTo(eth("0.3"));
     }
 
     @Test
     void shouldReportTheWholeAmountUnfilledAndNoPriceWhenNothingSold() {
       // given
       var order = newOrder();
-      var fill = new VenueFill(VENUE_ORDER_REFERENCE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+      var fill = venueFill("0", "0", "0", "0.5");
 
       // when
       var event = order.complete(fill, SETTLE_CLOCK).event();
@@ -159,7 +190,7 @@ class VenueOrderTest {
       // then
       assertThat(event).usingRecursiveComparison().isEqualTo(new VenueOrderSettled(order.publicId(),
         order.exchangeId(), order.idempotencyReference(), Asset.ETH, Asset.USDT, eth("0.5"), true,
-        VENUE_ORDER_REFERENCE, eth("0"), eth("0.5"), usdt("0"), usdt("0"), null, null, SETTLED_AT));
+        VENUE_ORDER_REFERENCE, eth("0"), eth("0.5"), usdt("0"), usdt("0"), null, null, SETTLED_AT, eth("0.5")));
     }
 
     @Test
@@ -167,7 +198,7 @@ class VenueOrderTest {
       // given
       var order = newOrder(aPlaceVenueOrder().amount(usdt("1000")).receiveAsset(Asset.BTC).build());
       var fill = new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal("999.12345678"), new BigDecimal("0.0123456789"),
-        new BigDecimal("0.0000123412"));
+        new BigDecimal("0.0000123412"), BigDecimal.ZERO);
       record Figures(CryptoAmount sold, CryptoAmount proceeds, CryptoAmount fee) {
       }
 
@@ -183,7 +214,8 @@ class VenueOrderTest {
     @Test
     void shouldRefuseAFillThatSoldMoreThanAsked() {
       // given
-      var fill = new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal("0.6"), BigDecimal.ONE, BigDecimal.ZERO);
+      var fill = new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal("0.6"), BigDecimal.ONE, BigDecimal.ZERO,
+        BigDecimal.ZERO);
       var order = newOrder();
 
       // when / then
@@ -224,7 +256,7 @@ class VenueOrderTest {
       // then
       assertThat(result).usingRecursiveComparison().isEqualTo(new VenueOrderChangeResult(expected,
         new VenueOrderSettled(order.publicId(), order.exchangeId(), order.idempotencyReference(), Asset.ETH,
-          Asset.USDT, eth("0.5"), false, null, null, null, null, null, null, SOME_REJECTION, SETTLED_AT)));
+          Asset.USDT, eth("0.5"), false, null, null, null, null, null, null, SOME_REJECTION, SETTLED_AT, null)));
     }
 
     @Test

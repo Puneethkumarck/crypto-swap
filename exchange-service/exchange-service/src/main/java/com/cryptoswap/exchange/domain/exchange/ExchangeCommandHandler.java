@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange;
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
@@ -20,14 +21,20 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,6 +55,8 @@ public class ExchangeCommandHandler {
   private final ScreeningTimeout screeningTimeout;
   private final SweepTimeout sweepTimeout;
   private final VenueCreditTimeout venueCreditTimeout;
+  private final VenueOrderTimeout venueOrderTimeout;
+  private final VenueOrderCap venueOrderCap;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
 
@@ -456,6 +465,165 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Sweep Posting timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED));
+  }
+
+  // Requests Venue Order number n, counted from 1 (#26): the order is recorded and the request to venue-service commits
+  // with it through the outbox. Once order n is recorded it changes nothing. Past the cap of Venue Orders the Exchange
+  // stops for an operator instead, which the ERROR line reports, once. Returns what the Workflow waits for, or null
+  // at the cap. Throws ExchangeNotFoundException when no Exchange has the ID, and IllegalStateException, which is
+  // retried, when the Exchange is not at the point order n follows.
+  @Transactional
+  public @Nullable ResultWait requestVenueOrder(UUID exchangeId, int number) {
+    var exchange = find(exchangeId);
+    var recorded = exchange.venueOrder(number);
+    if (recorded.isPresent()) {
+      log.info("Venue Order already requested exchangeId={} number={} stage={}", exchangeId, number,
+        exchange.getCurrentState());
+      return new ResultWait(recorded.get().reference(), venueOrderTimeout.duration());
+    }
+    if (!venueOrderCap.allows(number)) {
+      stopAtVenueOrderCap(exchange, number);
+      return null;
+    }
+    var changes = stateUpdater.apply(exchange, exchange.venueOrderSteps(number, clock));
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    var order = Objects.requireNonNull(saved.lastVenueOrder());
+    log.info("Venue Order requested exchangeId={} number={} reference={} amount={}", exchangeId, number,
+      order.reference(), order.amount());
+    return new ResultWait(order.reference(), venueOrderTimeout.duration());
+  }
+
+  private void stopAtVenueOrderCap(Exchange exchange, int number) {
+    if (exchange.getCurrentState() == Exchange.Stage.VENUE_ORDER_FAILED) {
+      log.info("Venue Order cap already reached exchangeId={} number={}", exchange.publicId(), number);
+      return;
+    }
+    var change = exchange.stopAtVenueOrderCap(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Venue Order cap reached, the Exchange waits for an operator exchangeId={} cap={} tradableRemainder={}",
+      exchange.publicId(), venueOrderCap.max(),
+      Objects.requireNonNull(exchange.lastVenueOrder()).tradableRemainder());
+  }
+
+  // Applies venue-service's result for Venue Order number n (#26): the result is recorded on the order, a completed
+  // order completes the step and a failed one fails it, so the Exchange waits for an operator, which the ERROR line
+  // reports. A result that changes nothing writes nothing. Returns what follows the order, from what is recorded, so
+  // running this again answers the same. Throws ExchangeNotFoundException when no Exchange has the ID, and
+  // IllegalStateException when order n has neither settled nor waits for its result.
+  @Transactional
+  public ConversionStep applyVenueOrder(UUID exchangeId, int number, VenueOrderResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.venueOrderResultSteps(number, result, clock));
+    if (changes.isEmpty()) {
+      log.info("Venue Order result changes nothing exchangeId={} number={} outcome={} stage={}", exchangeId, number,
+        result.outcome(), exchange.getCurrentState());
+      return stepAfter(exchange, number);
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (result.outcome() == VenueOrderOutcome.FAILED) {
+      log.error("Venue Order failed, the Exchange waits for an operator exchangeId={} number={} reason={}",
+        exchangeId, number, result.failureReason());
+    } else {
+      log.info("Venue Order result applied exchangeId={} number={} sold={} tradableRemainder={}", exchangeId, number,
+        result.sold(), result.tradableRemainder());
+    }
+    return stepAfter(saved, number);
+  }
+
+  private static ConversionStep stepAfter(Exchange exchange, int number) {
+    return exchange.venueOrder(number)
+      .orElseThrow(() -> new IllegalStateException("Exchange %s has no Venue Order %d".formatted(exchange.publicId(),
+        number)))
+      .step();
+  }
+
+  // No result for Venue Order number n came in time (ADR-0024): the step fails and the Exchange waits for an operator,
+  // which the ERROR line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it
+  // is. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void venueOrderTimedOut(UUID exchangeId, int number) {
+    var exchange = find(exchangeId);
+    if (!exchange.awaitsVenueOrder(number) || exchange.getCurrentState() != Exchange.Stage.VENUE_ORDER_TRIGGERED) {
+      log.info("Venue Order timeout changes nothing exchangeId={} number={} stage={}", exchangeId, number,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failVenueOrder(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Venue Order timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.VENUE_ORDER_TRIGGERED, number));
+  }
+
+  // Requests the Posting of completed Venue Order number n in the Ledger (#26): its fill, fee and leftover. The Stage
+  // change and the request commit together through the outbox. Once requested it changes nothing. Returns what the
+  // Workflow waits for. Throws ExchangeNotFoundException when no Exchange has the ID, and IllegalStateException, which
+  // is retried, when order n is not the last, completed with something to record.
+  @Transactional
+  public ResultWait requestVenueOrderPosting(UUID exchangeId, int number) {
+    var exchange = find(exchangeId);
+    if (exchange.hasRequestedVenueOrderPosting(number)) {
+      log.info("Venue Order Posting already requested exchangeId={} number={} stage={}", exchangeId, number,
+        exchange.getCurrentState());
+    } else {
+      var change = exchange.requestVenueOrderPosting(number, clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number),
+      postingTimeout.duration());
+  }
+
+  // Applies ledger-service's result for Venue Order number n's Posting (#26), as applyPosting does for the deposit's:
+  // recorded completes the step, refused fails it and the Exchange waits for an operator. A result that changes
+  // nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void applyVenueOrderPosting(UUID exchangeId, int number, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.venueOrderPostingSteps(number, outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Venue Order Posting result changes nothing exchangeId={} number={} outcome={} stage={}", exchangeId,
+        number, outcome, exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("Venue Order Posting refused, the Exchange waits for an operator exchangeId={} reference={}",
+        exchangeId, exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number));
+      return;
+    }
+    log.info("Venue Order Posting result applied exchangeId={} number={} outcome={}", exchangeId, number, outcome);
+  }
+
+  // No result for Venue Order number n's Posting came in time (ADR-0024): the step fails and the Exchange waits for an
+  // operator, which the ERROR line reports. A result applied in between, or a failure recorded already, leaves the
+  // Exchange as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void venueOrderPostingTimedOut(UUID exchangeId, int number) {
+    var exchange = find(exchangeId);
+    var last = exchange.lastVenueOrder();
+    if (last == null || last.number() != number
+      || exchange.getCurrentState() != Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED) {
+      log.info("Venue Order Posting timeout changes nothing exchangeId={} number={} stage={}", exchangeId, number,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failVenueOrderPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Venue Order Posting timed out, the Exchange waits for an operator exchangeId={} reference={}",
+      exchangeId, exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number));
   }
 
   private Exchange find(UUID exchangeId) {

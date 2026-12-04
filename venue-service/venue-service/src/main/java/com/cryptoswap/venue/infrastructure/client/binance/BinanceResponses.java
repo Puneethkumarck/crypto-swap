@@ -37,7 +37,8 @@ public final class BinanceResponses {
     @Nullable BigDecimal maxQty,
     @Nullable BigDecimal stepSize,
     @Nullable BigDecimal minNotional,
-    @Nullable BigDecimal maxNotional) {
+    @Nullable BigDecimal maxNotional,
+    @Nullable Boolean applyMinToMarket) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -70,14 +71,15 @@ public final class BinanceResponses {
 
   // An order as Binance answers a placement (newOrderRespType FULL, with its fills) or a query (no
   // fills). Status FILLED, EXPIRED, EXPIRED_IN_MATCH and CANCELED are final, REJECTED placed nothing,
-  // NEW, PENDING_NEW and PARTIALLY_FILLED may still fill. executedQty is in the market's base Asset,
-  // cummulativeQuoteQty in its quote Asset.
+  // NEW, PENDING_NEW and PARTIALLY_FILLED may still fill. origQty (the quantity the order offered) and executedQty
+  // are in the market's base Asset, cummulativeQuoteQty in its quote Asset.
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record Order(
     @Nullable String symbol,
     @Nullable Long orderId,
     @Nullable String clientOrderId,
     @Nullable String status,
+    @Nullable BigDecimal origQty,
     @Nullable BigDecimal executedQty,
     @Nullable BigDecimal cummulativeQuoteQty,
     @Nullable List<@Nullable Fill> fills) {

@@ -6,6 +6,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -24,16 +27,19 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
 // How long the Exchange Workflow waits for ledger-service's Posting result, a deposit screening decision, the sweep's
-// result and the Venue's credit is configuration (ADR-0024): 30 minutes, 30 minutes, 2 hours and 2 hours by default,
-// and the service starts only with positive timeouts.
+// result, the Venue's credit and a Venue Order's result is configuration (ADR-0024): 30 minutes, 30 minutes, 2 hours,
+// 2 hours and 30 minutes by default, and the service starts only with positive timeouts. So is the most Venue Orders
+// an Exchange places (#26): 5 by default, and between 1 and 99.
 class ResultTimeoutPropertiesIntegrationTest {
 
   private static final String POSTING_TIMEOUT = "application.exchange.posting-timeout";
   private static final String SCREENING_TIMEOUT = "application.exchange.screening-timeout";
   private static final String SWEEP_TIMEOUT = "application.exchange.sweep-timeout";
   private static final String VENUE_CREDIT_TIMEOUT = "application.exchange.venue-credit-timeout";
+  private static final String VENUE_ORDER_TIMEOUT = "application.exchange.venue-order-timeout";
+  private static final String MAX_VENUE_ORDERS = "application.exchange.max-venue-orders";
   private static final List<String> TIMEOUTS = List.of(POSTING_TIMEOUT, SCREENING_TIMEOUT, SWEEP_TIMEOUT,
-    VENUE_CREDIT_TIMEOUT);
+    VENUE_CREDIT_TIMEOUT, VENUE_ORDER_TIMEOUT);
 
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({DepositConfirmationsProperties.class, ExchangeProperties.class})
@@ -47,13 +53,14 @@ class ResultTimeoutPropertiesIntegrationTest {
     .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.late-deposit-window=P7D",
       "application.exchange.creation-timeout=15s",
       "application.deposit-confirmations.required.BTC=2", "application.deposit-confirmations.required.ETH=12",
-      "application.deposit-confirmations.required.USDT=12", "application.deposit-confirmations.required.USDC=12");
+      "application.deposit-confirmations.required.USDT=12", "application.deposit-confirmations.required.USDC=12",
+      MAX_VENUE_ORDERS + "=5");
 
   @Test
   void shouldWaitTheConfiguredTimeouts() {
     // given
     var configured = runner.withPropertyValues(POSTING_TIMEOUT + "=PT10M", SCREENING_TIMEOUT + "=PT45M",
-      SWEEP_TIMEOUT + "=PT3H", VENUE_CREDIT_TIMEOUT + "=PT4H");
+      SWEEP_TIMEOUT + "=PT3H", VENUE_CREDIT_TIMEOUT + "=PT4H", VENUE_ORDER_TIMEOUT + "=PT20M");
 
     // when / then
     configured.run(context -> {
@@ -62,6 +69,7 @@ class ResultTimeoutPropertiesIntegrationTest {
       assertThat(context.getBean(SweepTimeout.class)).isEqualTo(new SweepTimeout(Duration.ofHours(3)));
       assertThat(context.getBean(VenueCreditTimeout.class))
         .isEqualTo(new VenueCreditTimeout(Duration.ofHours(4)));
+      assertThat(context.getBean(VenueOrderTimeout.class)).isEqualTo(new VenueOrderTimeout(Duration.ofMinutes(20)));
     });
   }
 
@@ -81,6 +89,25 @@ class ResultTimeoutPropertiesIntegrationTest {
   void shouldNotStartWithoutATimeout(String property) {
     // given
     var configured = runner.withPropertyValues(allTimeoutsBut(property));
+
+    // when / then
+    configured.run(context -> assertThat(context).hasFailed());
+  }
+
+  @Test
+  void shouldCapTheVenueOrdersAtTheConfiguredNumber() {
+    // given
+    var configured = runner.withPropertyValues(allTimeoutsBut("")).withPropertyValues(MAX_VENUE_ORDERS + "=3");
+
+    // when / then
+    configured.run(context -> assertThat(context.getBean(VenueOrderCap.class)).isEqualTo(new VenueOrderCap(3)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "100", "-1", "abc", ""})
+  void shouldNotStartWithACapOutsideItsBounds(String cap) {
+    // given
+    var configured = runner.withPropertyValues(allTimeoutsBut("")).withPropertyValues(MAX_VENUE_ORDERS + "=" + cap);
 
     // when / then
     configured.run(context -> assertThat(context).hasFailed());
@@ -116,6 +143,8 @@ class ResultTimeoutPropertiesIntegrationTest {
     return Stream.of(Arguments.of(POSTING_TIMEOUT, "${EXCHANGE_POSTING_TIMEOUT:PT30M}"),
       Arguments.of(SCREENING_TIMEOUT, "${EXCHANGE_SCREENING_TIMEOUT:PT30M}"),
       Arguments.of(SWEEP_TIMEOUT, "${EXCHANGE_SWEEP_TIMEOUT:PT2H}"),
-      Arguments.of(VENUE_CREDIT_TIMEOUT, "${EXCHANGE_VENUE_CREDIT_TIMEOUT:PT2H}"));
+      Arguments.of(VENUE_CREDIT_TIMEOUT, "${EXCHANGE_VENUE_CREDIT_TIMEOUT:PT2H}"),
+      Arguments.of(VENUE_ORDER_TIMEOUT, "${EXCHANGE_VENUE_ORDER_TIMEOUT:PT30M}"),
+      Arguments.of(MAX_VENUE_ORDERS, "${EXCHANGE_MAX_VENUE_ORDERS:5}"));
   }
 }

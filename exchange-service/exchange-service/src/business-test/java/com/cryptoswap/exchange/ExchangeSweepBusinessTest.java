@@ -10,6 +10,7 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HAS
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPosting;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.watchRequest;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -23,6 +24,7 @@ import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WatchDepositCommand;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
@@ -38,7 +40,8 @@ import org.springframework.core.env.Environment;
 
 // A clear deposit is swept to the Venue (#24, ADR-0002): exchange-service asks custody-service for the sweep, then
 // venue-service for the Venue's credit, then ledger-service to record the move, each on its request topic, and the
-// test plays their results on their result topics. venue-service's funding address is a WireMock stub.
+// test plays their results on their result topics. venue-service's funding address is a WireMock stub. Once the
+// sweep is recorded, conversion starts with the first Venue Order (#26).
 class ExchangeSweepBusinessTest extends BusinessTest {
 
   // Long enough for a record published after the last one awaited to reach its topic.
@@ -54,6 +57,7 @@ class ExchangeSweepBusinessTest extends BusinessTest {
   private KafkaTestTopic screeningTopic;
   private KafkaTestTopic transferTopic;
   private KafkaTestTopic watchTopic;
+  private KafkaTestTopic orderTopic;
   private ExchangeBusinessTestHelper helper;
 
   @Autowired
@@ -73,12 +77,14 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     screeningTopic = new KafkaTestTopic(context.kafkaBrokers(), context.screeningRequests());
     transferTopic = new KafkaTestTopic(context.kafkaBrokers(), context.transferRequests());
     watchTopic = new KafkaTestTopic(context.kafkaBrokers(), context.watchRequests());
+    orderTopic = new KafkaTestTopic(context.kafkaBrokers(), context.orderRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
   }
 
   @AfterEach
   void closeTopics() {
+    orderTopic.close();
     watchTopic.close();
     transferTopic.close();
     screeningTopic.close();
@@ -118,7 +124,7 @@ class ExchangeSweepBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldBeExchangingOnceSweptCreditedAndRecorded() {
+  void shouldBeExchangingAndAskForTheFirstVenueOrderOnceSweptCreditedAndRecorded() {
     // given
     var created = creditRequested();
     helper.publishCredited(created);
@@ -128,8 +134,11 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     helper.publishSweepPosted(created);
 
     // then
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
-      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+    assertThat(orderTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), PlaceVenueOrderCommand.class))
+      .containsExactly(placeOrderCommand(created.exchangeId(), 1, "0.5"));
+    assertThat(helper.workflowStatus(created.exchangeId()))
+      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(exchangingExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, false));
     assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))

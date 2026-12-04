@@ -62,7 +62,7 @@ class VenueOrderRepositoryAdapterIntegrationTest extends FullContextIntegrationT
     var saved = repository.save(newOrder(aPlaceVenueOrder()
       .amount(new CryptoAmount(new BigDecimal("1.123456789012345678"), Asset.ETH)).build()));
     var completed = saved.complete(new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal("1.1234"),
-      new BigDecimal("3370.2"), new BigDecimal("3.3702")), SETTLE_CLOCK).venueOrder();
+      new BigDecimal("3370.2"), new BigDecimal("3.3702"), new BigDecimal("0.00005")), SETTLE_CLOCK).venueOrder();
 
     // when
     var actual = repository.save(completed);

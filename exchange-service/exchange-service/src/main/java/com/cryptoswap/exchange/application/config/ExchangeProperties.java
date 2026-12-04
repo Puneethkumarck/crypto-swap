@@ -11,7 +11,9 @@ import org.springframework.validation.annotation.Validated;
 // past it; it stays below exchange-service-client's read timeout, so a caller gets the 503 rather than its own
 // timeout. posting-timeout and screening-timeout: how long the Exchange Workflow waits for ledger-service's result
 // for the deposit's Posting, and for a deposit screening decision, before the Exchange stops for an operator
-// (ADR-0024); PostingTimeout and ScreeningTimeout refuse one that is not positive.
+// (ADR-0024); PostingTimeout and ScreeningTimeout refuse one that is not positive. venue-order-timeout: how long it
+// waits for venue-service's result for a Venue Order, and max-venue-orders: the most Venue Orders one Exchange
+// places before it stops for an operator (#26); VenueOrderTimeout and VenueOrderCap refuse a value out of range.
 @Validated
 @ConfigurationProperties("application.exchange")
 public record ExchangeProperties(
@@ -21,5 +23,7 @@ public record ExchangeProperties(
   @NotNull Duration postingTimeout,
   @NotNull Duration screeningTimeout,
   @NotNull Duration sweepTimeout,
-  @NotNull Duration venueCreditTimeout) {
+  @NotNull Duration venueCreditTimeout,
+  @NotNull Duration venueOrderTimeout,
+  @NotNull Integer maxVenueOrders) {
 }

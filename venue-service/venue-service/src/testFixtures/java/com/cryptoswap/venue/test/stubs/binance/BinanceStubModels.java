@@ -58,7 +58,7 @@ public final class BinanceStubModels {
 
   // An order as Binance answers a placement with newOrderRespType FULL, or a query (no fills).
   public record OrderResponse(String symbol, long orderId, long orderListId, String clientOrderId, long transactTime,
-    String price, String origQty, String executedQty, String origQuoteOrderQty, String cummulativeQuoteQty,
+    String price, @Nullable String origQty, String executedQty, String origQuoteOrderQty, String cummulativeQuoteQty,
     String status, String timeInForce, String type, String side, long workingTime, String selfTradePreventionMode,
     @Nullable List<FillResponse> fills) {
   }

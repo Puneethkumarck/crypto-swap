@@ -5,6 +5,7 @@ import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WatchDepositCommand;
 import lombok.Builder;
 import java.util.Objects;
@@ -22,7 +23,9 @@ public record TestContext(
   String transferRequests,
   String transferResults,
   String watchRequests,
-  String venueCredits) {
+  String venueCredits,
+  String orderRequests,
+  String orderResults) {
 
   public static TestContext of(Environment environment, EventRouting routing) {
     return TestContext.builder()
@@ -35,6 +38,8 @@ public record TestContext(
       .transferResults(routing.inbound().get("transfer-result"))
       .watchRequests(routing.outputFor(WatchDepositCommand.class).destination())
       .venueCredits(routing.inbound().get("venue-credit"))
+      .orderRequests(routing.outputFor(PlaceVenueOrderCommand.class).destination())
+      .orderResults(routing.inbound().get("venue-order-result"))
       .build();
   }
 }

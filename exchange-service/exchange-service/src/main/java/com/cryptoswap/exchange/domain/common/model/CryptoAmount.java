@@ -41,6 +41,22 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return first.isLessThan(second) ? second : first;
   }
 
+  // What is left of the first amount once the second, of the same Asset, is taken from it. Static, as larger is.
+  public static CryptoAmount difference(CryptoAmount first, CryptoAmount second) {
+    if (first.asset != second.asset) {
+      throw new IllegalArgumentException("Cannot subtract %s from %s".formatted(second.asset, first.asset));
+    }
+    return new CryptoAmount(first.value.subtract(second.value), first.asset);
+  }
+
+  public boolean isPositive() {
+    return value.signum() > 0;
+  }
+
+  public boolean isNegative() {
+    return value.signum() < 0;
+  }
+
   // The value as a decimal string with no exponent, such as 0.00010061.
   public String toPlainString() {
     return value.toPlainString();

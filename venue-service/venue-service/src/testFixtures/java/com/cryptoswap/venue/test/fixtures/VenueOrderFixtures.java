@@ -38,7 +38,7 @@ public final class VenueOrderFixtures {
   public static final String VENUE_ORDER_REFERENCE = "12569099453";
   // 0.5 ETH sold on ETHUSDT in two trades, with their commissions in USDT.
   public static final VenueFill SOME_FILL = new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal("0.5"),
-    new BigDecimal("1500.25"), new BigDecimal("1.500125"));
+    new BigDecimal("1500.25"), new BigDecimal("1.500125"), BigDecimal.ZERO);
   public static final String SOME_REJECTION = "Binance refused the order with 400 and code -2010";
 
   // A market order under a new client order ID, selling the amount of the send Asset.
@@ -47,9 +47,15 @@ public final class VenueOrderFixtures {
       new CryptoAmount(new BigDecimal(amount), send));
   }
 
-  // A fill of the order VENUE_ORDER_REFERENCE names.
+  // A fill of the order VENUE_ORDER_REFERENCE names, with nothing left a further order could sell.
   public static VenueFill venueFill(String sold, String proceeds, String fee) {
-    return new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal(sold), new BigDecimal(proceeds), new BigDecimal(fee));
+    return venueFill(sold, proceeds, fee, "0");
+  }
+
+  // A fill of the order VENUE_ORDER_REFERENCE names, leaving the tradable remainder.
+  public static VenueFill venueFill(String sold, String proceeds, String fee, String tradableRemainder) {
+    return new VenueFill(VENUE_ORDER_REFERENCE, new BigDecimal(sold), new BigDecimal(proceeds), new BigDecimal(fee),
+      new BigDecimal(tradableRemainder));
   }
 
   @Builder(builderMethodName = "placeVenueOrderBuilder", builderClassName = "PlaceVenueOrderBuilder")

@@ -161,8 +161,9 @@ application:
         channel: KAFKA
         destination: ${application.resource-name-prefix}venue-withdrawal-status-notifications
   # How long a delivery holds a Venue Order while it asks Binance about it (ADR-0022). It outlasts
-  # the Binance calls one delivery makes between two claims (query order, trades, or exchange
-  # information and the placement: two calls of 2 s connect and 5 s read), so it ends only when its
+  # the Binance calls one delivery makes between two claims (query order and trades, or exchange
+  # information and the placement, then for a part fill exchange information and the price: four
+  # calls of 2 s connect and 5 s read), so it ends only when its
   # delivery died. The placeVenueOrder binding's retries must span longer than it (above).
   # VenueOrderRetryBudgetTest pins both limits.
   venue-order:

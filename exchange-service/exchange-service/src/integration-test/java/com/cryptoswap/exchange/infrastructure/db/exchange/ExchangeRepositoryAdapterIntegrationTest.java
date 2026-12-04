@@ -14,6 +14,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -129,6 +132,49 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(stored).isEqualTo("0.0001");
+    }
+
+    @Test
+    void shouldReadBackTwoVenueOrdersInTheOrderRequested() {
+      // given
+      var converting = settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER);
+      exchanges.save(converting);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(converting);
+    }
+
+    @Test
+    void shouldStoreTheVenueOrdersAsJsonWithTheirAmountsAsText() {
+      // given
+      exchanges.save(secondOrderingExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(venue_orders, '$[0].tradableRemainder')) from exchange where public_id = ?",
+        String.class, SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("0.19");
+    }
+
+    @Test
+    void shouldReadAnExchangeWrittenBeforeVenueOrdersWithNone() {
+      // given
+      var swept = sweptExchange();
+      exchanges.save(swept);
+      jdbcTemplate.update("update exchange set venue_orders = null where public_id = ?", SOME_EXCHANGE_ID.toString());
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(swept);
     }
 
     @Test

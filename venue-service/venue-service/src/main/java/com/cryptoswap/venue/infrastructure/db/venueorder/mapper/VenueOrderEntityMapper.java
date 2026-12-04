@@ -18,8 +18,9 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
 // The domain record's builder is package-private; MapStruct uses its canonical constructor. Amounts
-// are stored as numbers: amount and sold in the send Asset, proceeds and the fee in the receive
-// Asset. The status column holds the order's current state; reading back, the history alone gives it.
+// are stored as numbers: amount, sold and the tradable remainder in the send Asset, proceeds and the
+// fee in the receive Asset. The status column holds the order's current state; reading back, the
+// history alone gives it.
 @Mapper(builder = @Builder(disableBuilder = true), imports = {Objects.class})
 public interface VenueOrderEntityMapper {
 
@@ -28,6 +29,7 @@ public interface VenueOrderEntityMapper {
   @Mapping(target = "sold", expression = "java(valueOf(order.sold()))")
   @Mapping(target = "proceeds", expression = "java(valueOf(order.proceeds()))")
   @Mapping(target = "venueFee", expression = "java(valueOf(order.venueFee()))")
+  @Mapping(target = "tradableRemainder", expression = "java(valueOf(order.tradableRemainder()))")
   @Mapping(target = "status", expression = "java(order.getCurrentState())")
   VenueOrderEntity toEntity(VenueOrder order);
 
@@ -35,6 +37,7 @@ public interface VenueOrderEntityMapper {
   @Mapping(target = "sold", expression = "java(optionalAmountOf(entity.getSold(), entity.getSendAsset()))")
   @Mapping(target = "proceeds", expression = "java(optionalAmountOf(entity.getProceeds(), entity.getReceiveAsset()))")
   @Mapping(target = "venueFee", expression = "java(optionalAmountOf(entity.getVenueFee(), entity.getReceiveAsset()))")
+  @Mapping(target = "tradableRemainder", expression = "java(optionalAmountOf(entity.getTradableRemainder(), entity.getSendAsset()))")
   VenueOrder toDomain(VenueOrderEntity entity);
 
   VenueOrderStatusHistoryEmbeddable toEmbeddable(StatusHistory history);
