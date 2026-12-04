@@ -32,7 +32,7 @@
 ## 5. Business tests and docs
 
 - [x] 5.1 `ExchangeConversionBusinessTest` plays a partly filled order re-priced with a step leftover, and a failed order, through Kafka, with helper steps in `ExchangeBusinessTestHelper`; `ExchangeSweepBusinessTest` asserts the first Venue Order request after the sweep Posting; verify both pass under `make check-changed`
-- [ ] 5.2 `docs/agents/harness.md` describes the conversion in exchange-service's row and the tradable remainder in venue-service's; `CONTEXT.md` needs no new term; verify by reading the rows against the specs
+- [x] 5.2 `docs/agents/harness.md` describes the conversion in exchange-service's row and the tradable remainder in venue-service's; `CONTEXT.md` needs no new term; verify by reading the rows against the specs
 - [ ] 5.3 Run `make check-changed` and verify it exits 0
 
 ## Workflow follow-up
