@@ -43,7 +43,8 @@ class VenueOrderEventMapperTest {
     var order = newOrder(aPlaceVenueOrder()
       .amount(new CryptoAmount(new BigDecimal("1000"), com.cryptoswap.venue.domain.common.model.Asset.USDT))
       .receiveAsset(com.cryptoswap.venue.domain.common.model.Asset.BTC).build());
-    var fill = new VenueFill("1", new BigDecimal("1000"), new BigDecimal("0.02"), new BigDecimal("0.00002"));
+    var fill = new VenueFill("1", new BigDecimal("1000"), new BigDecimal("0.02"), new BigDecimal("0.00002"),
+      BigDecimal.ZERO);
     var event = (VenueOrderSettled) order.complete(fill, SETTLE_CLOCK).event();
 
     // when
@@ -55,6 +56,6 @@ class VenueOrderEventMapperTest {
         Asset.USDT, Asset.BTC, new CryptoAmountResponse("1000", Asset.USDT), VenueOrderOutcome.COMPLETED, "1",
         new CryptoAmountResponse("1000", Asset.USDT), new CryptoAmountResponse("0", Asset.USDT),
         new CryptoAmountResponse("0.02", Asset.BTC), new CryptoAmountResponse("0.00002", Asset.BTC), "0.00002", null,
-        SETTLED_AT));
+        SETTLED_AT, new CryptoAmountResponse("0", Asset.USDT)));
   }
 }

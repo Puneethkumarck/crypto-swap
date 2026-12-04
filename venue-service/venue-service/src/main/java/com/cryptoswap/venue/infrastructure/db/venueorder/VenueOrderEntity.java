@@ -86,6 +86,9 @@ public class VenueOrderEntity {
   @Column(name = "venue_fee", precision = 38, scale = 18)
   private @Nullable BigDecimal venueFee;
 
+  @Column(name = "tradable_remainder", precision = 38, scale = 18)
+  private @Nullable BigDecimal tradableRemainder;
+
   @Column(name = "failure_reason", length = 255)
   private @Nullable String failureReason;
 

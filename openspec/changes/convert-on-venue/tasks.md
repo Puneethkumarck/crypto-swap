@@ -2,11 +2,11 @@
 
 ## 1. venue-service: the tradable remainder
 
-- [ ] 1.1 `VenueOrderSettledEvent` gains `@Nullable CryptoAmountResponse tradableRemainder`, last, keeping the old 15-argument constructor; `VenueOrderContractFixtures` gains completed results with a tradable remainder; verify `venue-service-api` tests pass
-- [ ] 1.2 `VenueFill` takes a non-negative `tradableRemainder`; `VenueOrder.complete` stores it rounded down to the Asset and capped at the remainder; `VenueOrderSettled` carries it; verify `VenueOrderTest` and `VenueFillTest` cover rounding, the cap and a negative figure
-- [ ] 1.3 Flyway `V4__26_add_venue_order_tradable_remainder.sql`, entity, entity mapper and event mapper carry the figure; verify `VenueOrderEntityMapperTest`, `VenueOrderEventMapperTest` and `VenueOrderRepositoryAdapterIntegrationTest` round-trip it
-- [ ] 1.4 `BinanceResponses.Order` reads `origQty`; `BinanceOrderAdapter` sets the tradable remainder (FILLED zero; base `origQty - executedQty`, missing `origQty` unknown; quote amount less `cummulativeQuoteQty`) on `place` and `find`; the order stubs answer `origQty`; verify `BinanceOrderAdapterIntegrationTest` covers every venue-orders scenario on the tradable remainder
-- [ ] 1.5 `VenueOrderBusinessTest` and `PlaceVenueOrderConsumerIntegrationTest` expect the tradable remainder in published results; verify `./gradlew :venue-service:check` passes
+- [x] 1.1 `VenueOrderSettledEvent` gains `@Nullable CryptoAmountResponse tradableRemainder`, last, keeping the old 15-argument constructor; `VenueOrderContractFixtures` gains completed results with a tradable remainder; verify `venue-service-api` tests pass
+- [x] 1.2 `VenueFill` takes a non-negative `tradableRemainder`; `VenueOrder.complete` stores it rounded down to the Asset and capped at the remainder; `VenueOrderSettled` carries it; verify `VenueOrderTest` and `VenueFillTest` cover rounding, the cap and a negative figure
+- [x] 1.3 Flyway `V4__26_add_venue_order_tradable_remainder.sql`, entity, entity mapper and event mapper carry the figure; verify `VenueOrderEntityMapperTest`, `VenueOrderEventMapperTest` and `VenueOrderRepositoryAdapterIntegrationTest` round-trip it
+- [x] 1.4 `BinanceResponses.Order` reads `origQty`; `BinanceOrderAdapter` sets the tradable remainder (FILLED zero; base `origQty - executedQty`, missing `origQty` unknown; quote amount less `cummulativeQuoteQty`) on `place` and `find`; the order stubs answer `origQty`; verify `BinanceOrderAdapterIntegrationTest` covers every venue-orders scenario on the tradable remainder
+- [x] 1.5 `VenueOrderBusinessTest` and `PlaceVenueOrderConsumerIntegrationTest` expect the tradable remainder in published results; verify `./gradlew :venue-service:check` passes
 
 ## 2. exchange-service domain: Stages, the copy of each order, events
 

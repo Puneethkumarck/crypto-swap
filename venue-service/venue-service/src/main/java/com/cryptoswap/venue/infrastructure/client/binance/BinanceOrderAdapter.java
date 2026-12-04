@@ -58,6 +58,7 @@ class BinanceOrderAdapter implements VenueOrderGateway {
 
   private static final int BAD_REQUEST = 400;
   private static final String REJECTED = "REJECTED";
+  private static final String FILLED = "FILLED";
   // Statuses after which an order fills no more.
   private static final Set<String> FINAL = Set.of("FILLED", "EXPIRED", "EXPIRED_IN_MATCH", "CANCELED");
 
@@ -156,7 +157,25 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     var sellsBase = market.sellsBase(order.pair());
     var sold = sellsBase ? executed : quoteQuantity;
     var proceeds = sellsBase ? quoteQuantity : executed;
-    return new VenuePlacement.Placed(new VenueFill(venueOrderId.toString(), sold, proceeds, fee));
+    return new VenuePlacement.Placed(new VenueFill(venueOrderId.toString(), sold, proceeds, fee,
+      tradableRemainderOf(answer, sellsBase, order)));
+  }
+
+  // What the order offered and did not execute, which a further order can still sell (#26). A FILLED
+  // order leaves none: Binance sold all it offered, and when selling the quote Asset it spent what it
+  // could. Selling the base Asset, the order offered origQty, the amount rounded down to the market's
+  // step, so what was rounded off is never tradable; selling the quote Asset, it offered the amount.
+  private static BigDecimal tradableRemainderOf(Order answer, boolean sellsBase, MarketOrder order) {
+    if (FILLED.equals(answer.status())) {
+      return BigDecimal.ZERO;
+    }
+    var offered = sellsBase ? answer.origQty() : order.amount().value();
+    var executed = sellsBase ? answer.executedQty() : answer.cummulativeQuoteQty();
+    if (offered == null || executed == null) {
+      throw VenueUnavailableException.unexpectedAnswer(
+        "Binance gave no offered quantity for order " + order.clientOrderId());
+    }
+    return offered.subtract(executed).max(BigDecimal.ZERO);
   }
 
   // The trades of an order that executed, when they are all of them: a trade list that lags the

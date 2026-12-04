@@ -12,6 +12,7 @@ import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.exchangeInfoO
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.fill;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.found;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.placed;
+import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.placedOffering;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.sell;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.trade;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
@@ -113,15 +114,15 @@ class VenueOrderBusinessTest extends BusinessTest {
       .isEqualTo(new VenueOrderSettledEvent(publicIdOf(command), command.exchangeId(),
         command.idempotencyReference(), Asset.ETH, Asset.USDT, amountOf("0.5", Asset.ETH), VenueOrderOutcome.COMPLETED,
         VENUE_ORDER_REFERENCE, amountOf("0.5", Asset.ETH), amountOf("0", Asset.ETH), amountOf("1500.25", Asset.USDT),
-        amountOf("1.500125", Asset.USDT), "3000.5", null, null));
+        amountOf("1.500125", Asset.USDT), "3000.5", null, null, amountOf("0", Asset.ETH)));
   }
 
   @Test
   void shouldReportAPartFillWithItsUnfilledRemainder() {
     // given
     var command = aNewPlaceVenueOrderCommand(Asset.ETH, "2", Asset.USDT);
-    binance.stubOrder(sell(ETH_USDT, "2"), placed(ETH_USDT, "SELL", "EXPIRED", "1.20000000", "3600.00000000",
-      fill("3000.00000000", "1.20000000", "3.60000000", "USDT")));
+    binance.stubOrder(sell(ETH_USDT, "2"), placedOffering(ETH_USDT, "EXPIRED", "2.00000000", "1.20000000",
+      "3600.00000000", fill("3000.00000000", "1.20000000", "3.60000000", "USDT")));
 
     // when
     kafka.send(COMMANDS, command.exchangeId().toString(), command);
@@ -134,7 +135,7 @@ class VenueOrderBusinessTest extends BusinessTest {
       .isEqualTo(new VenueOrderSettledEvent(publicIdOf(command), command.exchangeId(),
         command.idempotencyReference(), Asset.ETH, Asset.USDT, amountOf("2", Asset.ETH), VenueOrderOutcome.COMPLETED,
         VENUE_ORDER_REFERENCE, amountOf("1.2", Asset.ETH), amountOf("0.8", Asset.ETH), amountOf("3600", Asset.USDT),
-        amountOf("3.6", Asset.USDT), "3000", null, null));
+        amountOf("3.6", Asset.USDT), "3000", null, null, amountOf("0.8", Asset.ETH)));
   }
 
   @Test
@@ -156,7 +157,7 @@ class VenueOrderBusinessTest extends BusinessTest {
         command.idempotencyReference(), Asset.USDT, Asset.BTC, amountOf("1000", Asset.USDT),
         VenueOrderOutcome.COMPLETED,
         VENUE_ORDER_REFERENCE, amountOf("600", Asset.USDT), amountOf("400", Asset.USDT), amountOf("0.012", Asset.BTC),
-        amountOf("0.000012", Asset.BTC), "0.00002", null, null));
+        amountOf("0.000012", Asset.BTC), "0.00002", null, null, amountOf("400", Asset.USDT)));
   }
 
   @Test

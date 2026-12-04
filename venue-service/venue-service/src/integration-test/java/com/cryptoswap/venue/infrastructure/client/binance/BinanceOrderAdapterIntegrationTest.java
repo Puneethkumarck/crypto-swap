@@ -11,7 +11,10 @@ import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.buy;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.exchangeInfoOf;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.fill;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.found;
+import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.foundOffering;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.placed;
+import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.placedOffering;
+import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.placedWithoutOrigQty;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.sell;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.trade;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -119,14 +122,15 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(placement).usingRecursiveComparison()
-        .isEqualTo(new VenuePlacement.Placed(venueFill("600", "0.012", "0.000012")));
+        .isEqualTo(new VenuePlacement.Placed(venueFill("600", "0.012", "0.000012", "400")));
     }
 
     // Self-trade prevention expired the rest of the order: it fills no more.
     @Test
     void shouldReportAPartFillThatExpiredInMatch() {
       // given
-      stubs.stubOrder(sell(ETH_USDT, "0.5"), placed(ETH_USDT, "SELL", "EXPIRED_IN_MATCH", "0.20000000", "600.00000000",
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placedOffering(ETH_USDT, "EXPIRED_IN_MATCH", "0.50000000", "0.20000000",
+        "600.00000000",
         fill("3000.00000000", "0.20000000", "0.60000000", "USDT")));
 
       // when
@@ -134,7 +138,64 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
 
       // then
       assertThat(placement).usingRecursiveComparison()
-        .isEqualTo(new VenuePlacement.Placed(venueFill("0.2", "600", "0.6")));
+        .isEqualTo(new VenuePlacement.Placed(venueFill("0.2", "600", "0.6", "0.3")));
+    }
+
+    // What the step rounded off was never offered, so only what was offered and not executed is tradable.
+    @Test
+    void shouldReportOnlyWhatWasOfferedAsTradableWhenTheAmountIsFinerThanTheStep() {
+      // given
+      stubs.stubOrder(sell(ETH_USDT, "0.1234"), placedOffering(ETH_USDT, "EXPIRED", "0.12340000", "0.10000000",
+        "300.00000000", fill("3000.00000000", "0.10000000", "0.30000000", "USDT")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.ETH, "0.123456789", Asset.USDT));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("0.1", "300", "0.3", "0.0234")));
+    }
+
+    // Binance spent what it could of quoteOrderQty: the change it could not spend is not tradable.
+    @Test
+    void shouldReportNothingTradableWhenAFilledOrderLeavesQuoteAssetUnspent() {
+      // given
+      stubs.stubOrder(buy(BTC_USDT, "1000"), placed(BTC_USDT, "BUY", "FILLED", "0.01999980", "999.99000000",
+        fill("50000.00000000", "0.01999980", "0.00001999", "BTC")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.USDT, "1000", Asset.BTC));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("999.99", "0.0199998", "0.00001999", "0")));
+    }
+
+    @Test
+    void shouldReportTheWholeOfferAsTradableWhenNothingExecuted() {
+      // given
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placedOffering(ETH_USDT, "EXPIRED", "0.50000000", "0.00000000",
+        "0.00000000"));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("0", "0", "0", "0.5")));
+    }
+
+    @Test
+    void shouldRefuseAPartFillThatDoesNotSayWhatItOffered() {
+      // given
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placedWithoutOrigQty(ETH_USDT, "EXPIRED", "0.20000000", "600.00000000",
+        fill("3000.00000000", "0.20000000", "0.60000000", "USDT")));
+      var order = marketOrder(Asset.ETH, "0.5", Asset.USDT);
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(order))
+        .isInstanceOf(VenueUnavailableException.class)
+        .hasMessage("Binance gave no offered quantity for order " + order.clientOrderId());
     }
 
     @Test
@@ -422,6 +483,22 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       // then
       assertThat(placement).usingRecursiveComparison()
         .isEqualTo(Optional.of(new VenuePlacement.Placed(venueFill("0.5", "1500.25", "1.500125"))));
+    }
+
+    @Test
+    void shouldReadTheTradableRemainderOfAFoundPartFill() {
+      // given
+      var order = marketOrder(Asset.ETH, "2", Asset.USDT);
+      stubs.stubFoundOrder(ETH_USDT.symbol(), order.clientOrderId(),
+        foundOffering(ETH_USDT, order.clientOrderId(), "EXPIRED", "2.00000000", "1.20000000", "3600.00000000"),
+        List.of(trade(ETH_USDT, "3000.00000000", "1.20000000", "3600.00000000", "3.60000000", "USDT")));
+
+      // when
+      var placement = orders.find(order);
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(Optional.of(new VenuePlacement.Placed(venueFill("1.2", "3600", "3.6", "0.8"))));
     }
 
     // The trade list lags the order, or holds more trades than one page: the fee cannot be told.

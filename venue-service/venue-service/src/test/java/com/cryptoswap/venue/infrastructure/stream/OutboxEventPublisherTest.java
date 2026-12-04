@@ -98,7 +98,7 @@ class OutboxEventPublisherTest {
       VenueOrderOutcome.COMPLETED, VenueOrderFixtures.VENUE_ORDER_REFERENCE,
       new CryptoAmountResponse("0.5", Asset.ETH), new CryptoAmountResponse("0", Asset.ETH),
       new CryptoAmountResponse("1500.25", Asset.USDT), new CryptoAmountResponse("1.500125", Asset.USDT), "3000.5",
-      null, VenueOrderFixtures.SETTLED_AT), order.exchangeId().toString());
+      null, VenueOrderFixtures.SETTLED_AT, new CryptoAmountResponse("0", Asset.ETH)), order.exchangeId().toString());
   }
 
   @Test
