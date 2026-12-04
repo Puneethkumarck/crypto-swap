@@ -13,12 +13,15 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.Side;
+import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WatchDepositCommand;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +37,7 @@ public interface ExchangeEventMapper {
 
   String DEPOSIT_RECEIVED = "Deposit received";
   String SWEEP_TO_VENUE = "Sweep to the Venue";
+  String VENUE_ORDER = "Venue Order %d";
 
   @Mapping(target = "exchangeId", source = "publicId")
   ExchangeStatusChangedEvent toEvent(ExchangeStatusChanged event);
@@ -77,6 +81,30 @@ public interface ExchangeEventMapper {
       .build();
   }
 
+  // A Venue Order's fill and leftover (#26). The amount sold leaves what is owed to the Guest and the Venue, and its
+  // gross proceeds come back to both in the Asset received; the Venue's fee, taken from the proceeds, is an expense;
+  // the leftover, which no further order can sell, leaves what is owed to the Guest and is kept as Margin. A figure of
+  // zero gets no entries, so the Posting balances per Asset with every amount positive.
+  default PostingRequestedEvent toPostingRequest(VenueOrderPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE, event.sold());
+    addPair(entries, Account.VENUE, Account.OWED_TO_GUESTS, event.proceeds());
+    addPair(entries, Account.VENUE_FEES, Account.VENUE, event.venueFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.MARGIN, event.leftover());
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(VENUE_ORDER.formatted(event.number()))
+      .entries(List.copyOf(entries))
+      .build();
+  }
+
+  // venue-service's request to place a Venue Order: sell the amount for the Asset to receive.
+  default PlaceVenueOrderCommand toPlaceOrderCommand(VenueOrderRequested event) {
+    return new PlaceVenueOrderCommand(event.publicId(), event.reference(), toVenueAsset(event.amount().asset()),
+      event.amount().value(), toVenueAsset(event.receiveAsset()));
+  }
+
   // custody-service's request to send the amount received to the Venue's funding address.
   default RequestTransferCommand toTransferRequest(SweepRequested event) {
     return new RequestTransferCommand(event.reference(), TransferPurpose.SWEEP_TO_VENUE, event.publicId(),
@@ -114,6 +142,14 @@ public interface ExchangeEventMapper {
     return new RequestTransferCommand(event.reference(), TransferPurpose.RETURN_DEPOSIT, null,
       toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), event.transferId(),
       event.depositAddress());
+  }
+
+  // A debit and its credit of the amount, unless it is zero.
+  private void addPair(List<PostingEntry> entries, Account debited, Account credited, CryptoAmount amount) {
+    if (amount.isPositive()) {
+      entries.add(entry(debited, Side.DEBIT, amount));
+      entries.add(entry(credited, Side.CREDIT, amount));
+    }
   }
 
   private PostingEntry entry(Account account, Side side, CryptoAmount amount) {

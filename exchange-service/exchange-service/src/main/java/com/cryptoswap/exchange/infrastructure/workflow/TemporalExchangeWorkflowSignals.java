@@ -7,8 +7,10 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.VenueOrderSignalMapper;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowNotFoundException;
@@ -41,6 +43,7 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   private final WorkflowClient client;
   private final DepositSignalMapper mapper;
   private final TransferSignalMapper transferMapper;
+  private final VenueOrderSignalMapper venueOrderMapper;
 
   @Override
   public void depositSeen(UUID exchangeId, SeenDeposit deposit) {
@@ -76,6 +79,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   public void venueCredited(UUID exchangeId, String reference) {
     signal(exchangeId, workflow -> workflow.venueCredited(new CreditSignal(reference)),
       "Venue credit reference=%s".formatted(reference));
+  }
+
+  @Override
+  public void venueOrderSettled(UUID exchangeId, String reference, VenueOrderResult result) {
+    signal(exchangeId, workflow -> workflow.venueOrderSettled(venueOrderMapper.toSignal(reference, result)),
+      "Venue Order result reference=%s outcome=%s".formatted(reference, result.outcome()));
   }
 
   // Sends the signal to the Exchange's Workflow; what names the signal in the log lines.

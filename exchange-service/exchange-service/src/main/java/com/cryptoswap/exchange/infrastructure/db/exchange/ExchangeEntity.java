@@ -96,6 +96,10 @@ public class ExchangeEntity {
   @Column(name = "sweep")
   private @Nullable SweepJson sweep;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "venue_orders")
+  private @Nullable List<VenueOrderJson> venueOrders;
+
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;
 

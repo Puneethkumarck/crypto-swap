@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange.mapper;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
@@ -11,17 +12,20 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
 import com.github.f4b6a3.uuid.UuidCreator;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -101,6 +105,38 @@ public interface ExchangeEntityMapper {
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
     return new SweepTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.destinationAddress(), json.state(), json.transactionHash(), fee);
+  }
+
+  default List<VenueOrderJson> toJson(List<VenueOrder> orders) {
+    return orders.stream().map(ExchangeEntityMapper::toJson).toList();
+  }
+
+  // A row written before the first Venue Order has none.
+  default List<VenueOrder> toVenueOrders(@Nullable List<VenueOrderJson> json) {
+    return json == null ? List.of() : json.stream().map(ExchangeEntityMapper::toVenueOrder).toList();
+  }
+
+  private static VenueOrderJson toJson(VenueOrder order) {
+    return new VenueOrderJson(order.number(), order.reference(), order.amount().toPlainString(),
+      order.amount().asset(), order.receiveAsset(), order.state(), order.venueOrderReference(),
+      plainOf(order.sold()), plainOf(order.unfilled()), plainOf(order.tradableRemainder()), plainOf(order.proceeds()),
+      plainOf(order.venueFee()), order.failureReason());
+  }
+
+  private static VenueOrder toVenueOrder(VenueOrderJson json) {
+    return new VenueOrder(json.number(), json.reference(), new CryptoAmount(new BigDecimal(json.amount()),
+      json.asset()), json.receiveAsset(), json.state(), json.venueOrderReference(), amountOf(json.sold(), json.asset()),
+      amountOf(json.unfilled(), json.asset()), amountOf(json.tradableRemainder(), json.asset()),
+      amountOf(json.proceeds(), json.receiveAsset()), amountOf(json.venueFee(), json.receiveAsset()),
+      json.failureReason());
+  }
+
+  private static @Nullable String plainOf(@Nullable CryptoAmount amount) {
+    return amount == null ? null : amount.toPlainString();
+  }
+
+  private static @Nullable CryptoAmount amountOf(@Nullable String value, Asset asset) {
+    return value == null ? null : new CryptoAmount(new BigDecimal(value), asset);
   }
 
   default IdempotencyKey toIdempotencyKey(UUID value) {

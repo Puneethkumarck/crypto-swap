@@ -35,4 +35,8 @@ public interface ExchangeWorkflow {
   // venue-service's report that the Venue credited the deposit this Exchange asked it to watch.
   @SignalMethod
   void venueCredited(CreditSignal result);
+
+  // venue-service's result for one of this Exchange's Venue Orders, told apart by its reference.
+  @SignalMethod
+  void venueOrderSettled(VenueOrderSignal result);
 }

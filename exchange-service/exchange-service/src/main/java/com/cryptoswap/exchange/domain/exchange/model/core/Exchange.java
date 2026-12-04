@@ -14,6 +14,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import com.cryptoswap.exchange.domain.statemachine.StateProvider;
@@ -25,6 +27,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -52,6 +55,7 @@ public record Exchange(
   Instant depositDeadline,
   @Nullable Deposit deposit,
   @Nullable SweepTransfer sweep,
+  List<VenueOrder> venueOrders,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
 
@@ -62,15 +66,17 @@ public record Exchange(
   // holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38). A clear deposit is then swept to the Venue
   // (SWEEP), the Venue's credit of it is waited for (VENUE_CREDIT), and the move is recorded in the Ledger
   // (SWEEP_POSTING), each a triplet in Exchanging (ADR-0002); a sweep that could not be requested is SWEEP_FAILED with
-  // no sweep transfer. An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit
-  // within the late-deposit window.
+  // no sweep transfer. The amount swept is then converted on the Venue (#26): each Venue Order (VENUE_ORDER) and its
+  // Posting in the Ledger (VENUE_ORDER_POSTING) is a triplet in Exchanging, entered once per order; an Exchange that
+  // reached its cap of Venue Orders is VENUE_ORDER_FAILED with no order requested. An Exchange whose deadline passed
+  // with no deposit is EXPIRED, and still takes a first deposit within the late-deposit window.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, EXPIRED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011). The Posting and the screening keep the
     // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
-    // recorded, and while a failed step waits for an operator (#3).
+    // recorded and converted on the Venue, and while a failed step waits for an operator (#3).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
@@ -78,8 +84,9 @@ public record Exchange(
           DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED,
           DEPOSIT_SCREENING_FAILED -> Status.CONFIRMING;
         case SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
-          VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED ->
-          Status.EXCHANGING;
+          VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
+          VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
+          VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED -> Status.EXCHANGING;
         case DEPOSIT_HELD -> Status.VERIFYING;
         case EXPIRED -> Status.EXPIRED;
       };
@@ -110,8 +117,11 @@ public record Exchange(
   // is published by recordSweep, the step after it; so is a sweep that could not be requested, which goes straight to
   // its failed Stage. A triggered Posting asks ledger-service to record the confirmed
   // deposit, a triggered screening asks compliance-service for it, a triggered Venue credit asks venue-service to
-  // report the sweep's credit, and a triggered sweep Posting asks ledger-service to record the sweep (ADR-0024); a
-  // late result is still applied after a timeout. A late deposit takes an Expired Exchange to Confirming, and a
+  // report the sweep's credit, a triggered sweep Posting asks ledger-service to record the sweep, a triggered Venue
+  // Order asks venue-service to place it, and a triggered Venue Order Posting asks ledger-service to record its fill
+  // and leftover (ADR-0024); a late result is still applied after a timeout. A completed order is followed by its
+  // Posting, or straight by the next order when it has nothing to record, and the cap stops the Exchange where the
+  // next order would follow. A late deposit takes an Expired Exchange to Confirming, and a
   // deposit dropped while it gains confirmations takes the Exchange back to Waiting (#76). Every other change
   // publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
@@ -141,6 +151,19 @@ public record Exchange(
     .withTransition(Stage.SWEEP_POSTING_TRIGGERED, Stage.SWEEP_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_POSTING_TRIGGERED, Stage.SWEEP_POSTING_FAILED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_POSTING_FAILED, Stage.SWEEP_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_POSTING_COMPLETED, Stage.VENUE_ORDER_TRIGGERED, Exchange::venueOrderRequested)
+    .withTransition(Stage.VENUE_ORDER_TRIGGERED, Stage.VENUE_ORDER_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_TRIGGERED, Stage.VENUE_ORDER_FAILED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_FAILED, Stage.VENUE_ORDER_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_COMPLETED, Stage.VENUE_ORDER_POSTING_TRIGGERED,
+      Exchange::venueOrderPostingRequested)
+    .withTransition(Stage.VENUE_ORDER_COMPLETED, Stage.VENUE_ORDER_TRIGGERED, Exchange::venueOrderRequested)
+    .withTransition(Stage.VENUE_ORDER_COMPLETED, Stage.VENUE_ORDER_FAILED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_POSTING_TRIGGERED, Stage.VENUE_ORDER_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_POSTING_TRIGGERED, Stage.VENUE_ORDER_POSTING_FAILED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_POSTING_FAILED, Stage.VENUE_ORDER_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_POSTING_COMPLETED, Stage.VENUE_ORDER_TRIGGERED, Exchange::venueOrderRequested)
+    .withTransition(Stage.VENUE_ORDER_POSTING_COMPLETED, Stage.VENUE_ORDER_FAILED, StateMachine.noAction())
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
     .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
@@ -159,6 +182,7 @@ public record Exchange(
     Objects.requireNonNull(depositAddress, "depositAddress");
     Objects.requireNonNull(depositDeadline, "depositDeadline");
     Objects.requireNonNull(createdAt, "createdAt");
+    venueOrders = List.copyOf(Objects.requireNonNull(venueOrders, "venueOrders"));
     stageHistory = List.copyOf(Objects.requireNonNull(stageHistory, "stageHistory"));
     if (stageHistory.isEmpty()) {
       throw new IllegalArgumentException("An Exchange has at least one Stage");
@@ -189,6 +213,7 @@ public record Exchange(
       .depositDeadline(now.plus(window.duration()))
       .deposit(null)
       .sweep(null)
+      .venueOrders(List.of())
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
       .build();
@@ -278,7 +303,9 @@ public record Exchange(
       case DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED,
         DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD,
         SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
-        VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED ->
+        VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
+        VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
+        VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED ->
         DepositFit.ALREADY_CONFIRMED;
     };
   }
@@ -316,7 +343,9 @@ public record Exchange(
       case DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED,
         DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD,
         SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
-        VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED ->
+        VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
+        VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
+        VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED ->
         DepositProgress.CONFIRMED;
     };
   }
@@ -506,6 +535,156 @@ public record Exchange(
     return stage == Stage.SWEEP_POSTING_TRIGGERED || stage == Stage.SWEEP_POSTING_FAILED;
   }
 
+  // The Exchange's Venue Order of number n, counted from 1, when it has been requested.
+  public Optional<VenueOrder> venueOrder(int number) {
+    return venueOrders.stream().filter(order -> order.number() == number).findFirst();
+  }
+
+  // The steps that request Venue Order number n, for the ExchangeStateUpdater (#26): the order is recorded and the
+  // Stage moves to VENUE_ORDER_TRIGGERED, which asks venue-service to place it. The first order sells the amount swept
+  // to the Venue, and each later one the tradable remainder of the order before it, once that order's Posting is
+  // recorded, or at once when it had nothing to record. Throws IllegalStateException anywhere else.
+  public List<Function<Exchange, ExchangeChangeResult>> venueOrderSteps(int number, Clock clock) {
+    var amount = nextVenueOrderAmount(number);
+    var order = VenueOrder.requested(number, referenceOf(Stage.VENUE_ORDER_TRIGGERED, number), amount, pair.receive());
+    return List.of(exchange -> exchange.withVenueOrder(order).changeStage(Stage.VENUE_ORDER_TRIGGERED,
+      clock.instant()));
+  }
+
+  // The amount Venue Order number n sells, when the Exchange is at the point that order follows.
+  private CryptoAmount nextVenueOrderAmount(int number) {
+    if (number == 1 && venueOrders.isEmpty() && getCurrentState() == Stage.SWEEP_POSTING_COMPLETED) {
+      return completedSweep().amount();
+    }
+    var previous = lastVenueOrder();
+    if (number > 1 && previous != null && previous.number() == number - 1
+      && previous.state() == VenueOrderState.COMPLETED && previous.reprices() && isPastVenueOrder(previous)) {
+      return Objects.requireNonNull(previous.tradableRemainder());
+    }
+    throw new IllegalStateException("Exchange %s cannot request Venue Order %d in %s".formatted(publicId, number,
+      getCurrentState()));
+  }
+
+  // Whether the Exchange has finished with a completed order: its Posting recorded, or none needed.
+  private boolean isPastVenueOrder(VenueOrder order) {
+    var stage = getCurrentState();
+    return order.posts() ? stage == Stage.VENUE_ORDER_POSTING_COMPLETED : stage == Stage.VENUE_ORDER_COMPLETED;
+  }
+
+  // The Exchange reached its cap of Venue Orders where a further one would follow (#26): it stops for an operator in
+  // VENUE_ORDER_FAILED, with no order requested.
+  public ExchangeChangeResult stopAtVenueOrderCap(Clock clock) {
+    return changeStage(Stage.VENUE_ORDER_FAILED, clock.instant());
+  }
+
+  // The step venue-service's result for Venue Order number n takes this Exchange through, for the
+  // ExchangeStateUpdater: the result is recorded on the order, and a completed order completes the step, from the
+  // request or after a timeout, while a failed one fails it, so the Exchange waits for an operator, or, after a
+  // timeout already failed the step, is only recorded. None unless order n is the last and still waits for its
+  // result, so a result applied again, or one of an earlier order, changes nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> venueOrderResultSteps(int number, VenueOrderResult result,
+    Clock clock) {
+    if (!awaitsVenueOrder(number)) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.settleVenueOrder(result, clock));
+  }
+
+  // Records venue-service's result on the last Venue Order and moves the Stage as venueOrderResultSteps describes.
+  public ExchangeChangeResult settleVenueOrder(VenueOrderResult result, Clock clock) {
+    var last = Objects.requireNonNull(lastVenueOrder(), "a Venue Order to settle");
+    var settled = withVenueOrder(last.settled(result));
+    if (result.outcome() == VenueOrderOutcome.COMPLETED) {
+      return settled.changeStage(Stage.VENUE_ORDER_COMPLETED, clock.instant());
+    }
+    if (getCurrentState() == Stage.VENUE_ORDER_TRIGGERED) {
+      return settled.changeStage(Stage.VENUE_ORDER_FAILED, clock.instant());
+    }
+    return new ExchangeChangeResult(settled, null);
+  }
+
+  // No result for the Venue Order came in time: the step failed and the Exchange waits for an operator (ADR-0024). The
+  // order stays requested, since nothing is known of it.
+  public ExchangeChangeResult failVenueOrder(Clock clock) {
+    return changeStage(Stage.VENUE_ORDER_FAILED, clock.instant());
+  }
+
+  // Whether Venue Order number n is the last one and waits for venue-service's result, requested or timed out.
+  public boolean awaitsVenueOrder(int number) {
+    var last = lastVenueOrder();
+    var stage = getCurrentState();
+    return last != null && last.number() == number && last.state() == VenueOrderState.REQUESTED
+      && (stage == Stage.VENUE_ORDER_TRIGGERED || stage == Stage.VENUE_ORDER_FAILED);
+  }
+
+  // Asks ledger-service to record the fill and leftover of completed Venue Order number n, under the reference of
+  // this Stage and the order's number. Throws IllegalStateException unless order n is the last, completed with
+  // something to record.
+  public ExchangeChangeResult requestVenueOrderPosting(int number, Clock clock) {
+    var last = lastVenueOrder();
+    if (last == null || last.number() != number || last.state() != VenueOrderState.COMPLETED || !last.posts()) {
+      throw new IllegalStateException("Exchange %s has no Venue Order %d to record".formatted(publicId, number));
+    }
+    return changeStage(Stage.VENUE_ORDER_POSTING_TRIGGERED, clock.instant());
+  }
+
+  // Whether the Posting of Venue Order number n has been requested.
+  public boolean hasRequestedVenueOrderPosting(int number) {
+    var last = lastVenueOrder();
+    if (last == null || last.number() < number) {
+      return false;
+    }
+    if (last.number() > number) {
+      return true;
+    }
+    var stage = getCurrentState();
+    return stage == Stage.VENUE_ORDER_POSTING_TRIGGERED || stage == Stage.VENUE_ORDER_POSTING_COMPLETED
+      || stage == Stage.VENUE_ORDER_POSTING_FAILED;
+  }
+
+  // The steps ledger-service's result for Venue Order number n's Posting takes this Exchange through, as postingSteps
+  // does for the deposit's: recorded completes the step, from the request or after a timeout; refused fails it. None
+  // unless order n is the last, once completed, or for a refusal once failed.
+  public List<Function<Exchange, ExchangeChangeResult>> venueOrderPostingSteps(int number, PostingOutcome outcome,
+    Clock clock) {
+    var last = lastVenueOrder();
+    if (last == null || last.number() != number) {
+      return List.of();
+    }
+    if (outcome == PostingOutcome.POSTED && awaitsVenueOrderPosting()) {
+      return List.of(exchange -> exchange.changeStage(Stage.VENUE_ORDER_POSTING_COMPLETED, clock.instant()));
+    }
+    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.VENUE_ORDER_POSTING_TRIGGERED) {
+      return List.of(exchange -> exchange.failVenueOrderPosting(clock));
+    }
+    return List.of();
+  }
+
+  // ledger-service refused the Venue Order's Posting, or no result came in time: the step failed and the Exchange
+  // waits for an operator (ADR-0024).
+  public ExchangeChangeResult failVenueOrderPosting(Clock clock) {
+    return changeStage(Stage.VENUE_ORDER_POSTING_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for ledger-service's result for the last Venue Order's Posting, requested or timed
+  // out.
+  public boolean awaitsVenueOrderPosting() {
+    var stage = getCurrentState();
+    return stage == Stage.VENUE_ORDER_POSTING_TRIGGERED || stage == Stage.VENUE_ORDER_POSTING_FAILED;
+  }
+
+  // The last Venue Order requested, or null before the first.
+  public @Nullable VenueOrder lastVenueOrder() {
+    return venueOrders.isEmpty() ? null : venueOrders.getLast();
+  }
+
+  // The Exchange with the order recorded: it replaces the order of its number, or follows the last.
+  private Exchange withVenueOrder(VenueOrder order) {
+    var orders = new ArrayList<>(venueOrders.stream().filter(each -> each.number() != order.number()).toList());
+    orders.add(order);
+    return toBuilder().venueOrders(List.copyOf(orders)).build();
+  }
+
   // Whether the Exchange has ever been in the Stage, so a change already made is recognised when it is asked again.
   public boolean hasBeen(Stage stage) {
     return stageHistory.stream().anyMatch(entry -> entry.stage() == stage);
@@ -516,12 +695,18 @@ public record Exchange(
     return publicId + ":" + stage.name();
   }
 
+  // The idempotent reference of a request a Stage entered once per Venue Order publishes: the Exchange ID, that Stage
+  // and the order's number (#26).
+  public String referenceOf(Stage stage, int number) {
+    return referenceOf(stage) + ":" + number;
+  }
+
   // Whether the Exchange waits for an operator because a step took longer than it should; the Guest is told
   // (ADR-0024).
   public boolean isDelayed() {
     return switch (getCurrentState()) {
       case DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_FAILED, SWEEP_FAILED, VENUE_CREDIT_FAILED,
-        SWEEP_POSTING_FAILED -> true;
+        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED -> true;
       default -> false;
     };
   }
@@ -591,6 +776,21 @@ public record Exchange(
     var sweep = changed.completedSweep();
     return new SweepPostingRequested(changed.publicId(), changed.referenceOf(Stage.SWEEP_POSTING_TRIGGERED),
       sweep.amount(), sweep.networkFee());
+  }
+
+  // The action of a Venue Order's trigger: the last order recorded, for venue-service.
+  private static StateChangedEvent venueOrderRequested(Exchange changed) {
+    var order = Objects.requireNonNull(changed.lastVenueOrder(), "a Venue Order to request");
+    return new VenueOrderRequested(changed.publicId(), order.reference(), order.amount(), order.receiveAsset());
+  }
+
+  // The action of a Venue Order Posting's trigger: the last order's fill, fee and leftover, for the Ledger.
+  private static StateChangedEvent venueOrderPostingRequested(Exchange changed) {
+    var order = Objects.requireNonNull(changed.lastVenueOrder(), "a Venue Order to record");
+    return new VenueOrderPostingRequested(changed.publicId(),
+      changed.referenceOf(Stage.VENUE_ORDER_POSTING_TRIGGERED, order.number()), order.number(),
+      Objects.requireNonNull(order.sold()), Objects.requireNonNull(order.proceeds()),
+      Objects.requireNonNull(order.venueFee()), order.leftover());
   }
 
   private SweepTransfer completedSweep() {

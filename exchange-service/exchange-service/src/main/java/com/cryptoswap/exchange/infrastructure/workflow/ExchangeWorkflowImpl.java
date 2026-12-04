@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
+import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
@@ -34,7 +35,9 @@ import org.jspecify.annotations.Nullable;
 // expiry runs stay queued and are applied after it. Deposit signals are applied one at a time, in the order received,
 // each through an Activity, and a redelivered or stale one is skipped. The confirmed deposit is then recorded in the
 // Ledger, and once recorded, screened. A deposit screening lets proceed is swept to the Venue, the Venue's credit of it
-// is waited for, and the sweep is recorded in the Ledger (ADR-0002). Each is a request and a wait (ADR-0024): an
+// is waited for, and the sweep is recorded in the Ledger (ADR-0002); the amount swept is then converted with Venue
+// Orders, each recorded in the Ledger, until nothing is left that can sell (#26). Each is a request and a wait
+// (ADR-0024): an
 // Activity requests it, and the Workflow waits for the result under that request's reference, for at most the timeout
 // the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a late result
 // is still applied. The first result for the reference is applied, once; any other is ignored. A refused Posting or a
@@ -79,6 +82,9 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final VenueCreditActivities venueCredit = Workflow.newActivityStub(VenueCreditActivities.class, ACTIVITY);
   private final SweepPostingActivities sweepPosting = Workflow.newActivityStub(SweepPostingActivities.class,
     ACTIVITY);
+  private final VenueOrderActivities venueOrders = Workflow.newActivityStub(VenueOrderActivities.class, ACTIVITY);
+  private final VenueOrderPostingActivities venueOrderPosting = Workflow.newActivityStub(
+    VenueOrderPostingActivities.class, ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
   // The latest report of each transfer seen, in the order first seen, to apply again after a drop.
   private final Map<String, DepositSignal> latestSeen = new LinkedHashMap<>();
@@ -89,6 +95,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final List<ScreeningSignal> screeningResults = new ArrayList<>();
   private final List<TransferSignal> transferResults = new ArrayList<>();
   private final List<CreditSignal> credits = new ArrayList<>();
+  private final List<VenueOrderSignal> venueOrderResults = new ArrayList<>();
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -147,8 +154,53 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       return;
     }
     awaitVenueCredit(exchangeId);
-    postSweep(exchangeId);
-    // TODO(#26): convert on the Venue once the sweep is recorded; #40 retries a refused sweep Posting.
+    if (postSweep(exchangeId) == PostingOutcome.REFUSED) {
+      // TODO(#40): wait for the operator's retry of a refused sweep Posting.
+      return;
+    }
+    if (!convert(exchangeId)) {
+      return;
+    }
+    // TODO(#28): pay the Guest out once conversion has ended.
+  }
+
+  // Converts the amount swept on the Venue (#26): order 1 sells it, and while an order leaves a tradable remainder, the
+  // next sells that, once the order's Posting is recorded, or at once when it had nothing to record. A failed order, a
+  // refused Posting or the cap of Venue Orders leaves the Exchange for an operator. Whether conversion ended, with
+  // nothing left that can sell.
+  private boolean convert(UUID exchangeId) {
+    for (var number = 1;; number++) {
+      var order = number;
+      var wait = venueOrders.requestVenueOrder(exchangeId, order);
+      if (wait == null) {
+        // TODO(#40): wait for the operator once the cap of Venue Orders is reached.
+        return false;
+      }
+      var result = await(wait, venueOrderResults, signal -> signal.answers(wait.reference()),
+        () -> venueOrders.venueOrderTimedOut(exchangeId, order));
+      var step = venueOrders.applyVenueOrder(exchangeId, order, result);
+      if (step == ConversionStep.STOP) {
+        // TODO(#40): wait for the operator's retry of a failed Venue Order.
+        return false;
+      }
+      if (step.posts() && postVenueOrder(exchangeId, order) == PostingOutcome.REFUSED) {
+        // TODO(#40): wait for the operator's retry of a refused Venue Order Posting.
+        return false;
+      }
+      if (!step.reprices()) {
+        return true;
+      }
+    }
+  }
+
+  // Requests Venue Order number n's Posting, waits for ledger-service's result, past the timeout if need be, and
+  // applies it.
+  private PostingOutcome postVenueOrder(UUID exchangeId, int number) {
+    var wait = venueOrderPosting.requestVenueOrderPosting(exchangeId, number);
+    var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
+      () -> venueOrderPosting.venueOrderPostingTimedOut(exchangeId, number)).outcome();
+    venueOrderPosting.applyVenueOrderPosting(exchangeId, number, outcome);
+    return outcome;
   }
 
   @Override
@@ -179,6 +231,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void venueCredited(CreditSignal result) {
     credits.add(result);
+  }
+
+  @Override
+  public void venueOrderSettled(VenueOrderSignal result) {
+    venueOrderResults.add(result);
   }
 
   // Remembers the dropped transfer, and has the Activity apply the drop when a deposit of it was recorded; once
@@ -264,11 +321,12 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   // Requests the sweep's Posting, waits for ledger-service's result, past the timeout if need be, and applies it.
-  private void postSweep(UUID exchangeId) {
+  private PostingOutcome postSweep(UUID exchangeId) {
     var wait = sweepPosting.requestSweepPosting(exchangeId);
     var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
       () -> sweepPosting.sweepPostingTimedOut(exchangeId)).outcome();
     sweepPosting.applySweepPosting(exchangeId, outcome);
+    return outcome;
   }
 
   // The first result received that answers the request, waited for up to the request's timeout; past it, onTimeout

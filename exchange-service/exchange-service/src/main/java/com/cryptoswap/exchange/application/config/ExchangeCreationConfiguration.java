@@ -7,6 +7,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -48,6 +50,18 @@ public class ExchangeCreationConfiguration {
   @Bean
   VenueCreditTimeout venueCreditTimeout(ExchangeProperties properties) {
     return new VenueCreditTimeout(properties.venueCreditTimeout());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  VenueOrderTimeout venueOrderTimeout(ExchangeProperties properties) {
+    return new VenueOrderTimeout(properties.venueOrderTimeout());
+  }
+
+  // Refuses to start when the cap is not between 1 and 99.
+  @Bean
+  VenueOrderCap venueOrderCap(ExchangeProperties properties) {
+    return new VenueOrderCap(properties.maxVenueOrders());
   }
 
   // Refuses to start when the window is not positive.

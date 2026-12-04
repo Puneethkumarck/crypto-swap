@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import java.util.UUID;
 
 // Reaches an Exchange's Workflow, whose Workflow ID is the Exchange ID (ADR-0024).
@@ -30,4 +31,8 @@ public interface ExchangeWorkflowSignals {
   // Hands the Workflow venue-service's report that the Venue credited the deposit watched under the reference, on the
   // same terms as depositSeen.
   void venueCredited(UUID exchangeId, String reference);
+
+  // Hands the Workflow venue-service's result for one of the Exchange's Venue Orders under its reference, on the same
+  // terms as depositSeen.
+  void venueOrderSettled(UUID exchangeId, String reference, VenueOrderResult result);
 }
