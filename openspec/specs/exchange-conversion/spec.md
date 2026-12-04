@@ -1,8 +1,10 @@
+# exchange-conversion Specification
+
 ## Purpose
 
 How exchange-service converts an Exchange's swept deposit into the Asset the Guest is buying, with one or more Venue Orders on the Venue (ADR-0002). Each order and each fill's Posting is a request through the outbox, and its result reaches the Exchange Workflow as a signal (ADR-0014, ADR-0024).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The first Venue Order sells the credited amount
 Once the sweep Posting is recorded, an Activity SHALL move the Exchange to `VENUE_ORDER_TRIGGERED`, record Venue Order 1 and publish a Venue Order request through the outbox, all in one transaction. The request is keyed by the Exchange ID and carries the Exchange ID, the reference `{exchangeId}:VENUE_ORDER_TRIGGERED:1`, the Asset sent with the swept amount, and the Asset to receive.
