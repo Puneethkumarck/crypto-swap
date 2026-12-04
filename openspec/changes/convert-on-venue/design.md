@@ -65,8 +65,8 @@ The user's decision on #26 (2026-12-04) settles how conversion ends, who owns th
 
 ### exchange-service: Activities and the Workflow
 - `VenueOrderActivities`, each method taking the order number `n`:
-  - `requestVenueOrder(id, n)` returns a `@Nullable ResultWait`. When order `n` is already recorded it changes nothing and returns that order's wait. When `n` is past the cap it stops the Exchange, or finds it already stopped, and returns null. Otherwise it records order `n` and publishes the command, provided the Exchange is at a point that allows it: `SWEEP_POSTING_COMPLETED` for `n = 1`, and for a later order, order `n - 1` completed with a tradable remainder and its Posting recorded or not needed. Anywhere else it throws `ExchangeStateMachineException`, which is retried.
-  - `applyVenueOrder(id, n, result)` returns a `ConversionStep`: `POST`, `REPRICE`, `END` or `STOP`. The step is derived from order `n`'s stored state, so a re-run answers the same.
+  - `requestVenueOrder(id, n)` returns a `@Nullable ResultWait`. When order `n` is already recorded it changes nothing and returns that order's wait. When `n` is past the cap it stops the Exchange, or finds it already stopped, and returns null. Otherwise it records order `n` and publishes the command, provided the Exchange is at a point that allows it: `SWEEP_POSTING_COMPLETED` for `n = 1`, and for a later order, order `n - 1` completed with a tradable remainder and its Posting recorded or not needed. Anywhere else it throws `IllegalStateException`, which the Activity retries.
+  - `applyVenueOrder(id, n, result)` returns a `ConversionStep`: `POST_THEN_REPRICE`, `POST_THEN_END`, `REPRICE`, `END` or `STOP`. The step is derived from order `n`'s stored state, so a re-run answers the same.
   - `venueOrderTimedOut(id, n)` fails the step only when the Stage is `VENUE_ORDER_TRIGGERED` and order `n` is the last and still `REQUESTED`.
 - `VenueOrderPostingActivities` has `requestVenueOrderPosting(id, n)`, `applyVenueOrderPosting(id, n, outcome)` and `venueOrderPostingTimedOut(id, n)`. The guard is "order `n` is the last one and the Stage is the Posting's", never `hasBeen`.
 - The Workflow loop:

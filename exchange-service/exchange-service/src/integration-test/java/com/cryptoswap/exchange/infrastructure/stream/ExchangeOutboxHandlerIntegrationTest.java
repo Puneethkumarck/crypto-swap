@@ -12,6 +12,12 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_A
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRequest;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.watchRequest;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.PART_FILLED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPostingReference;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.then;
@@ -32,7 +38,9 @@ import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
+import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WatchDepositCommand;
 import io.grpc.StatusRuntimeException;
 import io.namastack.outbox.retry.OutboxRetryPolicy;
@@ -43,6 +51,7 @@ import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -71,6 +80,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   private final String screeningTopic;
   private final String transferTopic;
   private final String watchTopic;
+  private final String orderTopic;
 
   @MockitoSpyBean
   private TemporalWorkflowStarter workflowStarter;
@@ -90,6 +100,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     this.screeningTopic = routing.outputFor(DepositScreeningRequest.class).destination();
     this.transferTopic = routing.outputFor(RequestTransferCommand.class).destination();
     this.watchTopic = routing.outputFor(WatchDepositCommand.class).destination();
+    this.orderTopic = routing.outputFor(PlaceVenueOrderCommand.class).destination();
   }
 
   @Test
@@ -228,6 +239,69 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
         .extracting(record -> objectMapper.readValue(record.value(), WatchDepositCommand.class))
         .isEqualTo(watchRequest(created, com.cryptoswap.venue.api.model.Asset.BTC, SOME_SWEEP_HASH));
     }
+  }
+
+  @Test
+  void shouldPublishTheVenueOrderOnVenueServicesOrderTopicKeyedByTheExchangeId() {
+    // given
+    var created = sweepPosted();
+    var key = created.toString();
+
+    // when
+    commandHandler.requestVenueOrder(created, 1);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, orderTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), PlaceVenueOrderCommand.class))
+        .isEqualTo(placeOrderCommand(created, 1, "0.5"));
+    }
+  }
+
+  @Test
+  void shouldPublishTheVenueOrdersPostingOnLedgerServicesRequestTopicKeyedByTheExchangeId() {
+    // given
+    var created = sweepPosted();
+    commandHandler.requestVenueOrder(created, 1);
+    commandHandler.applyVenueOrder(created, 1, PART_FILLED_ORDER);
+    var reference = venueOrderPostingReference(created, 1);
+    var expected = venueOrderPosting(created, 1, List.of(
+      debit(Account.OWED_TO_GUESTS, LedgerAsset.BTC, "0.3"), credit(Account.VENUE, LedgerAsset.BTC, "0.3"),
+      debit(Account.VENUE, LedgerAsset.ETH, "4.8"), credit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "4.8"),
+      debit(Account.VENUE_FEES, LedgerAsset.ETH, "0.0048"), credit(Account.VENUE, LedgerAsset.ETH, "0.0048"),
+      debit(Account.OWED_TO_GUESTS, LedgerAsset.BTC, "0.01"), credit(Account.MARGIN, LedgerAsset.BTC, "0.01")));
+
+    // when
+    commandHandler.requestVenueOrderPosting(created, 1);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
+      var published = topic.await(record -> created.toString().equals(record.key())
+        && record.value().contains(reference), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class))
+        .usingRecursiveComparison()
+        .isEqualTo(expected);
+    }
+  }
+
+  // An Exchange screened clear whose 0.5 BTC was swept to the Venue, credited there and recorded in the Ledger.
+  private UUID sweepPosted() {
+    var created = screenedClear();
+    commandHandler.requestSweep(created, SOME_FUNDING_ADDRESS);
+    commandHandler.applySweep(created, COMPLETED_SWEEP);
+    commandHandler.requestVenueCredit(created);
+    commandHandler.applyVenueCredit(created);
+    commandHandler.requestSweepPosting(created);
+    commandHandler.applySweepPosting(created, PostingOutcome.POSTED);
+    return created;
+  }
+
+  private static final class LedgerAsset {
+
+    static final com.cryptoswap.ledger.api.model.Asset BTC = com.cryptoswap.ledger.api.model.Asset.BTC;
+    static final com.cryptoswap.ledger.api.model.Asset ETH = com.cryptoswap.ledger.api.model.Asset.ETH;
   }
 
   // A created Exchange whose 0.5 BTC deposit is confirmed, recorded and screened clear, as the Workflow's Activities

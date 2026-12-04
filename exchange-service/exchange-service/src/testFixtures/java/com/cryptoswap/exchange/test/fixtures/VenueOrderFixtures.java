@@ -97,6 +97,19 @@ public final class VenueOrderFixtures {
       .price("16");
   }
 
+  // venue-service's result for an Exchange's second Venue Order, filled as FILLED_SECOND_ORDER is: the 0.19 BTC
+  // re-priced sold for 3.04 ETH with a fee of 0.00304 ETH, nothing left.
+  public static VenueOrderSettledEventBuilder filledSecondOrderResult(UUID exchangeId) {
+    return partFilledOrderResult(exchangeId)
+      .idempotencyReference(venueOrderReference(exchangeId, 2))
+      .amount(amountOf("0.19", com.cryptoswap.venue.api.model.Asset.BTC))
+      .sold(amountOf("0.19", com.cryptoswap.venue.api.model.Asset.BTC))
+      .unfilled(amountOf("0", com.cryptoswap.venue.api.model.Asset.BTC))
+      .tradableRemainder(amountOf("0", com.cryptoswap.venue.api.model.Asset.BTC))
+      .proceeds(amountOf("3.04", com.cryptoswap.venue.api.model.Asset.ETH))
+      .venueFee(amountOf("0.00304", com.cryptoswap.venue.api.model.Asset.ETH));
+  }
+
   // venue-service's result for an Exchange's Venue Order number n that Binance refused.
   public static VenueOrderSettledEventBuilder failedOrderResult(UUID exchangeId, int number) {
     return failedVenueOrderSettledEventBuilder()
