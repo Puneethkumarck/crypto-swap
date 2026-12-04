@@ -23,6 +23,12 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
@@ -156,6 +162,46 @@ class GuestMapperTest {
     // then
     assertThat(actual).isEqualTo(
       delayedExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH));
+  }
+
+  @Test
+  void shouldMapAnExchangeBeingPaidOutWithNoPayoutYet() {
+    // given
+    var exchange = payingOutExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(
+      sendingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH, false));
+  }
+
+  @Test
+  void shouldMapAnExchangeWhosePayoutFailedAsDelayedWithNoPayout() {
+    // given
+    var exchange = payoutRefusedExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(
+      sendingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH, true));
+  }
+
+  // The Guest sees the amount they received, the amount withdrawn less the Venue's network fee.
+  @Test
+  void shouldMapAFinishedExchangeWithItsPayoutHashAndTheAmountReceived() {
+    // given
+    var exchange = payoutPostedExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(finishedExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
   }
 
   @ParameterizedTest

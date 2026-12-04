@@ -88,4 +88,24 @@ public final class GuestExchangeFixtures {
       new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), false,
       VerifyingReason.DEPOSIT_SCREENING);
   }
+
+  // The same Exchange in Sending once its proceeds are converted and their payout requested; delayed while it waits
+  // for an operator because the payout failed or its result did not come in time. No payout shows until it completed.
+  public static ExchangeResponse sendingExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, boolean delayed) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.SENDING, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), delayed, null, null);
+  }
+
+  // The same Exchange in Finished, with the payout the Venue confirmed: its hash and the ETH the Guest received.
+  public static ExchangeResponse finishedExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, String payoutHash, String received) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.FINISHED, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), false, null,
+      new PayoutResponse(payoutHash, new CryptoAmountResponse(received, Asset.ETH)));
+  }
 }
