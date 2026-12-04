@@ -19,6 +19,8 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrd
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
@@ -160,6 +162,34 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(stored).isEqualTo("0.19");
+    }
+
+    @Test
+    void shouldReadBackACompletedPayout() {
+      // given
+      var paid = payoutPostedExchange();
+      exchanges.save(paid);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(paid);
+    }
+
+    @Test
+    void shouldStoreThePayoutAsJsonWithItsAmountsAsText() {
+      // given
+      exchanges.save(paidOutExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(payout, '$.paidOut')) from exchange where public_id = ?", String.class,
+        SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("8.07430021");
     }
 
     @Test

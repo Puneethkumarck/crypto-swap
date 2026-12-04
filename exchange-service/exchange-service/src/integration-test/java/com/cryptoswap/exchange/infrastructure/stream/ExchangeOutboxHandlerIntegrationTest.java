@@ -23,6 +23,12 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.atLeast;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_ORDER;
 
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -42,6 +48,7 @@ import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WatchDepositCommand;
+import com.cryptoswap.venue.api.model.WithdrawCommand;
 import io.grpc.StatusRuntimeException;
 import io.namastack.outbox.retry.OutboxRetryPolicy;
 import io.temporal.api.common.v1.WorkflowExecution;
@@ -81,6 +88,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   private final String transferTopic;
   private final String watchTopic;
   private final String orderTopic;
+  private final String withdrawTopic;
 
   @MockitoSpyBean
   private TemporalWorkflowStarter workflowStarter;
@@ -101,6 +109,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     this.transferTopic = routing.outputFor(RequestTransferCommand.class).destination();
     this.watchTopic = routing.outputFor(WatchDepositCommand.class).destination();
     this.orderTopic = routing.outputFor(PlaceVenueOrderCommand.class).destination();
+    this.withdrawTopic = routing.outputFor(WithdrawCommand.class).destination();
   }
 
   @Test
@@ -284,6 +293,57 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
         .usingRecursiveComparison()
         .isEqualTo(expected);
     }
+  }
+
+  // With the service's Margin of 0.005: 8.1234 ETH less the 0.0081234 ETH Venue fee, times 0.995, rounded down.
+  @Test
+  void shouldPublishThePayoutOnVenueServicesWithdrawTopicKeyedByTheExchangeId() {
+    // given
+    var created = converted();
+    var key = created.toString();
+
+    // when
+    commandHandler.requestPayout(created);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, withdrawTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), WithdrawCommand.class))
+        .isEqualTo(withdrawCommand(created, "8.07470021", SOME_RECIPIENT_ADDRESS));
+    }
+  }
+
+  @Test
+  void shouldPublishThePayoutsPostingOnLedgerServicesRequestTopicKeyedByTheExchangeId() {
+    // given
+    var created = converted();
+    commandHandler.requestPayout(created);
+    commandHandler.applyPayout(created, COMPLETED_PAYOUT);
+    var reference = payoutPostingReference(created);
+
+    // when
+    commandHandler.requestPayoutPosting(created);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
+      var published = topic.await(record -> created.toString().equals(record.key())
+        && record.value().contains(reference), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class))
+        .usingRecursiveComparison()
+        .isEqualTo(payoutPosting(created, "8.07430021", "0.0004", "0.04909979"));
+    }
+  }
+
+  // An Exchange whose swept 0.5 BTC sold in full in one Venue Order, recorded in the Ledger.
+  private UUID converted() {
+    var created = sweepPosted();
+    commandHandler.requestVenueOrder(created, 1);
+    commandHandler.applyVenueOrder(created, 1, FILLED_ORDER);
+    commandHandler.requestVenueOrderPosting(created, 1);
+    commandHandler.applyVenueOrderPosting(created, 1, PostingOutcome.POSTED);
+    return created;
   }
 
   // An Exchange screened clear whose 0.5 BTC was swept to the Venue, credited there and recorded in the Ledger.

@@ -32,6 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingOutExchange;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
@@ -572,6 +577,35 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(delayedExchangeResponse(
         failed.publicId(), failed.depositDeadline(), SOME_TRANSACTION_HASH));
+    }
+
+    // The Guest sees the payout's hash and the amount received once the Venue confirmed it.
+    @Test
+    void shouldAnswerFinishedWithThePayout() throws Exception {
+      // given
+      var paid = paidOut(uniquePayingOutExchange(), COMPLETED_PAYOUT).getLast().exchange();
+      exchanges.save(paid);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, paid.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(finishedExchangeResponse(
+        paid.publicId(), paid.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
+    }
+
+    // A payout not yet confirmed is absent from the answer, not null.
+    @Test
+    void shouldLeaveThePayoutOutWhileSending() throws Exception {
+      // given
+      var sending = uniquePayingOutExchange();
+      exchanges.save(sending);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, sending.publicId())).andReturn();
+
+      // then
+      assertThat(result.getResponse().getContentAsString()).contains("\"SENDING\"").doesNotContain("payout");
     }
 
     // A reason only Verifying has is absent from the answer, not null.

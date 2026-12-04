@@ -11,6 +11,13 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posted;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posting;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
 import static lombok.AccessLevel.PRIVATE;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.ordering;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
@@ -26,6 +33,7 @@ import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.WithdrawCommand;
 import com.cryptoswap.venue.api.model.WithdrawalOutcome;
 import com.cryptoswap.venue.api.model.WithdrawalSettledEvent;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -111,6 +119,21 @@ public final class PayoutFixtures {
   // The fixtures' Exchange once its one Venue Order filled in full and its Posting is recorded: converted.
   public static Exchange convertedExchange() {
     return posted(posting(firstOrderSettledExchange(FILLED_ORDER), 1), 1);
+  }
+
+  // An Exchange of its own, for tests that share a database, once its payout is requested: its clear 0.5 BTC deposit
+  // swept, credited, posted, sold in full in one Venue Order and that order posted, as the fixtures' Exchange is.
+  public static Exchange uniquePayingOutExchange() {
+    var updater = new ExchangeStateUpdater();
+    var screened = screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange();
+    var swept = swept(sweepEntered(screened).getLast().exchange(), COMPLETED_SWEEP).getLast().exchange();
+    var crediting = swept.requestVenueCredit(SOME_SWEEP_CLOCK).exchange();
+    var credited = updater.apply(crediting, crediting.venueCreditSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+    var sweepPosting = credited.requestSweepPosting(SOME_SWEEP_CLOCK).exchange();
+    var sweepPosted = updater.apply(sweepPosting, sweepPosting.sweepPostingSteps(PostingOutcome.POSTED,
+      SOME_SWEEP_CLOCK)).getLast().exchange();
+    var converted = posted(posting(settled(ordering(sweepPosted, 1), 1, FILLED_ORDER), 1), 1);
+    return payoutEntered(converted).getLast().exchange();
   }
 
   // Every change requesting the payout makes to the Exchange, as the handler applies them.
