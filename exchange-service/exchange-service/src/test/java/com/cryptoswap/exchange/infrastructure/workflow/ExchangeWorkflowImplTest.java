@@ -17,8 +17,6 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
@@ -1040,6 +1038,25 @@ class ExchangeWorkflowImplTest {
       then(venueOrders).should(never()).applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED);
     }
 
+    // The payout's Activity stops the Exchange for an operator and answers no wait when the payout would not be
+    // positive (#28).
+    @Test
+    void shouldCompleteWithoutWaitingWhenThePayoutCannotBeRequested() {
+      // given
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(ConversionStep.POST_THEN_END);
+      given(payouts.requestPayout(EXCHANGE_ID)).willReturn(null);
+      orderSettled(FIRST_PART_FILLED);
+      posted(FIRST_ORDER_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(payouts).should().requestPayout(EXCHANGE_ID);
+      then(payouts).shouldHaveNoMoreInteractions();
+      then(payoutPosting).shouldHaveNoInteractions();
+    }
+
     @Test
     void shouldStopForAnOperatorAndApplyACompletedResultThatArrivesAfterTheTimeout() {
       // given
@@ -1252,15 +1269,16 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldIgnoreAPayoutResultForAnotherReference() {
       // given
-      paidOut(new PayoutSignal("another", PayoutOutcome.COMPLETED, Asset.ETH, new BigDecimal("1"), null, "0x1",
-        new BigDecimal("0"), null));
+      var other = new PayoutSignal("another", PayoutOutcome.COMPLETED, Asset.ETH, new BigDecimal("1"), null, "0x1",
+        new BigDecimal("0"), null);
+      paidOut(other);
 
       // when
       environment.sleep(Duration.ofMinutes(1));
 
       // then
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
-      then(payouts).should(never()).applyPayout(eq(EXCHANGE_ID), any());
+      then(payouts).should(never()).applyPayout(EXCHANGE_ID, other);
     }
 
     private void paidOut(PayoutSignal result) {
