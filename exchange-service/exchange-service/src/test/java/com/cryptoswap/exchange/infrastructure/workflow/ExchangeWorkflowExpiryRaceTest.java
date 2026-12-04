@@ -16,6 +16,8 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_VENU
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_VENUE_ORDER_TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
@@ -36,6 +38,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
@@ -95,7 +98,7 @@ class ExchangeWorkflowExpiryRaceTest {
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT),
       new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-      SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), new EnvironmentClock(environment));
+      SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(), new EnvironmentClock(environment));
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     activities = new RacingActivities(new DepositActivitiesImpl(handler, MAPPER));

@@ -32,6 +32,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.VenueOrderSignalMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.PayoutSignalMapper;
 import io.grpc.Status;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -80,7 +81,7 @@ class TemporalExchangeWorkflowSignalsTest {
   @BeforeEach
   void setUp() {
     signals = new TemporalExchangeWorkflowSignals(client, MAPPER, Mappers.getMapper(TransferSignalMapper.class),
-      Mappers.getMapper(VenueOrderSignalMapper.class));
+      Mappers.getMapper(VenueOrderSignalMapper.class), Mappers.getMapper(PayoutSignalMapper.class));
     given(client.newWorkflowStub(ExchangeWorkflow.class, WORKFLOW_ID)).willReturn(workflow);
   }
 

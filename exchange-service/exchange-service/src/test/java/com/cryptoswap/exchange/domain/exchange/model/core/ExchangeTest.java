@@ -99,6 +99,12 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderSettled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
@@ -489,6 +495,12 @@ class ExchangeTest {
         case VENUE_ORDER_POSTING_TRIGGERED -> firstOrderPostingExchange();
         case VENUE_ORDER_POSTING_COMPLETED -> firstOrderPostedExchange();
         case VENUE_ORDER_POSTING_FAILED -> firstOrderPostingFailedExchange();
+        case PAYOUT_TRIGGERED -> payingOutExchange();
+        case PAYOUT_COMPLETED -> paidOutExchange();
+        case PAYOUT_FAILED -> payoutTimedOutExchange();
+        case PAYOUT_POSTING_TRIGGERED -> payoutPostingExchange();
+        case PAYOUT_POSTING_COMPLETED -> payoutPostedExchange();
+        case PAYOUT_POSTING_FAILED -> payoutPostingFailedExchange();
         case EXPIRED -> expiredExchange();
       };
     }
