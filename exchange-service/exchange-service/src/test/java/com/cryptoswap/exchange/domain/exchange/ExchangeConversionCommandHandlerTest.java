@@ -265,6 +265,23 @@ class ExchangeConversionCommandHandlerTest {
     }
 
     @Test
+    void shouldSaveTheSecondOrdersTimeoutOnceWhenRunAgain() {
+      // given
+      var ordering = secondOrderingExchange();
+      var change = ordering.failVenueOrder(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordering),
+        Optional.of(change.exchange()));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+      handler.venueOrderTimedOut(SOME_EXCHANGE_ID, 2);
+
+      // when
+      handler.venueOrderTimedOut(SOME_EXCHANGE_ID, 2);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @Test
     void shouldWriteNothingOnceTimedOut() {
       // given
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(firstOrderTimedOutExchange()));
@@ -367,6 +384,24 @@ class ExchangeConversionCommandHandlerTest {
         + "operator exchangeId=" + SOME_EXCHANGE_ID + " reference=" + FIRST_ORDER_POSTING_REFERENCE);
     }
 
+    @Test
+    void shouldSaveTheSecondOrdersPostingOnceWhenRunAgain() {
+      // given
+      var posting = posting(settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER), 2);
+      var change = posting.venueOrderPostingSteps(2, PostingOutcome.POSTED, SOME_SWEEP_CLOCK).getFirst()
+        .apply(posting);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting),
+        Optional.of(change.exchange()));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+      handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 2, PostingOutcome.POSTED);
+
+      // when
+      handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 2, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
     @ParameterizedTest
     @EnumSource(PostingOutcome.class)
     void shouldWriteNothingWhenTheResultWasAlreadyApplied(PostingOutcome outcome) {
@@ -402,6 +437,23 @@ class ExchangeConversionCommandHandlerTest {
       then(exchanges).should().save(change.exchange());
       assertThat(output.getAll()).containsPattern("ERROR .*Venue Order Posting timed out, the Exchange waits for an "
         + "operator exchangeId=" + SOME_EXCHANGE_ID + " reference=" + FIRST_ORDER_POSTING_REFERENCE);
+    }
+
+    @Test
+    void shouldSaveTheSecondOrdersPostingTimeoutOnceWhenRunAgain() {
+      // given
+      var posting = posting(settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER), 2);
+      var change = posting.failVenueOrderPosting(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting),
+        Optional.of(change.exchange()));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+      handler.venueOrderPostingTimedOut(SOME_EXCHANGE_ID, 2);
+
+      // when
+      handler.venueOrderPostingTimedOut(SOME_EXCHANGE_ID, 2);
+
+      // then
+      then(exchanges).should().save(change.exchange());
     }
 
     @Test

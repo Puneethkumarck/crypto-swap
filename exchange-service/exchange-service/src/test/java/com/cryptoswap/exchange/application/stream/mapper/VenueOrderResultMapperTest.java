@@ -69,7 +69,13 @@ class VenueOrderResultMapperTest {
       Arguments.of("tradableRemainder", partFilledOrderResult(SOME_EXCHANGE_ID).tradableRemainder(null).build(),
         "A completed Venue Order result has no tradableRemainder"),
       Arguments.of("proceeds", partFilledOrderResult(SOME_EXCHANGE_ID).proceeds(null).build(),
-        "A completed Venue Order result has no proceeds"));
+        "A completed Venue Order result has no proceeds"),
+      Arguments.of("sold", partFilledOrderResult(SOME_EXCHANGE_ID).sold(null).build(),
+        "A completed Venue Order result has no sold"),
+      Arguments.of("unfilled", partFilledOrderResult(SOME_EXCHANGE_ID).unfilled(null).build(),
+        "A completed Venue Order result has no unfilled"),
+      Arguments.of("venueFee", partFilledOrderResult(SOME_EXCHANGE_ID).venueFee(null).build(),
+        "A completed Venue Order result has no venueFee"));
   }
 
   @Test

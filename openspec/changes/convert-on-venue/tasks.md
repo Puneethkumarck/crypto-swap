@@ -27,7 +27,7 @@
 
 - [x] 4.1 `VenueOrderSignal`, its mapper, the `venueOrderSettled` signal method and `TemporalExchangeWorkflowSignals.venueOrderSettled`; verify `TemporalExchangeWorkflowSignalsTest` and the signal mapper test
 - [x] 4.2 `VenueOrderActivities` and `VenueOrderPostingActivities` with their implementations, registered in `TemporalConfiguration`; verify their unit tests
-- [x] 4.3 `ExchangeWorkflowImpl.run` stops on a refused sweep Posting and otherwise runs the conversion loop (cap, STOP, POST, REPRICE, END), replacing `TODO(#26)` with `TODO(#28)` and `TODO(#40)`; verify `ExchangeWorkflowImplTest` covers: the first order requested; a partial fill re-priced; an order with no Posting; the end; a failed order; a refused fill Posting; the cap; a timeout with a late completed and a late failed result; a redelivered result of an earlier order; a result before the wait
+- [x] 4.3 `ExchangeWorkflowImpl.run` stops on a refused sweep Posting and otherwise runs the conversion loop (cap, STOP, POST_THEN_REPRICE, POST_THEN_END, REPRICE, END), replacing `TODO(#26)` with `TODO(#28)` and `TODO(#40)`; verify `ExchangeWorkflowImplTest` covers: the first order requested; a partial fill re-priced; an order with no Posting; the end; a failed order; a refused fill Posting; the cap; a timeout with a late completed and a late failed result; a redelivered result of an earlier order; a result before the wait
 
 ## 5. Business tests and docs
 

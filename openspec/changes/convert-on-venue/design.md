@@ -85,6 +85,8 @@ The user's decision on #26 (2026-12-04) settles how conversion ends, who owns th
   ```
 
   `ConversionStep` is a pair of answers: does a Posting follow, and does a further order follow. `applyVenueOrder` returns it so the Workflow branches without reading the database.
+
+  A result whose Assets are not the order's (sold, remainder or tradable remainder outside the Asset sent, proceeds or fee outside the Asset received) is refused by `VenueOrder.settled`. The consumer's mapper checks the same against the contract's own Assets and dead-letters such a record first, so the refusal in the domain is only reached by a result whose Assets match the contract but not the order. That Activity then fails and Temporal retries it without end, as every Activity of the Workflow is retried: the wait has ended, so no timeout stops the Exchange, which stays in `VENUE_ORDER_TRIGGERED` with the failing Activity in the Workflow's history for an operator. venue-service builds every figure from the order it was sent, so this needs a bug on its side.
 - `VenueOrderSignal` holds the reference, the outcome and the figures. A new signal method, `venueOrderSettled`, appends it to its own list, matched by reference as the other results are.
 - A redelivered result of order 1 never answers order 2's reference.
 

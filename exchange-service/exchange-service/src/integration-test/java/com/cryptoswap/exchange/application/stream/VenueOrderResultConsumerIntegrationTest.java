@@ -161,11 +161,30 @@ class VenueOrderResultConsumerIntegrationTest extends FullContextIntegrationTest
     then(signals).shouldHaveNoInteractions();
   }
 
+  @Test
+  void shouldDeadLetterAResultWithNoExchangeIdWithoutSignalling() {
+    // given
+    var key = UUID.randomUUID();
+    var result = partFilledOrderResult(key).exchangeId(null).build();
+    var before = deadLettersCounted();
+
+    // when
+    producer.send(topic, key.toString(), objectMapper.writeValueAsString(result));
+
+    // then
+    assertThat(deadLetteredAndCounted(key.toString(), before)).hasSize(1);
+    then(signals).shouldHaveNoInteractions();
+  }
+
   static Stream<Arguments> contractBreaks() {
     return Stream.of(
       breaking("no reference", result -> result.idempotencyReference(null)),
       breaking("no outcome", result -> result.outcome(null)),
+      breaking("no amount sold", result -> result.sold(null)),
+      breaking("no remainder", result -> result.unfilled(null)),
       breaking("no tradable remainder", result -> result.tradableRemainder(null)),
+      breaking("no proceeds", result -> result.proceeds(null)),
+      breaking("no Venue fee", result -> result.venueFee(null)),
       breaking("a negative figure", result -> result.sold(amountOf("-0.3", Asset.BTC))),
       breaking("a figure in the wrong Asset", result -> result.venueFee(amountOf("0.0048", Asset.BTC))),
       breaking("more tradable than unfilled", result -> result.tradableRemainder(amountOf("0.21", Asset.BTC))));
