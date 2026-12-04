@@ -13,14 +13,14 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPO
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;

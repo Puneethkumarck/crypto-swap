@@ -9,6 +9,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirming
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
@@ -25,6 +26,10 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewEx
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
@@ -32,11 +37,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingOutExchange;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;

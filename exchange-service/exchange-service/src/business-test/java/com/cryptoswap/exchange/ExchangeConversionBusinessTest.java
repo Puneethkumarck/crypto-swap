@@ -2,10 +2,14 @@ package com.cryptoswap.exchange;
 
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.exchangingStatusChanged;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.sendingStatusChanged;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangingExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.failedOrderResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.filledSecondOrderResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.partFilledOrderResult;
@@ -16,10 +20,6 @@ import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.sendingStatusChanged;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;

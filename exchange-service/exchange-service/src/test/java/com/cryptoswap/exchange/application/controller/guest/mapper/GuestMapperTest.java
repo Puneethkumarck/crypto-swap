@@ -5,6 +5,8 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirming
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
@@ -20,15 +22,13 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
-import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
-import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
-import static org.assertj.core.api.Assertions.assertThat;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;

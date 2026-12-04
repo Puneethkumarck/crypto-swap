@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.application.stream;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.completedWithdrawal;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.ethAmount;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.failedWithdrawal;
@@ -130,6 +131,23 @@ class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest
     // then
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
       .isEqualTo(Exchange.Stage.PAYOUT_FAILED));
+  }
+
+  @Test
+  void shouldDropTheResultOfAClosedWorkflowWithoutDeadLetteringIt() {
+    // given
+    var exchangeId = payingOutWithRunningWorkflow();
+    workflowClient.newUntypedWorkflowStub(exchangeId.toString()).terminate("closed for the test");
+    var before = deadLettersCounted();
+
+    // when
+    send(completedWithdrawal(exchangeId, "8.07470021", "0.0004"));
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> then(signals).should()
+      .payoutSettled(exchangeId, payoutReference(exchangeId), COMPLETED_PAYOUT));
+    assertThat(queryHandler.get(exchangeId).getCurrentState()).isEqualTo(Exchange.Stage.PAYOUT_TRIGGERED);
+    assertThat(deadLettersCounted()).isEqualTo(before);
   }
 
   @Test

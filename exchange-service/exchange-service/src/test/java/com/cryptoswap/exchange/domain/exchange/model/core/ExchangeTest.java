@@ -42,6 +42,16 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
@@ -99,16 +109,6 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderSettled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
@@ -120,6 +120,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -127,7 +128,6 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingReq
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
-import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

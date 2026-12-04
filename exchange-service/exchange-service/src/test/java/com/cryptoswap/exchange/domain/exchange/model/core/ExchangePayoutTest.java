@@ -1,8 +1,18 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_LIMITS;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
@@ -21,13 +31,21 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_TIME;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.PART_FILLED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_BINANCE_ORDER_ID;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.ordering;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posted;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posting;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
@@ -35,13 +53,19 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Estimate;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
+import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +104,19 @@ class ExchangePayoutTest {
 
       // then
       assertThat(actual).isEqualTo(eth("7.79299920"));
+    }
+
+    // A token pays out to its own decimals: (1500.2 - 1.5002) x 0.995 = 1491.206301 USDT, 6 decimals, not 8.
+    @Test
+    void shouldRoundATokenPayoutDownToItsDecimals() {
+      // given
+      var converted = convertedToUsdt("1500.2", "1.5002");
+
+      // when
+      var actual = converted.payoutAmount(SOME_MARGIN);
+
+      // then
+      assertThat(actual).isEqualTo(new CryptoAmount(new BigDecimal("1491.206301"), Asset.USDT));
     }
 
     @Test
@@ -431,6 +468,32 @@ class ExchangePayoutTest {
       assertThat(actual).isEqualTo(List.of(Exchange.Stage.PAYOUT_TRIGGERED, Exchange.Stage.PAYOUT_COMPLETED,
         Exchange.Stage.PAYOUT_POSTING_TRIGGERED, Exchange.Stage.PAYOUT_POSTING_COMPLETED));
     }
+  }
+
+  // An Exchange of 0.5 BTC for USDT, its deposit sold in full in one Venue Order for the proceeds less the fee, and
+  // that order posted: converted.
+  private static Exchange convertedToUsdt(String proceeds, String fee) {
+    var pair = new Pair(Asset.BTC, Asset.USDT);
+    var request = createExchangeBuilder().pair(pair).build();
+    var estimate = new Estimate(pair, Side.SEND, cryptoAmount("0.5", Asset.BTC), cryptoAmount("1490", Asset.USDT),
+      BTC_ETH_LIMITS);
+    var created = Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, estimate, SOME_DEPOSIT_ADDRESS),
+      SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+    var updater = new ExchangeStateUpdater();
+    var confirmed = depositSeen(created, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
+    var postedDeposit = DepositPostingFixtures.posted(confirmed.requestPosting(SOME_POSTING_CLOCK).exchange(),
+      PostingOutcome.POSTED).getLast().exchange();
+    var screened = screened(postedDeposit.requestScreening(SOME_SCREENING_CLOCK).exchange(),
+      ScreeningDecision.PROCEED).getLast().exchange();
+    var swept = swept(sweepEntered(screened).getLast().exchange(), COMPLETED_SWEEP).getLast().exchange();
+    var crediting = swept.requestVenueCredit(SOME_SWEEP_CLOCK).exchange();
+    var credited = updater.apply(crediting, crediting.venueCreditSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+    var sweepPosting = credited.requestSweepPosting(SOME_SWEEP_CLOCK).exchange();
+    var sweepPosted = updater.apply(sweepPosting, sweepPosting.sweepPostingSteps(PostingOutcome.POSTED,
+      SOME_SWEEP_CLOCK)).getLast().exchange();
+    var filled = VenueOrderResult.completed(SOME_BINANCE_ORDER_ID, btc("0.5"), btc("0"), btc("0"),
+      new CryptoAmount(new BigDecimal(proceeds), Asset.USDT), new CryptoAmount(new BigDecimal(fee), Asset.USDT));
+    return posted(posting(settled(ordering(sweepPosted, 1), 1, filled), 1), 1);
   }
 
   // The Exchange with these Stages added to its history at the fixtures' sweep time.

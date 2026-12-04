@@ -5,6 +5,8 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFE
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSignal;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
@@ -15,15 +17,14 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.withSettings;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
@@ -31,6 +32,7 @@ import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -38,7 +40,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
-import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
@@ -1197,6 +1198,38 @@ class ExchangeWorkflowImplTest {
       // then
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(payoutPosting).should().requestPayoutPosting(EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldApplyAFailedPayoutThatArrivesAfterTheTimeoutAndComplete() {
+      // given
+      given(payouts.applyPayout(EXCHANGE_ID, NOT_PAID_OUT)).willReturn(PayoutOutcome.FAILED);
+      environment.sleep(PAYOUT_TIMEOUT.plusMinutes(1));
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payouts).should().payoutTimedOut(EXCHANGE_ID));
+      paidOut(NOT_PAID_OUT);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT);
+      then(payoutPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldApplyARedeliveredPayoutResultOnce() {
+      // given
+      given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
+      paidOut(PAID_OUT);
+      paidOut(PAID_OUT);
+      posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(payouts).should(times(1)).applyPayout(EXCHANGE_ID, PAID_OUT);
     }
 
     @Test

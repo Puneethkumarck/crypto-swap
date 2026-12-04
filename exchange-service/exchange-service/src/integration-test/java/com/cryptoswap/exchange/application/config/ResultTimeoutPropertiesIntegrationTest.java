@@ -2,13 +2,13 @@ package com.cryptoswap.exchange.application.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
-import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
