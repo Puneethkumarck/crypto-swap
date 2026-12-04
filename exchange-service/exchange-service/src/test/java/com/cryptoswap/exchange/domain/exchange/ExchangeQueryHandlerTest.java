@@ -100,7 +100,7 @@ class ExchangeQueryHandlerTest {
   @Test
   void shouldMatchNothingForAStatusNoStageMapsTo() {
     // given
-    var query = new ListExchangesQuery(null, Exchange.Status.FINISHED, null, null, 2, 10);
+    var query = new ListExchangesQuery(null, Exchange.Status.REFUNDED, null, null, 2, 10);
 
     // when
     var actual = handler.search(query);
@@ -112,7 +112,7 @@ class ExchangeQueryHandlerTest {
   @Test
   void shouldNotReadTheViewForAStatusNoStageMapsTo() {
     // given
-    var query = new ListExchangesQuery(null, Exchange.Status.FINISHED, null, null, 0, 20);
+    var query = new ListExchangesQuery(null, Exchange.Status.REFUNDED, null, null, 0, 20);
 
     // when
     handler.search(query);

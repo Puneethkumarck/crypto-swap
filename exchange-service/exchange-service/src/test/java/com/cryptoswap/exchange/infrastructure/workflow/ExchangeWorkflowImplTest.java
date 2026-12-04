@@ -92,6 +92,8 @@ class ExchangeWorkflowImplTest {
   private SweepPostingActivities sweepPosting;
   private VenueOrderActivities venueOrders;
   private VenueOrderPostingActivities venueOrderPosting;
+  private PayoutActivities payouts;
+  private PayoutPostingActivities payoutPosting;
 
   @BeforeEach
   void startEnvironment() {
@@ -107,6 +109,9 @@ class ExchangeWorkflowImplTest {
     // With nothing stubbed, the first Venue Order is past the cap and the Workflow completes after the sweep Posting.
     venueOrders = mock(VenueOrderActivities.class, withSettings().withoutAnnotations());
     venueOrderPosting = mock(VenueOrderPostingActivities.class, withSettings().withoutAnnotations());
+    // With nothing stubbed, the payout is not requested and the Workflow completes after the conversion.
+    payouts = mock(PayoutActivities.class, withSettings().withoutAnnotations());
+    payoutPosting = mock(PayoutPostingActivities.class, withSettings().withoutAnnotations());
     given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
     given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
     given(sweepPosting.requestSweepPosting(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_POSTING_REFERENCE,
@@ -114,7 +119,7 @@ class ExchangeWorkflowImplTest {
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
-      venueOrders, venueOrderPosting);
+      venueOrders, venueOrderPosting, payouts, payoutPosting);
     environment.start();
     client = environment.getWorkflowClient();
   }

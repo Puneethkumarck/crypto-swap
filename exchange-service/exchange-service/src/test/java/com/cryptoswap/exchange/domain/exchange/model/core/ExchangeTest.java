@@ -105,6 +105,10 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOu
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
@@ -123,6 +127,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingReq
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -308,6 +313,12 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.VENUE_ORDER_POSTING_FAILED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.PAYOUT_TRIGGERED, Exchange.Status.SENDING),
+        Map.entry(Exchange.Stage.PAYOUT_COMPLETED, Exchange.Status.FINISHED),
+        Map.entry(Exchange.Stage.PAYOUT_FAILED, Exchange.Status.SENDING),
+        Map.entry(Exchange.Stage.PAYOUT_POSTING_TRIGGERED, Exchange.Status.FINISHED),
+        Map.entry(Exchange.Stage.PAYOUT_POSTING_COMPLETED, Exchange.Status.FINISHED),
+        Map.entry(Exchange.Stage.PAYOUT_POSTING_FAILED, Exchange.Status.FINISHED),
         Map.entry(Exchange.Stage.EXPIRED, Exchange.Status.EXPIRED));
 
       // when
@@ -379,6 +390,17 @@ class ExchangeTest {
         Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Stage.VENUE_ORDER_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Stage.VENUE_ORDER_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_COMPLETED, Exchange.Stage.PAYOUT_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_COMPLETED, Exchange.Stage.PAYOUT_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Stage.PAYOUT_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Stage.PAYOUT_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_TRIGGERED, Exchange.Stage.PAYOUT_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_TRIGGERED, Exchange.Stage.PAYOUT_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.PAYOUT_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_COMPLETED, Exchange.Stage.PAYOUT_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_POSTING_TRIGGERED, Exchange.Stage.PAYOUT_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_POSTING_TRIGGERED, Exchange.Stage.PAYOUT_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_POSTING_FAILED, Exchange.Stage.PAYOUT_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -446,6 +468,10 @@ class ExchangeTest {
         Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED),
         new VenueOrderPostingRequested(SOME_EXCHANGE_ID, FIRST_ORDER_POSTING_REFERENCE, 1, btc("0.3"), eth("4.8"),
           eth("0.0048"), btc("0.01")));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.PAYOUT_COMPLETED,
+        Exchange.Stage.PAYOUT_POSTING_TRIGGERED),
+        new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT, SOME_PAYOUT_FEE,
+          SOME_PAYOUT_MARGIN));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -950,7 +976,8 @@ class ExchangeTest {
       assertThat(actual).isEqualTo(Set
         .of(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_FAILED,
           Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
-          Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED)
+          Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
+          Exchange.Stage.PAYOUT_FAILED)
         .contains(stage));
     }
 
