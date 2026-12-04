@@ -8,6 +8,7 @@ import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.FILTER_FAILUR
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.NEW_ORDER_REJECTED;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.TRADING;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.buy;
+import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.exchangeInfoWithoutMarketMinimumOf;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.fill;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.found;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.foundOffering;
@@ -211,6 +212,22 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       // then
       assertThat(placement).usingRecursiveComparison()
         .isEqualTo(new VenuePlacement.Placed(venueFill("0.4999", "1499.7", "1.4997", "0")));
+    }
+
+    // Binance applies the minimum notional to a MARKET order only when the market says so.
+    @Test
+    void shouldReportTheRemainderAsTradableWhenTheMinimumNotionalDoesNotApplyToMarketOrders() {
+      // given
+      stubs.stubExchangeInfo(ETH_USDT.symbol(), exchangeInfoWithoutMarketMinimumOf(ETH_USDT));
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placedOffering(ETH_USDT, "EXPIRED", "0.50000000", "0.49990000",
+        "1499.70000000", fill("3000.00000000", "0.49990000", "1.49970000", "USDT")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("0.4999", "1499.7", "1.4997", "0.0001")));
     }
 
     // 0.002 ETH at 2500 is worth 5 USDT, the market's minimum notional.

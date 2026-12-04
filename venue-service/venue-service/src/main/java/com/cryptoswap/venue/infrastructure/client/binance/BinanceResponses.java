@@ -37,7 +37,8 @@ public final class BinanceResponses {
     @Nullable BigDecimal maxQty,
     @Nullable BigDecimal stepSize,
     @Nullable BigDecimal minNotional,
-    @Nullable BigDecimal maxNotional) {
+    @Nullable BigDecimal maxNotional,
+    @Nullable Boolean applyMinToMarket) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)

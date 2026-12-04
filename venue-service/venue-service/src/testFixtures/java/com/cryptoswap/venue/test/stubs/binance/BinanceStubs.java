@@ -366,6 +366,15 @@ public class BinanceStubs {
   }
 
   public static ExchangeInfoResponse exchangeInfoOf(Market market, String status) {
+    return exchangeInfoOf(market, status, true);
+  }
+
+  // A market whose minimum notional Binance does not apply to MARKET orders.
+  public static ExchangeInfoResponse exchangeInfoWithoutMarketMinimumOf(Market market) {
+    return exchangeInfoOf(market, TRADING, false);
+  }
+
+  private static ExchangeInfoResponse exchangeInfoOf(Market market, String status, boolean applyMinToMarket) {
     return new ExchangeInfoResponse("UTC", 1764547200000L, List.of(new SymbolResponse(market.symbol(), status,
       market.base(), market.quote(), List.of(
         Map.of("filterType", "PRICE_FILTER", "minPrice", "0.01000000", "maxPrice", "1000000.00000000", "tickSize",
@@ -374,7 +383,7 @@ public class BinanceStubs {
           market.minQty()),
         Map.of("filterType", "MARKET_LOT_SIZE", "minQty", "0.00000000", "maxQty", "162.89177506", "stepSize",
           "0.00000000"),
-        Map.of("filterType", "NOTIONAL", "minNotional", market.minNotional(), "applyMinToMarket", true,
+        Map.of("filterType", "NOTIONAL", "minNotional", market.minNotional(), "applyMinToMarket", applyMinToMarket,
           "maxNotional", market.maxNotional(), "applyMaxToMarket", false, "avgPriceMins", 5)))));
   }
 

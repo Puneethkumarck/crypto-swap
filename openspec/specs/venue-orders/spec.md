@@ -228,7 +228,11 @@ venue-service SHALL report as tradable remainder zero for a FILLED order. For an
 - selling the quote Asset: that figure, when it is at least the minimum notional and buys at least one step at the last price;
 - otherwise zero.
 
-It is rounded down to the Asset and never more than the remainder. A failure to read the limits or the price SHALL leave the order in flight, to be looked up.
+The minimum notional counts as zero when the market's `NOTIONAL` filter says `applyMinToMarket` is false. It is rounded down to the Asset and never more than the remainder. A failure to read the limits or the price SHALL leave the order in flight, to be looked up.
+
+#### Scenario: Minimum notional not applied to MARKET orders
+- **WHEN** the ETHUSDT market's `NOTIONAL` filter has `applyMinToMarket` false, and Binance answers a SELL of 0.5 ETH with status EXPIRED and 0.4999 ETH executed
+- **THEN** the tradable remainder is 0.0001 ETH
 
 #### Scenario: Remainder worth less than the minimum notional
 - **WHEN** Binance answers a SELL of 0.5 ETH on ETHUSDT with status EXPIRED, `origQty` 0.5 and 0.4999 ETH executed, with a last price of 3000 and a minimum notional of 5 USDT

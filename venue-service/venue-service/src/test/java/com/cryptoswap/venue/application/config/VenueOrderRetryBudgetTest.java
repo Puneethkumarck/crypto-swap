@@ -19,8 +19,9 @@ import org.springframework.core.io.ClassPathResource;
 class VenueOrderRetryBudgetTest {
 
   // Between two claims a delivery reads the market's step and places the order, or looks the order
-  // up and reads its trades.
-  private static final int BINANCE_CALLS_PER_DELIVERY = 2;
+  // up and reads its trades; then, for an order that left something unfilled, it reads the market's
+  // limits and its last price (#26).
+  private static final int BINANCE_CALLS_PER_DELIVERY = 4;
   private static final Duration MAX_POLL_INTERVAL = Duration.ofMinutes(5);
   private static final String CONSUMER = "spring.cloud.stream.bindings.placeVenueOrder-in-0.consumer.";
   private static final String BINANCE = "spring.cloud.openfeign.client.config.binance.";

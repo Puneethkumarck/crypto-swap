@@ -168,9 +168,10 @@ class BinanceOrderAdapter implements VenueOrderGateway {
   // Selling the base Asset, the order offered origQty, the amount rounded down to the market's step,
   // so what was rounded off is never tradable; selling the quote Asset, it offered the amount. The
   // limits are read only when something is left. The order exists by then, so a failure to read
-  // them leaves its outcome to a look-up. The price is the last one, so the notional is an estimate:
-  // a remainder Binance refuses all the same fails the next order (Binance applies the minimum to a
-  // MARKET order at its average price; unverified until the vendor sandbox check, #47).
+  // them leaves its outcome to a look-up. The price is the last one, while Binance applies the
+  // minimum to a MARKET order at its reference or average price, so the notional is an estimate: a
+  // remainder Binance refuses all the same fails the next order (unverified until the vendor sandbox
+  // check, #47).
   private BigDecimal tradableRemainderOf(Order answer, Market market, boolean sellsBase, MarketOrder order) {
     if (FILLED.equals(answer.status())) {
       return BigDecimal.ZERO;
@@ -203,13 +204,16 @@ class BinanceOrderAdapter implements VenueOrderGateway {
 
   private Limits limitsOf(String symbol) {
     var filters = filtersOf(symbol);
-    var minNotional = filters.stream()
+    var notional = filters.stream()
       .filter(filter -> "NOTIONAL".equals(filter.filterType()))
-      .map(BinanceResponses.Filter::minNotional)
-      .filter(value -> value != null && value.signum() >= 0)
-      .map(Objects::requireNonNull)
+      .filter(filter -> filter.minNotional() != null && filter.minNotional().signum() >= 0)
       .findFirst()
       .orElseThrow(() -> VenueUnavailableException.unexpectedAnswer("Binance gave no NOTIONAL minimum for " + symbol));
+    // Binance applies the minimum to a MARKET order only when applyMinToMarket is set; without the
+    // flag it is taken to apply.
+    var minNotional = Boolean.FALSE.equals(notional.applyMinToMarket())
+      ? BigDecimal.ZERO
+      : Objects.requireNonNull(notional.minNotional());
     return new Limits(stepOf(symbol, filters), minNotional);
   }
 
