@@ -264,6 +264,78 @@ describe("ExchangeStatus", () => {
     });
   });
 
+  describe("Finished", () => {
+    const finished = (payout: Record<string, unknown>, overrides: Record<string, unknown> = {}) =>
+      exchange({
+        status: "FINISHED",
+        deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }),
+        payout: { transactionHash: "0xabc", amount: { value: "1490.256125", asset: "USDT" }, ...payout },
+        receive: "USDT",
+        receiveAmount: { value: "1491", asset: "USDT" },
+        ...overrides,
+      });
+
+    it("shows the amount received beside the Estimate and the payout linked to its explorer", async () => {
+      answers(finished({}));
+
+      open();
+
+      const transaction = await screen.findByRole("link", { name: "0xabc" });
+      expect(transaction).toHaveAttribute("href", "https://etherscan.io/tx/0xabc");
+      expect(transaction).toHaveAttribute("target", "_blank");
+      expect(transaction).toHaveAttribute("rel", "noopener noreferrer");
+      expect(detail("You received")).toBe("1490.256125 USDT");
+      expect(detail("You get (Estimate)")).toBe("1491 USDT");
+      expect(detail("Status")).toBe("Finished");
+    });
+
+    it("links a Bitcoin payout to the Bitcoin explorer", async () => {
+      answers(
+        finished(
+          { transactionHash: "4a5e", amount: { value: "0.0049", asset: "BTC" } },
+          { send: "ETH", receive: "BTC", sendAmount: { value: "0.1", asset: "ETH" } },
+        ),
+      );
+
+      open();
+
+      expect(await screen.findByRole("link", { name: "4a5e" })).toHaveAttribute(
+        "href",
+        "https://mempool.space/tx/4a5e",
+      );
+      expect(detail("You received")).toBe("0.0049 BTC");
+    });
+
+    it("shows the payout without a link until the Assets name its network", async () => {
+      service.on("/v1/guest/assets", () => new Promise<FakeAnswer>(() => {}));
+      answers(finished({}));
+
+      open();
+
+      expect(await screen.findByText("0xabc")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "0xabc" })).not.toBeInTheDocument();
+      expect(detail("You received")).toBe("1490.256125 USDT");
+    });
+
+    it.each(["SENDING", "EXCHANGING"])("shows no payout in %s", async (status) => {
+      answers(exchange({ status, deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }) }));
+
+      open();
+
+      await screen.findByRole("link", { name: "9f2c" });
+      expect(screen.queryByText("You received")).not.toBeInTheDocument();
+      expect(screen.queryByText("Your payout")).not.toBeInTheDocument();
+    });
+
+    it("says the Exchange cannot be shown when the payout cannot be read", async () => {
+      answers(finished({ transactionHash: undefined }));
+
+      open();
+
+      expect(await screen.findByText("This Exchange cannot be shown right now. This page keeps trying.")).toBeVisible();
+    });
+  });
+
   describe("Verifying", () => {
     const SCREENING_REASON = "Your deposit is held for a compliance review before anything moves.";
     const REVIEW_REASON = "Your Exchange is held for a review before anything moves.";

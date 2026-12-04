@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { getExchange, listAssets, type Asset, type Deposit, type Exchange, type Result } from "@/api/guest-api";
+import {
+  getExchange,
+  listAssets,
+  type Asset,
+  type Deposit,
+  type Exchange,
+  type Payout,
+  type Result,
+} from "@/api/guest-api";
 import { assetLabel } from "@/exchange/asset-label";
 import { isExchangeId } from "@/exchange/private-link";
 import { EstimateNotice } from "@/site/guest-warnings";
@@ -151,6 +159,12 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       <EstimateNotice className="exchange-status__note" />
       {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
       {exchange.status === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
+      {exchange.payout && (
+        <PayoutDetails
+          payout={exchange.payout}
+          network={assets?.find((asset) => asset.code === exchange.payout?.amount.asset)?.network}
+        />
+      )}
       {exchange.deposit && (
         <DepositProgress
           deposit={exchange.deposit}
@@ -273,6 +287,29 @@ function DepositProgress({
       {confirming && (
         <p className="exchange-status__note">The Exchange moves on once your deposit has the confirmations it needs.</p>
       )}
+    </section>
+  );
+}
+
+// The payout once the Venue confirmed it: what the Guest received, which may differ from the Estimate, and the
+// transaction, linked once the network is known.
+function PayoutDetails({ payout, network }: { payout: Payout; network: string | undefined }) {
+  const link = network && explorerLink(network, payout.transactionHash);
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-payout">
+      <h2 id="exchange-status-payout">Your payout</h2>
+      <dl className="exchange-status__details">
+        <Detail term="You received">{`${payout.amount.value} ${payout.amount.asset}`}</Detail>
+        <Detail term="Payout transaction">
+          {link ? (
+            <a href={link} target="_blank" rel="noopener noreferrer">
+              <code>{payout.transactionHash}</code>
+            </a>
+          ) : (
+            <code>{payout.transactionHash}</code>
+          )}
+        </Detail>
+      </dl>
     </section>
   );
 }
