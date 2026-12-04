@@ -39,6 +39,15 @@ import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.then;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -58,6 +67,8 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedD
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.ledger.api.model.Account;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import io.namastack.outbox.Outbox;
 import java.util.List;
 import java.util.Objects;
@@ -219,6 +230,28 @@ class OutboxEventPublisherTest {
     then(outbox).should().schedule(venueOrderPosting(SOME_EXCHANGE_ID, 1, List.of(
       debit(Account.OWED_TO_GUESTS, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"),
       credit(Account.MARGIN, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"))), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskVenueServiceToWithdrawThePayoutKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new PayoutRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT,
+      SOME_RECIPIENT_ADDRESS));
+
+    // then
+    then(outbox).should().schedule(withdrawCommand(SOME_EXCHANGE_ID, "8.07470021", SOME_RECIPIENT_ADDRESS),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForThePayoutPostingKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT,
+      SOME_PAYOUT_FEE, SOME_PAYOUT_MARGIN));
+
+    // then
+    then(outbox).should().schedule(payoutPosting(SOME_EXCHANGE_ID, "8.07430021", "0.0004", "0.04909979"),
+      SOME_EXCHANGE_ID.toString());
   }
 
   @Test

@@ -20,6 +20,13 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_BINA
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
@@ -28,6 +35,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderState;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -184,6 +192,53 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldReadBackThePayoutItWrote() {
+    // given
+    var exchange = payoutPostedExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldStoreTheCompletedPayoutWithItsAmountsAsText() {
+    // given
+    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
+      TransferState.COMPLETED, SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, "0.0004", "8.07430021", null);
+
+    // when
+    var actual = mapper.toEntity(paidOutExchange()).getPayout();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldStoreARequestedPayoutWithNothingReported() {
+    // given
+    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
+      TransferState.REQUESTED, null, null, null, null, null);
+
+    // when
+    var actual = mapper.toEntity(payingOutExchange()).getPayout();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldStoreNoPayoutBeforeItIsRequested() {
+    // when
+    var actual = mapper.toEntity(sweptExchange()).getPayout();
+
+    // then
+    assertThat(actual).isNull();
   }
 
   @Test
