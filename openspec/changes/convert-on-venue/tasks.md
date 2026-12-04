@@ -35,6 +35,11 @@
 - [x] 5.2 `docs/agents/harness.md` describes the conversion in exchange-service's row and the tradable remainder in venue-service's; `CONTEXT.md` needs no new term; verify by reading the rows against the specs
 - [x] 5.3 Run `make check-changed` and verify it exits 0
 
+## 6. Review fixes
+
+- [x] 6.1 `BinanceOrderAdapter` reports as tradable only a remainder of at least one step worth the market's minimum notional at the last price (read only when something is left, after the order exists); verify `BinanceOrderAdapterIntegrationTest` covers both sides, the boundary, the look-up and an unreadable price
+- [x] 6.2 `ExchangeConversionBusinessTest` asserts the Status topic; the conversion unit tests move into `ExchangeCommandHandlerTest` and `ExchangeTest`, handler tests no longer assert a return value beside interactions, and `VenueOrderTimeoutTest` is its own class
+
 ## Workflow follow-up
 
 - Review with fresh agents, record learnings, archive the change, open the pull request and merge (steps 4 to 8 of `/issue-to-pr`).

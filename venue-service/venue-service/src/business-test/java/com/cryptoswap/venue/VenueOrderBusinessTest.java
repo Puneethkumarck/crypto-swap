@@ -8,7 +8,6 @@ import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.NEW_ORDER_REJ
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.ORDER_ID;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.TRADING;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.buy;
-import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.exchangeInfoOf;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.fill;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.found;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.placed;
@@ -91,8 +90,8 @@ class VenueOrderBusinessTest extends BusinessTest {
 
   @BeforeEach
   void stubMarkets() {
-    binance.stubExchangeInfo(ETH_USDT.symbol(), exchangeInfoOf(ETH_USDT, TRADING));
-    binance.stubExchangeInfo(BTC_USDT.symbol(), exchangeInfoOf(BTC_USDT, TRADING));
+    binance.stubMarket(ETH_USDT, TRADING);
+    binance.stubMarket(BTC_USDT, TRADING);
     binance.stubNoOtherOrders();
   }
 

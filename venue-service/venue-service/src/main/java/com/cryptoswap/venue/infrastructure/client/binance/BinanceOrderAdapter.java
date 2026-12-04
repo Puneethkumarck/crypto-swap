@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Objects;
@@ -158,14 +159,19 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     var sold = sellsBase ? executed : quoteQuantity;
     var proceeds = sellsBase ? quoteQuantity : executed;
     return new VenuePlacement.Placed(new VenueFill(venueOrderId.toString(), sold, proceeds, fee,
-      tradableRemainderOf(answer, sellsBase, order)));
+      tradableRemainderOf(answer, market, sellsBase, order)));
   }
 
-  // What the order offered and did not execute, which a further order can still sell (#26). A FILLED
-  // order leaves none: Binance sold all it offered, and when selling the quote Asset it spent what it
-  // could. Selling the base Asset, the order offered origQty, the amount rounded down to the market's
-  // step, so what was rounded off is never tradable; selling the quote Asset, it offered the amount.
-  private static BigDecimal tradableRemainderOf(Order answer, boolean sellsBase, MarketOrder order) {
+  // What the order offered and did not execute, as far as a further order can still sell it (#26):
+  // a whole number of the market's steps worth at least its minimum notional. A FILLED order leaves
+  // none: Binance sold all it offered, and when selling the quote Asset it spent what it could.
+  // Selling the base Asset, the order offered origQty, the amount rounded down to the market's step,
+  // so what was rounded off is never tradable; selling the quote Asset, it offered the amount. The
+  // limits are read only when something is left. The order exists by then, so a failure to read
+  // them leaves its outcome to a look-up. The price is the last one, so the notional is an estimate:
+  // a remainder Binance refuses all the same fails the next order (Binance applies the minimum to a
+  // MARKET order at its average price; unverified until the vendor sandbox check, #47).
+  private BigDecimal tradableRemainderOf(Order answer, Market market, boolean sellsBase, MarketOrder order) {
     if (FILLED.equals(answer.status())) {
       return BigDecimal.ZERO;
     }
@@ -175,7 +181,50 @@ class BinanceOrderAdapter implements VenueOrderGateway {
       throw VenueUnavailableException.unexpectedAnswer(
         "Binance gave no offered quantity for order " + order.clientOrderId());
     }
-    return offered.subtract(executed).max(BigDecimal.ZERO);
+    var remainder = offered.subtract(executed).max(BigDecimal.ZERO);
+    if (remainder.signum() == 0) {
+      return BigDecimal.ZERO;
+    }
+    var limits = limitsOf(market.symbol());
+    var price = priceOf(market.symbol());
+    var steps = (sellsBase ? remainder : remainder.divide(price, MathContext.DECIMAL128))
+      .divide(limits.step(), 0, RoundingMode.DOWN);
+    var tradable = sellsBase ? steps.multiply(limits.step()) : remainder;
+    var notional = sellsBase ? tradable.multiply(price) : tradable;
+    if (steps.signum() == 0 || notional.compareTo(limits.minNotional()) < 0) {
+      return BigDecimal.ZERO;
+    }
+    return tradable;
+  }
+
+  // The market's step and minimum notional.
+  private record Limits(BigDecimal step, BigDecimal minNotional) {
+  }
+
+  private Limits limitsOf(String symbol) {
+    var filters = filtersOf(symbol);
+    var minNotional = filters.stream()
+      .filter(filter -> "NOTIONAL".equals(filter.filterType()))
+      .map(BinanceResponses.Filter::minNotional)
+      .filter(value -> value != null && value.signum() >= 0)
+      .map(Objects::requireNonNull)
+      .findFirst()
+      .orElseThrow(() -> VenueUnavailableException.unexpectedAnswer("Binance gave no NOTIONAL minimum for " + symbol));
+    return new Limits(stepOf(symbol, filters), minNotional);
+  }
+
+  private BigDecimal priceOf(String symbol) {
+    BinanceResponses.TickerPrice ticker;
+    try {
+      ticker = binance.tickerPrice(symbol);
+    } catch (FeignException e) {
+      throw translate(e);
+    }
+    var price = ticker == null ? null : ticker.price();
+    if (price == null || price.signum() <= 0) {
+      throw VenueUnavailableException.unexpectedAnswer("Binance gave no price for " + symbol);
+    }
+    return price;
   }
 
   // The trades of an order that executed, when they are all of them: a trade list that lags the
@@ -273,6 +322,20 @@ class BinanceOrderAdapter implements VenueOrderGateway {
   }
 
   private BigDecimal stepSize(String symbol) {
+    return stepOf(symbol, filtersOf(symbol));
+  }
+
+  private static BigDecimal stepOf(String symbol, List<BinanceResponses.Filter> filters) {
+    return filters.stream()
+      .filter(filter -> "LOT_SIZE".equals(filter.filterType()))
+      .map(BinanceResponses.Filter::stepSize)
+      .filter(step -> step != null && step.signum() > 0)
+      .map(Objects::requireNonNull)
+      .findFirst()
+      .orElseThrow(() -> VenueUnavailableException.unexpectedAnswer("Binance gave no LOT_SIZE step for " + symbol));
+  }
+
+  private List<BinanceResponses.Filter> filtersOf(String symbol) {
     BinanceResponses.ExchangeInfo info;
     try {
       info = binance.exchangeInfo(symbol);
@@ -282,12 +345,7 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return present(info == null ? null : info.symbols())
       .filter(candidate -> symbol.equals(candidate.symbol()))
       .flatMap(candidate -> present(candidate.filters()))
-      .filter(filter -> "LOT_SIZE".equals(filter.filterType()))
-      .map(BinanceResponses.Filter::stepSize)
-      .filter(step -> step != null && step.signum() > 0)
-      .map(Objects::requireNonNull)
-      .findFirst()
-      .orElseThrow(() -> VenueUnavailableException.unexpectedAnswer("Binance gave no LOT_SIZE step for " + symbol));
+      .toList();
   }
 
   private @Nullable Integer errorCodeOf(FeignException e) {

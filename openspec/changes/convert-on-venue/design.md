@@ -19,7 +19,6 @@ The user's decision on #26 (2026-12-04) settles how conversion ends, who owns th
 **Non-Goals:**
 - The operator's retry of a failed order, a refused Posting or a cap stop (#40), and the payout (#28).
 - Showing Venue Orders in the Ops Console (#45). The copy is stored so it can be.
-- A remainder below the Venue's minimum notional. venue-service reads that limit only when it quotes, through a call to Binance (`BinanceVenueAdapter`). An order's settlement makes no such call, and the quote side's placement makes none either. So a tradable remainder that passes the step but is below the minimum notional is re-priced, refused by Binance with -1013, reported FAILED, and the Exchange stops for an operator. The remainder stays in `OWED_TO_GUESTS`. Holding it back would mean a new vendor read at settlement, which the decision did not ask for.
 
 ## Decisions
 
@@ -28,6 +27,7 @@ The user's decision on #26 (2026-12-04) settles how conversion ends, who owns th
   - status FILLED: zero;
   - selling the base Asset: `origQty - executedQty`, where `origQty` comes from the order answer. The step is read only when placing, never when looking an order up, so the answer's own figure is the one both paths have. A missing `origQty` on a non-FILLED order is an unknown outcome (`VenueUnavailableException.unexpectedAnswer`), never zero;
   - selling the quote Asset: the order's amount less `cummulativeQuoteQty`.
+  - then, when that is positive, it must be one a further order can sell (the decision: "step size and minimum notional"). The adapter reads the market's `LOT_SIZE` step and `NOTIONAL` minimum (`exchangeInfo`) and the last price (`ticker/price`), as a quote does. Selling the base Asset, the remainder is rounded down to the step and kept when it is worth at least the minimum at that price. Selling the quote Asset, it is kept when it is at least the minimum and buys at least one step at that price. Otherwise it is zero, and exchange-service books it as Margin. The reads come only after the order exists, so a failure to make them leaves the outcome unknown: the order stays in flight and is looked up, never settled with a guessed figure. The price is the last one, while Binance applies the minimum to a MARKET order at its average price, so the check is an estimate: a remainder that passes it and is still refused fails the next order, and the Exchange stops for an operator.
 - `BinanceResponses.Order` gains `origQty`. Binance's FULL new-order answer and its query-order answer both carry it. This comes from Binance's documented response shape; Context7's quota was spent, so the documentation was not checked again. The sandbox check (#47) will confirm it.
 - `VenueOrder.complete` stores `tradableRemainder = min(roundedDown(raw, sendAsset), unfilled)`, so it is never more than the remainder.
 - The figure goes into a nullable `tradable_remainder DECIMAL(38,18)` column (Flyway `V4__26_...`), `VenueOrderSettled` and `VenueOrderSettledEvent.tradableRemainder` (`@Nullable`, last component).

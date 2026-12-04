@@ -148,8 +148,8 @@ When the Workflow receives a failed result for the order it waits on, an Activit
 - **WHEN** venue-service reports Venue Order 1 failed with the reason `Binance refused the order with 400 and code -2010`
 - **THEN** the Exchange is in `VENUE_ORDER_FAILED`, the stored order is `FAILED` with that reason, the Exchange reads as Exchanging with `delayed` true, and nothing more is published
 
-#### Scenario: Re-priced remainder below the Venue's minimum notional
-- **WHEN** a re-priced Venue Order is refused by the Venue as below its minimum notional (400 and -1013) and reported failed
+#### Scenario: Re-priced remainder the Venue still refuses
+- **WHEN** a re-priced Venue Order passed venue-service's estimate of the minimum notional but is refused by the Venue (400 and -1013) and reported failed
 - **THEN** the Exchange stops for an operator as above, the remainder stays owed to the Guest, and none of it is booked as Margin
 
 ### Requirement: Each conversion wait has a timeout, then an operator

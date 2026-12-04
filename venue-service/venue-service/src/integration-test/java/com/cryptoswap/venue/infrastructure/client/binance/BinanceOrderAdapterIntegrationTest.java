@@ -8,7 +8,6 @@ import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.FILTER_FAILUR
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.NEW_ORDER_REJECTED;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.TRADING;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.buy;
-import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.exchangeInfoOf;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.fill;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.found;
 import static com.cryptoswap.venue.test.stubs.binance.BinanceStubs.foundOffering;
@@ -34,6 +33,7 @@ import com.cryptoswap.venue.domain.venueorder.VenueOrderGateway;
 import com.cryptoswap.venue.domain.venueorder.model.core.VenuePlacement;
 import com.cryptoswap.venue.test.FullContextIntegrationTest;
 import com.cryptoswap.venue.test.WireMockHolder;
+import com.cryptoswap.venue.test.stubs.binance.BinanceStubModels.TickerPriceResponse;
 import com.cryptoswap.venue.test.stubs.binance.BinanceStubs;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
@@ -64,8 +64,8 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
 
   @BeforeEach
   void stubMarkets() {
-    stubs.stubExchangeInfo(ETH_USDT.symbol(), exchangeInfoOf(ETH_USDT, TRADING));
-    stubs.stubExchangeInfo(BTC_USDT.symbol(), exchangeInfoOf(BTC_USDT, TRADING));
+    stubs.stubMarket(ETH_USDT, TRADING);
+    stubs.stubMarket(BTC_USDT, TRADING);
   }
 
   @Nested
@@ -196,6 +196,81 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       assertThatThrownBy(() -> orders.place(order))
         .isInstanceOf(VenueUnavailableException.class)
         .hasMessage("Binance gave no offered quantity for order " + order.clientOrderId());
+    }
+
+    // 0.0001 ETH at 3000 is worth 0.3 USDT, below the market's minimum notional of 5 USDT.
+    @Test
+    void shouldReportNothingTradableWhenTheRemainderIsWorthLessThanTheMinimumNotional() {
+      // given
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placedOffering(ETH_USDT, "EXPIRED", "0.50000000", "0.49990000",
+        "1499.70000000", fill("3000.00000000", "0.49990000", "1.49970000", "USDT")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("0.4999", "1499.7", "1.4997", "0")));
+    }
+
+    // 0.002 ETH at 2500 is worth 5 USDT, the market's minimum notional.
+    @Test
+    void shouldReportTheRemainderAsTradableWhenItIsWorthTheMinimumNotional() {
+      // given
+      stubs.stubTickerPrice(ETH_USDT.symbol(), new TickerPriceResponse(ETH_USDT.symbol(), "2500.00000000"));
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placedOffering(ETH_USDT, "EXPIRED", "0.50000000", "0.49800000",
+        "1494.00000000", fill("3000.00000000", "0.49800000", "1.49400000", "USDT")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("0.498", "1494", "1.494", "0.002")));
+    }
+
+    @Test
+    void shouldReportNothingTradableWhenTheQuoteAssetLeftIsBelowTheMinimumNotional() {
+      // given
+      stubs.stubOrder(buy(BTC_USDT, "1000"), placed(BTC_USDT, "BUY", "EXPIRED", "0.01992000", "996.00000000",
+        fill("50000.00000000", "0.01992000", "0.00001992", "BTC")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.USDT, "1000", Asset.BTC));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("996", "0.01992", "0.00001992", "0")));
+    }
+
+    // 6 USDT at 1000000 buys 0.000006 BTC, less than the market's step of 0.00001.
+    @Test
+    void shouldReportNothingTradableWhenTheQuoteAssetLeftBuysLessThanOneStep() {
+      // given
+      stubs.stubTickerPrice(BTC_USDT.symbol(), new TickerPriceResponse(BTC_USDT.symbol(), "1000000.00000000"));
+      stubs.stubOrder(buy(BTC_USDT, "1000"), placed(BTC_USDT, "BUY", "EXPIRED", "0.01988000", "994.00000000",
+        fill("50000.00000000", "0.01988000", "0.00001988", "BTC")));
+
+      // when
+      var placement = orders.place(marketOrder(Asset.USDT, "1000", Asset.BTC));
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(new VenuePlacement.Placed(venueFill("994", "0.01988", "0.00001988", "0")));
+    }
+
+    // The order exists, so a failure to read the price leaves its outcome to a look-up.
+    @Test
+    void shouldReportNoAnswerWhenThePriceCannotBeReadAfterAPartFill() {
+      // given
+      stubs.tickerPrice().answersEveryRequestWith(HttpStatus.SERVICE_UNAVAILABLE);
+      stubs.stubOrder(sell(ETH_USDT, "0.5"), placedOffering(ETH_USDT, "EXPIRED", "0.50000000", "0.20000000",
+        "600.00000000", fill("3000.00000000", "0.20000000", "0.60000000", "USDT")));
+
+      // when / then
+      assertThatThrownBy(() -> orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT)))
+        .isExactlyInstanceOf(VenueServerException.class)
+        .hasMessage("Binance did not answer");
     }
 
     @Test
@@ -499,6 +574,22 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       // then
       assertThat(placement).usingRecursiveComparison()
         .isEqualTo(Optional.of(new VenuePlacement.Placed(venueFill("1.2", "3600", "3.6", "0.8"))));
+    }
+
+    @Test
+    void shouldReportNothingTradableOfAFoundPartFillWhoseRemainderIsBelowTheMinimumNotional() {
+      // given
+      var order = marketOrder(Asset.ETH, "2", Asset.USDT);
+      stubs.stubFoundOrder(ETH_USDT.symbol(), order.clientOrderId(),
+        foundOffering(ETH_USDT, order.clientOrderId(), "EXPIRED", "2.00000000", "1.99990000", "5999.70000000"),
+        List.of(trade(ETH_USDT, "3000.00000000", "1.99990000", "5999.70000000", "5.99970000", "USDT")));
+
+      // when
+      var placement = orders.find(order);
+
+      // then
+      assertThat(placement).usingRecursiveComparison()
+        .isEqualTo(Optional.of(new VenuePlacement.Placed(venueFill("1.9999", "5999.7", "5.9997", "0"))));
     }
 
     // The trade list lags the order, or holds more trades than one page: the fee cannot be told.
