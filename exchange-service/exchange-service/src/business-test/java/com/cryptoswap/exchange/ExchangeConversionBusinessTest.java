@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange;
 
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.exchangingStatusChanged;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangingExchangeResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
@@ -17,6 +19,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
+import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
@@ -30,6 +33,7 @@ import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.function.Predicate;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -45,11 +49,15 @@ import org.springframework.core.env.Environment;
 // that cannot as Margin. The test plays venue-service and ledger-service on their topics.
 class ExchangeConversionBusinessTest extends BusinessTest {
 
+  // Long enough for a record published after the last one awaited to reach its topic.
+  private static final Duration QUIET = Duration.ofSeconds(5);
+
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
 
   private KafkaTestProducer otherServices;
+  private KafkaTestTopic statusTopic;
   private KafkaTestTopic postingTopic;
   private KafkaTestTopic screeningTopic;
   private KafkaTestTopic transferTopic;
@@ -69,6 +77,7 @@ class ExchangeConversionBusinessTest extends BusinessTest {
   @BeforeEach
   void openTopics() {
     otherServices = new KafkaTestProducer(context.kafkaBrokers());
+    statusTopic = new KafkaTestTopic(context.kafkaBrokers(), ExchangeTopics.STATUS_NOTIFICATIONS);
     postingTopic = new KafkaTestTopic(context.kafkaBrokers(), context.postingRequests());
     screeningTopic = new KafkaTestTopic(context.kafkaBrokers(), context.screeningRequests());
     transferTopic = new KafkaTestTopic(context.kafkaBrokers(), context.transferRequests());
@@ -85,6 +94,7 @@ class ExchangeConversionBusinessTest extends BusinessTest {
     transferTopic.close();
     screeningTopic.close();
     postingTopic.close();
+    statusTopic.close();
     otherServices.close();
   }
 
@@ -108,6 +118,10 @@ class ExchangeConversionBusinessTest extends BusinessTest {
       .extracting(record -> objectMapper.readValue(record.value(), PlaceVenueOrderCommand.class))
       .containsExactly(placeOrderCommand(created.exchangeId(), 1, "0.5"),
         placeOrderCommand(created.exchangeId(), 2, "0.19"));
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
+      .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
   @Test
@@ -132,6 +146,10 @@ class ExchangeConversionBusinessTest extends BusinessTest {
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(exchangingExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, false));
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
+      .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
   @Test
@@ -147,7 +165,11 @@ class ExchangeConversionBusinessTest extends BusinessTest {
       SOME_TRANSACTION_HASH, true));
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
-    assertThat(postingTopic.readFor(orderPostingOf(created, 1), Duration.ofSeconds(5))).isEmpty();
+    assertThat(postingTopic.readFor(orderPostingOf(created, 1), QUIET)).isEmpty();
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
+      .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
   // An Exchange whose swept amount the Ledger recorded and whose first Venue Order venue-service has received.
