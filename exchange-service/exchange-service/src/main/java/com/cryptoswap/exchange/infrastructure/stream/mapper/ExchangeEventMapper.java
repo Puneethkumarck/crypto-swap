@@ -82,9 +82,9 @@ public interface ExchangeEventMapper {
   }
 
   // A Venue Order's fill and leftover (#26). The amount sold leaves what is owed to the Guest and the Venue, and its
-  // gross proceeds come back to both in the Asset received; the Venue's fee, taken from the proceeds, is an expense;
-  // the leftover, which no further order can sell, leaves what is owed to the Guest and is kept as Margin. A figure of
-  // zero gets no entries, so the Posting balances per Asset with every amount positive.
+  // gross proceeds come back to both in the Asset received; the Venue's fee, taken from the proceeds, is an expense,
+  // and the leftover, which no further order can sell, leaves what is owed to the Guest and is kept as Margin. A
+  // figure of zero gets no entries, so the Posting balances per Asset with every amount positive.
   default PostingRequestedEvent toPostingRequest(VenueOrderPostingRequested event) {
     var entries = new ArrayList<PostingEntry>();
     addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE, event.sold());
