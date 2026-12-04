@@ -20,6 +20,10 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.withSettings;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
@@ -34,6 +38,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
@@ -1087,6 +1092,146 @@ class ExchangeWorkflowImplTest {
 
     private void orderSettled(VenueOrderSignal result) {
       client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).venueOrderSettled(result);
+    }
+  }
+
+  // The converted proceeds are paid out to the Recipient Address (#28), then the payout is posted: each requested and
+  // waited for. Activities answer how the payout stands.
+  @Nested
+  class WhenPayingOut {
+
+    private static final String ORDER = venueOrderReference(EXCHANGE_ID, 1);
+    private static final String ORDER_POSTING = venueOrderPostingReference(EXCHANGE_ID, 1);
+    private static final String PAYOUT = payoutReference(EXCHANGE_ID);
+    private static final String PAYOUT_POSTING = payoutPostingReference(EXCHANGE_ID);
+    private static final Duration PAYOUT_TIMEOUT = Duration.ofHours(2);
+    private static final VenueOrderSignal FILLED = new VenueOrderSignal(ORDER, VenueOrderOutcome.COMPLETED,
+      "12569099453", Asset.BTC, new BigDecimal("0.5"), new BigDecimal("0"), new BigDecimal("0"), Asset.ETH,
+      new BigDecimal("8.1234"), new BigDecimal("0.0081234"), null);
+    private static final PayoutSignal PAID_OUT = new PayoutSignal(PAYOUT, PayoutOutcome.COMPLETED, Asset.ETH,
+      new BigDecimal("8.07470021"), "b6ae22b3aa844210a7041aee7589627c", "0x9fc7", new BigDecimal("0.0004"), null);
+    private static final PayoutSignal NOT_PAID_OUT = new PayoutSignal(PAYOUT, PayoutOutcome.FAILED, Asset.ETH,
+      new BigDecimal("8.07470021"), null, null, null, "refused");
+
+    @BeforeEach
+    void convert() {
+      given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(ORDER, Duration.ofMinutes(30)));
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FILLED)).willReturn(ConversionStep.POST_THEN_END);
+      given(venueOrderPosting.requestVenueOrderPosting(EXCHANGE_ID, 1)).willReturn(new ResultWait(ORDER_POSTING,
+        POSTING_TIMEOUT));
+      given(payouts.requestPayout(EXCHANGE_ID)).willReturn(new ResultWait(PAYOUT, PAYOUT_TIMEOUT));
+      given(payoutPosting.requestPayoutPosting(EXCHANGE_ID)).willReturn(new ResultWait(PAYOUT_POSTING,
+        POSTING_TIMEOUT));
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(2));
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      settled(COMPLETED);
+      credited(CREDIT_REFERENCE);
+      posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).venueOrderSettled(FILLED);
+      posted(ORDER_POSTING, PostingOutcome.POSTED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldPayOutThenPostThePayoutAndComplete() {
+      // given
+      given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
+      paidOut(PAID_OUT);
+      posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(venueOrderPosting, payouts, payoutPosting);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(venueOrderPosting).should(inOrder).applyVenueOrderPosting(EXCHANGE_ID, 1, PostingOutcome.POSTED);
+      then(payouts).should(inOrder).requestPayout(EXCHANGE_ID);
+      then(payouts).should(inOrder).applyPayout(EXCHANGE_ID, PAID_OUT);
+      then(payoutPosting).should(inOrder).requestPayoutPosting(EXCHANGE_ID);
+      then(payoutPosting).should(inOrder).applyPayoutPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+
+    @Test
+    void shouldStopForAnOperatorOnAFailedPayout() {
+      // given
+      given(payouts.applyPayout(EXCHANGE_ID, NOT_PAID_OUT)).willReturn(PayoutOutcome.FAILED);
+      paidOut(NOT_PAID_OUT);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT);
+      then(payoutPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldCompleteWhenThePayoutPostingIsRefused() {
+      // given
+      given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
+      paidOut(PAID_OUT);
+      posted(PAYOUT_POSTING, PostingOutcome.REFUSED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(payoutPosting).should().applyPayoutPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndApplyAPayoutThatArrivesAfterTheTimeout() {
+      // given
+      given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
+      environment.sleep(PAYOUT_TIMEOUT.plusMinutes(1));
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payouts).should().payoutTimedOut(EXCHANGE_ID));
+
+      // when
+      paidOut(PAID_OUT);
+
+      // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payoutPosting).should().requestPayoutPosting(EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndKeepWaitingWhenNoPayoutPostingResultComesInTime() {
+      // given
+      given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
+      paidOut(PAID_OUT);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payoutPosting).should().requestPayoutPosting(EXCHANGE_ID));
+
+      // when
+      environment.sleep(POSTING_TIMEOUT.plusMinutes(1));
+
+      // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payoutPosting).should().payoutPostingTimedOut(EXCHANGE_ID));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+
+    @Test
+    void shouldIgnoreAPayoutResultForAnotherReference() {
+      // given
+      paidOut(new PayoutSignal("another", PayoutOutcome.COMPLETED, Asset.ETH, new BigDecimal("1"), null, "0x1",
+        new BigDecimal("0"), null));
+
+      // when
+      environment.sleep(Duration.ofMinutes(1));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(payouts).should(never()).applyPayout(eq(EXCHANGE_ID), any());
+    }
+
+    private void paidOut(PayoutSignal result) {
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).payoutSettled(result);
     }
   }
 

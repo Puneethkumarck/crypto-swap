@@ -21,6 +21,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FAILURE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
@@ -33,6 +39,7 @@ import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMappe
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.VenueOrderSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.PayoutSignalMapper;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import io.grpc.Status;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -301,6 +308,29 @@ class TemporalExchangeWorkflowSignalsTest {
 
     // when / then
     assertThatThrownBy(() -> signals.venueOrderSettled(SOME_EXCHANGE_ID, FIRST_ORDER_REFERENCE, FAILED_ORDER))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldSignalAPayoutResultUnderItsReferenceInPlainValues() {
+    // when
+    signals.payoutSettled(SOME_EXCHANGE_ID, SOME_PAYOUT_REFERENCE, COMPLETED_PAYOUT);
+
+    // then
+    then(workflow).should().payoutSettled(new PayoutSignal(SOME_PAYOUT_REFERENCE, PayoutOutcome.COMPLETED, Asset.ETH,
+      new BigDecimal("8.07470021"), SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, new BigDecimal("0.0004"), null));
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForAPayoutResult() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).payoutSettled(new PayoutSignal(SOME_PAYOUT_REFERENCE,
+      PayoutOutcome.FAILED, Asset.ETH, new BigDecimal("8.07470021"), null, null, null, SOME_PAYOUT_FAILURE));
+
+    // when / then
+    assertThatThrownBy(() -> signals.payoutSettled(SOME_EXCHANGE_ID, SOME_PAYOUT_REFERENCE, FAILED_PAYOUT))
       .isInstanceOf(ExchangeWorkflowUnavailableException.class)
       .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
       .hasCause(UNAVAILABLE);
