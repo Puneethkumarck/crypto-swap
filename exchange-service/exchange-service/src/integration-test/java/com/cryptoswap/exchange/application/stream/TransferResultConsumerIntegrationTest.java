@@ -108,22 +108,23 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
       .isEqualTo(Exchange.Stage.VENUE_CREDIT_TRIGGERED));
   }
 
-  // A returned deposit no Exchange holds has no Exchange ID. A record that is not JSON, sent after it under the same
-  // key and so read after it, is dead-lettered alone.
+  // A result with no Exchange ID that is not a deposit return (which goes to its unassigned deposit, #44) is not this
+  // service's. A record that is not JSON, sent after it under the same key and so read after it, is dead-lettered
+  // alone.
   @Test
-  void shouldDropAResultWithNoExchangeIdWithoutDeadLetteringIt() {
+  void shouldSkipAResultOfNoExchangeThatIsNotADepositReturnWithoutDeadLetteringIt() {
     // given
-    var depositAddress = "bc1q" + UUID.randomUUID().toString().replace("-", "");
-    var returned = new RequestTransferCommand("return-" + depositAddress, TransferPurpose.RETURN_DEPOSIT, null,
-      AssetCode.BTC, new BigDecimal("0.01"), SOME_FUNDING_ADDRESS, "vendor-transfer-1", depositAddress);
-    send(depositAddress, failed(returned, "400 InsufficientBalance"));
+    var key = UUID.randomUUID().toString();
+    var refund = new RequestTransferCommand("refund-" + key, TransferPurpose.REFUND_FROM_HOLDING, null,
+      AssetCode.BTC, new BigDecimal("0.01"), SOME_FUNDING_ADDRESS, null, null);
+    send(key, failed(refund, "400 InsufficientBalance"));
     var before = deadLettersCounted();
 
     // when
-    producer.send(topic, depositAddress, "not json");
+    producer.send(topic, key, "not json");
 
     // then
-    assertThat(deadLetteredAndCounted(depositAddress, before)).singleElement()
+    assertThat(deadLetteredAndCounted(key, before)).singleElement()
       .extracting(record -> record.value()).isEqualTo("not json");
     then(signals).shouldHaveNoInteractions();
   }

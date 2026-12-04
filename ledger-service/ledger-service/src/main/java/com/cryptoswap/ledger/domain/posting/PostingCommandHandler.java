@@ -44,14 +44,14 @@ public class PostingCommandHandler implements EventHandler<PostingRequest> {
     var refusal = Posting.refusalReasonOf(request);
     if (refusal.isPresent()) {
       var refused = refusalRepository.save(PostingRefusal.createNew(request, refusal.get(), now));
-      log.warn("Posting request refused reference={} exchangeId={} reason={}", request.reference(),
-        request.exchangeId(),
+      log.warn("Posting request refused reference={} key={} reason={}", request.reference(),
+        request.key(),
         refused.reason());
       return PostingResult.refused(refused);
     }
     var posting = postingRepository.save(Posting.createNew(request, now));
-    log.info("Posting request posted reference={} exchangeId={} postingId={}", request.reference(),
-      request.exchangeId(),
+    log.info("Posting request posted reference={} key={} postingId={}", request.reference(),
+      request.key(),
       posting.publicId());
     return PostingResult.posted(posting);
   }
@@ -60,7 +60,7 @@ public class PostingCommandHandler implements EventHandler<PostingRequest> {
     if (!handledFingerprint.equals(fingerprint)) {
       throw ReferenceReusedException.of(request.reference());
     }
-    log.info("Posting request already handled, redelivery ignored reference={} exchangeId={}", request.reference(),
-      request.exchangeId());
+    log.info("Posting request already handled, redelivery ignored reference={} key={}", request.reference(),
+      request.key());
   }
 }

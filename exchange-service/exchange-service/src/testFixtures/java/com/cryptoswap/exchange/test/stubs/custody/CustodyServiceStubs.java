@@ -7,6 +7,7 @@ import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.ApiError;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
+import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -15,18 +16,20 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
-// custody-service as exchange-service sees it at creation: address validation and Deposit Address
-// assignment, answered from custody-service-api's own contract types.
+// custody-service as exchange-service sees it: address validation, Deposit Address assignment and the network fee
+// estimate of a return (#44), answered from custody-service-api's own contract types.
 public class CustodyServiceStubs {
 
   private final WireMockServer server;
   private final ValidateAddressStubDefinition validation;
   private final AssignDepositAddressStubDefinition assignment;
+  private final NetworkFeeStubDefinition networkFee;
 
   public CustodyServiceStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.server = server;
     this.validation = new ValidateAddressStubDefinition(objectMapper, server);
     this.assignment = new AssignDepositAddressStubDefinition(objectMapper, server);
+    this.networkFee = new NetworkFeeStubDefinition(objectMapper, server);
   }
 
   public void stubValidation(AddressValidationResponse response) {
@@ -81,6 +84,31 @@ public class CustodyServiceStubs {
 
   public void stubAssignmentBody(DepositAddressAssignment request, int status, String body) {
     assignment.respondsWithBody(request, status, body);
+  }
+
+  public void stubNetworkFee(NetworkFeeResponse response) {
+    networkFee.respondsWith(response.asset(), response);
+  }
+
+  public void stubNetworkFeeBody(AssetCode asset, int status, String body) {
+    networkFee.respondsWithBody(asset, status, body);
+  }
+
+  public void stubNetworkFeeError(AssetCode asset, int status, ApiError error) {
+    networkFee.respondsWithError(asset, status, error);
+  }
+
+  public void stubNetworkFeeFault(AssetCode asset) {
+    networkFee.respondsWithFault(asset, Fault.CONNECTION_RESET_BY_PEER);
+  }
+
+  public int networkFeeEstimates(AssetCode asset) {
+    return networkFee.calls(asset);
+  }
+
+  // Every network fee estimate, whatever the Asset.
+  public int networkFeeEstimates() {
+    return server.findAll(anyRequestedFor(urlPathMatching(NetworkFeeStubDefinition.PATH + ".*"))).size();
   }
 
   public int validations(ValidateAddressRequest request) {

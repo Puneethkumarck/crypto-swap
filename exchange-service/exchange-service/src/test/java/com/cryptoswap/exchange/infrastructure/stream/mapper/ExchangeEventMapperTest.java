@@ -1,12 +1,15 @@
 package com.cryptoswap.exchange.infrastructure.stream.mapper;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_DEPOSIT_RECEIVED_POSTING;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
@@ -20,15 +23,25 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CRE
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPosting;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRequest;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.watchRequest;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.RequestTransferCommand;
+import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
@@ -36,9 +49,19 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.ledger.api.model.Account;
+import com.cryptoswap.ledger.api.model.PostingEntry;
+import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.ledger.api.model.Side;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -194,5 +217,141 @@ class ExchangeEventMapperTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  // An unassigned deposit's requests name no Exchange, only its Deposit Address (#44). Each event is the one the
+  // aggregate publishes, so the entries are the ones it computes.
+  @Nested
+  class UnassignedDepositTests {
+
+    private static final String KEY = UnassignedDeposit.keyOf(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS);
+    private static final com.cryptoswap.ledger.api.model.Asset LEDGER_BTC = com.cryptoswap.ledger.api.model.Asset.BTC;
+
+    @Test
+    void shouldMapAConfirmedDepositToAPostingAtCustodyOwedToUnknownSenders() {
+      // given
+      var confirmed = confirmingDeposit().confirmed(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      var event = (UnassignedDepositPostingRequested) confirmed.depositPostingTriggered(SOME_DEPOSIT_CLOCK).event();
+      var expected = PostingRequestedEvent.builder()
+        .depositAddress(UNASSIGNED_ADDRESS)
+        .reference(KEY + ":DEPOSIT_POSTING_TRIGGERED")
+        .description(UnassignedDeposit.DEPOSIT_RECEIVED)
+        .entries(List.of(
+          new PostingEntry(Account.CUSTODY, Side.DEBIT, LEDGER_BTC, new BigDecimal("0.01")),
+          new PostingEntry(Account.OWED_TO_UNKNOWN_SENDERS, Side.CREDIT, LEDGER_BTC, new BigDecimal("0.01"))))
+        .build();
+
+      // when
+      var actual = MAPPER.toPostingRequest(event);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    // The design's worked case: 0.01 BTC sent back as 0.00995 less an estimate of 0.00005, at a fee of 0.00004.
+    @Test
+    void shouldMapABtcReturnToFiveEntriesInBtc() {
+      // given
+      var event = (UnassignedDepositPostingRequested) returnCompleted().returnPostingTriggered(SOME_DEPOSIT_CLOCK)
+        .event();
+      var expected = returnPosting(List.of(
+        new PostingEntry(Account.OWED_TO_UNKNOWN_SENDERS, Side.DEBIT, LEDGER_BTC, new BigDecimal("0.01")),
+        new PostingEntry(Account.CUSTODY, Side.CREDIT, LEDGER_BTC, new BigDecimal("0.00995")),
+        new PostingEntry(Account.NETWORK_FEES, Side.CREDIT, LEDGER_BTC, new BigDecimal("0.00005")),
+        new PostingEntry(Account.NETWORK_FEES, Side.DEBIT, LEDGER_BTC, new BigDecimal("0.00004")),
+        new PostingEntry(Account.CUSTODY, Side.CREDIT, LEDGER_BTC, new BigDecimal("0.00004"))));
+
+      // when
+      var actual = MAPPER.toPostingRequest(event);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMapATokenReturnWholeWithItsEthFee() {
+      // given
+      var event = tokenReturnPosting(cryptoAmount("0.002", Asset.ETH));
+      var usdt = com.cryptoswap.ledger.api.model.Asset.USDT;
+      var expected = returnPosting(List.of(
+        new PostingEntry(Account.OWED_TO_UNKNOWN_SENDERS, Side.DEBIT, usdt, new BigDecimal("100")),
+        new PostingEntry(Account.CUSTODY, Side.CREDIT, usdt, new BigDecimal("100")),
+        new PostingEntry(Account.NETWORK_FEES, Side.DEBIT, com.cryptoswap.ledger.api.model.Asset.ETH,
+          new BigDecimal("0.002")),
+        new PostingEntry(Account.CUSTODY, Side.CREDIT, com.cryptoswap.ledger.api.model.Asset.ETH,
+          new BigDecimal("0.002"))));
+
+      // when
+      var actual = MAPPER.toPostingRequest(event);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMapATokenReturnWithNoFeeReportedToTwoEntries() {
+      // given
+      var event = tokenReturnPosting(null);
+      var usdt = com.cryptoswap.ledger.api.model.Asset.USDT;
+      var expected = returnPosting(List.of(
+        new PostingEntry(Account.OWED_TO_UNKNOWN_SENDERS, Side.DEBIT, usdt, new BigDecimal("100")),
+        new PostingEntry(Account.CUSTODY, Side.CREDIT, usdt, new BigDecimal("100"))));
+
+      // when
+      var actual = MAPPER.toPostingRequest(event);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMapAReturnToATransferRequestOfTheDepositWithNoExchange() {
+      // given
+      var event = (UnassignedDepositReturnRequested) depositPostingCompleted()
+        .returnRequested(SOME_RETURN_ORDER, cryptoAmount("0.00005", Asset.BTC), SOME_ACTION_CLOCK).event();
+      var expected = new RequestTransferCommand(KEY + ":RETURN_TRIGGERED:1", TransferPurpose.RETURN_DEPOSIT, null,
+        AssetCode.BTC, new BigDecimal("0.00995"), RETURN_ADDRESS, SOME_TRANSFER_ID, UNASSIGNED_ADDRESS);
+
+      // when
+      var actual = MAPPER.toTransferRequest(Objects.requireNonNull(event));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Asset.class)
+    void shouldNameEachAssetAsCustodyServiceDoes(Asset asset) {
+      // when
+      var actual = MAPPER.toAssetCode(asset);
+
+      // then
+      assertThat(actual).isEqualTo(switch (asset) {
+        case BTC -> AssetCode.BTC;
+        case ETH -> AssetCode.ETH;
+        case USDT -> AssetCode.USDT_ERC20;
+        case USDC -> AssetCode.USDC_ERC20;
+      });
+    }
+
+    private UnassignedDepositPostingRequested tokenReturnPosting(
+      @Nullable CryptoAmount fee) {
+      var completed = depositPostingCompleted(cryptoAmount("100", Asset.USDT))
+        .returnRequested(SOME_RETURN_ORDER, null, SOME_ACTION_CLOCK).unassignedDeposit()
+        .returnCompleted(RETURN_HASH, fee, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      return (UnassignedDepositPostingRequested) Objects.requireNonNull(
+        completed.returnPostingTriggered(SOME_DEPOSIT_CLOCK).event());
+    }
+
+    private PostingRequestedEvent returnPosting(List<PostingEntry> entries) {
+      return PostingRequestedEvent.builder()
+        .depositAddress(UNASSIGNED_ADDRESS)
+        .reference(KEY + ":RETURN_POSTING_TRIGGERED:1")
+        .description(UnassignedDeposit.DEPOSIT_RETURNED)
+        .entries(entries)
+        .build();
+    }
   }
 }

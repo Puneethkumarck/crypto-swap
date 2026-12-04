@@ -3,6 +3,7 @@ package com.cryptoswap.ledger.application.stream.posting;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.unassignedPostingRequestedEventBuilder;
 import static com.cryptoswap.ledger.test.kafka.LedgerTopics.POSTING_REQUESTS;
 import static com.cryptoswap.ledger.test.kafka.LedgerTopics.POSTING_REQUESTS_DLQ;
 import static com.cryptoswap.ledger.test.kafka.LedgerTopics.POSTING_RESULTS;
@@ -16,6 +17,7 @@ import com.cryptoswap.ledger.api.model.PostingOutcome;
 import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.RefusalReason;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -57,9 +59,32 @@ class PostingRequestBusinessTest extends BusinessTest {
     var result = awaitResults(request.exchangeId(), 1).getFirst();
     var postings = client.findPostingsOfExchange(request.exchangeId(), 0, 20);
     assertThat(postings.items()).hasSize(1);
-    assertThat(result).isEqualTo(new PostingProcessedEvent(request.exchangeId(), request.reference(),
+    assertThat(result).isEqualTo(new PostingProcessedEvent(request.exchangeId(), null, request.reference(),
       PostingOutcome.POSTED, postings.items().getFirst().postingId(), null));
     assertThat(kafka.records(POSTING_RESULTS, request.exchangeId().toString())).hasSize(1);
+  }
+
+  @Test
+  void shouldPostARequestWithADepositAddressAndReportItKeyedByTheAddress() {
+    // given
+    var address = "0x" + UUID.randomUUID().toString().replace("-", "") + "00000000";
+    var request = unassignedPostingRequestedEventBuilder().depositAddress(address)
+      .reference("unassigned:" + address)
+      .entries(List.of(debit(Account.CUSTODY, Asset.ETH, "0.5"),
+        credit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.ETH, "0.5")))
+      .build();
+    var owedBefore = owedToUnknownSendersInEth();
+
+    // when
+    kafka.send(POSTING_REQUESTS, address, request);
+
+    // then
+    var results = await().atMost(WAIT).until(
+      () -> kafka.values(POSTING_RESULTS, address, PostingProcessedEvent.class), found -> !found.isEmpty());
+    assertThat(results).usingRecursiveFieldByFieldElementComparatorIgnoringFields("postingId")
+      .containsExactly(new PostingProcessedEvent(null, address, request.reference(), PostingOutcome.POSTED,
+        UUID.randomUUID(), null));
+    assertThat(owedToUnknownSendersInEth()).isEqualByComparingTo(owedBefore.add(new BigDecimal("0.5")));
   }
 
   @Test
@@ -72,8 +97,8 @@ class PostingRequestBusinessTest extends BusinessTest {
     publish(request);
 
     // then
-    assertThat(awaitResults(request.exchangeId(), 1)).containsExactly(new PostingProcessedEvent(
-      request.exchangeId(), request.reference(), PostingOutcome.REFUSED, null, RefusalReason.UNBALANCED));
+    assertThat(awaitResults(request.exchangeId(), 1)).containsExactly(new PostingProcessedEvent(request.exchangeId(),
+      null, request.reference(), PostingOutcome.REFUSED, null, RefusalReason.UNBALANCED));
     assertThat(client.findPostingsOfExchange(request.exchangeId(), 0, 20).totalItems()).isZero();
   }
 
@@ -172,7 +197,7 @@ class PostingRequestBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldDeadLetterARequestWithNoExchangeId() throws Exception {
+  void shouldDeadLetterARequestWithNeitherAnExchangeIdNorADepositAddress() throws Exception {
     // given
     var key = UUID.randomUUID();
     var deadLettersBefore = deadLetters();
@@ -249,6 +274,10 @@ class PostingRequestBusinessTest extends BusinessTest {
 
   private static PostingRequestedEvent.PostingRequestedEventBuilder requestFor(UUID exchangeId) {
     return postingRequestedEventBuilder().exchangeId(exchangeId).reference("deposit-received:" + exchangeId);
+  }
+
+  private BigDecimal owedToUnknownSendersInEth() {
+    return client.findBalances(Account.OWED_TO_UNKNOWN_SENDERS, Asset.ETH).getFirst().balance();
   }
 
   private void publish(PostingRequestedEvent request) {

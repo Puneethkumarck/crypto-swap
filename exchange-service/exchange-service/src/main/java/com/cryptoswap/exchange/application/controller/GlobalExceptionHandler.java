@@ -7,6 +7,8 @@ import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
+import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InternalException;
@@ -15,6 +17,7 @@ import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
+import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.UnsupportedPairException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
@@ -90,9 +93,11 @@ class GlobalExceptionHandler {
   @ExceptionHandler(InvalidAddressException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleInvalidAddress(InvalidAddressException exception) {
-    return refused(exception.role() == InvalidAddressException.Role.RECIPIENT
-      ? ErrorCodes.INVALID_RECIPIENT_ADDRESS
-      : ErrorCodes.INVALID_REFUND_ADDRESS, exception);
+    return refused(switch (exception.role()) {
+      case RECIPIENT -> ErrorCodes.INVALID_RECIPIENT_ADDRESS;
+      case REFUND -> ErrorCodes.INVALID_REFUND_ADDRESS;
+      case RETURN -> ErrorCodes.INVALID_RETURN_ADDRESS;
+    }, exception);
   }
 
   @ExceptionHandler(RecipientAddressRefusedException.class)
@@ -115,6 +120,28 @@ class GlobalExceptionHandler {
     var message = String.valueOf(exception.getMessage());
     log.info("Refused a request code={} reason={}", ErrorCodes.EXCHANGE_NOT_FOUND, message);
     return answer(HttpStatus.NOT_FOUND, ErrorCodes.EXCHANGE_NOT_FOUND, message);
+  }
+
+  @ExceptionHandler(UnassignedDepositNotFoundException.class)
+  @ResponseStatus(HttpStatus.NOT_FOUND)
+  ResponseEntity<ApiError> handleUnassignedDepositNotFound(UnassignedDepositNotFoundException exception) {
+    var message = String.valueOf(exception.getMessage());
+    log.info("Refused a request code={} reason={}", ErrorCodes.UNASSIGNED_DEPOSIT_NOT_FOUND, message);
+    return answer(HttpStatus.NOT_FOUND, ErrorCodes.UNASSIGNED_DEPOSIT_NOT_FOUND, message);
+  }
+
+  // Architecture standard: not eligible now. The deposit's Posting is not recorded, it was dropped, or a return
+  // holds it or is done (#44).
+  @ExceptionHandler(DepositNotReturnableException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleDepositNotReturnable(DepositNotReturnableException exception) {
+    return conflict(ErrorCodes.DEPOSIT_NOT_RETURNABLE, exception);
+  }
+
+  @ExceptionHandler(DepositBelowNetworkFeeException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleDepositBelowNetworkFee(DepositBelowNetworkFeeException exception) {
+    return refused(ErrorCodes.DEPOSIT_BELOW_NETWORK_FEE, exception);
   }
 
   // Architecture standard: not eligible now. An operator paused creation for the pair (#35); the Guest may

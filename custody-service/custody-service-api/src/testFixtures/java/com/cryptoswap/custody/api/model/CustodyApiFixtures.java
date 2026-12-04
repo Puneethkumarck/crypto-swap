@@ -69,4 +69,22 @@ public final class CustodyApiFixtures {
       .amount(new BigDecimal("0.5"))
       .destinationAddress(SOME_VENUE_ADDRESS);
   }
+
+  // custody-service's result for a transfer it was asked for: completed with this hash and network fee, in the fee's
+  // Asset, or failed with this reason and no hash.
+  public static TransferSettledEvent transferSettled(RequestTransferCommand command, TransferOutcome outcome,
+    @Nullable String transactionHash, @Nullable BigDecimal networkFee, @Nullable AssetCode networkFeeAsset,
+    @Nullable String failureReason, Instant settledAt) {
+    return new TransferSettledEvent(UUID.randomUUID(), command.idempotencyReference(), command.purpose(),
+      command.exchangeId(), command.asset(), command.amount(), command.destinationAddress(),
+      command.depositTransferId(), command.depositAddress(), outcome, null, transactionHash, networkFee,
+      networkFeeAsset, failureReason, settledAt);
+  }
+
+  // custody-service's notification of a deposit to an address no Exchange holds: no Exchange ID.
+  public static DepositNotification unassignedDepositNotification(String depositAddress, String transferId,
+    String transactionHash, int confirmations, AssetCode asset, String amount, Instant firstSeenAt) {
+    return new DepositNotification(null, depositAddress, transferId, transactionHash, confirmations, asset,
+      new BigDecimal(amount), firstSeenAt);
+  }
 }

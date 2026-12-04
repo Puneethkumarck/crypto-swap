@@ -134,7 +134,7 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
     var before = deadLettersCounted();
 
     // when
-    send(new PostingProcessedEvent(exchangeId, postingReference(exchangeId), null, null, null));
+    send(new PostingProcessedEvent(exchangeId, null, postingReference(exchangeId), null, null, null));
 
     // then
     assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);

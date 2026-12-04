@@ -13,6 +13,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
@@ -24,8 +26,9 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.ValueMapping;
 
-// The Exchange's domain events as the contracts they are published as: its own Status change, and the requests
-// other services own (ADR-0014). A Status and an Asset map by their names.
+// The Exchange's and the unassigned deposit's domain events as the contracts they are published as: the Exchange's
+// own Status change, and the requests other services own (ADR-0014). A Status, an Asset and an account map by their
+// names.
 @Mapper
 public interface ExchangeEventMapper {
 
@@ -91,6 +94,27 @@ public interface ExchangeEventMapper {
   AssetCode toAssetCode(Asset asset);
 
   com.cryptoswap.venue.api.model.Asset toVenueAsset(Asset asset);
+
+  // An unassigned deposit's Posting names no Exchange, only its Deposit Address (ADR-0014, #44).
+  default PostingRequestedEvent toPostingRequest(UnassignedDepositPostingRequested event) {
+    return PostingRequestedEvent.builder()
+      .depositAddress(event.depositAddress())
+      .reference(event.reference())
+      .description(event.description())
+      .entries(event.entries().stream()
+        .map(entry -> entry(Account.valueOf(entry.account().name()), Side.valueOf(entry.side().name()),
+          entry.amount()))
+        .toList())
+      .build();
+  }
+
+  // The return of a deposit no Exchange holds: custody-service sends the amount to the destination, from the deposit
+  // named by its vendor transfer ID and Deposit Address, the network fee on top.
+  default RequestTransferCommand toTransferRequest(UnassignedDepositReturnRequested event) {
+    return new RequestTransferCommand(event.reference(), TransferPurpose.RETURN_DEPOSIT, null,
+      toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), event.transferId(),
+      event.depositAddress());
+  }
 
   private PostingEntry entry(Account account, Side side, CryptoAmount amount) {
     return new PostingEntry(account, side, toLedgerAsset(amount.asset()), amount.value());

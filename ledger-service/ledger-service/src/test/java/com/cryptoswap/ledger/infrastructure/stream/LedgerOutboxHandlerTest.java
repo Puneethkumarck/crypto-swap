@@ -29,7 +29,7 @@ import org.springframework.messaging.Message;
 class LedgerOutboxHandlerTest {
 
   private static final UUID EXCHANGE_ID = UUID.fromString("0b6f2d1e-5a7c-4e3b-9f10-7c2a4d8e6b31");
-  private static final PostingProcessedEvent RESULT = new PostingProcessedEvent(EXCHANGE_ID, "deposit",
+  private static final PostingProcessedEvent RESULT = new PostingProcessedEvent(EXCHANGE_ID, null, "deposit",
     PostingOutcome.POSTED, UUID.randomUUID(), null);
   private static final EventRouting ROUTING = new EventRouting(Map.of("PostingRequestedEvent", "requests"),
     Map.of("PostingProcessedEvent", new EventRouting.Route(EventRouting.Channel.KAFKA, "results")));

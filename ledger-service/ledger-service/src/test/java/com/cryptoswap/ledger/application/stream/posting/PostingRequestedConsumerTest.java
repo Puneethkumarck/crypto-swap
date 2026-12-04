@@ -33,7 +33,7 @@ class PostingRequestedConsumerTest {
     consumer.accept(event);
 
     // then
-    assertThat(handled).containsExactly(new PostingRequest(event.exchangeId(), event.reference(),
+    assertThat(handled).containsExactly(new PostingRequest(event.exchangeId(), null, event.reference(),
       "Deposit received", List.of(
         new RequestedEntry(Account.CUSTODY, Side.DEBIT, Asset.BTC, new BigDecimal("0.5")),
         new RequestedEntry(Account.OWED_TO_GUESTS, Side.CREDIT, Asset.BTC, new BigDecimal("0.5")))));

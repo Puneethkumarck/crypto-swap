@@ -6,6 +6,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositNotified;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositNotified;
 import java.util.Objects;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -23,6 +24,11 @@ public interface DepositNotificationMapper {
 
   @Mapping(target = "deposit", source = "notification")
   DepositNotified toDomain(DepositNotification notification);
+
+  @Mapping(target = "depositAddress", expression = "java(Objects.requireNonNull(notification.depositAddress(), "
+    + "\"A deposit notification has no Deposit Address\"))")
+  @Mapping(target = "deposit", source = "notification")
+  UnassignedDepositNotified toUnassigned(DepositNotification notification);
 
   @Mapping(target = "amount", expression = "java(new CryptoAmount("
     + "Objects.requireNonNull(notification.amount(), \"A deposit notification has no amount\"), "

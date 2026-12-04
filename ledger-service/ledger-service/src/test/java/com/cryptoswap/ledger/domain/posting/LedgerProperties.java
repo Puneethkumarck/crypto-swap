@@ -176,6 +176,6 @@ class LedgerProperties {
   }
 
   private static PostingRequest requestOf(List<RequestedEntry> entries) {
-    return new PostingRequest(UUID.randomUUID(), "property:" + UUID.randomUUID(), "Random movement", entries);
+    return new PostingRequest(UUID.randomUUID(), null, "property:" + UUID.randomUUID(), "Random movement", entries);
   }
 }

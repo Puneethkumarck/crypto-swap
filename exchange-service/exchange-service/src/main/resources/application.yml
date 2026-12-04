@@ -141,9 +141,8 @@ spring:
               com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
               org.springframework.messaging.converter.MessageConversionException: false
               tools.jackson.core.JacksonException: false
-        # custody-service's transfer results, signalled to the Exchange's Workflow (ADR-0024), retried as the deposit
-        # notifications are. The topic also carries the results of returned deposits no Exchange holds, which are
-        # dropped.
+        # custody-service's transfer results: an Exchange's is signalled to its Workflow (ADR-0024); a deposit
+        # return with no Exchange goes to its unassigned deposit (#44). Retried as the deposit notifications are.
         transferResult-in-0:
           destination: ${application.event-routing.inbound.transfer-result}
           group: ${spring.application.name}
@@ -266,7 +265,8 @@ application:
       PostingRequestedEvent:
         channel: KAFKA
         destination: ${RESOURCE_NAME_PREFIX:}ledger-posting-requests
-      # custody-service's transfer requests (CustodyTopics.TRANSFER_REQUESTS), the name custody-service consumes.
+      # custody-service's transfer requests (CustodyTopics.TRANSFER_REQUESTS), the name custody-service consumes: an
+      # Exchange's sweep (#24) and the return of an unassigned deposit (#44).
       RequestTransferCommand:
         channel: KAFKA
         destination: custody.transfer-requests.v1
