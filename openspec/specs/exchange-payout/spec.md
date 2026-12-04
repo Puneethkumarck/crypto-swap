@@ -1,8 +1,10 @@
+# exchange-payout Specification
+
 ## Purpose
 
 How exchange-service pays an Exchange out once its conversion ends: the proceeds less our Margin and the fees we pay are withdrawn from the Venue to the Recipient Address through venue-service, the result reaches the Exchange Workflow as a signal, and the payout, its network fee and the Margin are recorded in the Ledger (ADR-0002, ADR-0014, ADR-0024).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The payout is requested once the conversion ends
 Once the conversion ends, an Activity SHALL move the Exchange to `PAYOUT_TRIGGERED`, record the payout transfer and publish a withdrawal request through the outbox, all in one transaction. The request is keyed by the Exchange ID and carries the Exchange ID, the reference `{exchangeId}:PAYOUT_TRIGGERED`, the receive Asset, the payout amount and the Recipient Address.
