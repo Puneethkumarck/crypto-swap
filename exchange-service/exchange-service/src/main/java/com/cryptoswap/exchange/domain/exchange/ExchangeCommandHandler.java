@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
@@ -10,6 +11,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
@@ -20,6 +24,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
@@ -57,6 +62,8 @@ public class ExchangeCommandHandler {
   private final VenueCreditTimeout venueCreditTimeout;
   private final VenueOrderTimeout venueOrderTimeout;
   private final VenueOrderCap venueOrderCap;
+  private final PayoutTimeout payoutTimeout;
+  private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
 
@@ -624,6 +631,158 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Venue Order Posting timed out, the Exchange waits for an operator exchangeId={} reference={}",
       exchangeId, exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number));
+  }
+
+  // Requests the payout once the conversion has ended (#28): the move to Sending with its Status change, the payout
+  // transfer of the net proceeds less the Margin and the withdrawal request to venue-service commit together through
+  // the outbox. Once requested it changes nothing, so the Activity can run again. When there is nothing to pay out the
+  // Exchange stops for an operator in the payout's failed Stage instead, which the ERROR line reports, once. Returns
+  // what the Workflow waits for, or null once stopped. Throws ExchangeNotFoundException when no Exchange has the ID,
+  // and IllegalStateException, which is retried, before the conversion has ended.
+  @Transactional
+  public @Nullable ResultWait requestPayout(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var requested = exchange.payout();
+    if (requested != null) {
+      log.info("Payout already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return new ResultWait(requested.reference(), payoutTimeout.duration());
+    }
+    if (exchange.getCurrentState() == Exchange.Stage.PAYOUT_FAILED) {
+      log.info("Payout already stopped for an operator exchangeId={}", exchangeId);
+      return null;
+    }
+    var amount = exchange.payoutAmount(margin);
+    if (!amount.isPositive()) {
+      var change = exchange.stopPayout(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+      log.error("Nothing to pay out, the Exchange waits for an operator exchangeId={} payout={}", exchangeId, amount);
+      return null;
+    }
+    var changes = stateUpdater.apply(exchange, exchange.payoutSteps(amount, clock));
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    var reference = exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED);
+    log.info("Payout requested exchangeId={} reference={} amount={}", exchangeId, reference, amount);
+    return new ResultWait(reference, payoutTimeout.duration());
+  }
+
+  // Applies venue-service's result for the payout that the Workflow received (#28): a completed payout records its
+  // hash, fee and the amount paid out and moves the Exchange to Finished; a failed one is recorded and fails the step,
+  // and the Exchange waits for an operator, which the ERROR line reports. A result that changes nothing, such as one
+  // applied again, writes nothing. Returns how the payout stands, from what is recorded, so running this again answers
+  // the same. Throws ExchangeNotFoundException when no Exchange has the ID, and IllegalStateException when the payout
+  // has neither been reported nor waits for its result.
+  @Transactional
+  public PayoutOutcome applyPayout(UUID exchangeId, PayoutResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.payoutResultSteps(result, clock));
+    if (changes.isEmpty()) {
+      log.info("Payout result changes nothing exchangeId={} outcome={} stage={}", exchangeId, result.outcome(),
+        exchange.getCurrentState());
+      return payoutOutcomeOf(exchange);
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (result.outcome() == PayoutOutcome.FAILED) {
+      log.error("Payout failed, the Exchange waits for an operator exchangeId={} reference={} reason={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED), result.failureReason());
+    } else {
+      log.info("Payout result applied exchangeId={} transactionHash={} fee={}", exchangeId, result.transactionHash(),
+        result.fee());
+    }
+    return payoutOutcomeOf(saved);
+  }
+
+  private static PayoutOutcome payoutOutcomeOf(Exchange exchange) {
+    var payout = exchange.payout();
+    if (payout == null || payout.state() == TransferState.REQUESTED) {
+      throw new IllegalStateException("Exchange %s has no reported payout".formatted(exchange.publicId()));
+    }
+    return payout.state() == TransferState.COMPLETED ? PayoutOutcome.COMPLETED : PayoutOutcome.FAILED;
+  }
+
+  // No payout result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
+  // line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void payoutTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.PAYOUT_TRIGGERED) {
+      log.info("Payout timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failPayout(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Payout timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED));
+  }
+
+  // Requests the Posting of the confirmed payout in the Ledger (#28): the amount paid out, the network fee and the
+  // Margin. The Stage change and the request commit together through the outbox. Once requested it changes nothing.
+  // Returns what the Workflow waits for: the request's reference and the Posting timeout. Throws
+  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried, when
+  // the payout has not completed.
+  @Transactional
+  public ResultWait requestPayoutPosting(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.PAYOUT_POSTING_TRIGGERED)) {
+      log.info("Payout Posting already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var change = exchange.requestPayoutPosting(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED), postingTimeout.duration());
+  }
+
+  // Applies ledger-service's result for the payout Posting (#28), as applyPosting does for the deposit's: recorded
+  // completes the step; refused fails it, which the ERROR line reports for an operator, while the Exchange stays
+  // Finished. A result that changes nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the
+  // ID.
+  @Transactional
+  public void applyPayoutPosting(UUID exchangeId, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.payoutPostingSteps(outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Payout Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("Payout Posting refused, an operator must record it exchangeId={} reference={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED));
+      return;
+    }
+    log.info("Payout Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
+  }
+
+  // No payout Posting result came in time (ADR-0024): the step fails, which the ERROR line reports for an operator,
+  // while the Exchange stays Finished. A result applied in between, or a failure recorded already, leaves the Exchange
+  // as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void payoutPostingTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.PAYOUT_POSTING_TRIGGERED) {
+      log.info("Payout Posting timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failPayoutPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Payout Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED));
   }
 
   private Exchange find(UUID exchangeId) {

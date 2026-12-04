@@ -35,6 +35,7 @@ class LateDepositWindowPropertiesIntegrationTest {
       "application.exchange.posting-timeout=PT30M", "application.exchange.screening-timeout=PT30M",
       "application.exchange.sweep-timeout=PT2H", "application.exchange.venue-credit-timeout=PT2H",
       "application.exchange.venue-order-timeout=PT30M", "application.exchange.max-venue-orders=5",
+      "application.exchange.payout-timeout=PT2H",
       "application.deposit-confirmations.required.BTC=2", "application.deposit-confirmations.required.ETH=12",
       "application.deposit-confirmations.required.USDT=12", "application.deposit-confirmations.required.USDC=12");
 

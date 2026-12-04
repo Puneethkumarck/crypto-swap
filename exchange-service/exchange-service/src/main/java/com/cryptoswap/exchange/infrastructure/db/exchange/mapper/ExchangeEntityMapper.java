@@ -11,6 +11,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
@@ -18,6 +19,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
+import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
 import com.github.f4b6a3.uuid.UuidCreator;
@@ -105,6 +107,25 @@ public interface ExchangeEntityMapper {
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
     return new SweepTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.destinationAddress(), json.state(), json.transactionHash(), fee);
+  }
+
+  // An Exchange has no payout until it is requested.
+  default @Nullable PayoutJson toJson(@Nullable PayoutTransfer payout) {
+    if (payout == null) {
+      return null;
+    }
+    return new PayoutJson(payout.reference(), payout.amount().toPlainString(), payout.amount().asset(),
+      payout.recipientAddress(), payout.state(), payout.venueWithdrawalReference(), payout.transactionHash(),
+      plainOf(payout.networkFee()), plainOf(payout.paidOut()), payout.failureReason());
+  }
+
+  default @Nullable PayoutTransfer toPayout(@Nullable PayoutJson json) {
+    if (json == null) {
+      return null;
+    }
+    return new PayoutTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+      json.recipientAddress(), json.state(), json.venueWithdrawalReference(), json.transactionHash(),
+      amountOf(json.networkFee(), json.asset()), amountOf(json.paidOut(), json.asset()), json.failureReason());
   }
 
   default List<VenueOrderJson> toJson(List<VenueOrder> orders) {

@@ -14,6 +14,8 @@ import org.springframework.validation.annotation.Validated;
 // (ADR-0024); PostingTimeout and ScreeningTimeout refuse one that is not positive. venue-order-timeout: how long it
 // waits for venue-service's result for a Venue Order, and max-venue-orders: the most Venue Orders one Exchange
 // places before it stops for an operator (#26); VenueOrderTimeout and VenueOrderCap refuse a value out of range.
+// payout-timeout: how long it waits for venue-service's result for the payout's withdrawal (#28); PayoutTimeout
+// refuses one that is not positive.
 @Validated
 @ConfigurationProperties("application.exchange")
 public record ExchangeProperties(
@@ -25,5 +27,6 @@ public record ExchangeProperties(
   @NotNull Duration sweepTimeout,
   @NotNull Duration venueCreditTimeout,
   @NotNull Duration venueOrderTimeout,
-  @NotNull Integer maxVenueOrders) {
+  @NotNull Integer maxVenueOrders,
+  @NotNull Duration payoutTimeout) {
 }
