@@ -13,13 +13,22 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HAS
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_BINANCE_ORDER_ID;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderState;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -135,6 +144,46 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldReadBackEachVenueOrderItWrote() {
+    // given
+    var exchange = settled(secondOrderingExchange(), 2, FAILED_ORDER);
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldStoreTheVenueOrdersAsOneJsonArrayWithTheirAmountsAsText() {
+    // given
+    var expected = List.of(new VenueOrderJson(1, FIRST_ORDER_REFERENCE, "0.5", Asset.BTC, Asset.ETH,
+      VenueOrderState.COMPLETED, SOME_BINANCE_ORDER_ID, "0.3", "0.2", "0.19", "4.8", "0.0048", null),
+      new VenueOrderJson(2, SECOND_ORDER_REFERENCE, "0.19", Asset.BTC, Asset.ETH, VenueOrderState.REQUESTED, null,
+        null, null, null, null, null, null));
+
+    // when
+    var actual = mapper.toEntity(secondOrderingExchange()).getVenueOrders();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldReadNoVenueOrdersAsNone() {
+    // given
+    var entity = mapper.toEntity(sweptExchange());
+    entity.setVenueOrders(null);
+
+    // when
+    var actual = mapper.toDomain(entity).venueOrders();
+
+    // then
+    assertThat(actual).isEmpty();
   }
 
   @Test

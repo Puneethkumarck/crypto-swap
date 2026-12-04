@@ -4,6 +4,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostedExchange;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
+import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.amountOf;
+import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.failedVenueOrderSettledEventBuilder;
+import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.filledVenueOrderSettledEventBuilder;
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -17,6 +20,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
+import com.cryptoswap.venue.api.model.VenueOrderContractFixtures.VenueOrderSettledEventBuilder;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -73,6 +77,35 @@ public final class VenueOrderFixtures {
   public static PlaceVenueOrderCommand placeOrderCommand(UUID exchangeId, int number, String amount) {
     return new PlaceVenueOrderCommand(exchangeId, venueOrderReference(exchangeId, number),
       com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal(amount), com.cryptoswap.venue.api.model.Asset.ETH);
+  }
+
+  // venue-service's result for an Exchange's first Venue Order, sold in part as PART_FILLED_ORDER is: 0.3 of 0.5 BTC
+  // sold for 4.8 ETH with a fee of 0.0048 ETH, and 0.19 of the 0.2 BTC unfilled still tradable.
+  public static VenueOrderSettledEventBuilder partFilledOrderResult(UUID exchangeId) {
+    return filledVenueOrderSettledEventBuilder()
+      .exchangeId(exchangeId)
+      .idempotencyReference(venueOrderReference(exchangeId, 1))
+      .sendAsset(com.cryptoswap.venue.api.model.Asset.BTC)
+      .receiveAsset(com.cryptoswap.venue.api.model.Asset.ETH)
+      .amount(amountOf("0.5", com.cryptoswap.venue.api.model.Asset.BTC))
+      .venueOrderReference(SOME_BINANCE_ORDER_ID)
+      .sold(amountOf("0.3", com.cryptoswap.venue.api.model.Asset.BTC))
+      .unfilled(amountOf("0.2", com.cryptoswap.venue.api.model.Asset.BTC))
+      .tradableRemainder(amountOf("0.19", com.cryptoswap.venue.api.model.Asset.BTC))
+      .proceeds(amountOf("4.8", com.cryptoswap.venue.api.model.Asset.ETH))
+      .venueFee(amountOf("0.0048", com.cryptoswap.venue.api.model.Asset.ETH))
+      .price("16");
+  }
+
+  // venue-service's result for an Exchange's Venue Order number n that Binance refused.
+  public static VenueOrderSettledEventBuilder failedOrderResult(UUID exchangeId, int number) {
+    return failedVenueOrderSettledEventBuilder()
+      .exchangeId(exchangeId)
+      .idempotencyReference(venueOrderReference(exchangeId, number))
+      .sendAsset(com.cryptoswap.venue.api.model.Asset.BTC)
+      .receiveAsset(com.cryptoswap.venue.api.model.Asset.ETH)
+      .amount(amountOf("0.5", com.cryptoswap.venue.api.model.Asset.BTC))
+      .failureReason(SOME_ORDER_FAILURE);
   }
 
   // The Posting request ledger-service receives for an Exchange's Venue Order number n, with its entries.
