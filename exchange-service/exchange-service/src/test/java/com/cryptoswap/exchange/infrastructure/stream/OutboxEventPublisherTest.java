@@ -29,6 +29,14 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.then;
 
@@ -42,12 +50,16 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.ledger.api.model.Account;
 import io.namastack.outbox.Outbox;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -185,6 +197,28 @@ class OutboxEventPublisherTest {
     // then
     then(outbox).should().schedule(sweepPosting(SOME_EXCHANGE_ID, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5",
       com.cryptoswap.ledger.api.model.Asset.BTC, "0.0001"), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskVenueServiceToPlaceAVenueOrderKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new VenueOrderRequested(SOME_EXCHANGE_ID, FIRST_ORDER_REFERENCE, btc("0.5"),
+      com.cryptoswap.exchange.domain.common.model.Asset.ETH));
+
+    // then
+    then(outbox).should().schedule(placeOrderCommand(SOME_EXCHANGE_ID, 1, "0.5"), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForAVenueOrdersPostingKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new VenueOrderPostingRequested(SOME_EXCHANGE_ID, FIRST_ORDER_POSTING_REFERENCE, 1, btc("0"),
+      eth("0"), eth("0"), btc("0.01")));
+
+    // then
+    then(outbox).should().schedule(venueOrderPosting(SOME_EXCHANGE_ID, 1, List.of(
+      debit(Account.OWED_TO_GUESTS, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"),
+      credit(Account.MARGIN, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"))), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

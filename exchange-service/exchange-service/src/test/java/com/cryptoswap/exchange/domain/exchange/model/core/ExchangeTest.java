@@ -74,6 +74,17 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequest
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.PART_FILLED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -90,6 +101,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import java.time.Clock;
@@ -137,6 +150,7 @@ class ExchangeTest {
         .depositDeadline(SOME_DEPOSIT_DEADLINE)
         .deposit(null)
         .sweep(null)
+        .venueOrders(List.of())
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
         .id(UUID.randomUUID())
@@ -266,6 +280,12 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.SWEEP_POSTING_TRIGGERED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.SWEEP_POSTING_COMPLETED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.SWEEP_POSTING_FAILED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_ORDER_TRIGGERED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_ORDER_COMPLETED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_ORDER_POSTING_FAILED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.EXPIRED, Exchange.Status.EXPIRED));
 
       // when
@@ -322,6 +342,21 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_TRIGGERED, Exchange.Stage.SWEEP_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_TRIGGERED, Exchange.Stage.SWEEP_POSTING_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_FAILED, Exchange.Stage.SWEEP_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_COMPLETED, Exchange.Stage.VENUE_ORDER_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_TRIGGERED, Exchange.Stage.VENUE_ORDER_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_TRIGGERED, Exchange.Stage.VENUE_ORDER_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_COMPLETED, Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_COMPLETED, Exchange.Stage.VENUE_ORDER_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_COMPLETED, Exchange.Stage.VENUE_ORDER_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_ORDER_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
+        Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Stage.VENUE_ORDER_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED, Exchange.Stage.VENUE_ORDER_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -380,6 +415,15 @@ class ExchangeTest {
       expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_COMPLETED,
         Exchange.Stage.SWEEP_POSTING_TRIGGERED),
         new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT, SOME_SWEEP_FEE));
+      var firstOrder = new VenueOrderRequested(SOME_EXCHANGE_ID, FIRST_ORDER_REFERENCE, SOME_SWEPT_AMOUNT, Asset.ETH);
+      List.of(Exchange.Stage.SWEEP_POSTING_COMPLETED, Exchange.Stage.VENUE_ORDER_COMPLETED,
+        Exchange.Stage.VENUE_ORDER_POSTING_COMPLETED).forEach(
+          from -> expected.put(
+            new StateMachine.Transition<>(from, Exchange.Stage.VENUE_ORDER_TRIGGERED), firstOrder));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_COMPLETED,
+        Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED),
+        new VenueOrderPostingRequested(SOME_EXCHANGE_ID, FIRST_ORDER_POSTING_REFERENCE, 1, btc("0.3"), eth("4.8"),
+          eth("0.0048"), btc("0.01")));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -423,6 +467,12 @@ class ExchangeTest {
         case SWEEP_POSTING_TRIGGERED -> sweepPostingExchange();
         case SWEEP_POSTING_COMPLETED -> sweepPostedExchange();
         case SWEEP_POSTING_FAILED -> sweepPostingFailedExchange();
+        case VENUE_ORDER_TRIGGERED -> firstOrderingExchange();
+        case VENUE_ORDER_COMPLETED -> firstOrderSettledExchange(PART_FILLED_ORDER);
+        case VENUE_ORDER_FAILED -> firstOrderTimedOutExchange();
+        case VENUE_ORDER_POSTING_TRIGGERED -> firstOrderPostingExchange();
+        case VENUE_ORDER_POSTING_COMPLETED -> firstOrderPostedExchange();
+        case VENUE_ORDER_POSTING_FAILED -> firstOrderPostingFailedExchange();
         case EXPIRED -> expiredExchange();
       };
     }
@@ -871,7 +921,8 @@ class ExchangeTest {
       // then
       assertThat(actual).isEqualTo(Set
         .of(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_FAILED,
-          Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED)
+          Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
+          Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED)
         .contains(stage));
     }
 

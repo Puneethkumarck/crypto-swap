@@ -11,19 +11,27 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.PART_FILLED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_BINANCE_ORDER_ID;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_ORDER_FAILURE;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.VenueOrderSignalMapper;
 import io.grpc.Status;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -35,6 +43,7 @@ import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowServiceException;
 import io.temporal.client.WorkflowStub;
 import io.temporal.common.converter.DefaultDataConverter;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -70,7 +79,8 @@ class TemporalExchangeWorkflowSignalsTest {
 
   @BeforeEach
   void setUp() {
-    signals = new TemporalExchangeWorkflowSignals(client, MAPPER, Mappers.getMapper(TransferSignalMapper.class));
+    signals = new TemporalExchangeWorkflowSignals(client, MAPPER, Mappers.getMapper(TransferSignalMapper.class),
+      Mappers.getMapper(VenueOrderSignalMapper.class));
     given(client.newWorkflowStub(ExchangeWorkflow.class, WORKFLOW_ID)).willReturn(workflow);
   }
 
@@ -256,6 +266,40 @@ class TemporalExchangeWorkflowSignalsTest {
 
     // when / then
     assertThatThrownBy(() -> signals.venueCredited(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldSignalAVenueOrderResultUnderItsReferenceInPlainValues() {
+    // when
+    signals.venueOrderSettled(SOME_EXCHANGE_ID, FIRST_ORDER_REFERENCE, PART_FILLED_ORDER);
+
+    // then
+    then(workflow).should().venueOrderSettled(new VenueOrderSignal(FIRST_ORDER_REFERENCE, VenueOrderOutcome.COMPLETED,
+      SOME_BINANCE_ORDER_ID, Asset.BTC, new BigDecimal("0.3"), new BigDecimal("0.2"), new BigDecimal("0.19"),
+      Asset.ETH, new BigDecimal("4.8"), new BigDecimal("0.0048"), null));
+  }
+
+  @Test
+  void shouldSignalAFailedVenueOrderWithItsReason() {
+    // when
+    signals.venueOrderSettled(SOME_EXCHANGE_ID, FIRST_ORDER_REFERENCE, FAILED_ORDER);
+
+    // then
+    then(workflow).should().venueOrderSettled(new VenueOrderSignal(FIRST_ORDER_REFERENCE, VenueOrderOutcome.FAILED,
+      null, null, null, null, null, null, null, null, SOME_ORDER_FAILURE));
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForAVenueOrderResult() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).venueOrderSettled(new VenueOrderSignal(FIRST_ORDER_REFERENCE,
+      VenueOrderOutcome.FAILED, null, null, null, null, null, null, null, null, SOME_ORDER_FAILURE));
+
+    // when / then
+    assertThatThrownBy(() -> signals.venueOrderSettled(SOME_EXCHANGE_ID, FIRST_ORDER_REFERENCE, FAILED_ORDER))
       .isInstanceOf(ExchangeWorkflowUnavailableException.class)
       .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
       .hasCause(UNAVAILABLE);

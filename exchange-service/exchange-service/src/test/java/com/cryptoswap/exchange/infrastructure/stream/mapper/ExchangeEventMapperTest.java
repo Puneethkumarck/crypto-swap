@@ -30,6 +30,12 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
@@ -49,6 +55,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
@@ -70,6 +78,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
 
 class ExchangeEventMapperTest {
+
+  private static final class LedgerAsset {
+
+    static final com.cryptoswap.ledger.api.model.Asset BTC = com.cryptoswap.ledger.api.model.Asset.BTC;
+    static final com.cryptoswap.ledger.api.model.Asset ETH = com.cryptoswap.ledger.api.model.Asset.ETH;
+  }
 
   private static final ExchangeEventMapper MAPPER = Mappers.getMapper(ExchangeEventMapper.class);
 
@@ -211,6 +225,53 @@ class ExchangeEventMapperTest {
       .entries(List.of(debit(Account.VENUE, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5"),
         credit(Account.CUSTODY, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5")))
       .build();
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldAskVenueServiceToSellTheOrdersAmountForTheAssetToReceive() {
+    // given
+    var event = new VenueOrderRequested(SOME_EXCHANGE_ID, FIRST_ORDER_REFERENCE, btc("0.5"), Asset.ETH);
+
+    // when
+    var actual = MAPPER.toPlaceOrderCommand(event);
+
+    // then
+    assertThat(actual).isEqualTo(placeOrderCommand(SOME_EXCHANGE_ID, 1, "0.5"));
+  }
+
+  // The fill moves the amount sold to the Venue and the proceeds back, the fee is an expense, and the leftover no
+  // further order can sell is kept as Margin.
+  @Test
+  void shouldPostTheFillTheFeeAndTheLeftoverOfAVenueOrder() {
+    // given
+    var event = new VenueOrderPostingRequested(SOME_EXCHANGE_ID, FIRST_ORDER_POSTING_REFERENCE, 1, btc("0.3"),
+      eth("4.8"), eth("0.0048"), btc("0.01"));
+    var expected = venueOrderPosting(SOME_EXCHANGE_ID, 1, List.of(
+      debit(Account.OWED_TO_GUESTS, LedgerAsset.BTC, "0.3"), credit(Account.VENUE, LedgerAsset.BTC, "0.3"),
+      debit(Account.VENUE, LedgerAsset.ETH, "4.8"), credit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "4.8"),
+      debit(Account.VENUE_FEES, LedgerAsset.ETH, "0.0048"), credit(Account.VENUE, LedgerAsset.ETH, "0.0048"),
+      debit(Account.OWED_TO_GUESTS, LedgerAsset.BTC, "0.01"), credit(Account.MARGIN, LedgerAsset.BTC, "0.01")));
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldLeaveOutTheEntriesOfFiguresThatAreZero() {
+    // given
+    var event = new VenueOrderPostingRequested(SOME_EXCHANGE_ID, FIRST_ORDER_POSTING_REFERENCE, 1, btc("0"),
+      eth("0"), eth("0"), btc("0.00001"));
+    var expected = venueOrderPosting(SOME_EXCHANGE_ID, 1, List.of(
+      debit(Account.OWED_TO_GUESTS, LedgerAsset.BTC, "0.00001"), credit(Account.MARGIN, LedgerAsset.BTC, "0.00001")));
 
     // when
     var actual = MAPPER.toPostingRequest(event);
