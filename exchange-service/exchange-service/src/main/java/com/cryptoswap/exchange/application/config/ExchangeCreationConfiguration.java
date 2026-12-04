@@ -5,6 +5,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,6 +36,18 @@ public class ExchangeCreationConfiguration {
   @Bean
   ScreeningTimeout screeningTimeout(ExchangeProperties properties) {
     return new ScreeningTimeout(properties.screeningTimeout());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  SweepTimeout sweepTimeout(ExchangeProperties properties) {
+    return new SweepTimeout(properties.sweepTimeout());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  VenueCreditTimeout venueCreditTimeout(ExchangeProperties properties) {
+    return new VenueCreditTimeout(properties.venueCreditTimeout());
   }
 
   // Refuses to start when the window is not positive.

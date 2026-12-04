@@ -23,7 +23,7 @@ spring:
   cloud:
     # Every message consumer bean, ;-separated.
     function:
-      definition: depositNotification;depositDropped;postingResult;depositScreeningResult;transferResult;depositNotificationDeadLetters
+      definition: depositNotification;depositDropped;postingResult;depositScreeningResult;transferResult;venueCredit;depositNotificationDeadLetters
     stream:
       default-binder: kafka
       kafka:
@@ -75,6 +75,13 @@ spring:
                 max.poll.interval.ms: 900000
               enable-dlq: true
               dlq-name: ${application.event-routing.inbound.transfer-result}-dlq
+          venueCredit-in-0:
+            consumer:
+              configuration:
+                max.poll.records: 1
+                max.poll.interval.ms: 900000
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.venue-credit}-dlq
       bindings:
         # A record is tried five times in all, with waits of 1, 3, 9 and 27 s: 40 s, longer than the outbox relay
         # takes to start an Exchange's Workflow, so a notification that races its Exchange's creation is applied
@@ -134,10 +141,24 @@ spring:
               com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
               org.springframework.messaging.converter.MessageConversionException: false
               tools.jackson.core.JacksonException: false
-        # custody-service's transfer results: a deposit return with no Exchange goes to its unassigned deposit (#44),
-        # retried as the deposit notifications are when its change loses a race.
+        # custody-service's transfer results: an Exchange's is signalled to its Workflow (ADR-0024); a deposit
+        # return with no Exchange goes to its unassigned deposit (#44). Retried as the deposit notifications are.
         transferResult-in-0:
           destination: ${application.event-routing.inbound.transfer-result}
+          group: ${spring.application.name}
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 1000
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions:
+              com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              tools.jackson.core.JacksonException: false
+        # venue-service's reports that the Venue credited a sweep, signalled to the Exchange's Workflow (ADR-0024),
+        # retried as the deposit notifications are.
+        venueCredit-in-0:
+          destination: ${application.event-routing.inbound.venue-credit}
           group: ${spring.application.name}
           consumer:
             max-attempts: 5
@@ -151,7 +172,7 @@ spring:
         # Logs and counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014): every
         # consumed topic's dead-letter topic, on one consumer group.
         depositNotificationDeadLetters-in-0:
-          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.deposit-dropped-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq
+          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.deposit-dropped-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq,${application.event-routing.inbound.venue-credit}-dlq
           group: ${spring.application.name}-dead-letters
     openfeign:
       client:
@@ -190,6 +211,14 @@ application:
     # stops for an operator (ADR-0024). compliance-service answers within seconds, and answers hold when its vendor
     # is unavailable, so this catches a request or a decision lost between the services.
     screening-timeout: ${EXCHANGE_SCREENING_TIMEOUT:PT30M}
+    # How long the Exchange Workflow waits for custody-service's result for the sweep to the Venue before the Exchange
+    # stops for an operator (ADR-0024). custody-service reports a sweep only once it is confirmed on chain, and alerts
+    # itself after its own confirmation deadline (2 hours by default).
+    sweep-timeout: ${EXCHANGE_SWEEP_TIMEOUT:PT2H}
+    # How long the Exchange Workflow waits for venue-service to report the Venue's credit of the sweep before the
+    # Exchange stops for an operator (ADR-0024). The Venue credits after its own confirmations, and venue-service
+    # watches with no deadline, so a late credit is still applied.
+    venue-credit-timeout: ${EXCHANGE_VENUE_CREDIT_TIMEOUT:PT2H}
   # The confirmations each Asset's deposit needs before the Exchange moves on: the variables and defaults
   # custody-service reads (#18), so both services agree.
   deposit-confirmations:
@@ -222,6 +251,8 @@ application:
       deposit-screening-result: ${KAFKA_TOPIC_DEPOSIT_SCREENING_RESULTS:compliance-deposit-screening-results}
       # custody-service's TransferSettledEvent (CustodyTopics.TRANSFER_RESULTS).
       transfer-result: custody.transfer-results.v1
+      # venue-service's DepositCreditedEvent: its prefix variable and topic name, so both services agree.
+      venue-credit: ${RESOURCE_NAME_PREFIX:}venue-deposit-watch-status-notifications
     outbound:
       ExchangeStatusChangedEvent:
         channel: KAFKA
@@ -234,11 +265,15 @@ application:
       PostingRequestedEvent:
         channel: KAFKA
         destination: ${RESOURCE_NAME_PREFIX:}ledger-posting-requests
-      # custody-service's RequestTransferCommand (CustodyTopics.TRANSFER_REQUESTS): the return of an unassigned
-      # deposit (#44).
+      # custody-service's transfer requests (CustodyTopics.TRANSFER_REQUESTS), the name custody-service consumes: an
+      # Exchange's sweep (#24) and the return of an unassigned deposit (#44).
       RequestTransferCommand:
         channel: KAFKA
         destination: custody.transfer-requests.v1
+      # venue-service's deposit watch requests: its prefix variable and topic name, so both services agree.
+      WatchDepositCommand:
+        channel: KAFKA
+        destination: ${RESOURCE_NAME_PREFIX:}venue-watch-deposit-commands
   # How often the outbox.records gauge is read from the database.
   outbox-metrics:
     refresh: PT1M

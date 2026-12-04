@@ -92,6 +92,10 @@ public class ExchangeEntity {
   @Column(name = "deposit")
   private @Nullable DepositJson deposit;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "sweep")
+  private @Nullable SweepJson sweep;
+
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;
 

@@ -11,6 +11,9 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import com.cryptoswap.exchange.domain.statemachine.StateProvider;
@@ -48,27 +51,35 @@ public record Exchange(
   String depositAddress,
   Instant depositDeadline,
   @Nullable Deposit deposit,
+  @Nullable SweepTransfer sweep,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
 
   // Our position in the lifecycle, each Stage with its Status. A deposit seen and gaining confirmations is
   // DEPOSIT_CONFIRMING; one with the confirmations its Asset needs is DEPOSIT_CONFIRMED. Its Posting in the Ledger,
   // then its screening, are each a triplet (Architecture standard): requested (TRIGGERED), then done (COMPLETED), or
-  // refused or not answered in time, so the Exchange waits for an operator (FAILED). A deposit the screening
-  // decision holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38). An Exchange whose deadline passed
-  // with no deposit is EXPIRED, and still takes a first deposit within the late-deposit window.
+  // refused or not answered in time, so the Exchange waits for an operator (FAILED). A deposit the screening decision
+  // holds is DEPOSIT_HELD, in Verifying, until an operator's review (#38). A clear deposit is then swept to the Venue
+  // (SWEEP), the Venue's credit of it is waited for (VENUE_CREDIT), and the move is recorded in the Ledger
+  // (SWEEP_POSTING), each a triplet in Exchanging (ADR-0002); a sweep that could not be requested is SWEEP_FAILED with
+  // no sweep transfer. An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit
+  // within the late-deposit window.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, EXPIRED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011). The Posting and the screening keep the
-    // Exchange in Confirming until the sweep (#24) moves it on.
+    // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
+    // recorded, and while a failed step waits for an operator (#3).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
         case DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED,
           DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED,
           DEPOSIT_SCREENING_FAILED -> Status.CONFIRMING;
+        case SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
+          VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED ->
+          Status.EXCHANGING;
         case DEPOSIT_HELD -> Status.VERIFYING;
         case EXPIRED -> Status.EXPIRED;
       };
@@ -94,11 +105,15 @@ public record Exchange(
     }
   }
 
-  // Every Stage change the record allows (#40 adds the operator's retries of a failed Posting or screening). A change
-  // that moves the Status publishes it on the Status topic (ADR-0006). A triggered Posting asks ledger-service to
-  // record the confirmed deposit, and a triggered screening asks compliance-service for it (ADR-0024); a late result
-  // is still applied after a timeout. A late deposit takes an Expired Exchange to Confirming, and a deposit dropped
-  // while it gains confirmations takes the Exchange back to Waiting (#76). Every other change publishes nothing.
+  // Every Stage change the record allows (#40 adds the operator's retries of a failed step). A change that moves the
+  // Status publishes it on the Status topic (ADR-0006); entering the sweep is one, and its request to custody-service
+  // is published by recordSweep, the step after it; so is a sweep that could not be requested, which goes straight to
+  // its failed Stage. A triggered Posting asks ledger-service to record the confirmed
+  // deposit, a triggered screening asks compliance-service for it, a triggered Venue credit asks venue-service to
+  // report the sweep's credit, and a triggered sweep Posting asks ledger-service to record the sweep (ADR-0024); a
+  // late result is still applied after a timeout. A late deposit takes an Expired Exchange to Confirming, and a
+  // deposit dropped while it gains confirmations takes the Exchange back to Waiting (#76). Every other change
+  // publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
@@ -113,6 +128,19 @@ public record Exchange(
     .withTransition(Stage.DEPOSIT_SCREENING_TRIGGERED, Stage.DEPOSIT_SCREENING_FAILED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_SCREENING_FAILED, Stage.DEPOSIT_SCREENING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.DEPOSIT_HELD, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.SWEEP_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.SWEEP_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_FAILED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_COMPLETED, Stage.VENUE_CREDIT_TRIGGERED, Exchange::venueCreditRequested)
+    .withTransition(Stage.VENUE_CREDIT_TRIGGERED, Stage.VENUE_CREDIT_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_CREDIT_TRIGGERED, Stage.VENUE_CREDIT_FAILED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_CREDIT_FAILED, Stage.VENUE_CREDIT_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_CREDIT_COMPLETED, Stage.SWEEP_POSTING_TRIGGERED, Exchange::sweepPostingRequested)
+    .withTransition(Stage.SWEEP_POSTING_TRIGGERED, Stage.SWEEP_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_POSTING_TRIGGERED, Stage.SWEEP_POSTING_FAILED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_POSTING_FAILED, Stage.SWEEP_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
     .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
@@ -160,6 +188,7 @@ public record Exchange(
       .depositAddress(created.depositAddress())
       .depositDeadline(now.plus(window.duration()))
       .deposit(null)
+      .sweep(null)
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
       .build();
@@ -247,7 +276,9 @@ public record Exchange(
         ? DepositFit.FITS
         : DepositFit.NOT_NEWER;
       case DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED,
-        DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD ->
+        DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD,
+        SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
+        VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED ->
         DepositFit.ALREADY_CONFIRMED;
     };
   }
@@ -283,7 +314,9 @@ public record Exchange(
       case AWAITING_DEPOSIT, EXPIRED -> DepositProgress.WAITING;
       case DEPOSIT_CONFIRMING -> DepositProgress.CONFIRMING;
       case DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED,
-        DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD ->
+        DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD,
+        SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
+        VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED ->
         DepositProgress.CONFIRMED;
     };
   }
@@ -351,6 +384,128 @@ public record Exchange(
     return stage == Stage.DEPOSIT_SCREENING_TRIGGERED || stage == Stage.DEPOSIT_SCREENING_FAILED;
   }
 
+  // The steps that sweep a clear deposit to the Venue's funding address, for the ExchangeStateUpdater: the move to
+  // Exchanging, which publishes the Status change, then the sweep transfer recorded with its request to
+  // custody-service (ADR-0002, ADR-0024).
+  public List<Function<Exchange, ExchangeChangeResult>> sweepSteps(String fundingAddress, Clock clock) {
+    return List.of(exchange -> exchange.changeStage(Stage.SWEEP_TRIGGERED, clock.instant()),
+      exchange -> exchange.recordSweep(fundingAddress));
+  }
+
+  // Records the sweep transfer of the amount received to the funding address, under the reference of the sweep's
+  // Stage, and asks custody-service to send it. Only once, and only once the sweep is triggered.
+  public ExchangeChangeResult recordSweep(String fundingAddress) {
+    if (getCurrentState() != Stage.SWEEP_TRIGGERED || sweep != null) {
+      throw new IllegalStateException("Exchange %s is not waiting for its sweep to be recorded".formatted(publicId));
+    }
+    var reference = referenceOf(Stage.SWEEP_TRIGGERED);
+    var amount = confirmedDeposit().amount();
+    var recorded = toBuilder().sweep(SweepTransfer.requested(reference, amount, fundingAddress)).build();
+    return new ExchangeChangeResult(recorded, new SweepRequested(publicId, reference, amount, fundingAddress));
+  }
+
+  // The steps custody-service's result for the sweep takes this Exchange through, for the ExchangeStateUpdater: a
+  // completed sweep records its hash and fee and completes the step, from the request or after a timeout; a failed
+  // one fails it, so the Exchange waits for an operator (#40), or, after a timeout already failed the step, only
+  // records the transfer as failed. None once the sweep has been reported, so a result applied again changes
+  // nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> sweepResultSteps(TransferResult result, Clock clock) {
+    if (!awaitsSweep()) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.settleSweep(result, clock));
+  }
+
+  // Records custody-service's result on the sweep transfer and moves the Stage as sweepResultSteps describes.
+  public ExchangeChangeResult settleSweep(TransferResult result, Clock clock) {
+    if (sweep == null) {
+      throw new IllegalStateException("Exchange %s has no sweep".formatted(publicId));
+    }
+    var settled = toBuilder().sweep(sweep.settled(result)).build();
+    if (result.outcome() == TransferOutcome.COMPLETED) {
+      return settled.changeStage(Stage.SWEEP_COMPLETED, clock.instant());
+    }
+    if (getCurrentState() == Stage.SWEEP_TRIGGERED) {
+      return settled.changeStage(Stage.SWEEP_FAILED, clock.instant());
+    }
+    return new ExchangeChangeResult(settled, null);
+  }
+
+  // The sweep could not be requested, as the Venue's funding address could not be read (ADR-0024): the Exchange moves
+  // to Exchanging in the sweep's failed Stage, with no sweep transfer, and waits for an operator (#40).
+  public ExchangeChangeResult failSweepRequest(Clock clock) {
+    return changeStage(Stage.SWEEP_FAILED, clock.instant());
+  }
+
+  // No sweep result came in time: the step failed and the Exchange waits for an operator (ADR-0024). The transfer
+  // stays requested, since nothing is known of it.
+  public ExchangeChangeResult failSweep(Clock clock) {
+    return changeStage(Stage.SWEEP_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for custody-service's result for the sweep: requested, or timed out with nothing
+  // reported yet.
+  public boolean awaitsSweep() {
+    var stage = getCurrentState();
+    return sweep != null && sweep.state() == TransferState.REQUESTED
+      && (stage == Stage.SWEEP_TRIGGERED || stage == Stage.SWEEP_FAILED);
+  }
+
+  // Asks venue-service to report when the Venue has credited the completed sweep, under the reference of this Stage.
+  public ExchangeChangeResult requestVenueCredit(Clock clock) {
+    return changeStage(Stage.VENUE_CREDIT_TRIGGERED, clock.instant());
+  }
+
+  // The step venue-service's credit takes this Exchange through, for the ExchangeStateUpdater: the credit completes
+  // the step, from the request or after a timeout. None once completed, so a credit applied again changes nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> venueCreditSteps(Clock clock) {
+    if (!awaitsVenueCredit()) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.changeStage(Stage.VENUE_CREDIT_COMPLETED, clock.instant()));
+  }
+
+  // No credit was reported in time: the step failed and the Exchange waits for an operator (ADR-0024).
+  public ExchangeChangeResult failVenueCredit(Clock clock) {
+    return changeStage(Stage.VENUE_CREDIT_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for the Venue's credit, requested or timed out.
+  public boolean awaitsVenueCredit() {
+    var stage = getCurrentState();
+    return stage == Stage.VENUE_CREDIT_TRIGGERED || stage == Stage.VENUE_CREDIT_FAILED;
+  }
+
+  // Asks ledger-service to record the credited sweep, under the reference of this Stage.
+  public ExchangeChangeResult requestSweepPosting(Clock clock) {
+    return changeStage(Stage.SWEEP_POSTING_TRIGGERED, clock.instant());
+  }
+
+  // The steps ledger-service's result for the sweep Posting takes this Exchange through, as postingSteps does for
+  // the deposit's: recorded completes the step, from the request or after a timeout; refused fails it. None once
+  // completed, or for a refusal once failed.
+  public List<Function<Exchange, ExchangeChangeResult>> sweepPostingSteps(PostingOutcome outcome, Clock clock) {
+    if (outcome == PostingOutcome.POSTED && awaitsSweepPosting()) {
+      return List.of(exchange -> exchange.changeStage(Stage.SWEEP_POSTING_COMPLETED, clock.instant()));
+    }
+    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.SWEEP_POSTING_TRIGGERED) {
+      return List.of(exchange -> exchange.failSweepPosting(clock));
+    }
+    return List.of();
+  }
+
+  // ledger-service refused the sweep Posting, or no result came in time: the step failed and the Exchange waits for
+  // an operator (ADR-0024).
+  public ExchangeChangeResult failSweepPosting(Clock clock) {
+    return changeStage(Stage.SWEEP_POSTING_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for ledger-service's result for the sweep Posting, requested or timed out.
+  public boolean awaitsSweepPosting() {
+    var stage = getCurrentState();
+    return stage == Stage.SWEEP_POSTING_TRIGGERED || stage == Stage.SWEEP_POSTING_FAILED;
+  }
+
   // Whether the Exchange has ever been in the Stage, so a change already made is recognised when it is asked again.
   public boolean hasBeen(Stage stage) {
     return stageHistory.stream().anyMatch(entry -> entry.stage() == stage);
@@ -364,8 +519,11 @@ public record Exchange(
   // Whether the Exchange waits for an operator because a step took longer than it should; the Guest is told
   // (ADR-0024).
   public boolean isDelayed() {
-    var stage = getCurrentState();
-    return stage == Stage.DEPOSIT_POSTING_FAILED || stage == Stage.DEPOSIT_SCREENING_FAILED;
+    return switch (getCurrentState()) {
+      case DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_FAILED, SWEEP_FAILED, VENUE_CREDIT_FAILED,
+        SWEEP_POSTING_FAILED -> true;
+      default -> false;
+    };
   }
 
   // Why the Exchange is in Verifying, or null outside it.
@@ -419,6 +577,27 @@ public record Exchange(
     var deposit = changed.confirmedDeposit();
     return new DepositScreeningRequested(changed.publicId(), changed.referenceOf(Stage.DEPOSIT_SCREENING_TRIGGERED),
       changed.depositAddress(), deposit.transactionHash(), deposit.amount());
+  }
+
+  // The action of the Venue credit's trigger: the completed sweep's transaction, for venue-service.
+  private static StateChangedEvent venueCreditRequested(Exchange changed) {
+    var sweep = changed.completedSweep();
+    return new VenueCreditRequested(changed.publicId(), changed.referenceOf(Stage.VENUE_CREDIT_TRIGGERED),
+      sweep.amount().asset(), Objects.requireNonNull(sweep.transactionHash()));
+  }
+
+  // The action of the sweep Posting's trigger: the amount swept and the fee paid, for the Ledger.
+  private static StateChangedEvent sweepPostingRequested(Exchange changed) {
+    var sweep = changed.completedSweep();
+    return new SweepPostingRequested(changed.publicId(), changed.referenceOf(Stage.SWEEP_POSTING_TRIGGERED),
+      sweep.amount(), sweep.networkFee());
+  }
+
+  private SweepTransfer completedSweep() {
+    if (sweep == null || sweep.state() != TransferState.COMPLETED) {
+      throw new IllegalStateException("Exchange %s has no completed sweep".formatted(publicId));
+    }
+    return sweep;
   }
 
   private Deposit confirmedDeposit() {

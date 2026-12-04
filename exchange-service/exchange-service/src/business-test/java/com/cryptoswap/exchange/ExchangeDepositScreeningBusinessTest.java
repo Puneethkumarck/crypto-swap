@@ -1,9 +1,11 @@
 package com.cryptoswap.exchange;
 
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.exchangingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.verifyingStatusChanged;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
@@ -11,10 +13,10 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
+import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.application.config.EventRouting;
@@ -23,7 +25,6 @@ import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
-import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -51,6 +52,7 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
   private KafkaTestTopic statusTopic;
   private KafkaTestTopic postingTopic;
   private KafkaTestTopic screeningTopic;
+  private KafkaTestTopic transferTopic;
   private ExchangeBusinessTestHelper helper;
 
   @Autowired
@@ -68,12 +70,14 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
     statusTopic = new KafkaTestTopic(context.kafkaBrokers(), ExchangeTopics.STATUS_NOTIFICATIONS);
     postingTopic = new KafkaTestTopic(context.kafkaBrokers(), context.postingRequests());
     screeningTopic = new KafkaTestTopic(context.kafkaBrokers(), context.screeningRequests());
+    transferTopic = new KafkaTestTopic(context.kafkaBrokers(), context.transferRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
   }
 
   @AfterEach
   void closeTopics() {
+    transferTopic.close();
     screeningTopic.close();
     postingTopic.close();
     statusTopic.close();
@@ -158,22 +162,27 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
     assertThat(screeningTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
+  // A clear deposit is swept to the Venue (#24), which moves the Exchange to Exchanging; it is never held.
   @Test
-  void shouldStayConfirmingWhenScreeningLetsTheDepositProceed() {
+  void shouldSweepTheDepositWhenScreeningLetsItProceed() {
     // given
     var created = screeningRequested();
+    givenTheVenueGivesItsFundingAddress();
 
     // when
     helper.publishDecision(created, Decision.PROCEED);
 
     // then
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
-      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
-    assertThat(exchangeServiceClient.exchange(created.exchangeId()))
-      .isEqualTo(confirmingExchangeResponse(created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, 2));
+    assertThat(transferTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+      .usingRecursiveFieldByFieldElementComparator()
+      .containsExactly(ExchangeBusinessTestHelper.sweepOf(created));
+    helper.awaitAnswer(exchangingExchangeResponse(created.exchangeId(), created.depositDeadline(),
+      SOME_TRANSACTION_HASH, false));
     assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
-      .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH));
+      .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
   @Test

@@ -12,8 +12,8 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.stereotype.Component;
 
 // The depositNotificationDeadLetters binding: reads every consumed topic's dead-letter topic (the deposit
-// notifications', the deposit drops', the Posting results' and the screening decisions'; the name is kept so the
-// group's offsets are) on
+// notifications', the deposit drops', the Posting results', the screening decisions', the transfer results' and
+// the Venue credits'; the name is kept so the group's offsets are) on
 // a consumer group of its own, so each record the binder sends there is logged at ERROR and counted on
 // messaging.dlq.messages, tagged with the dead-letter topic, on which the alert rule fires (ADR-0014). The counter of
 // every dead-letter topic exists from start-up at zero, so the first record after a restart is an increase the rule

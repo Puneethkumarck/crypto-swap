@@ -34,8 +34,10 @@ import io.temporal.client.WorkflowNotFoundException;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -151,8 +153,7 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
     producer.send(topic, key, "not json");
 
     // then
-    assertThat(deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE)).hasSize(1);
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    assertThat(deadLetteredAndCounted(key, before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
@@ -162,12 +163,13 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
     var exchangeId = UUID.randomUUID();
     var body = objectMapper.writeValueAsString(depositNotification(exchangeId, 0))
       .replaceFirst("\"transactionHash\":\"[0-9a-f]+\"", "\"transactionHash\":null");
+    var before = deadLettersCounted();
 
     // when
     producer.send(topic, exchangeId.toString(), body);
 
     // then
-    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
@@ -177,12 +179,13 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
     var exchangeId = UUID.randomUUID();
     var body = objectMapper.writeValueAsString(depositNotification(exchangeId, 0))
       .replaceFirst("\"amount\":0\\.5", "\"amount\":0");
+    var before = deadLettersCounted();
 
     // when
     producer.send(topic, exchangeId.toString(), body);
 
     // then
-    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).shouldHaveNoInteractions();
   }
 
@@ -190,12 +193,13 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
   void shouldDeadLetterANotificationWhoseWorkflowNeverStartsOnceItsRetriesAreSpent() {
     // given
     var exchangeId = UUID.randomUUID();
+    var before = deadLettersCounted();
 
     // when
     send(depositNotification(exchangeId, 0));
 
     // then
-    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    assertThat(deadLetteredAndCounted(exchangeId.toString(), before)).hasSize(1);
     then(signals).should(times(5)).depositSeen(exchangeId, seenDeposit(0));
   }
 
@@ -204,6 +208,14 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
       ? notification.depositAddress()
       : notification.exchangeId().toString();
     producer.send(topic, key, objectMapper.writeValueAsString(notification));
+  }
+
+  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
+  // no test's count lands after the next test has read the counter.
+  private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
+    var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    return records;
   }
 
   private double deadLettersCounted() {

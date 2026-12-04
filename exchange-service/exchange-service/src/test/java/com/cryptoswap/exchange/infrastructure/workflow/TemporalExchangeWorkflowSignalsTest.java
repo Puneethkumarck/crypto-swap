@@ -5,6 +5,12 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.FAILED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -15,7 +21,9 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedExcep
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import io.grpc.Status;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -62,7 +70,7 @@ class TemporalExchangeWorkflowSignalsTest {
 
   @BeforeEach
   void setUp() {
-    signals = new TemporalExchangeWorkflowSignals(client, MAPPER);
+    signals = new TemporalExchangeWorkflowSignals(client, MAPPER, Mappers.getMapper(TransferSignalMapper.class));
     given(client.newWorkflowStub(ExchangeWorkflow.class, WORKFLOW_ID)).willReturn(workflow);
   }
 
@@ -194,6 +202,63 @@ class TemporalExchangeWorkflowSignalsTest {
     // when / then
     assertThatCode(() -> signals.depositPosted(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.POSTED))
       .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldSignalTheTransferResultUnderItsReferenceWithItsHashAndFee() {
+    // when
+    signals.transferSettled(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, COMPLETED_SWEEP);
+
+    // then
+    then(workflow).should().transferSettled(new TransferSignal(SOME_SWEEP_REFERENCE, TransferOutcome.COMPLETED,
+      SOME_SWEEP_HASH, SOME_SWEEP_FEE.value(), SOME_SWEEP_FEE.asset()));
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForATransferResult() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow)
+      .transferSettled(new TransferSignal(SOME_SWEEP_REFERENCE, TransferOutcome.FAILED, null, null, null));
+
+    // when / then
+    assertThatThrownBy(() -> signals.transferSettled(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, FAILED_SWEEP))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldDropTheTransferResultOfAClosedWorkflow() {
+    // given
+    willThrow(NOT_FOUND).given(workflow)
+      .transferSettled(new TransferSignal(SOME_SWEEP_REFERENCE, TransferOutcome.FAILED, null, null, null));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+
+    // when / then
+    assertThatCode(() -> signals.transferSettled(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, FAILED_SWEEP))
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldSignalTheVenueCreditUnderItsReference() {
+    // when
+    signals.venueCredited(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE);
+
+    // then
+    then(workflow).should().venueCredited(new CreditSignal(SOME_VENUE_CREDIT_REFERENCE));
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForAVenueCredit() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).venueCredited(new CreditSignal(SOME_VENUE_CREDIT_REFERENCE));
+
+    // when / then
+    assertThatThrownBy(() -> signals.venueCredited(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
   }
 
   @Test

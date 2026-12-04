@@ -34,8 +34,29 @@ import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREE
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.FAILED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -54,6 +75,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.util.Optional;
@@ -87,7 +110,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_CLOCK);
     }
 
     @Test
@@ -126,7 +150,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_DEPOSIT_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_DEPOSIT_CLOCK);
     }
 
     @Test
@@ -267,7 +292,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -349,7 +375,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -425,7 +452,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -482,7 +510,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -563,7 +592,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -637,7 +667,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -690,13 +721,627 @@ class ExchangeCommandHandlerTest {
   }
 
   @Nested
+  class WhenRequestingTheSweep {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    void shouldSaveOnceAndPublishExchangingThenTheSweepRequest() {
+      // given
+      var screened = screenedExchange();
+      var changes = sweepEntered(screened);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+      InOrder inOrder = Mockito.inOrder(eventPublisher);
+
+      // when
+      handler.requestSweep(SOME_EXCHANGE_ID, SOME_FUNDING_ADDRESS);
+
+      // then
+      then(exchanges).should().save(changes.getLast().exchange());
+      then(eventPublisher).should(inOrder).publish(changes.getFirst().event());
+      then(eventPublisher).should(inOrder).publish(changes.getLast().event());
+    }
+
+    @Test
+    void shouldSayWhatTheWorkflowWaitsFor() {
+      // given
+      var screened = screenedExchange();
+      var changes = sweepEntered(screened);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handler.requestSweep(SOME_EXCHANGE_ID, SOME_FUNDING_ADDRESS);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(SOME_SWEEP_REFERENCE, SOME_SWEEP_TIMEOUT));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSweepWasAlreadyRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepingExchange()));
+
+      // when
+      handler.requestSweep(SOME_EXCHANGE_ID, SOME_FUNDING_ADDRESS);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStillSayWhatTheWorkflowWaitsForOnceRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweptExchange()));
+
+      // when
+      var actual = handler.requestSweep(SOME_EXCHANGE_ID, SOME_FUNDING_ADDRESS);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(SOME_SWEEP_REFERENCE, SOME_SWEEP_TIMEOUT));
+    }
+
+    @Test
+    void shouldRefuseToRequestTheSweepBeforeScreeningCompleted() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screeningExchange()));
+
+      // when / then
+      assertThatThrownBy(() -> handler.requestSweep(SOME_EXCHANGE_ID, SOME_FUNDING_ADDRESS))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange %s cannot move from DEPOSIT_SCREENING_TRIGGERED to SWEEP_TRIGGERED"
+          .formatted(SOME_EXCHANGE_ID));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenApplyingTheSweepResult {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    void shouldSaveTheCompletedSweep() {
+      // given
+      var sweeping = sweepingExchange();
+      var change = swept(sweeping, COMPLETED_SWEEP).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweeping));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applySweep(SOME_EXCHANGE_ID, COMPLETED_SWEEP);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSaveTheFailedSweepAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+      // given
+      var sweeping = sweepingExchange();
+      var change = swept(sweeping, FAILED_SWEEP).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweeping));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applySweep(SOME_EXCHANGE_ID, FAILED_SWEEP);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep failed, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldSaveAFailureReportedAfterTheTimeout() {
+      // given
+      var timedOut = sweepTimedOutExchange();
+      var change = swept(timedOut, FAILED_SWEEP).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(timedOut));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applySweep(SOME_EXCHANGE_ID, FAILED_SWEEP);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheResultWasAlreadyApplied() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweptExchange()));
+
+      // when
+      handler.applySweep(SOME_EXCHANGE_ID, COMPLETED_SWEEP);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenTheSweepTimesOut {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSaveTheFailedSweepAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+      // given
+      var sweeping = sweepingExchange();
+      var change = sweeping.failSweep(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweeping));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.sweepTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep timed out, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_COMPLETED", "SWEEP_FAILED"})
+    void shouldWriteNothingOutsideTheRequestedSweep(Exchange.Stage stage) {
+      // given
+      var exchange = stage == Exchange.Stage.SWEEP_COMPLETED ? sweptExchange() : sweepTimedOutExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+
+      // when
+      handler.sweepTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenTheSweepCannotBeRequested {
+
+    private static final String CAUSE = "venue-service refused the funding address query with 400";
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopTheExchangeInExchangingAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+      // given
+      var screened = screenedExchange();
+      var change = screened.failSweepRequest(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep could not be requested, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID
+          + " cause=" + CAUSE);
+    }
+
+    @Test
+    void shouldGiveNoWaitOnceStopped() {
+      // given
+      var screened = screenedExchange();
+      var change = screened.failSweepRequest(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_TRIGGERED", "SWEEP_COMPLETED", "SWEEP_FAILED"})
+    void shouldWriteNothingWhenTheSweepWasRequested(Exchange.Stage stage) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepRequestedExchange(stage)));
+
+      // when
+      handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_TRIGGERED", "SWEEP_COMPLETED", "SWEEP_FAILED"})
+    void shouldGiveTheSweepsWaitWhenTheSweepWasRequested(Exchange.Stage stage) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepRequestedExchange(stage)));
+
+      // when
+      var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      assertThat(actual).contains(new ResultWait(SOME_SWEEP_REFERENCE, SOME_SWEEP_TIMEOUT));
+    }
+
+    @Test
+    void shouldWriteNothingWhenAlreadyStopped() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepUnrequestedExchange()));
+
+      // when
+      handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldGiveNoWaitWhenAlreadyStopped() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepUnrequestedExchange()));
+
+      // when
+      var actual = handler.sweepUnrequested(SOME_EXCHANGE_ID, CAUSE);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    private Exchange sweepRequestedExchange(Exchange.Stage stage) {
+      return switch (stage) {
+        case SWEEP_TRIGGERED -> sweepingExchange();
+        case SWEEP_COMPLETED -> sweptExchange();
+        default -> sweepTimedOutExchange();
+      };
+    }
+  }
+
+  @Nested
+  class WhenRequestingTheVenueCredit {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    void shouldSaveTheExchangeAndPublishTheWatchRequest() {
+      // given
+      var swept = sweptExchange();
+      var change = swept.requestVenueCredit(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(swept));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.requestVenueCredit(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
+    }
+
+    @Test
+    void shouldSayWhatTheWorkflowWaitsFor() {
+      // given
+      var swept = sweptExchange();
+      var change = swept.requestVenueCredit(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(swept));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.requestVenueCredit(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(SOME_VENUE_CREDIT_REFERENCE, SOME_VENUE_CREDIT_TIMEOUT));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheCreditWasAlreadyRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(creditingExchange()));
+
+      // when
+      handler.requestVenueCredit(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenApplyingTheVenueCredit {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    void shouldSaveTheCompletedCredit() {
+      // given
+      var crediting = creditingExchange();
+      var change = crediting.venueCreditSteps(SOME_SWEEP_CLOCK).getFirst().apply(crediting);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(crediting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applyVenueCredit(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @Test
+    void shouldApplyACreditReportedAfterTheTimeout() {
+      // given
+      var failed = creditFailedExchange();
+      var change = failed.venueCreditSteps(SOME_SWEEP_CLOCK).getFirst().apply(failed);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(failed));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applyVenueCredit(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheCreditWasAlreadyApplied() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(creditedExchange()));
+
+      // when
+      handler.applyVenueCredit(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenTheVenueCreditTimesOut {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSaveTheFailedCreditAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+      // given
+      var crediting = creditingExchange();
+      var change = crediting.failVenueCredit(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(crediting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.venueCreditTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Venue credit timed out, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldWriteNothingOnceCredited() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(creditedExchange()));
+
+      // when
+      handler.venueCreditTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenRequestingTheSweepPosting {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    void shouldSaveTheExchangeAndPublishTheSweepPosting() {
+      // given
+      var credited = creditedExchange();
+      var change = credited.requestSweepPosting(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(credited));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.requestSweepPosting(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
+    }
+
+    @Test
+    void shouldSayWhatTheWorkflowWaitsFor() {
+      // given
+      var credited = creditedExchange();
+      var change = credited.requestSweepPosting(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(credited));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.requestSweepPosting(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(SOME_SWEEP_POSTING_REFERENCE, SOME_POSTING_TIMEOUT));
+    }
+
+    @Test
+    void shouldWriteNothingWhenThePostingWasAlreadyRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepPostingExchange()));
+
+      // when
+      handler.requestSweepPosting(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenApplyingTheSweepPostingResult {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    void shouldSaveTheCompletedSweepPostingWhenPosted() {
+      // given
+      var posting = sweepPostingExchange();
+      var change = posting.sweepPostingSteps(PostingOutcome.POSTED, SOME_SWEEP_CLOCK).getFirst().apply(posting);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applySweepPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSaveTheFailedSweepPostingAndReportThatAnOperatorIsAwaitedWhenRefused(CapturedOutput output) {
+      // given
+      var posting = sweepPostingExchange();
+      var change = posting.failSweepPosting(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.applySweepPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep Posting refused, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @ParameterizedTest
+    @EnumSource(PostingOutcome.class)
+    void shouldWriteNothingWhenTheResultWasAlreadyApplied(PostingOutcome outcome) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepPostedExchange()));
+
+      // when
+      handler.applySweepPosting(SOME_EXCHANGE_ID, outcome);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class WhenTheSweepPostingTimesOut {
+
+    @BeforeEach
+    void setUp() {
+      handler = sweepHandler();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSaveTheFailedSweepPostingAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+      // given
+      var posting = sweepPostingExchange();
+      var change = posting.failSweepPosting(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.sweepPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep Posting timed out, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldWriteNothingOnceRecorded() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepPostedExchange()));
+
+      // when
+      handler.sweepPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  // The handler on the fixtures' sweep clock.
+  private ExchangeCommandHandler sweepHandler() {
+    return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+      REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+      new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+      new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
+  }
+
+  @Nested
   class WhenADepositIsDropped {
 
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_DROP_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_DROP_CLOCK);
     }
 
     @Test
@@ -797,7 +1442,8 @@ class ExchangeCommandHandlerTest {
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
-        new ExchangeStateUpdater(), SOME_EXPIRY_CLOCK);
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new ExchangeStateUpdater(), SOME_EXPIRY_CLOCK);
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import java.util.UUID;
 
 // Reaches an Exchange's Workflow, whose Workflow ID is the Exchange ID (ADR-0024).
@@ -15,10 +16,18 @@ public interface ExchangeWorkflowSignals {
   // Hands the Workflow custody-service's drop of a deposit's transfer (#76), on the same terms as depositSeen.
   void depositDropped(UUID exchangeId, String transferId);
 
-  // Hands the Workflow ledger-service's result for the deposit's Posting under its reference, on the same terms as
-  // depositSeen.
+  // Hands the Workflow ledger-service's result for one of the Exchange's Postings (the deposit's or the sweep's) under
+  // its reference, on the same terms as depositSeen.
   void depositPosted(UUID exchangeId, String reference, PostingOutcome outcome);
 
   // Hands the Workflow a deposit screening decision under its reference, on the same terms as depositSeen.
   void depositScreened(UUID exchangeId, String reference, ScreeningDecision decision);
+
+  // Hands the Workflow custody-service's result for one of the Exchange's transfers under its reference, on the same
+  // terms as depositSeen.
+  void transferSettled(UUID exchangeId, String reference, TransferResult result);
+
+  // Hands the Workflow venue-service's report that the Venue credited the deposit watched under the reference, on the
+  // same terms as depositSeen.
+  void venueCredited(UUID exchangeId, String reference);
 }

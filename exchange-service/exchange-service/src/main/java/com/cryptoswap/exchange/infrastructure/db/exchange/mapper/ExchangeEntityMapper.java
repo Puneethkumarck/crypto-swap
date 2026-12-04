@@ -10,11 +10,13 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
+import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.github.f4b6a3.uuid.UuidCreator;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -22,6 +24,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -77,6 +80,28 @@ public interface ExchangeEntityMapper {
   @Mapping(target = "withConfirmations", ignore = true)
   @Mapping(target = "amount", expression = "java(new CryptoAmount(new BigDecimal(json.amount()), json.asset()))")
   Deposit toDeposit(DepositJson json);
+
+  // An Exchange has no sweep until it is requested.
+  default @Nullable SweepJson toJson(@Nullable SweepTransfer sweep) {
+    if (sweep == null) {
+      return null;
+    }
+    var fee = sweep.networkFee();
+    return new SweepJson(sweep.reference(), sweep.amount().toPlainString(), sweep.amount().asset(),
+      sweep.destinationAddress(), sweep.state(), sweep.transactionHash(), fee == null ? null : fee.toPlainString(),
+      fee == null ? null : fee.asset());
+  }
+
+  default @Nullable SweepTransfer toSweep(@Nullable SweepJson json) {
+    if (json == null) {
+      return null;
+    }
+    var feeValue = json.networkFee();
+    var feeAsset = json.networkFeeAsset();
+    var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
+    return new SweepTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+      json.destinationAddress(), json.state(), json.transactionHash(), fee);
+  }
 
   default IdempotencyKey toIdempotencyKey(UUID value) {
     return new IdempotencyKey(value);

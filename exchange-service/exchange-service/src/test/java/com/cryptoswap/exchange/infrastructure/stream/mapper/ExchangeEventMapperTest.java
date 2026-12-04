@@ -13,6 +13,16 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPosting;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRequest;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.watchRequest;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_ORDER;
@@ -20,6 +30,9 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -33,6 +46,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
@@ -48,7 +64,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
 
 class ExchangeEventMapperTest {
@@ -119,6 +137,83 @@ class ExchangeEventMapperTest {
 
     // when
     var actual = MAPPER.toScreeningRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"BTC,BTC", "ETH,ETH", "USDT,USDT_ERC20", "USDC,USDC_ERC20"})
+  void shouldAskCustodyServiceToSweepTheAmountToTheFundingAddress(Asset asset, AssetCode code) {
+    // given
+    var event = new SweepRequested(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, cryptoAmount("1.5", asset),
+      SOME_FUNDING_ADDRESS);
+
+    // when
+    var actual = MAPPER.toTransferRequest(event);
+
+    // then
+    assertThat(actual).isEqualTo(sweepRequest(SOME_EXCHANGE_ID, code, "1.5", SOME_FUNDING_ADDRESS));
+  }
+
+  @ParameterizedTest
+  @EnumSource(Asset.class)
+  void shouldAskVenueServiceToWatchTheSweepTransactionInItsAsset(Asset asset) {
+    // given
+    var event = new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, asset, SOME_SWEEP_HASH);
+
+    // when
+    var actual = MAPPER.toWatchRequest(event);
+
+    // then
+    assertThat(actual).isEqualTo(watchRequest(SOME_EXCHANGE_ID,
+      com.cryptoswap.venue.api.model.Asset.valueOf(asset.name()), SOME_SWEEP_HASH));
+  }
+
+  @Test
+  void shouldPostTheSweepFromCustodyToTheVenueAndItsFeeAsANetworkFee() {
+    // given
+    var event = new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT,
+      SOME_SWEEP_FEE);
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(sweepPosting(SOME_EXCHANGE_ID,
+      com.cryptoswap.ledger.api.model.Asset.BTC, "0.5", com.cryptoswap.ledger.api.model.Asset.BTC, "0.0001"));
+  }
+
+  @Test
+  void shouldPostTheFeeOfAnErc20SweepInEthSoEachAssetBalances() {
+    // given
+    var event = new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE,
+      cryptoAmount("123.45", Asset.USDT), cryptoAmount("0.002", Asset.ETH));
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(sweepPosting(SOME_EXCHANGE_ID,
+      com.cryptoswap.ledger.api.model.Asset.USDT, "123.45", com.cryptoswap.ledger.api.model.Asset.ETH, "0.002"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"none", "0"})
+  void shouldPostOnlyTheMoveWhenNoFeeWasPaid(String fee) {
+    // given
+    var event = new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT,
+      fee.equals("none") ? null : cryptoAmount(fee, Asset.BTC));
+    var expected = postingRequestedEventBuilder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference(SOME_SWEEP_POSTING_REFERENCE)
+      .description("Sweep to the Venue")
+      .entries(List.of(debit(Account.VENUE, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5"),
+        credit(Account.CUSTODY, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5")))
+      .build();
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);

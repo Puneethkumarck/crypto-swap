@@ -13,6 +13,8 @@ import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.custody.api.model.TransferSettledEvent;
 import com.cryptoswap.exchange.application.stream.mapper.TransferResultMapper;
 import com.cryptoswap.exchange.domain.EventHandler;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.TransferSettled;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnSettled;
 import java.math.BigDecimal;
@@ -31,13 +33,17 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// Only the return of a deposit no Exchange holds is this service's (#44); every other transfer result is skipped.
+// A result with an Exchange ID goes to the Exchange's Workflow (#24); the return of a deposit no Exchange holds goes to
+// its unassigned deposit (#44); any other transfer result is skipped.
 @ExtendWith(MockitoExtension.class)
 class TransferResultConsumerTest {
 
   private static final ValidatorFactory FACTORY = Validation.buildDefaultValidatorFactory();
   private static final String REFERENCE = UnassignedDeposit.keyOf(SOME_TRANSFER_ID, UNASSIGNED_ADDRESS)
     + ":RETURN_TRIGGERED:1";
+
+  @Mock
+  private EventHandler<TransferSettled> exchangeHandler;
 
   @Mock
   private EventHandler<UnassignedDepositReturnSettled> handler;
@@ -51,7 +57,7 @@ class TransferResultConsumerTest {
 
   @BeforeEach
   void setUp() {
-    consumer = new TransferResultConsumer(FACTORY.getValidator(), handler,
+    consumer = new TransferResultConsumer(FACTORY.getValidator(), exchangeHandler, handler,
       Mappers.getMapper(TransferResultMapper.class));
   }
 
@@ -62,14 +68,18 @@ class TransferResultConsumerTest {
 
     // then
     then(handler).should().handle(new UnassignedDepositReturnSettled(REFERENCE, true, RETURN_HASH, null, null));
+    then(exchangeHandler).shouldHaveNoInteractions();
   }
 
-  @Test
-  void shouldSkipAReturnForAnExchange() {
+  @ParameterizedTest
+  @EnumSource(TransferPurpose.class)
+  void shouldHandAResultWithAnExchangeIdToTheExchange(TransferPurpose purpose) {
     // when
-    consumer.accept(result(TransferPurpose.RETURN_DEPOSIT, SOME_EXCHANGE_ID));
+    consumer.accept(result(purpose, SOME_EXCHANGE_ID));
 
     // then
+    then(exchangeHandler).should().handle(new TransferSettled(SOME_EXCHANGE_ID, REFERENCE, new TransferResult(
+      com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome.COMPLETED, RETURN_HASH, null)));
     then(handler).shouldHaveNoInteractions();
   }
 
@@ -81,6 +91,7 @@ class TransferResultConsumerTest {
 
     // then
     then(handler).shouldHaveNoInteractions();
+    then(exchangeHandler).shouldHaveNoInteractions();
   }
 
   private static TransferSettledEvent result(TransferPurpose purpose, @Nullable UUID exchangeId) {

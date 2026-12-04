@@ -50,6 +50,30 @@ import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.FAILED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_TIME;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -63,6 +87,9 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import java.time.Clock;
@@ -74,6 +101,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -108,6 +136,7 @@ class ExchangeTest {
         .depositAddress(SOME_DEPOSIT_ADDRESS)
         .depositDeadline(SOME_DEPOSIT_DEADLINE)
         .deposit(null)
+        .sweep(null)
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
         .id(UUID.randomUUID())
@@ -228,6 +257,15 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Status.CONFIRMING),
         Map.entry(Exchange.Stage.DEPOSIT_SCREENING_FAILED, Exchange.Status.CONFIRMING),
         Map.entry(Exchange.Stage.DEPOSIT_HELD, Exchange.Status.VERIFYING),
+        Map.entry(Exchange.Stage.SWEEP_TRIGGERED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.SWEEP_COMPLETED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.SWEEP_FAILED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_CREDIT_TRIGGERED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_CREDIT_COMPLETED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.SWEEP_POSTING_TRIGGERED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.SWEEP_POSTING_COMPLETED, Exchange.Status.EXCHANGING),
+        Map.entry(Exchange.Stage.SWEEP_POSTING_FAILED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.EXPIRED, Exchange.Status.EXPIRED));
 
       // when
@@ -271,6 +309,19 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
         Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.SWEEP_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.SWEEP_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_TRIGGERED, Exchange.Stage.SWEEP_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_TRIGGERED, Exchange.Stage.SWEEP_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.SWEEP_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_COMPLETED, Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_TRIGGERED, Exchange.Stage.VENUE_CREDIT_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_TRIGGERED, Exchange.Stage.VENUE_CREDIT_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.VENUE_CREDIT_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_COMPLETED, Exchange.Stage.SWEEP_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_TRIGGERED, Exchange.Stage.SWEEP_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_TRIGGERED, Exchange.Stage.SWEEP_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_FAILED, Exchange.Stage.SWEEP_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -304,10 +355,10 @@ class ExchangeTest {
       assertThat(refused).isEqualTo(notListed);
     }
 
-    // A Stage change publishes the new Status exactly when it moves the Status (ADR-0006); the Posting's and the
-    // screening's triggers publish their requests instead (ADR-0024), within Confirming.
+    // A Stage change publishes the new Status exactly when it moves the Status (ADR-0006); the triggers of the
+    // Postings, the screening and the Venue credit publish their requests instead (ADR-0024), within their Status.
     @Test
-    void shouldPublishTheStatusWhenAStageChangeMovesItAndTheRequestsOfPostingAndScreening() {
+    void shouldPublishTheStatusWhenAStageChangeMovesItAndTheRequestsOfTheTriggers() {
       // given
       var expected = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
       LISTED.forEach(transition -> {
@@ -324,6 +375,11 @@ class ExchangeTest {
         Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
         new DepositScreeningRequested(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, SOME_DEPOSIT_ADDRESS,
           SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC)));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.SWEEP_COMPLETED, Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+        new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, Asset.BTC, SOME_SWEEP_HASH));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_COMPLETED,
+        Exchange.Stage.SWEEP_POSTING_TRIGGERED),
+        new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT, SOME_SWEEP_FEE));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -358,6 +414,15 @@ class ExchangeTest {
         case DEPOSIT_SCREENING_COMPLETED -> screenedExchange();
         case DEPOSIT_SCREENING_FAILED -> screeningFailedExchange();
         case DEPOSIT_HELD -> heldExchange();
+        case SWEEP_TRIGGERED -> sweepingExchange();
+        case SWEEP_COMPLETED -> sweptExchange();
+        case SWEEP_FAILED -> sweepTimedOutExchange();
+        case VENUE_CREDIT_TRIGGERED -> creditingExchange();
+        case VENUE_CREDIT_COMPLETED -> creditedExchange();
+        case VENUE_CREDIT_FAILED -> creditFailedExchange();
+        case SWEEP_POSTING_TRIGGERED -> sweepPostingExchange();
+        case SWEEP_POSTING_COMPLETED -> sweepPostedExchange();
+        case SWEEP_POSTING_FAILED -> sweepPostingFailedExchange();
         case EXPIRED -> expiredExchange();
       };
     }
@@ -804,8 +869,10 @@ class ExchangeTest {
       var actual = TransitionTests.inStage(stage).isDelayed();
 
       // then
-      assertThat(actual).isEqualTo(stage == Exchange.Stage.DEPOSIT_POSTING_FAILED
-        || stage == Exchange.Stage.DEPOSIT_SCREENING_FAILED);
+      assertThat(actual).isEqualTo(Set
+        .of(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_FAILED,
+          Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED)
+        .contains(stage));
     }
 
     @ParameterizedTest
@@ -825,8 +892,10 @@ class ExchangeTest {
       var actual = heldExchange().hasBeen(stage);
 
       // then
-      assertThat(actual).isEqualTo(stage != Exchange.Stage.DEPOSIT_POSTING_FAILED
-        && stage != Exchange.Stage.DEPOSIT_SCREENING_FAILED && stage != Exchange.Stage.EXPIRED);
+      assertThat(actual).isEqualTo(Set.of(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.DEPOSIT_CONFIRMING,
+        Exchange.Stage.DEPOSIT_CONFIRMED, Exchange.Stage.DEPOSIT_POSTING_TRIGGERED,
+        Exchange.Stage.DEPOSIT_POSTING_COMPLETED, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED,
+        Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD).contains(stage));
     }
 
     @Test
@@ -843,6 +912,371 @@ class ExchangeTest {
       var history = new ArrayList<>(exchange.stageHistory());
       for (var stage : stages) {
         history.add(StageHistory.newStage(stage, SOME_SCREENING_TIME));
+      }
+      return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
+    }
+  }
+
+  @Nested
+  class WhenSweeping {
+
+    @Test
+    void shouldEnterExchangingThenRecordTheSweepAndRequestIt() {
+      // given
+      var screened = screenedExchange();
+      var triggered = withStages(screened, Exchange.Stage.SWEEP_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(triggered,
+          new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.EXCHANGING, SOME_SWEEP_TIME)),
+        new ExchangeChangeResult(
+          triggered.toBuilder().sweep(SweepTransfer.requested(SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT,
+            SOME_FUNDING_ADDRESS)).build(),
+          new SweepRequested(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS)));
+
+      // when
+      var actual = sweepEntered(screened);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseToEnterTheSweepBeforeScreeningCompleted() {
+      // given
+      var screening = screeningExchange();
+
+      // when / then
+      assertThatThrownBy(() -> sweepEntered(screening))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange %s cannot move from DEPOSIT_SCREENING_TRIGGERED to SWEEP_TRIGGERED"
+          .formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldRefuseToRecordTheSweepTwice() {
+      // given
+      var sweeping = sweepingExchange();
+
+      // when / then
+      assertThatThrownBy(() -> sweeping.recordSweep(SOME_FUNDING_ADDRESS))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s is not waiting for its sweep to be recorded".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldCompleteTheSweepWithItsHashAndFee() {
+      // given
+      var sweeping = sweepingExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(settled(sweeping, TransferState.COMPLETED,
+        SOME_SWEEP_HASH, SOME_SWEEP_FEE), Exchange.Stage.SWEEP_COMPLETED), null));
+
+      // when
+      var actual = swept(sweeping, COMPLETED_SWEEP);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldFailTheSweepWhenCustodyReportsItFailed() {
+      // given
+      var sweeping = sweepingExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(settled(sweeping, TransferState.FAILED, null, null),
+        Exchange.Stage.SWEEP_FAILED), null));
+
+      // when
+      var actual = swept(sweeping, FAILED_SWEEP);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldCompleteTheSweepWhenReportedAfterTheTimeout() {
+      // given
+      var timedOut = sweepTimedOutExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(settled(timedOut, TransferState.COMPLETED,
+        SOME_SWEEP_HASH, SOME_SWEEP_FEE), Exchange.Stage.SWEEP_COMPLETED), null));
+
+      // when
+      var actual = swept(timedOut, COMPLETED_SWEEP);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRecordAFailureReportedAfterTheTimeoutWithoutAStageChange() {
+      // given
+      var timedOut = sweepTimedOutExchange();
+      var expected = List.of(new ExchangeChangeResult(settled(timedOut, TransferState.FAILED, null, null), null));
+
+      // when
+      var actual = swept(timedOut, FAILED_SWEEP);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldTakeNoStepOnceTheSweepWasReportedFailed() {
+      // when
+      var actual = sweepRefusedExchange().sweepResultSteps(COMPLETED_SWEEP, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_TRIGGERED",
+      "SWEEP_FAILED"}, mode = EnumSource.Mode.EXCLUDE)
+    void shouldTakeNoStepForASweepResultOutsideTheSweep(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).sweepResultSteps(COMPLETED_SWEEP, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRefuseToSettleWithoutASweep() {
+      // given
+      var screened = screenedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> screened.settleSweep(COMPLETED_SWEEP, SOME_SWEEP_CLOCK))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no sweep".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldStopInExchangingWithNoSweepWhenTheSweepCouldNotBeRequested() {
+      // given
+      var screened = screenedExchange();
+      var expected = new ExchangeChangeResult(withStages(screened, Exchange.Stage.SWEEP_FAILED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.EXCHANGING, SOME_SWEEP_TIME));
+
+      // when
+      var actual = screened.failSweepRequest(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldBeDelayedOnceTheSweepCouldNotBeRequested() {
+      // when
+      var actual = sweepUnrequestedExchange().isDelayed();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldTakeNoStepForATransferResultWhenTheSweepWasNeverRequested() {
+      // when
+      var actual = sweepUnrequestedExchange().sweepResultSteps(COMPLETED_SWEEP, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldRefuseToStopTheSweepRequestBeforeScreeningCompleted() {
+      // given
+      var screening = screeningExchange();
+
+      // when / then
+      assertThatThrownBy(() -> screening.failSweepRequest(SOME_SWEEP_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange %s cannot move from DEPOSIT_SCREENING_TRIGGERED to SWEEP_FAILED"
+          .formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldFailTheSweepAndKeepItRequestedWhenNoResultCameInTime() {
+      // given
+      var sweeping = sweepingExchange();
+      var expected = new ExchangeChangeResult(withStages(sweeping, Exchange.Stage.SWEEP_FAILED), null);
+
+      // when
+      var actual = sweeping.failSweep(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldAskForTheVenueCreditOfTheSweepTransaction() {
+      // given
+      var swept = sweptExchange();
+      var expected = new ExchangeChangeResult(withStages(swept, Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+        new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, Asset.BTC, SOME_SWEEP_HASH));
+
+      // when
+      var actual = swept.requestVenueCredit(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseToAskForTheCreditWithoutACompletedSweep() {
+      // given
+      var withoutSweep = sweptExchange().toBuilder().sweep(null).build();
+
+      // when / then
+      assertThatThrownBy(() -> withoutSweep.requestVenueCredit(SOME_SWEEP_CLOCK))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no completed sweep".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"VENUE_CREDIT_TRIGGERED", "VENUE_CREDIT_FAILED"})
+    void shouldCompleteTheCreditFromTheRequestOrAfterTheTimeout(Exchange.Stage stage) {
+      // given
+      var crediting = TransitionTests.inStage(stage);
+      var expected = List.of(new ExchangeChangeResult(withStages(crediting, Exchange.Stage.VENUE_CREDIT_COMPLETED),
+        null));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(crediting, crediting.venueCreditSteps(SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"VENUE_CREDIT_TRIGGERED",
+      "VENUE_CREDIT_FAILED"}, mode = EnumSource.Mode.EXCLUDE)
+    void shouldTakeNoStepForACreditOutsideTheCreditStep(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).venueCreditSteps(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldFailTheCreditWhenNoneCameInTime() {
+      // given
+      var crediting = creditingExchange();
+      var expected = new ExchangeChangeResult(withStages(crediting, Exchange.Stage.VENUE_CREDIT_FAILED), null);
+
+      // when
+      var actual = crediting.failVenueCredit(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRequestThePostingOfTheSweepAndItsFee() {
+      // given
+      var credited = creditedExchange();
+      var expected = new ExchangeChangeResult(withStages(credited, Exchange.Stage.SWEEP_POSTING_TRIGGERED),
+        new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT,
+          SOME_SWEEP_FEE));
+
+      // when
+      var actual = credited.requestSweepPosting(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_POSTING_TRIGGERED", "SWEEP_POSTING_FAILED"})
+    void shouldCompleteTheSweepPostingWhenPosted(Exchange.Stage stage) {
+      // given
+      var posting = TransitionTests.inStage(stage);
+      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.SWEEP_POSTING_COMPLETED),
+        null));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.POSTED,
+        SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldFailTheSweepPostingWhenRefused() {
+      // given
+      var posting = sweepPostingExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.SWEEP_POSTING_FAILED),
+        null));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.REFUSED,
+        SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldTakeNoStepForARefusalAfterTheSweepPostingTimedOut() {
+      // when
+      var actual = sweepPostingFailedExchange().sweepPostingSteps(PostingOutcome.REFUSED, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"SWEEP_POSTING_TRIGGERED",
+      "SWEEP_POSTING_FAILED"}, mode = EnumSource.Mode.EXCLUDE)
+    void shouldTakeNoStepForAPostingResultOutsideTheSweepPosting(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).sweepPostingSteps(PostingOutcome.POSTED, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldFailTheSweepPostingWhenNoResultCameInTime() {
+      // given
+      var posting = sweepPostingExchange();
+      var expected = new ExchangeChangeResult(withStages(posting, Exchange.Stage.SWEEP_POSTING_FAILED), null);
+
+      // when
+      var actual = posting.failSweepPosting(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldHaveTheStageHistoryOfASweptDeposit() {
+      // given
+      var expected = List.of(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.SWEEP_TRIGGERED,
+        Exchange.Stage.SWEEP_COMPLETED, Exchange.Stage.VENUE_CREDIT_TRIGGERED, Exchange.Stage.VENUE_CREDIT_COMPLETED,
+        Exchange.Stage.SWEEP_POSTING_TRIGGERED, Exchange.Stage.SWEEP_POSTING_COMPLETED);
+
+      // when
+      var actual = sweepPostedExchange();
+
+      // then
+      var stages = actual.stageHistory().stream().map(StageHistory::stage).toList();
+      assertThat(stages.subList(stages.size() - expected.size(), stages.size())).isEqualTo(expected);
+    }
+
+    // The Exchange with its sweep settled as custody-service reported it.
+    private static Exchange settled(Exchange exchange, TransferState state, @Nullable String hash,
+      @Nullable CryptoAmount fee) {
+      var sweep = Objects.requireNonNull(exchange.sweep());
+      return exchange.toBuilder().sweep(new SweepTransfer(sweep.reference(), sweep.amount(),
+        sweep.destinationAddress(), state, hash, fee)).build();
+    }
+
+    // The Exchange with these Stages added to its history at the fixtures' sweep time.
+    private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
+      var history = new ArrayList<>(exchange.stageHistory());
+      for (var stage : stages) {
+        history.add(StageHistory.newStage(stage, SOME_SWEEP_TIME));
       }
       return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
     }
@@ -1130,9 +1564,8 @@ class ExchangeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_POSTING_TRIGGERED", "DEPOSIT_POSTING_COMPLETED",
-      "DEPOSIT_POSTING_FAILED", "DEPOSIT_SCREENING_TRIGGERED", "DEPOSIT_SCREENING_COMPLETED",
-      "DEPOSIT_SCREENING_FAILED", "DEPOSIT_HELD"})
+    @EnumSource(value = Exchange.Stage.class, names = {"AWAITING_DEPOSIT", "DEPOSIT_CONFIRMING", "DEPOSIT_CONFIRMED",
+      "EXPIRED"}, mode = EnumSource.Mode.EXCLUDE)
     void shouldNameAReportDuringOrAfterThePostingAndScreeningAfterConfirmation(Exchange.Stage stage) {
       // when
       var actual = TransitionTests.inStage(stage).fitOf(seenDeposit(5));
@@ -1192,9 +1625,8 @@ class ExchangeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_POSTING_TRIGGERED", "DEPOSIT_POSTING_COMPLETED",
-      "DEPOSIT_POSTING_FAILED", "DEPOSIT_SCREENING_TRIGGERED", "DEPOSIT_SCREENING_COMPLETED",
-      "DEPOSIT_SCREENING_FAILED", "DEPOSIT_HELD"})
+    @EnumSource(value = Exchange.Stage.class, names = {"AWAITING_DEPOSIT", "DEPOSIT_CONFIRMING", "DEPOSIT_CONFIRMED",
+      "EXPIRED"}, mode = EnumSource.Mode.EXCLUDE)
     void shouldStayConfirmedDuringAndAfterThePostingAndScreening(Exchange.Stage stage) {
       // when
       var actual = TransitionTests.inStage(stage).depositProgress();

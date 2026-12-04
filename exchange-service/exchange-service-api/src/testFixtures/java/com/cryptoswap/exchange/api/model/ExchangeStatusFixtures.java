@@ -27,6 +27,11 @@ public final class ExchangeStatusFixtures {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.VERIFYING, changedAt);
   }
 
+  // An Exchange's move to Exchanging once its clear deposit's sweep to the Venue is requested.
+  public static ExchangeStatusChangedEvent exchangingStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.EXCHANGING, changedAt);
+  }
+
   // An Exchange's move to Expired once its deadline passed with no deposit.
   public static ExchangeStatusChangedEvent expiredStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.EXPIRED, changedAt);

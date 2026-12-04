@@ -69,6 +69,16 @@ public final class GuestExchangeFixtures {
       new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), true, null);
   }
 
+  // The same Exchange in Exchanging once its clear 0.5 BTC deposit is swept to the Venue; delayed while it waits for
+  // an operator because the sweep failed, or its result, the Venue's credit or the sweep's Posting did not come.
+  public static ExchangeResponse exchangingExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, boolean delayed) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.EXCHANGING, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), delayed, null);
+  }
+
   // The same Exchange held in Verifying because screening held its confirmed 0.5 BTC deposit.
   public static ExchangeResponse verifyingExchangeResponse(UUID exchangeId, Instant depositDeadline,
     String transactionHash) {

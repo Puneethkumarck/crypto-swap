@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALID
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
 import com.cryptoswap.compliance.api.model.Decision;
@@ -18,6 +19,7 @@ import com.cryptoswap.exchange.test.stubs.compliance.ComplianceServiceStubs;
 import com.cryptoswap.exchange.test.stubs.custody.CustodyServiceStubs;
 import com.cryptoswap.exchange.test.stubs.ledger.LedgerServiceStubs;
 import com.cryptoswap.exchange.test.stubs.venue.VenueServiceStubs;
+import com.cryptoswap.venue.api.model.FundingAddressResponse;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -76,5 +78,11 @@ public abstract class BusinessTest {
     complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
       SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
     custodyService.stubAssignmentForAnyExchange(AssetCode.BTC, SOME_DEPOSIT_ADDRESS);
+  }
+
+  // venue-service gives the Venue's funding address for BTC, where a clear deposit is swept.
+  protected void givenTheVenueGivesItsFundingAddress() {
+    venueService.stubFundingAddress(new FundingAddressResponse(com.cryptoswap.venue.api.model.Asset.BTC,
+      SOME_FUNDING_ADDRESS));
   }
 }

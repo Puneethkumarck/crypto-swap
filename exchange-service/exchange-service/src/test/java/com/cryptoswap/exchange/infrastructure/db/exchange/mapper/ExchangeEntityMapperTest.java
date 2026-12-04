@@ -8,11 +8,18 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.searchViewRowOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -91,6 +98,56 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).isNull();
+  }
+
+  @Test
+  void shouldReadBackARequestedSweepItWrote() {
+    // given
+    var exchange = sweepingExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldReadBackACompletedSweepWithItsHashAndFee() {
+    // given
+    var exchange = sweptExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldStoreTheSweepAsOneJsonValueWithItsAmountsAsText() {
+    // given
+    var expected = new SweepJson(SOME_SWEEP_REFERENCE, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
+      TransferState.COMPLETED, SOME_SWEEP_HASH, "0.0001", Asset.BTC);
+
+    // when
+    var actual = mapper.toEntity(sweptExchange()).getSweep();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldStoreNoFeeWhenNoneWasReported() {
+    // given
+    var expected = new SweepJson(SOME_SWEEP_REFERENCE, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
+      TransferState.REQUESTED, null, null, null);
+
+    // when
+    var actual = mapper.toEntity(sweepingExchange()).getSweep();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test

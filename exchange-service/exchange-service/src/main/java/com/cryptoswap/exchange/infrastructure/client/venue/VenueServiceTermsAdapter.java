@@ -3,12 +3,9 @@ package com.cryptoswap.exchange.infrastructure.client.venue;
 import com.cryptoswap.exchange.domain.estimate.VenueTermsProvider;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.VenueTerms;
-import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
-import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import com.cryptoswap.exchange.infrastructure.client.venue.mapper.VenueQuoteMapper;
-import com.cryptoswap.venue.api.model.ApiError;
 import com.cryptoswap.venue.client.VenueServiceClient;
 import com.cryptoswap.venue.client.VenueServiceException;
 import lombok.RequiredArgsConstructor;
@@ -24,9 +21,6 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 class VenueServiceTermsAdapter implements VenueTermsProvider {
-
-  private static final int SERVER_ERROR = 500;
-  private static final int CLIENT_ERROR = 400;
 
   private final VenueServiceClient venueServiceClient;
   private final VenueQuoteMapper mapper;
@@ -52,17 +46,7 @@ class VenueServiceTermsAdapter implements VenueTermsProvider {
     }
   }
 
-  // Status 0 is no answer at all.
   private static RuntimeException translate(VenueServiceException exception) {
-    var status = exception.status();
-    if (status <= 0 || status >= SERVER_ERROR) {
-      return VenueServiceServerException.of(status, exception);
-    }
-    if (status >= CLIENT_ERROR) {
-      var error = exception.error();
-      return VenueServiceClientException.refused(status, error.map(ApiError::code).orElse(null),
-        error.map(ApiError::message).orElse(null), exception);
-    }
-    return VenueServiceResponseException.notAQuote(exception);
+    return VenueServiceFailures.translate("quote query", exception, VenueServiceResponseException::notAQuote);
   }
 }

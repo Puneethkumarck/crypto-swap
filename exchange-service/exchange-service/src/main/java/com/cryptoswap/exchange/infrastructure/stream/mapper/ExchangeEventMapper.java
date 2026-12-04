@@ -10,15 +10,21 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.Side;
+import com.cryptoswap.venue.api.model.WatchDepositCommand;
+import java.util.ArrayList;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.ValueMapping;
 
 // The Exchange's and the unassigned deposit's domain events as the contracts they are published as: the Exchange's
 // own Status change, and the requests other services own (ADR-0014). A Status, an Asset and an account map by their
@@ -27,6 +33,7 @@ import org.mapstruct.Mapping;
 public interface ExchangeEventMapper {
 
   String DEPOSIT_RECEIVED = "Deposit received";
+  String SWEEP_TO_VENUE = "Sweep to the Venue";
 
   @Mapping(target = "exchangeId", source = "publicId")
   ExchangeStatusChangedEvent toEvent(ExchangeStatusChanged event);
@@ -51,6 +58,43 @@ public interface ExchangeEventMapper {
       .build();
   }
 
+  // The sweep moves the amount from custody to the Venue (ADR-0002); the network fee custody paid on top of it is an
+  // expense, in its own Asset (ETH for an ERC-20 sweep), so the Posting balances per Asset.
+  default PostingRequestedEvent toPostingRequest(SweepPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    entries.add(entry(Account.VENUE, Side.DEBIT, event.amount()));
+    entries.add(entry(Account.CUSTODY, Side.CREDIT, event.amount()));
+    var fee = event.networkFee();
+    if (fee != null && fee.value().signum() > 0) {
+      entries.add(entry(Account.NETWORK_FEES, Side.DEBIT, fee));
+      entries.add(entry(Account.CUSTODY, Side.CREDIT, fee));
+    }
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(SWEEP_TO_VENUE)
+      .entries(List.copyOf(entries))
+      .build();
+  }
+
+  // custody-service's request to send the amount received to the Venue's funding address.
+  default RequestTransferCommand toTransferRequest(SweepRequested event) {
+    return new RequestTransferCommand(event.reference(), TransferPurpose.SWEEP_TO_VENUE, event.publicId(),
+      toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), null, null);
+  }
+
+  // venue-service's request to report when the Venue has credited the sweep's transaction.
+  default WatchDepositCommand toWatchRequest(VenueCreditRequested event) {
+    return new WatchDepositCommand(event.publicId(), event.reference(), toVenueAsset(event.asset()),
+      event.transactionHash());
+  }
+
+  @ValueMapping(target = "USDT_ERC20", source = "USDT")
+  @ValueMapping(target = "USDC_ERC20", source = "USDC")
+  AssetCode toAssetCode(Asset asset);
+
+  com.cryptoswap.venue.api.model.Asset toVenueAsset(Asset asset);
+
   // An unassigned deposit's Posting names no Exchange, only its Deposit Address (ADR-0014, #44).
   default PostingRequestedEvent toPostingRequest(UnassignedDepositPostingRequested event) {
     return PostingRequestedEvent.builder()
@@ -70,15 +114,6 @@ public interface ExchangeEventMapper {
     return new RequestTransferCommand(event.reference(), TransferPurpose.RETURN_DEPOSIT, null,
       toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), event.transferId(),
       event.depositAddress());
-  }
-
-  default AssetCode toAssetCode(Asset asset) {
-    return switch (asset) {
-      case BTC -> AssetCode.BTC;
-      case ETH -> AssetCode.ETH;
-      case USDT -> AssetCode.USDT_ERC20;
-      case USDC -> AssetCode.USDC_ERC20;
-    };
   }
 
   private PostingEntry entry(Account account, Side side, CryptoAmount amount) {

@@ -1,9 +1,15 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
+import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
+import io.temporal.failure.ActivityFailure;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
@@ -18,20 +24,23 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
-// The Exchange is created in Waiting. The Workflow waits for a deposit or the deposit deadline, whichever comes
-// first. At the deadline an Activity expires the Exchange and answers when its late-deposit window ends; the
-// Workflow then waits for a deposit until then, and completes, the Exchange still Expired, if none comes. Once a
-// deposit is recorded the deadlines no longer apply, and it waits until the deposit has its confirmations.
-// Signals received while the expiry runs stay queued and are applied after it. Deposit signals are applied one at a
-// time, in the order received, each through an Activity, and a redelivered or stale one is skipped. The confirmed
-// deposit is then recorded in the Ledger, and once recorded, screened. Each is a request and a wait (ADR-0024): an
-// Activity requests it, and the Workflow waits for the result under that request's reference, for at most the
-// timeout the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a
-// late result is still applied. The first result for the reference is applied, once; any other is ignored. A refused
-// Posting leaves the Exchange for an operator and the deposit is not screened. Workflow code is deterministic and
-// takes its time from Temporal (ADR-0011, ADR-0024).
+// The Exchange is created in Waiting. The Workflow waits for a deposit or the deposit deadline, whichever comes first.
+// At the deadline an Activity expires the Exchange and answers when its late-deposit window ends; the Workflow then
+// waits for a deposit until then, and completes, the Exchange still Expired, if none comes. Once a deposit is recorded
+// the deadlines no longer apply, and it waits until the deposit has its confirmations. Signals received while the
+// expiry runs stay queued and are applied after it. Deposit signals are applied one at a time, in the order received,
+// each through an Activity, and a redelivered or stale one is skipped. The confirmed deposit is then recorded in the
+// Ledger, and once recorded, screened. A deposit screening lets proceed is swept to the Venue, the Venue's credit of it
+// is waited for, and the sweep is recorded in the Ledger (ADR-0002). Each is a request and a wait (ADR-0024): an
+// Activity requests it, and the Workflow waits for the result under that request's reference, for at most the timeout
+// the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a late result
+// is still applied. The first result for the reference is applied, once; any other is ignored. A refused Posting or a
+// failed sweep leaves the Exchange for an operator and the Workflow goes no further, as does a sweep that could not be
+// requested because the Venue's funding address could not be read. Workflow code is deterministic and takes its time
+// from Temporal (ADR-0011, ADR-0024).
 //
 // custody-service can drop a deposit it reported (#76). Deposit and drop signals share one queue, in the order
 // received, and a dropped transfer is remembered, so a report of it that arrives after its drop (the two topics are
@@ -41,7 +50,8 @@ import org.jspecify.annotations.Nullable;
 // a drop received while the Workflow still runs goes to the same Activity, which alerts an operator.
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
-  // Every Activity is idempotent, so it is retried until it succeeds, at most a minute apart.
+  // Every Activity is idempotent, so it is retried until it succeeds, at most a minute apart; all but the sweep's
+  // request, below.
   private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
     .setStartToCloseTimeout(Duration.ofSeconds(30))
     .setRetryOptions(RetryOptions.newBuilder()
@@ -49,10 +59,26 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       .setMaximumInterval(Duration.ofMinutes(1))
       .build())
     .build();
+  // The sweep's request reads the Venue's funding address from venue-service before any Stage changes, so it has no
+  // result wait and no timeout of its own (ADR-0024). A refusal or an answer that is not a funding address for the
+  // Asset is not retried (ADR-0019); any other failure is tried at most ten times, about five minutes with the
+  // backoff above. Past that, the Exchange stops for an operator.
+  static final int SWEEP_REQUEST_ATTEMPTS = 10;
+  private static final ActivityOptions SWEEP_REQUEST = ActivityOptions.newBuilder(ACTIVITY)
+    .setRetryOptions(RetryOptions.newBuilder(ACTIVITY.getRetryOptions())
+      .setMaximumAttempts(SWEEP_REQUEST_ATTEMPTS)
+      .setDoNotRetry(VenueServiceClientException.class.getName(), VenueServiceResponseException.class.getName())
+      .build())
+    .build();
 
   private final DepositActivities activities = Workflow.newActivityStub(DepositActivities.class, ACTIVITY);
   private final PostingActivities posting = Workflow.newActivityStub(PostingActivities.class, ACTIVITY);
   private final ScreeningActivities screening = Workflow.newActivityStub(ScreeningActivities.class, ACTIVITY);
+  private final SweepActivities sweep = Workflow.newActivityStub(SweepActivities.class, ACTIVITY);
+  private final SweepActivities sweepRequest = Workflow.newActivityStub(SweepActivities.class, SWEEP_REQUEST);
+  private final VenueCreditActivities venueCredit = Workflow.newActivityStub(VenueCreditActivities.class, ACTIVITY);
+  private final SweepPostingActivities sweepPosting = Workflow.newActivityStub(SweepPostingActivities.class,
+    ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
   // The latest report of each transfer seen, in the order first seen, to apply again after a drop.
   private final Map<String, DepositSignal> latestSeen = new LinkedHashMap<>();
@@ -61,6 +87,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final Set<String> recordedTransfers = new HashSet<>();
   private final List<PostingSignal> postingResults = new ArrayList<>();
   private final List<ScreeningSignal> screeningResults = new ArrayList<>();
+  private final List<TransferSignal> transferResults = new ArrayList<>();
+  private final List<CreditSignal> credits = new ArrayList<>();
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -110,8 +138,17 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       // TODO(#40): wait for the operator's retry of a refused Posting.
       return;
     }
-    screen(exchangeId);
-    // TODO(#24): sweep a deposit screening let proceed. TODO(#38): wait for the operator's review of a held one.
+    if (screen(exchangeId) != ScreeningDecision.PROCEED) {
+      // TODO(#38): wait for the operator's review of a held deposit.
+      return;
+    }
+    if (sweep(exchangeId) != TransferOutcome.COMPLETED) {
+      // TODO(#40): wait for the operator's retry of a failed or unrequested sweep, or the return of the deposit.
+      return;
+    }
+    awaitVenueCredit(exchangeId);
+    postSweep(exchangeId);
+    // TODO(#26): convert on the Venue once the sweep is recorded; #40 retries a refused sweep Posting.
   }
 
   @Override
@@ -132,6 +169,16 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void depositScreened(ScreeningSignal result) {
     screeningResults.add(result);
+  }
+
+  @Override
+  public void transferSettled(TransferSignal result) {
+    transferResults.add(result);
+  }
+
+  @Override
+  public void venueCredited(CreditSignal result) {
+    credits.add(result);
   }
 
   // Remembers the dropped transfer, and has the Activity apply the drop when a deposit of it was recorded; once
@@ -155,7 +202,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     }
   }
 
-  // Runs beside the Posting and the screening once the deposit is confirmed: each drop of a recorded transfer goes
+  // Runs beside every step after the deposit is confirmed: each drop of a recorded transfer goes
   // to the Activity, which changes nothing and alerts an operator. Ends with the Workflow.
   private void applyDropsOnceConfirmed(UUID exchangeId) {
     while (true) {
@@ -169,35 +216,73 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   // Requests the deposit's Posting, waits for ledger-service's result, past the timeout if need be, and applies it.
   private PostingOutcome post(UUID exchangeId) {
     var wait = posting.requestPosting(exchangeId);
-    var reference = wait.reference();
-    if (!Workflow.await(wait.timeout(), () -> postingResultFor(reference).isPresent())) {
-      posting.postingTimedOut(exchangeId);
-      Workflow.await(() -> postingResultFor(reference).isPresent());
-    }
-    var outcome = postingResultFor(reference).orElseThrow().outcome();
+    var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
+      () -> posting.postingTimedOut(exchangeId)).outcome();
     posting.applyPosting(exchangeId, outcome);
     return outcome;
   }
 
-  // The first Posting result received for the request with the reference.
-  private Optional<PostingSignal> postingResultFor(String reference) {
-    return postingResults.stream().filter(result -> result.answers(reference)).findFirst();
-  }
-
   // Requests the screening, waits for its decision, past the timeout if need be, and applies it.
-  private void screen(UUID exchangeId) {
+  private ScreeningDecision screen(UUID exchangeId) {
     var wait = screening.requestScreening(exchangeId);
-    var reference = wait.reference();
-    if (!Workflow.await(wait.timeout(), () -> resultFor(reference).isPresent())) {
-      screening.screeningTimedOut(exchangeId);
-      Workflow.await(() -> resultFor(reference).isPresent());
-    }
-    screening.applyScreening(exchangeId, resultFor(reference).orElseThrow().decision());
+    var decision = await(wait, screeningResults, result -> result.answers(wait.reference()),
+      () -> screening.screeningTimedOut(exchangeId)).decision();
+    screening.applyScreening(exchangeId, decision);
+    return decision;
   }
 
-  // The first decision received for the request with the reference.
-  private Optional<ScreeningSignal> resultFor(String reference) {
-    return screeningResults.stream().filter(result -> result.answers(reference)).findFirst();
+  // Requests the sweep, waits for custody-service's result, past the timeout if need be, and applies it. Null when
+  // the sweep could not be requested and the Exchange stopped for an operator.
+  private @Nullable TransferOutcome sweep(UUID exchangeId) {
+    var wait = requestSweep(exchangeId);
+    if (wait == null) {
+      return null;
+    }
+    var result = await(wait, transferResults, signal -> signal.answers(wait.reference()),
+      () -> sweep.sweepTimedOut(exchangeId));
+    sweep.applySweep(exchangeId, result);
+    return result.outcome();
+  }
+
+  // Requests the sweep within its bound. Once the request has failed for good, an Activity gives the sweep's wait when
+  // an earlier attempt requested it after all, and otherwise stops the Exchange for an operator and gives null.
+  private @Nullable ResultWait requestSweep(UUID exchangeId) {
+    try {
+      return sweepRequest.requestSweep(exchangeId);
+    } catch (ActivityFailure failure) {
+      var cause = failure.getCause() == null ? failure.getMessage() : failure.getCause().getMessage();
+      return sweep.sweepUnrequested(exchangeId, String.valueOf(cause));
+    }
+  }
+
+  // Asks for the Venue's credit of the sweep, waits for it, past the timeout if need be, and applies it.
+  private void awaitVenueCredit(UUID exchangeId) {
+    var wait = venueCredit.requestVenueCredit(exchangeId);
+    await(wait, credits, signal -> signal.answers(wait.reference()),
+      () -> venueCredit.venueCreditTimedOut(exchangeId));
+    venueCredit.applyVenueCredit(exchangeId);
+  }
+
+  // Requests the sweep's Posting, waits for ledger-service's result, past the timeout if need be, and applies it.
+  private void postSweep(UUID exchangeId) {
+    var wait = sweepPosting.requestSweepPosting(exchangeId);
+    var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
+      () -> sweepPosting.sweepPostingTimedOut(exchangeId)).outcome();
+    sweepPosting.applySweepPosting(exchangeId, outcome);
+  }
+
+  // The first result received that answers the request, waited for up to the request's timeout; past it, onTimeout
+  // stops the Exchange for an operator and the wait goes on with no end.
+  private static <T> T await(ResultWait wait, List<T> results, Predicate<T> answers, Runnable onTimeout) {
+    if (!Workflow.await(wait.timeout(), () -> first(results, answers).isPresent())) {
+      onTimeout.run();
+      Workflow.await(() -> first(results, answers).isPresent());
+    }
+    return first(results, answers).orElseThrow();
+  }
+
+  private static <T> Optional<T> first(List<T> results, Predicate<T> answers) {
+    return results.stream().filter(answers).findFirst();
   }
 
   // Whether a deposit signal is waiting before the deadline passes; at once when it has passed. A signal received in
