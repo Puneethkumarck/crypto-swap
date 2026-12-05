@@ -10,6 +10,8 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExch
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
@@ -30,6 +32,11 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAY
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundUnavailableExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
@@ -45,7 +52,9 @@ import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
+import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
+import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.domain.common.model.Sha256;
 import com.cryptoswap.exchange.domain.creationpause.CreationPauseCommandHandler;
@@ -592,6 +601,52 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(finishedExchangeResponse(
         paid.publicId(), paid.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
+    }
+
+    // A deposit outside the limits is refunded: Failed with the reason and the amount sent, then Refunded with the
+    // refund's hash (#30).
+    @Test
+    void shouldAnswerRefundedWithTheReasonAndTheRefundsHash() throws Exception {
+      // given
+      var refunded = refunded(uniqueRefundingExchange(), COMPLETED_REFUND).getLast().exchange();
+      exchanges.save(refunded);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, refunded.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
+        refunded.publicId(), refunded.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.REFUNDED,
+        refundResponse(RefundState.REFUNDED, "0.4999", SOME_REFUND_HASH), false));
+    }
+
+    @Test
+    void shouldAnswerFailedWithNothingToRefund() throws Exception {
+      // given
+      var unavailable = uniqueRefundUnavailableExchange();
+      exchanges.save(unavailable);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, unavailable.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
+        unavailable.publicId(), unavailable.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.FAILED,
+        refundResponse(RefundState.NOTHING_TO_REFUND), false));
+    }
+
+    // No refund is due before the check: neither field is in the answer.
+    @Test
+    void shouldLeaveTheRefundOutWhenNoneIsDue() throws Exception {
+      // given
+      var sending = uniquePayingOutExchange();
+      exchanges.save(sending);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, sending.publicId())).andReturn();
+
+      // then
+      assertThat(result.getResponse().getContentAsString()).doesNotContain("refund").doesNotContain("failedReason");
     }
 
     // A payout not yet confirmed is absent from the answer, not null.

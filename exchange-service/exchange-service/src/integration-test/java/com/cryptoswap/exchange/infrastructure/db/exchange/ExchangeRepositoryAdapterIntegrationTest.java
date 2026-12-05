@@ -15,6 +15,7 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchange
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
@@ -176,6 +177,20 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(paid);
+    }
+
+    @Test
+    void shouldReadBackACompletedRefundAndItsReason() {
+      // given
+      var refunded = refundPostedExchange();
+      exchanges.save(refunded);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(refunded);
     }
 
     @Test

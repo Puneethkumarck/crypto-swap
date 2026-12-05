@@ -3,7 +3,9 @@ package com.cryptoswap.exchange.test.fixtures;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransferCommandBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
@@ -19,6 +21,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.ledger.api.model.Account;
@@ -148,6 +151,18 @@ public final class RefundFixtures {
       e.sendAmount(), e.receiveAmount(), e.recipientAddress(), null, e.email(), e.actionSecretHash(),
       e.depositAddress(), e.depositDeadline(), e.deposit(), e.sweep(), e.venueOrders(), e.payout(), e.refundReason(),
       e.refund(), e.createdAt(), e.stageHistory());
+  }
+
+  // An Exchange of its own, screened clear and its refund to the Refund Address requested, for tests that write it.
+  public static Exchange uniqueRefundingExchange() {
+    var screened = screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange();
+    return refundEntered(screened).getLast().exchange();
+  }
+
+  // An Exchange of its own, screened clear and stopped with nothing to refund, for tests that write it.
+  public static Exchange uniqueRefundUnavailableExchange() {
+    var screened = screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange();
+    return screened.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
   // The fixtures' Exchange once its refund's Posting is requested.

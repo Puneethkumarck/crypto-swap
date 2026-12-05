@@ -175,6 +175,10 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "failedReason" : {
+            "enum" : [ "AMOUNT_OUTSIDE_LIMITS" ],
+            "type" : "string"
+          },
           "payout" : {
             "$ref" : "#/components/schemas/PayoutResponse"
           },
@@ -184,6 +188,9 @@
           },
           "receiveAmount" : {
             "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "refund" : {
+            "$ref" : "#/components/schemas/RefundResponse"
           },
           "send" : {
             "enum" : [ "BTC", "ETH", "USDT", "USDC" ],
@@ -243,6 +250,21 @@
         "properties" : {
           "amount" : {
             "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "transactionHash" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefundResponse" : {
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "state" : {
+            "enum" : [ "REFUNDING", "REFUNDED", "NOTHING_TO_REFUND", "NO_REFUND_ADDRESS" ],
+            "type" : "string"
           },
           "transactionHash" : {
             "type" : "string"
