@@ -34,9 +34,9 @@ Each task is test-first. Tests follow the Testing standard and `docs/agents/lear
 
 ## 6. Guest API
 
-- [ ] 6.1 `exchange-service-api`: `ApprovalRequest` (hidden `toString`), `ApprovalAnswerRequest` enum or field, `ApprovalResponse`, `GuestExchangeResponse.approval`, `FailedReason` values, `GuestRoutes.APPROVAL`; fixtures in `GuestExchangeFixtures` and an `ApprovalRequestFixtures`; `ApprovalRequestTest`
-- [ ] 6.2 `GuestExchangeController` route with `ErrorCodes.APPROVAL_NOT_WANTED` (`CSW-EXC-0032`, 409) in `GlobalExceptionHandler`; controller integration tests for every scenario of "The Guest answers with the action secret" and "An answer is refused without the Exchange's action secret"; guest mapper for `approval` and the reasons, with tests for each read scenario
-- [ ] 6.3 `exchange-service-client.answerApproval` with its test; the route admission test pins the route; regenerate `exchange-service/openapi/guest-api.json` through `OpenApiDriftIntegrationTest`
+- [x] 6.1 `exchange-service-api`: `ApprovalRequest` (hidden `toString`), `ApprovalAnswerRequest` enum or field, `ApprovalResponse`, `GuestExchangeResponse.approval`, `FailedReason` values, `GuestRoutes.APPROVAL`; fixtures in `GuestExchangeFixtures` and an `ApprovalRequestFixtures`; `ApprovalRequestTest`
+- [x] 6.2 `GuestExchangeController` route with `ErrorCodes.APPROVAL_NOT_WANTED` (`CSW-EXC-0032`, 409) in `GlobalExceptionHandler`; controller integration tests for every scenario of "The Guest answers with the action secret" and "An answer is refused without the Exchange's action secret"; guest mapper for `approval` and the reasons, with tests for each read scenario
+- [x] 6.3 `exchange-service-client.answerApproval` with its test; the route admission test pins the route; regenerate `exchange-service/openapi/guest-api.json` through `OpenApiDriftIntegrationTest`
 
 ## 7. Business tests
 

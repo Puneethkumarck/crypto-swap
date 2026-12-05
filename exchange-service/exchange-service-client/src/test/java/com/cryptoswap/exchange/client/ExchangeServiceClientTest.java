@@ -1,7 +1,9 @@
 package com.cryptoswap.exchange.client;
 
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.APPROVAL_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.REFUND_ADDRESS_REQUEST;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_APPROVAL_KEY;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_CLIENT_IP;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
@@ -325,6 +327,41 @@ class ExchangeServiceClientTest {
 
     // then
     assertThat(actual).isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldAnswerTheApprovalWithTheKeyAndTheRequestAsJson() {
+    // given
+    var exchange = exchangeResponse(EXCHANGE_ID, DEPOSIT_DEADLINE);
+    SERVER.stubFor(post(urlPathEqualTo(EXCHANGES + "/" + EXCHANGE_ID + "/approval"))
+      .withHeader("Idempotency-Key", equalTo(SOME_APPROVAL_KEY))
+      .withHeader("Content-Type", containing("application/json"))
+      .withHeader("Authorization", absent())
+      .withRequestBody(equalToJson(JSON.writeValueAsString(APPROVAL_REQUEST)))
+      .willReturn(okJson(JSON.writeValueAsString(exchange))));
+
+    // when
+    var actual = client.answerApproval(EXCHANGE_ID, SOME_APPROVAL_KEY, APPROVAL_REQUEST);
+
+    // then
+    assertThat(actual).isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldRaiseTheStatusAndTheErrorOfAnAnswerNotWanted() {
+    // given
+    var refused = GuestFixtures.apiError("CSW-EXC-0032", "Conflict",
+      "Exchange %s waits for no answer to a new Estimate".formatted(EXCHANGE_ID));
+    SERVER.stubFor(post(urlPathEqualTo(EXCHANGES + "/" + EXCHANGE_ID + "/approval"))
+      .willReturn(jsonResponse(JSON.writeValueAsString(refused), 409)));
+
+    // when
+    var actual = catchThrowableOfType(ExchangeServiceException.class,
+      () -> client.answerApproval(EXCHANGE_ID, SOME_APPROVAL_KEY, APPROVAL_REQUEST));
+
+    // then
+    assertThat(Failure.of(actual)).isEqualTo(new Failure(409, Optional.of(refused),
+      "exchange-service answered 409 CSW-EXC-0032"));
   }
 
   @Test

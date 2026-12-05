@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.client;
 
+import com.cryptoswap.exchange.api.model.ApprovalRequest;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.api.model.AssetResponse;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
@@ -45,4 +46,9 @@ interface ExchangeServiceFeignClient {
   ExchangeResponse giveRefundAddress(@PathVariable("exchangeId") UUID exchangeId,
     @RequestHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
     @RequestBody RefundAddressRequest request);
+
+  @PostMapping(path = GuestRoutes.APPROVAL, consumes = "application/json")
+  ExchangeResponse answerApproval(@PathVariable("exchangeId") UUID exchangeId,
+    @RequestHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+    @RequestBody ApprovalRequest request);
 }

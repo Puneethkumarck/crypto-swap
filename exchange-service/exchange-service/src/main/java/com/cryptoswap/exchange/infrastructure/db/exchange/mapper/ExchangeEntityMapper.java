@@ -164,8 +164,10 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var key = approval.answerKey();
+    var answeredAt = approval.answeredAt();
     return new ApprovalJson(approval.freshReceive().toPlainString(), approval.freshReceive().asset(),
-      approval.deadline(), approval.answer(), key == null ? null : key.value(), approval.answeredAt());
+      approval.deadline().toString(), approval.answer(), key == null ? null : key.value(),
+      answeredAt == null ? null : answeredAt.toString());
   }
 
   default @Nullable Approval toApproval(@Nullable ApprovalJson json) {
@@ -173,9 +175,10 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var key = json.answerKey();
-    return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()), json.deadline(),
-      json.answer(),
-      key == null ? null : new IdempotencyKey(key), json.answeredAt());
+    var answeredAt = json.answeredAt();
+    return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()),
+      Instant.parse(json.deadline()), json.answer(), key == null ? null : new IdempotencyKey(key),
+      answeredAt == null ? null : Instant.parse(answeredAt));
   }
 
   default List<VenueOrderJson> toJson(List<VenueOrder> orders) {

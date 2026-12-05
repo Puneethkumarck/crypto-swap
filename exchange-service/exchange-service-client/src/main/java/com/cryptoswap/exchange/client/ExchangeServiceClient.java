@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.client;
 
+import com.cryptoswap.exchange.api.model.ApprovalRequest;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.api.model.AssetResponse;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
@@ -41,4 +42,10 @@ public interface ExchangeServiceClient {
   // makes for this address and keeps for its retries: a retry with the same key and address returns the Exchange as it
   // is, and the same key with another address is refused with 422.
   ExchangeResponse giveRefundAddress(UUID exchangeId, String idempotencyKey, RefundAddressRequest request);
+
+  // Answers the new Estimate an Exchange in Awaiting Approval waits on, with the action secret its creator holds
+  // (ADR-0009), and returns the Exchange with the answer on file. The key is a random (version 4) UUID the caller makes
+  // for this answer and keeps for its retries: a retry with the same key and answer returns the Exchange as it is, and
+  // the same key with the other answer is refused with 422. An Exchange that waits for no answer is refused with 409.
+  ExchangeResponse answerApproval(UUID exchangeId, String idempotencyKey, ApprovalRequest request);
 }

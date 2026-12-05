@@ -3,7 +3,9 @@ package com.cryptoswap.exchange.test.fixtures;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransferCommandBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
@@ -18,6 +20,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.ledger.api.model.Account;
@@ -103,6 +106,12 @@ public final class SweepFixtures {
   }
 
   // Every change entering the sweep makes to the Exchange at the fixtures' sweep time, as the handler applies them.
+  // An Exchange of its own in Exchanging once its sweep is requested, for tests that write it.
+  public static Exchange uniqueSweepingExchange() {
+    return sweepEntered(screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange()).getLast()
+      .exchange();
+  }
+
   public static List<ExchangeChangeResult> sweepEntered(Exchange exchange) {
     return new ExchangeStateUpdater().apply(exchange, exchange.sweepSteps(SOME_FUNDING_ADDRESS, SOME_SWEEP_CLOCK));
   }

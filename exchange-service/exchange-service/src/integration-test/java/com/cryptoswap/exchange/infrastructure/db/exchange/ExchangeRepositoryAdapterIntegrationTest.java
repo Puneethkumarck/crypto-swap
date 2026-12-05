@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.DRIFTED_RECEIVE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.approvedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
@@ -26,6 +28,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedE
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
@@ -48,7 +51,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -236,8 +241,11 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     }
 
     static Stream<Exchange> approvals() {
+      // A deadline whose microseconds a double of seconds cannot hold.
+      var microseconds = Clock.fixed(Instant.parse("2026-12-04T10:28:07.946765Z"), ZoneOffset.UTC);
       return Stream.of(awaitingApprovalExchange(), approvedExchange(), timedOutApprovalExchange(),
-        unapprovedRefundingExchange());
+        unapprovedRefundingExchange(),
+        screenedExchange().awaitApproval(DRIFTED_RECEIVE, SOME_APPROVAL_TIMEOUT, microseconds).exchange());
     }
 
     @Test

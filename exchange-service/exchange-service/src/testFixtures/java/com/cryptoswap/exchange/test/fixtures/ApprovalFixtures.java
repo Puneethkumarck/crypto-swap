@@ -14,6 +14,7 @@ import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREE
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -82,6 +83,13 @@ public final class ApprovalFixtures {
       .exchange();
   }
 
+  // An Exchange of its own, screened clear, in Awaiting Approval once the fixtures' fresh Estimate drifted at the
+  // clock's time, so its deadline is 24 hours from then: for tests that write it and answer it through the service.
+  public static Exchange uniqueAwaitingApprovalExchange(Clock clock) {
+    return screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange()
+      .awaitApproval(DRIFTED_RECEIVE, SOME_APPROVAL_TIMEOUT, clock).exchange();
+  }
+
   // The fixtures' Exchange in Awaiting Approval, with the fixtures' Refund Address on file.
   public static Exchange awaitingApprovalExchange() {
     return awaitingApproval(screenedExchange());
@@ -126,6 +134,13 @@ public final class ApprovalFixtures {
   public static List<ExchangeChangeResult> unapprovedRefundEntered(Exchange declined) {
     return new ExchangeStateUpdater().apply(declined, declined.refundSteps(RefundReason.ESTIMATE_DECLINED,
       SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_CLOCK));
+  }
+
+  // The fixtures' Exchange once the refund after its deadline passed with no answer is requested, in Refund Pending.
+  public static Exchange timedOutRefundingExchange() {
+    var timedOut = timedOutApprovalExchange();
+    return new ExchangeStateUpdater().apply(timedOut, timedOut.refundSteps(RefundReason.APPROVAL_TIMED_OUT,
+      SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_CLOCK)).getLast().exchange();
   }
 
   // The fixtures' Exchange once the refund after its decline is requested, in Refund Pending.

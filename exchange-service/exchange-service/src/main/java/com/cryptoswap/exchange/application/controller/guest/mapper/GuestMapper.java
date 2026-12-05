@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.application.controller.guest.mapper;
 
+import com.cryptoswap.exchange.api.model.ApprovalDecision;
+import com.cryptoswap.exchange.api.model.ApprovalResponse;
 import com.cryptoswap.exchange.api.model.AssetResponse;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
@@ -21,6 +23,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Limits;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreateExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
@@ -80,7 +83,38 @@ public interface GuestMapper {
   @Mapping(target = "payout", expression = "java(toPayoutResponse(exchange.payout()))")
   @Mapping(target = "failedReason", expression = "java(toResponse(exchange.refundReason()))")
   @Mapping(target = "refund", expression = "java(toRefundResponse(exchange))")
+  @Mapping(target = "approval", expression = "java(toApprovalResponse(exchange))")
   ExchangeResponse toResponse(Exchange exchange);
+
+  // The new Estimate an Exchange in Awaiting Approval asks the Guest to answer (#32), and the answer once the Guest gave
+  // it; none outside Awaiting Approval. Time running out is no answer of the Guest's.
+  default @Nullable ApprovalResponse toApprovalResponse(Exchange exchange) {
+    var approval = exchange.approval();
+    if (exchange.getCurrentState() != Exchange.Stage.AWAITING_APPROVAL || approval == null) {
+      return null;
+    }
+    return new ApprovalResponse(toResponse(exchange.amountReceived()), toResponse(approval.freshReceive()),
+      approval.deadline(), toResponse(approval.answer()));
+  }
+
+  default com.cryptoswap.exchange.api.model.@Nullable ApprovalAnswer toResponse(@Nullable ApprovalAnswer answer) {
+    if (answer == null) {
+      return null;
+    }
+    return switch (answer) {
+      case APPROVED -> com.cryptoswap.exchange.api.model.ApprovalAnswer.APPROVED;
+      case DECLINED -> com.cryptoswap.exchange.api.model.ApprovalAnswer.DECLINED;
+      case TIMED_OUT -> null;
+    };
+  }
+
+  // A Guest approves or declines; time running out is never sent.
+  default ApprovalAnswer toDomain(ApprovalDecision decision) {
+    return switch (decision) {
+      case APPROVE -> ApprovalAnswer.APPROVED;
+      case DECLINE -> ApprovalAnswer.DECLINED;
+    };
+  }
 
   // Where the refund of an Exchange that cannot complete stands (#30), none before a refund is due: no Refund Address
   // and nothing to refund send nothing; a refund transfer shows its amount once requested and its hash once confirmed.

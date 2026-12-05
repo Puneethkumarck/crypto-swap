@@ -29,6 +29,13 @@ public final class GuestExchangeFixtures {
   public static final CreateExchangeRequest CREATE_EXCHANGE_REQUEST = createExchangeRequestBuilder().build();
   // The Refund Address the Guest gives in Refund Pending, with the action secret the Exchange was created with (#31).
   public static final RefundAddressRequest REFUND_ADDRESS_REQUEST = refundAddressRequestBuilder().build();
+  // The key the website makes for one answer to a new Estimate (#32).
+  public static final String SOME_APPROVAL_KEY = "3f7b1c9e-2d4a-4e8b-9c6f-1a2b3c4d5e6f";
+  public static final ApprovalRequest APPROVAL_REQUEST = approvalRequestBuilder().build();
+
+  public static ApprovalRequest.ApprovalRequestBuilder approvalRequestBuilder() {
+    return ApprovalRequest.builder().answer(ApprovalDecision.APPROVE).actionSecret(SOME_ACTION_SECRET);
+  }
 
   public static RefundAddressRequest.RefundAddressRequestBuilder refundAddressRequestBuilder() {
     return RefundAddressRequest.builder().refundAddress(SOME_REFUND_ADDRESS).actionSecret(SOME_ACTION_SECRET);
@@ -130,6 +137,29 @@ public final class GuestExchangeFixtures {
       SOME_DEPOSIT_ADDRESS, depositDeadline,
       new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), delayed, null, null,
       FailedReason.AMOUNT_OUTSIDE_LIMITS, refund);
+  }
+
+  // The same Exchange in Awaiting Approval once the fresh Estimate for its 0.5 BTC drifted to 9.7 ETH (#32), with the
+  // deadline for the Guest's answer and the answer once given.
+  public static ExchangeResponse awaitingApprovalExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, Instant approvalDeadline, @Nullable ApprovalAnswer answer) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.AWAITING_APPROVAL, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), false, null, null,
+      null, null, new ApprovalResponse(new CryptoAmountResponse("0.5", Asset.BTC),
+        new CryptoAmountResponse("9.7", Asset.ETH), approvalDeadline, answer));
+  }
+
+  // The same Exchange refunded because the Guest declined the new Estimate or did not answer it in time (#32): Refund
+  // Pending while the refund is in flight.
+  public static ExchangeResponse unapprovedRefundExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, FailedReason reason, RefundResponse refund) {
+    return new ExchangeResponse(exchangeId, ExchangeStatus.REFUND_PENDING, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), false, null, null,
+      reason, refund);
   }
 
   // A BTC refund of this amount: requested, or confirmed with this hash.

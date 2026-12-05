@@ -19,6 +19,39 @@
         "required" : [ "code", "message", "status" ],
         "type" : "object"
       },
+      "ApprovalRequest" : {
+        "properties" : {
+          "actionSecret" : {
+            "pattern" : "[A-Za-z0-9_-]{43,128}",
+            "type" : "string"
+          },
+          "answer" : {
+            "enum" : [ "APPROVE", "DECLINE" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "actionSecret", "answer" ],
+        "type" : "object"
+      },
+      "ApprovalResponse" : {
+        "properties" : {
+          "answer" : {
+            "enum" : [ "APPROVED", "DECLINED" ],
+            "type" : "string"
+          },
+          "deadline" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "receive" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "received" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          }
+        },
+        "type" : "object"
+      },
       "AssetResponse" : {
         "properties" : {
           "asset" : {
@@ -158,6 +191,9 @@
       },
       "ExchangeResponse" : {
         "properties" : {
+          "approval" : {
+            "$ref" : "#/components/schemas/ApprovalResponse"
+          },
           "delayed" : {
             "type" : "boolean"
           },
@@ -176,7 +212,7 @@
             "type" : "string"
           },
           "failedReason" : {
-            "enum" : [ "AMOUNT_OUTSIDE_LIMITS" ],
+            "enum" : [ "AMOUNT_OUTSIDE_LIMITS", "ESTIMATE_DECLINED", "APPROVAL_TIMED_OUT" ],
             "type" : "string"
           },
           "payout" : {
@@ -635,6 +671,120 @@
             "type" : "string"
           }
         } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExchangeResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Bad Request"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Forbidden"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Conflict"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Unprocessable Content"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Service Unavailable"
+          }
+        },
+        "tags" : [ "guest-exchange-controller" ]
+      }
+    },
+    "/v1/guest/exchanges/{exchangeId}/approval" : {
+      "post" : {
+        "operationId" : "answerApproval",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "exchangeId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {

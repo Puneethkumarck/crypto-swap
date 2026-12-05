@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.application.controller.guest.mapper;
 
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.awaitingApprovalExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
@@ -9,10 +10,17 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedEx
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.unapprovedRefundExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_LIMITS_RESPONSE;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.BTC_ETH_SEND_ESTIMATE_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_DEADLINE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.approvedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
@@ -40,8 +48,11 @@ import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchan
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.exchange.api.model.ApprovalAnswer;
+import com.cryptoswap.exchange.api.model.ApprovalDecision;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.FailedReason;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -286,6 +297,66 @@ class GuestMapperTest {
     // then
     assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
       SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.REFUNDING), false));
+  }
+
+  @Test
+  void shouldMapAnExchangeAwaitingApprovalWithTheNewEstimateAndTheDeadline() {
+    // when
+    var actual = mapper.toResponse(awaitingApprovalExchange());
+
+    // then
+    assertThat(actual).isEqualTo(awaitingApprovalExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, SOME_APPROVAL_DEADLINE, null));
+  }
+
+  @Test
+  void shouldMapTheGuestsAnswerOnceGiven() {
+    // when
+    var actual = mapper.toResponse(approvedExchange());
+
+    // then
+    assertThat(actual).isEqualTo(awaitingApprovalExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, SOME_APPROVAL_DEADLINE, ApprovalAnswer.APPROVED));
+  }
+
+  @Test
+  void shouldMapNoAnswerWhenTheTimeRanOut() {
+    // when
+    var actual = mapper.toResponse(timedOutApprovalExchange());
+
+    // then
+    assertThat(actual).isEqualTo(awaitingApprovalExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, SOME_APPROVAL_DEADLINE, null));
+  }
+
+  @Test
+  void shouldMapADeclinedExchangeAsRefundPendingWithTheReasonAndNoApproval() {
+    // when
+    var actual = mapper.toResponse(unapprovedRefundingExchange());
+
+    // then
+    assertThat(actual).isEqualTo(unapprovedRefundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, FailedReason.ESTIMATE_DECLINED, refundResponse(RefundState.REFUNDING, "0.4999", null)));
+  }
+
+  @Test
+  void shouldMapAnUnansweredExchangeAsRefundPendingWithTheReason() {
+    // when
+    var actual = mapper.toResponse(timedOutRefundingExchange());
+
+    // then
+    assertThat(actual).isEqualTo(unapprovedRefundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, FailedReason.APPROVAL_TIMED_OUT, refundResponse(RefundState.REFUNDING, "0.4999", null)));
+  }
+
+  @ParameterizedTest
+  @EnumSource(ApprovalDecision.class)
+  void shouldTakeEachDecisionAsTheGuestsAnswer(ApprovalDecision decision) {
+    // when
+    var actual = mapper.toDomain(decision);
+
+    // then
+    assertThat(actual.isGuestAnswer()).isTrue();
   }
 
   @ParameterizedTest
