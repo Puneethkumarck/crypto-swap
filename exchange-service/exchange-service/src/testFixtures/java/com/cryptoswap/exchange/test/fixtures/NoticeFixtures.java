@@ -2,6 +2,9 @@ package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_ANSWER_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingOutExchange;
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionToken;
@@ -20,6 +23,11 @@ public final class NoticeFixtures {
   public static final NoticeLinks SOME_NOTICE_LINKS = new NoticeLinks(URI.create(SOME_WEBSITE_URL));
   public static final ActionToken SOME_ACTION_TOKEN = new ActionToken("tokn-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
   public static final ActionToken OTHER_ACTION_TOKEN = new ActionToken("tokn-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");
+
+  // An Exchange of its own, paid out and Finished, for tests that write it.
+  public static Exchange uniqueFinishedExchange() {
+    return paidOut(uniquePayingOutExchange(), COMPLETED_PAYOUT).getLast().exchange();
+  }
 
   // The fixtures' Exchange with no Refund Address, its new Estimate declined, in Refund Pending for an address.
   public static Exchange declinedExchangeAwaitingRefundAddress() {

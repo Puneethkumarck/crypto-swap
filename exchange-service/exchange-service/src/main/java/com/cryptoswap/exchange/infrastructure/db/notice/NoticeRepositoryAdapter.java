@@ -9,18 +9,20 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import jakarta.persistence.EntityManager;
-import org.springframework.stereotype.Repository;
+import jakarta.persistence.PersistenceException;
+import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // A notice is inserted, never merged, so a second notice of one kind for one Exchange breaks the primary key and is
-// refused rather than written over the first (#41). @Repository has Spring translate the refusal to a
-// DataIntegrityViolationException, as a Spring Data repository's would be.
-@Repository
+// answered as already recorded rather than written over the first (#41).
+@Component
 @RequiredArgsConstructor
 public class NoticeRepositoryAdapter implements NoticeRepository {
 
   private final NoticeJpaRepository notices;
   private final EntityManager entityManager;
+  private final TransactionTemplate transactions;
 
   @Override
   @Transactional(readOnly = true)
@@ -28,16 +30,28 @@ public class NoticeRepositoryAdapter implements NoticeRepository {
     return notices.findById(new NoticeKey(exchangeId, kind.name())).map(NoticeRepositoryAdapter::toDomain);
   }
 
+  // The insert runs in a transaction of its own, so a duplicate key rolls back only it and is answered as already
+  // recorded; any other refusal, such as an Exchange that does not exist, is thrown.
   @Override
-  @Transactional
-  public void save(Notice notice) {
+  public boolean record(Notice notice) {
+    var key = new NoticeKey(notice.exchangeId(), notice.kind().name());
     var entity = new NoticeEntity();
-    entity.setKey(new NoticeKey(notice.exchangeId(), notice.kind().name()));
+    entity.setKey(key);
     entity.setOutcome(notice.outcome().name());
     entity.setMessageId(notice.messageId());
     entity.setRecordedAt(notice.recordedAt());
-    entityManager.persist(entity);
-    entityManager.flush();
+    try {
+      transactions.executeWithoutResult(status -> {
+        entityManager.persist(entity);
+        entityManager.flush();
+      });
+      return true;
+    } catch (PersistenceException e) {
+      if (notices.existsById(key)) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   private static Notice toDomain(NoticeEntity entity) {

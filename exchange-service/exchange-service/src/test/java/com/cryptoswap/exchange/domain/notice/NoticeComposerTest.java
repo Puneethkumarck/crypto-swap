@@ -58,7 +58,8 @@ class NoticeComposerTest {
     assertThat(actual).isEqualTo(new Email(SOME_EMAIL, "Your Exchange needs a Refund Address", """
       Hello,
 
-      The amount you sent is outside this pair's limits, so it cannot be exchanged and will be refunded.
+      Your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 cannot go ahead. The amount you sent is outside this pair's \
+      limits, so it cannot be exchanged and will be refunded.
 
       We need an address to send it to. Give a Refund Address for BTC here:
       https://crypto-swap.test/exchanges/5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90\
@@ -82,7 +83,8 @@ class NoticeComposerTest {
     assertThat(actual.text()).startsWith("""
       Hello,
 
-      You declined the new estimate, so your deposit will be refunded.
+      Your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 cannot go ahead. You declined the new estimate, so your \
+      deposit will be refunded.
       """);
   }
 

@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class NoticeService implements EventHandler<ExchangeStatusChanged> {
+public class ExchangeStatusChangedHandler implements EventHandler<ExchangeStatusChanged> {
 
   private final ExchangeRepository exchanges;
   private final NoticeRepository notices;
@@ -59,7 +59,10 @@ public class NoticeService implements EventHandler<ExchangeStatusChanged> {
     }
     var receipt = sender.send(composer.compose(exchange, kind, tokenFor(exchange, kind)));
     var notice = Notice.of(exchange.id(), kind, receipt, clock.instant());
-    notices.save(notice);
+    if (!notices.record(notice)) {
+      log.info("Notice already recorded by another delivery exchangeId={} kind={}", event.publicId(), kind);
+      return;
+    }
     switch (notice.outcome()) {
       case SENT -> log.info("Notice sent exchangeId={} kind={}", event.publicId(), kind);
       case UNDELIVERABLE -> log.warn("Notice not deliverable to the Exchange's email exchangeId={} kind={}",

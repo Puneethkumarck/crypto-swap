@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.stream;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.uniqueAwaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EMAIL;
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.uniqueFinishedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -22,6 +23,7 @@ import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.exchange.test.stubs.postmark.PostmarkAnswer;
 import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -100,18 +102,73 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
   }
 
   @Test
-  void shouldEmailOnceWhenTheStatusChangeIsDeliveredTwice() {
+  void shouldEmailOnceWhenTheFinishedChangeIsDeliveredTwice() {
+    // given
+    var exchange = exchanges.save(uniqueFinishedExchange());
+    send(exchange.publicId(), ExchangeStatus.FINISHED);
+    await().atMost(PATIENCE).until(() -> notices.find(exchange.id(), NoticeKind.FINISHED).isPresent());
+
+    // when
+    send(exchange.publicId(), ExchangeStatus.FINISHED);
+
+    // then
+    assertThat(deadLetters.readFor(record -> exchange.publicId().toString().equals(record.key()), QUIET)).isEmpty();
+    assertThat(postmark.sentAbout(exchange.publicId())).singleElement()
+      .extracting(email -> email.subject()).isEqualTo("Your Exchange is finished");
+    assertThat(tokens.hashesFor(exchange.id())).isEmpty();
+  }
+
+  // A failed send is retried with a new token; the old one stays valid, so two are stored and one notice recorded.
+  @Test
+  void shouldSendAgainWithANewTokenOncePostmarkIsBack() {
     // given
     var exchange = exchanges.save(uniqueAwaitingApprovalExchange(Clock.systemUTC()));
-    send(exchange.publicId(), ExchangeStatus.AWAITING_APPROVAL);
-    await().atMost(PATIENCE).until(() -> notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED).isPresent());
+    postmark.stubUnavailableOnceMentioning(exchange.publicId().toString(), "m-recovered");
 
     // when
     send(exchange.publicId(), ExchangeStatus.AWAITING_APPROVAL);
 
     // then
-    assertThat(deadLetters.readFor(record -> exchange.publicId().toString().equals(record.key()), QUIET)).isEmpty();
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED))
+      .get().extracting(notice -> notice.messageId()).isEqualTo("m-recovered"));
+    assertThat(postmark.sentAbout(exchange.publicId())).hasSize(2);
+    assertThat(tokens.hashesFor(exchange.id())).hasSize(2);
+  }
+
+  @Test
+  void shouldDeadLetterARefusedServerTokenAtOnceWithoutPostmarksAnswer() {
+    // given
+    var exchange = exchanges.save(uniqueAwaitingApprovalExchange(Clock.systemUTC()));
+    postmark.stubSendErrorMentioning(exchange.publicId().toString(), 401, PostmarkAnswer.refused(10,
+      "Bad or missing API token for a send to " + SOME_EMAIL));
+    var before = deadLettersCounted();
+
+    // when
+    send(exchange.publicId(), ExchangeStatus.AWAITING_APPROVAL);
+
+    // then
+    var deadLetter = deadLetters.await(record -> exchange.publicId().toString().equals(record.key()), 1, PATIENCE);
+    assertThat(deadLetter).hasSize(1);
+    assertThat(deadLetter.getFirst().headers()).allSatisfy(header -> assertThat(new String(header.value(),
+      StandardCharsets.UTF_8)).doesNotContain(SOME_EMAIL));
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
     assertThat(postmark.sentAbout(exchange.publicId())).hasSize(1);
+    assertThat(notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED)).isEmpty();
+  }
+
+  @Test
+  void shouldDeadLetterAStatusChangeOfAnUnknownExchangeAtOnceAndCount() {
+    // given
+    var exchangeId = Exchange.newExchangeId();
+    var before = deadLettersCounted();
+
+    // when
+    send(exchangeId, ExchangeStatus.FINISHED);
+
+    // then
+    assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
+    assertThat(postmark.sentAbout(exchangeId)).isEmpty();
   }
 
   // Postmark down: each attempt makes a new token and sends again; no notice is recorded, and the record is

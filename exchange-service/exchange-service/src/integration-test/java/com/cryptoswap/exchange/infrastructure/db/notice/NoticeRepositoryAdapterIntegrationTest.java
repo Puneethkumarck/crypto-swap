@@ -14,9 +14,10 @@ import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
+import jakarta.persistence.PersistenceException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
 
 // At most one notice of each kind per Exchange (#41).
 class NoticeRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
@@ -40,7 +41,7 @@ class NoticeRepositoryAdapterIntegrationTest extends FullContextIntegrationTest 
     // given
     var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
     var notice = new Notice(exchange.id(), NoticeKind.APPROVAL_NEEDED, NoticeOutcome.SENT, "m-1", SOME_TIME);
-    notices.save(notice);
+    notices.record(notice);
 
     // when
     var actual = notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED);
@@ -54,7 +55,7 @@ class NoticeRepositoryAdapterIntegrationTest extends FullContextIntegrationTest 
     // given
     var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
     var notice = new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.UNDELIVERABLE, null, SOME_TIME);
-    notices.save(notice);
+    notices.record(notice);
 
     // when
     var actual = notices.find(exchange.id(), NoticeKind.FINISHED);
@@ -67,7 +68,7 @@ class NoticeRepositoryAdapterIntegrationTest extends FullContextIntegrationTest 
   void shouldFindNoNoticeOfAnotherKind() {
     // given
     var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
-    notices.save(new Notice(exchange.id(), NoticeKind.APPROVAL_NEEDED, NoticeOutcome.SENT, "m-1", SOME_TIME));
+    notices.record(new Notice(exchange.id(), NoticeKind.APPROVAL_NEEDED, NoticeOutcome.SENT, "m-1", SOME_TIME));
 
     // when
     var actual = notices.find(exchange.id(), NoticeKind.REFUND_ADDRESS_NEEDED);
@@ -77,15 +78,26 @@ class NoticeRepositoryAdapterIntegrationTest extends FullContextIntegrationTest 
   }
 
   @Test
-  void shouldRefuseASecondNoticeOfOneKindAndKeepTheFirst() {
+  void shouldAnswerASecondNoticeOfOneKindAsAlreadyRecordedAndKeepTheFirst() {
     // given
     var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
     var first = new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.SENT, "m-1", SOME_TIME);
-    notices.save(first);
-    var second = new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.SENT, "m-2", SOME_TIME);
+    notices.record(first);
+
+    // when
+    var actual = notices.record(new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.SENT, "m-2", SOME_TIME));
+
+    // then
+    assertThat(actual).isFalse();
+    assertThat(notices.find(exchange.id(), NoticeKind.FINISHED)).contains(first);
+  }
+
+  @Test
+  void shouldRefuseANoticeOfAnExchangeThatDoesNotExist() {
+    // given
+    var notice = new Notice(UUID.randomUUID(), NoticeKind.FINISHED, NoticeOutcome.SENT, "m-1", SOME_TIME);
 
     // when / then
-    assertThatThrownBy(() -> notices.save(second)).isInstanceOf(DataIntegrityViolationException.class);
-    assertThat(notices.find(exchange.id(), NoticeKind.FINISHED)).contains(first);
+    assertThatThrownBy(() -> notices.record(notice)).isInstanceOf(PersistenceException.class);
   }
 }

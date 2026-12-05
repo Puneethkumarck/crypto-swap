@@ -20,13 +20,16 @@ import org.springframework.stereotype.Component;
 // broken off, a 5xx, a 429, a 3xx or a 2xx that cannot be read is Postmark unavailable, which a later attempt may
 // pass. A 422 with ErrorCode 406 is an inactive recipient, which no attempt passes but which is no fault of ours. Any
 // other 4xx, or a 200 that reports an error, is a refusal of our configuration (the token, the sender, the stream),
-// logged at ERROR. Neither the recipient, the text nor Postmark's message, which can name the recipient, is logged.
+// logged at ERROR. Neither the recipient, the text nor Postmark's message, which can name the recipient, is logged,
+// so the FeignException, whose message holds Postmark's answer, is never the cause of the exception thrown.
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class PostmarkEmailAdapter implements EmailSender {
 
   static final int INACTIVE_RECIPIENT = 406;
+
+  private static final String POSTMARK = "Postmark";
 
   private static final int CLIENT_ERROR = 400;
   private static final int SERVER_ERROR = 500;
@@ -49,15 +52,15 @@ public class PostmarkEmailAdapter implements EmailSender {
       return refusal(e);
     }
     if (answer == null || answer.errorCode() == null) {
-      throw new EmailUnavailableException("Postmark answered a send with no error code", null);
+      throw EmailUnavailableException.unusableAnswer(POSTMARK, "answered a send with no error code");
     }
     if (answer.errorCode() != 0) {
       log.error("Postmark refused a send status=200 errorCode={}", answer.errorCode());
-      throw new EmailRefusedException("Postmark refused a send with error code " + answer.errorCode(), null);
+      throw EmailRefusedException.reportedError(POSTMARK, answer.errorCode());
     }
     var messageId = answer.messageId();
     if (messageId == null || messageId.isBlank()) {
-      throw new EmailUnavailableException("Postmark took a send with no message ID", null);
+      throw EmailUnavailableException.unusableAnswer(POSTMARK, "took a send with no message ID");
     }
     return new EmailReceipt.Sent(messageId);
   }
@@ -66,15 +69,14 @@ public class PostmarkEmailAdapter implements EmailSender {
     var status = e.status();
     if (BrokenOffAnswers.brokenOff(e) || status < CLIENT_ERROR || status >= SERVER_ERROR
       || status == TOO_MANY_REQUESTS) {
-      throw new EmailUnavailableException("Postmark is unavailable, status " + Math.max(status, 0), e);
+      throw EmailUnavailableException.of(POSTMARK, status);
     }
     var errorCode = errorCode(e);
     if (status == UNPROCESSABLE && errorCode != null && errorCode == INACTIVE_RECIPIENT) {
       return new EmailReceipt.Undeliverable();
     }
     log.error("Postmark refused a send status={} errorCode={}", status, errorCode);
-    throw new EmailRefusedException("Postmark refused a send with status %d and error code %s".formatted(status,
-      errorCode), e);
+    throw EmailRefusedException.of(POSTMARK, status, errorCode);
   }
 
   private @Nullable Integer errorCode(FeignException e) {

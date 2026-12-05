@@ -14,6 +14,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
@@ -47,7 +48,8 @@ public class PostmarkStubs {
     send.respondsWithFault(email, Fault.CONNECTION_RESET_BY_PEER);
   }
 
-  // Postmark takes any email sent with the test profiles' token, each under a new message ID.
+  // Postmark takes any email sent with the test profiles' token, all under one message ID. It matches no body on
+  // purpose: it stands in for Postmark under every test that takes an Exchange through a notified Status (#41).
   public void stubAnySend() {
     server.stubFor(post(urlPathEqualTo(PATH)).withHeader(TOKEN_HEADER, equalTo(TEST_SERVER_TOKEN))
       .willReturn(okJson(objectMapper.writeValueAsString(PostmarkAnswer.taken(UUID.randomUUID().toString())))));
@@ -62,6 +64,18 @@ public class PostmarkStubs {
     server.stubFor(post(urlPathEqualTo(PATH)).withRequestBody(matchingJsonPath("$.TextBody", containing(text)))
       .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json")
         .withBody(objectMapper.writeValueAsString(answer))));
+  }
+
+  // Postmark is unavailable for the first email that mentions the text, then takes the next one.
+  public void stubUnavailableOnceMentioning(String text, String messageId) {
+    var scenario = "Postmark unavailable once for " + text;
+    server.stubFor(post(urlPathEqualTo(PATH)).withRequestBody(matchingJsonPath("$.TextBody", containing(text)))
+      .inScenario(scenario).whenScenarioStateIs(Scenario.STARTED).willSetStateTo("recovered")
+      .willReturn(aResponse().withStatus(503).withHeader("Content-Type", "application/json")
+        .withBody(objectMapper.writeValueAsString(PostmarkAnswer.refused(100, "Maintenance")))));
+    server.stubFor(post(urlPathEqualTo(PATH)).withRequestBody(matchingJsonPath("$.TextBody", containing(text)))
+      .inScenario(scenario).whenScenarioStateIs("recovered")
+      .willReturn(okJson(objectMapper.writeValueAsString(PostmarkAnswer.taken(messageId)))));
   }
 
   // Every email sent about the Exchange, oldest first: those whose text mentions its Exchange ID.

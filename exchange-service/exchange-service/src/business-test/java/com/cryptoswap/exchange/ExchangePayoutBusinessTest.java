@@ -34,6 +34,7 @@ import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
+import com.cryptoswap.exchange.test.stubs.postmark.PostmarkEmail;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
@@ -151,11 +152,19 @@ class ExchangePayoutBusinessTest extends BusinessTest {
 
     // then
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(postmark.sentAbout(created.exchangeId()))
-      .singleElement().satisfies(email -> {
-        assertThat(email.to()).isEqualTo(SOME_EMAIL);
-        assertThat(email.subject()).isEqualTo("Your Exchange is finished");
-        assertThat(email.textBody()).contains("You received: 8.07430021 ETH", "Transaction: " + SOME_PAYOUT_HASH);
-      }));
+      .containsExactly(PostmarkEmail.of(SOME_EMAIL, "Your Exchange is finished", """
+        Hello,
+
+        Your Exchange %1$s is finished.
+
+        You received: 8.07430021 ETH
+        Transaction: %2$s
+
+        See your Exchange here:
+        https://crypto-swap.test/exchanges/%1$s
+
+        We use this email address only for notices about this Exchange.
+        """.formatted(created.exchangeId(), SOME_PAYOUT_HASH))));
   }
 
   @Test

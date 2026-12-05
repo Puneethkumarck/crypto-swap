@@ -11,6 +11,7 @@ public interface NoticeRepository {
   // The notice of this kind recorded for the Exchange of this internal id, if any.
   Optional<Notice> find(UUID exchangeId, NoticeKind kind);
 
-  // Throws when a notice of its kind is already recorded for its Exchange.
-  void save(Notice notice);
+  // False, and nothing written, when a notice of its kind is already recorded for its Exchange: another delivery of
+  // the same Status change got there first.
+  boolean record(Notice notice);
 }

@@ -16,7 +16,7 @@
 
 - [x] 3.1 Add `NoticeKind`, `NoticeOutcome`, `Notice`, the `NoticeRepository` port (`find(exchangeId, kind)`, `save`) and its JPA adapter; verify with `NoticeRepositoryAdapterIntegrationTest` (round trip with microsecond time, a second notice of one kind refused by the key)
 - [x] 3.2 Add `Email`, `NoticeLinks` and `NoticeComposer` (subjects, text of the three notices, links with and without `#secret=`, no configured figure); verify with `NoticeComposerTest` comparing each whole `Email`
-- [x] 3.3 Add the `EmailSender` port with its results (`Sent(messageId)`, `Undeliverable`) and `EmailUnavailableException` (retryable), `EmailRefusedException`; add `NoticeService` (`EventHandler<ExchangeStatusChanged>`: decide from the record, look up, token then send then record); verify with `NoticeServiceTest` covering each Status of the decision table, no email, Exchange not found, a notice already recorded (nothing sent, no token), Refund Pending with an address on file, approval past its deadline, undeliverable recorded, unavailable and refused propagate with the token saved and no notice recorded
+- [x] 3.3 Add the `EmailSender` port with its results (`Sent(messageId)`, `Undeliverable`) and `EmailUnavailableException` (retryable), `EmailRefusedException`; add `ExchangeStatusChangedHandler` (`EventHandler<ExchangeStatusChanged>`: decide from the record, look up, token then send then record); verify with `ExchangeStatusChangedHandlerTest` covering each Status of the decision table, no email, Exchange not found, a notice already recorded (nothing sent, no token), Refund Pending with an address on file, approval past its deadline, undeliverable recorded, unavailable and refused propagate with the token saved and no notice recorded
 
 ## 4. Postmark adapter
 

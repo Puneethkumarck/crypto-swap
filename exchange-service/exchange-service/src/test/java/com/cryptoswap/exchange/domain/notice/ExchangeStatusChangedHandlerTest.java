@@ -43,7 +43,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 // The Notifier (#41) on the fixtures' Exchange, which has an email, at the time the Guest could answer its new
 // Estimate. The composer is the real one, so each test expects the email it writes.
 @ExtendWith(MockitoExtension.class)
-class NoticeServiceTest {
+class ExchangeStatusChangedHandlerTest {
 
   private static final String SOME_MESSAGE_ID = "b7bc2f4a-e38e-4336-af7d-e6c392c2f817";
 
@@ -71,14 +71,14 @@ class NoticeServiceTest {
     given(sender.send(email)).willReturn(new EmailReceipt.Sent(SOME_MESSAGE_ID));
 
     // when
-    service().handle(changedTo(Exchange.Status.AWAITING_APPROVAL));
+    handler().handle(changedTo(Exchange.Status.AWAITING_APPROVAL));
 
     // then
     var order = inOrder(tokens, sender, notices);
-    order.verify(tokens).save(new IssuedActionToken(exchange.id(), SOME_ACTION_TOKEN.hash(),
+    then(tokens).should(order).save(new IssuedActionToken(exchange.id(), SOME_ACTION_TOKEN.hash(),
       ActionTokenPurpose.APPROVAL_NEEDED_NOTICE, SOME_ANSWER_TIME));
-    order.verify(sender).send(email);
-    order.verify(notices).save(new Notice(exchange.id(), NoticeKind.APPROVAL_NEEDED, NoticeOutcome.SENT,
+    then(sender).should(order).send(email);
+    then(notices).should(order).record(new Notice(exchange.id(), NoticeKind.APPROVAL_NEEDED, NoticeOutcome.SENT,
       SOME_MESSAGE_ID, SOME_ANSWER_TIME));
   }
 
@@ -93,14 +93,14 @@ class NoticeServiceTest {
     given(sender.send(email)).willReturn(new EmailReceipt.Sent(SOME_MESSAGE_ID));
 
     // when
-    service().handle(changedTo(Exchange.Status.REFUND_PENDING));
+    handler().handle(changedTo(Exchange.Status.REFUND_PENDING));
 
     // then
     var order = inOrder(tokens, sender, notices);
-    order.verify(tokens).save(new IssuedActionToken(exchange.id(), SOME_ACTION_TOKEN.hash(),
+    then(tokens).should(order).save(new IssuedActionToken(exchange.id(), SOME_ACTION_TOKEN.hash(),
       ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE, SOME_ANSWER_TIME));
-    order.verify(sender).send(email);
-    order.verify(notices).save(new Notice(exchange.id(), NoticeKind.REFUND_ADDRESS_NEEDED, NoticeOutcome.SENT,
+    then(sender).should(order).send(email);
+    then(notices).should(order).record(new Notice(exchange.id(), NoticeKind.REFUND_ADDRESS_NEEDED, NoticeOutcome.SENT,
       SOME_MESSAGE_ID, SOME_ANSWER_TIME));
   }
 
@@ -114,10 +114,10 @@ class NoticeServiceTest {
     given(sender.send(email)).willReturn(new EmailReceipt.Sent(SOME_MESSAGE_ID));
 
     // when
-    service().handle(changedTo(Exchange.Status.FINISHED));
+    handler().handle(changedTo(Exchange.Status.FINISHED));
 
     // then
-    then(notices).should().save(new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.SENT, SOME_MESSAGE_ID,
+    then(notices).should().record(new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.SENT, SOME_MESSAGE_ID,
       SOME_ANSWER_TIME));
     then(tokenGenerator).shouldHaveNoInteractions();
     then(tokens).shouldHaveNoInteractions();
@@ -133,11 +133,31 @@ class NoticeServiceTest {
       .willReturn(new EmailReceipt.Undeliverable());
 
     // when
-    service().handle(changedTo(Exchange.Status.FINISHED));
+    handler().handle(changedTo(Exchange.Status.FINISHED));
 
     // then
-    then(notices).should().save(new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.UNDELIVERABLE, null,
+    then(notices).should().record(new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.UNDELIVERABLE, null,
       SOME_ANSWER_TIME));
+  }
+
+  // Another delivery of the same change recorded its notice while this one sent: the email went twice, as ADR-0028
+  // accepts, and the change is not dead-lettered.
+  @Test
+  void shouldEndQuietlyWhenAnotherDeliveryRecordedTheNoticeFirst() {
+    // given
+    var exchange = paidOutExchange();
+    var notice = new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.SENT, SOME_MESSAGE_ID, SOME_ANSWER_TIME);
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+    given(notices.find(exchange.id(), NoticeKind.FINISHED)).willReturn(Optional.empty());
+    given(sender.send(composer.compose(exchange, NoticeKind.FINISHED, null)))
+      .willReturn(new EmailReceipt.Sent(SOME_MESSAGE_ID));
+    given(notices.record(notice)).willReturn(false);
+
+    // when
+    handler().handle(changedTo(Exchange.Status.FINISHED));
+
+    // then
+    then(notices).should().record(notice);
   }
 
   @Test
@@ -149,7 +169,7 @@ class NoticeServiceTest {
       NoticeKind.APPROVAL_NEEDED, NoticeOutcome.SENT, SOME_MESSAGE_ID, SOME_ANSWER_TIME)));
 
     // when
-    service().handle(changedTo(Exchange.Status.AWAITING_APPROVAL));
+    handler().handle(changedTo(Exchange.Status.AWAITING_APPROVAL));
 
     // then
     then(tokenGenerator).shouldHaveNoInteractions();
@@ -165,7 +185,7 @@ class NoticeServiceTest {
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchangeWithoutEmail()));
 
     // when
-    service().handle(changedTo(status));
+    handler().handle(changedTo(status));
 
     // then
     then(tokens).shouldHaveNoInteractions();
@@ -181,7 +201,7 @@ class NoticeServiceTest {
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
 
     // when
-    service().handle(changedTo(status));
+    handler().handle(changedTo(status));
 
     // then
     then(tokens).shouldHaveNoInteractions();
@@ -196,7 +216,7 @@ class NoticeServiceTest {
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(unapprovedRefundingExchange()));
 
     // when
-    service().handle(changedTo(Exchange.Status.REFUND_PENDING));
+    handler().handle(changedTo(Exchange.Status.REFUND_PENDING));
 
     // then
     then(tokens).shouldHaveNoInteractions();
@@ -210,7 +230,7 @@ class NoticeServiceTest {
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaitingApprovalExchange()));
 
     // when
-    service(SOME_DEADLINE_CLOCK).handle(changedTo(Exchange.Status.AWAITING_APPROVAL));
+    handler(SOME_DEADLINE_CLOCK).handle(changedTo(Exchange.Status.AWAITING_APPROVAL));
 
     // then
     then(tokens).shouldHaveNoInteractions();
@@ -224,7 +244,7 @@ class NoticeServiceTest {
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
 
     // when
-    service().handle(changedTo(Exchange.Status.FINISHED));
+    handler().handle(changedTo(Exchange.Status.FINISHED));
 
     // then
     then(sender).shouldHaveNoInteractions();
@@ -240,11 +260,11 @@ class NoticeServiceTest {
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
     given(notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED)).willReturn(Optional.empty());
     given(tokenGenerator.next()).willReturn(SOME_ACTION_TOKEN);
-    given(sender.send(email)).willThrow(new EmailUnavailableException("Postmark is unavailable, status 503", null));
-    var service = service();
+    given(sender.send(email)).willThrow(EmailUnavailableException.of("Postmark", 503));
+    var handler = handler();
 
     // when / then
-    assertThatThrownBy(() -> service.handle(changedTo(Exchange.Status.AWAITING_APPROVAL)))
+    assertThatThrownBy(() -> handler.handle(changedTo(Exchange.Status.AWAITING_APPROVAL)))
       .isInstanceOf(EmailUnavailableException.class)
       .hasMessage("Postmark is unavailable, status 503");
     then(tokens).should().save(new IssuedActionToken(exchange.id(), SOME_ACTION_TOKEN.hash(),
@@ -259,11 +279,11 @@ class NoticeServiceTest {
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
     given(notices.find(exchange.id(), NoticeKind.FINISHED)).willReturn(Optional.empty());
     given(sender.send(composer.compose(exchange, NoticeKind.FINISHED, null)))
-      .willThrow(new EmailRefusedException("Postmark refused a send with status 401 and error code 10", null));
-    var service = service();
+      .willThrow(EmailRefusedException.of("Postmark", 401, 10));
+    var handler = handler();
 
     // when / then
-    assertThatThrownBy(() -> service.handle(changedTo(Exchange.Status.FINISHED)))
+    assertThatThrownBy(() -> handler.handle(changedTo(Exchange.Status.FINISHED)))
       .isInstanceOf(EmailRefusedException.class)
       .hasMessage("Postmark refused a send with status 401 and error code 10");
     then(notices).shouldHaveNoMoreInteractions();
@@ -273,21 +293,21 @@ class NoticeServiceTest {
   void shouldRefuseAStatusChangeOfAnUnknownExchange() {
     // given
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
-    var service = service();
+    var handler = handler();
 
     // when / then
-    assertThatThrownBy(() -> service.handle(changedTo(Exchange.Status.FINISHED)))
+    assertThatThrownBy(() -> handler.handle(changedTo(Exchange.Status.FINISHED)))
       .isInstanceOf(ExchangeNotFoundException.class)
       .hasMessage("No Exchange has the Exchange ID " + SOME_EXCHANGE_ID);
     then(sender).shouldHaveNoInteractions();
   }
 
-  private NoticeService service() {
-    return service(SOME_ANSWER_CLOCK);
+  private ExchangeStatusChangedHandler handler() {
+    return handler(SOME_ANSWER_CLOCK);
   }
 
-  private NoticeService service(Clock clock) {
-    return new NoticeService(exchanges, notices, tokenGenerator, tokens, composer, sender, clock);
+  private ExchangeStatusChangedHandler handler(Clock clock) {
+    return new ExchangeStatusChangedHandler(exchanges, notices, tokenGenerator, tokens, composer, sender, clock);
   }
 
   private static ExchangeStatusChanged changedTo(Exchange.Status status) {

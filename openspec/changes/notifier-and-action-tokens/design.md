@@ -32,13 +32,13 @@
 
 ### 2. Decide the notice from the record
 
-A domain `NoticeService` (an `EventHandler<ExchangeStatusChanged>`) reads the Exchange by its public ID and picks the notice from the event's Status and the record:
+A domain `ExchangeStatusChangedHandler` (an `EventHandler<ExchangeStatusChanged>`) reads the Exchange by its public ID and picks the notice from the event's Status and the record:
 
 | Event Status | Notice sent when |
 | --- | --- |
 | `AWAITING_APPROVAL` | `exchange.awaitsApproval(clock)` |
 | `REFUND_PENDING` | `exchange.awaitsRefundAddress()` |
-| `FINISHED` | always |
+| `FINISHED` | the record's Status is Finished (a stale event for an Exchange not yet Finished sends nothing) |
 | any other | never |
 
 - An Exchange with no email gets nothing, and the decision is logged at INFO with the Exchange ID only.
@@ -84,7 +84,7 @@ Consequences:
 ### 6. Composition in the domain
 
 - `NoticeComposer` builds the `Email` (recipient, subject, text) from the Exchange, the kind, the token and `NoticeLinks` (the website URL). It is copy the spec pins: plain text, no configured figure.
-- The deadline comes from the record (`approval.deadline()`), formatted as UTC ISO-8601.
+- The deadline comes from the record (`approval.deadline()`), formatted in UTC to the minute (`2026-12-03 11:26 UTC`), easier to read in an email than ISO-8601.
 - Amounts are written as `CryptoAmount` plain strings with the Asset code.
 
 ### 7. Configuration

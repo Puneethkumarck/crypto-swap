@@ -70,7 +70,7 @@ public class NoticeComposer {
     return """
       Hello,
 
-      %s
+      Your Exchange %s cannot go ahead. %s
 
       We need an address to send it to. Give a Refund Address for %s here:
       %s
@@ -80,7 +80,8 @@ public class NoticeComposer {
       %s
 
       %s
-      """.formatted(why(reason), exchange.pair().send(), actionLink(exchange, token), KEEP_PRIVATE, ONLY_NOTICES);
+      """.formatted(exchange.publicId(), why(reason), exchange.pair().send(), actionLink(exchange, token),
+      KEEP_PRIVATE, ONLY_NOTICES);
   }
 
   private String finished(Exchange exchange) {
