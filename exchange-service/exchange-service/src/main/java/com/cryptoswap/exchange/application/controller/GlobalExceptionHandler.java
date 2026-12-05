@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.application.controller;
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.AboveMaximumException;
+import com.cryptoswap.exchange.domain.exceptions.ActionLinkNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ActionSecretRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
@@ -13,6 +14,7 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
 import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
+import com.cryptoswap.exchange.domain.exceptions.EmailUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InternalException;
@@ -223,6 +225,25 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleRefundAddressNotSettable(RefundAddressNotSettableException exception) {
     return conflict(ErrorCodes.REFUND_ADDRESS_NOT_SETTABLE, exception);
+  }
+
+  // Architecture standard: not eligible now. The Exchange waits for no answer from the Guest, so a new action link
+  // would be of no use (#43).
+  @ExceptionHandler(ActionLinkNotWantedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleActionLinkNotWanted(ActionLinkNotWantedException exception) {
+    return conflict(ErrorCodes.ACTION_LINK_NOT_WANTED, exception);
+  }
+
+  // ADR-0019, ADR-0028: the email vendor could not be reached for an operator's reissued link (#43). The operator may
+  // send the same Idempotency-Key again; the body names no vendor and no address.
+  @ExceptionHandler(EmailUnavailableException.class)
+  @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+  ResponseEntity<ApiError> handleEmailUnavailable(EmailUnavailableException exception) {
+    log.error("The email vendor is unavailable code={} reason={}", ErrorCodes.EMAIL_UNAVAILABLE,
+      exception.getMessage(), exception);
+    var status = HttpStatus.SERVICE_UNAVAILABLE;
+    return answer(status, ErrorCodes.EMAIL_UNAVAILABLE, status.getReasonPhrase());
   }
 
   // Architecture standard: not eligible now. The Exchange is not in Awaiting Approval, its answer is on file, or the
