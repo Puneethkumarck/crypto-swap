@@ -107,7 +107,7 @@ Status Failed is not final in the code, so the status page keeps polling in `REF
 ### Refund wait and Posting
 
 - **The wait.** `EXCHANGE_REFUND_TIMEOUT` (`exchange.refund-timeout`, default `PT2H`, positive) becomes a `RefundTimeout` value, as `SweepTimeout` is.
-- **Applying the result.** `applyRefund` returns the outcome recorded on the refund transfer, as `applyPayout` does, so a re-run answers the same.
+- **Applying the result.** `applyRefund` returns nothing, as `applySweep` does: the Workflow goes on from the outcome in the signal it applied, and a re-run of the Activity changes nothing once the result is recorded.
 - **The Posting.** The refund Posting is its own triplet. Its Posting request maps in `ExchangeEventMapper.toPostingRequest(RefundPostingRequested)` with the description `Refund to the Guest`. Zero figures get no entries. The payout Posting's mapping is not touched.
 
 ### Guest API

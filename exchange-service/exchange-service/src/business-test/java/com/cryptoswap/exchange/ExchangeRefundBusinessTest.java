@@ -157,9 +157,9 @@ class ExchangeRefundBusinessTest extends BusinessTest {
   // A deposit no larger than the fee cannot be sent back: the Exchange is Failed with nothing to refund, and no
   // transfer is requested.
   @Test
-  void shouldAnswerNothingToRefundAndRequestNoTransferWhenTheFeeTakesTheWholeDeposit() {
+  void shouldAnswerNothingToRefundAndRequestNoTransferOrPostingWhenTheFeeEqualsTheDeposit() {
     // given
-    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.6")));
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.5")));
     givenEveryCheckPasses();
     var created = screeningRequested(helper.createdWithRunningWorkflow());
 
@@ -170,6 +170,28 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     helper.awaitAnswer(refundExchangeResponse(created.exchangeId(), created.depositDeadline(),
       SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.NOTHING_TO_REFUND), false));
     assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    assertThat(postingTopic.readFor(refundPostingOf(created), QUIET)).isEmpty();
+  }
+
+  // custody-service publishes at least once, so its result can arrive twice: the refund is recorded in the Ledger once.
+  @Test
+  void shouldAskForTheRefundPostingOnceWhenTheResultIsRedelivered() {
+    // given
+    givenEveryCheckPasses();
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    var created = screeningRequested(helper.createdWithRunningWorkflow());
+    helper.publishDecision(created, Decision.PROCEED);
+    transferTopic.await(keyedBy(created), 1, PATIENCE);
+    var result = objectMapper.writeValueAsString(
+      completed(refundOf(created), SOME_REFUND_HASH, new BigDecimal("0.00009"), AssetCode.BTC));
+    otherServices.send(context.transferResults(), created.exchangeId().toString(), result);
+
+    // when
+    otherServices.send(context.transferResults(), created.exchangeId().toString(), result);
+
+    // then
+    assertThat(postingTopic.await(refundPostingOf(created), 1, PATIENCE)).hasSize(1);
+    assertThat(postingTopic.readFor(refundPostingOf(created), QUIET)).hasSize(1);
   }
 
   // The Refund Address is optional (#3): with none on file the Exchange stops for an operator, who has to ask the
