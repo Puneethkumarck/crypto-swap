@@ -68,6 +68,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
@@ -80,6 +81,7 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedD
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.ledger.api.model.Account;
 import io.namastack.outbox.Outbox;
 import java.math.BigDecimal;
@@ -116,6 +118,15 @@ class OutboxEventPublisherTest {
     // then
     then(outbox).should().schedule(new ExchangeWorkflowStart(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE),
       SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskForTheWorkflowToBeToldOfAGivenRefundAddressKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new RefundAddressGiven(SOME_EXCHANGE_ID));
+
+    // then
+    then(outbox).should().schedule(new RefundAddressSignalEntry(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

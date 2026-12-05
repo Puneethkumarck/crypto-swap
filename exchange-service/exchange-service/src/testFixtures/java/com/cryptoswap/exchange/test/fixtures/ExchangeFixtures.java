@@ -95,6 +95,13 @@ public final class ExchangeFixtures {
     return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS);
   }
 
+  // As uniqueNewExchange, with no Refund Address, so a refund due leaves it in Refund Pending (#31).
+  public static NewExchange uniqueNewExchangeWithoutRefundAddress() {
+    var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).refundAddress(null)
+      .build();
+    return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS);
+  }
+
   // The same Exchange under another Exchange ID and idempotency key.
   public static Exchange createdExchange(UUID exchangeId, IdempotencyKey key) {
     var request = createExchangeBuilder().idempotencyKey(key).build();
