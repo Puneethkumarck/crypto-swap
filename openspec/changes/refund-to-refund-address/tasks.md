@@ -2,8 +2,8 @@
 
 ## 1. Decision record and contracts
 
-- [ ] 1.1 Amend ADR-0024 ("a fresh Estimate before the sweep": the limits read and the fee read, their conditions, `SWEEP_FAILED` and `REFUND_FAILED` stops, reuse by #32); bring ADR-0008's refinement note and `FundingAddressProvider`'s comment in line
-- [ ] 1.2 `exchange-service-api`: the eight `REFUND_*` values in `ExchangeStage`; `FailedReason`, `RefundState`, `RefundResponse(state, amount, transactionHash)`; `failedReason` and `refund` last on `ExchangeResponse` (`NON_NULL`) with the 12- and 13-argument constructors kept; fixtures in its `testFixtures`; `./gradlew :exchange-service:exchange-service-api:check` passes japicmp
+- [x] 1.1 Amend ADR-0024 ("a fresh Estimate before the sweep": the limits read and the fee read, their conditions, `SWEEP_FAILED` and `REFUND_FAILED` stops, reuse by #32); bring ADR-0008's refinement note and `FundingAddressProvider`'s comment in line
+- [x] 1.2 `exchange-service-api`: the eight `REFUND_*` values in `ExchangeStage`; `FailedReason`, `RefundState`, `RefundResponse(state, amount, transactionHash)`; `failedReason` and `refund` last on `ExchangeResponse` (`NON_NULL`) with the 12- and 13-argument constructors kept; fixtures in its `testFixtures`; `./gradlew :exchange-service:exchange-service-api:check` passes japicmp
 
 ## 2. Domain
 

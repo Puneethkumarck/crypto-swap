@@ -5,6 +5,7 @@ import static lombok.AccessLevel.PRIVATE;
 import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 // A Guest's creation of an Exchange of 0.5 BTC for ETH on the guest-estimate spec's worked example, and
 // the answers for it.
@@ -107,5 +108,27 @@ public final class GuestExchangeFixtures {
       SOME_DEPOSIT_ADDRESS, depositDeadline,
       new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), false, null,
       new PayoutResponse(payoutHash, new CryptoAmountResponse(received, Asset.ETH)));
+  }
+
+  // The same Exchange once its confirmed 0.5 BTC deposit was found outside the pair's limits and a refund is due
+  // (#30): Failed while the refund is in flight or cannot be made, Refunded once confirmed. delayed while it waits for
+  // an operator.
+  public static ExchangeResponse refundExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, ExchangeStatus status, RefundResponse refund, boolean delayed) {
+    return new ExchangeResponse(exchangeId, status, Asset.BTC, Asset.ETH, Side.SEND,
+      new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
+      SOME_DEPOSIT_ADDRESS, depositDeadline,
+      new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), delayed, null, null,
+      FailedReason.AMOUNT_OUTSIDE_LIMITS, refund);
+  }
+
+  // A BTC refund of this amount: requested, or confirmed with this hash.
+  public static RefundResponse refundResponse(RefundState state, String sent, @Nullable String hash) {
+    return new RefundResponse(state, new CryptoAmountResponse(sent, Asset.BTC), hash);
+  }
+
+  // A refund that sent nothing: the deposit is too small to return, or no Refund Address is on file.
+  public static RefundResponse refundResponse(RefundState state) {
+    return new RefundResponse(state, null, null);
   }
 }

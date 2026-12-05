@@ -42,6 +42,16 @@ public final class ExchangeStatusFixtures {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.FINISHED, changedAt);
   }
 
+  // An Exchange's move to Failed once it cannot complete and a refund is due (#30).
+  public static ExchangeStatusChangedEvent failedStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.FAILED, changedAt);
+  }
+
+  // An Exchange's move to Refunded once custody-service confirmed its refund (#30).
+  public static ExchangeStatusChangedEvent refundedStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.REFUNDED, changedAt);
+  }
+
   // An Exchange's move to Expired once its deadline passed with no deposit.
   public static ExchangeStatusChangedEvent expiredStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.EXPIRED, changedAt);
