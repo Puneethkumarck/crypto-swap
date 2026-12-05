@@ -53,4 +53,4 @@ Each task is test-first. Tests follow the Testing standard and `docs/agents/lear
 
 - [x] 9.1 `docs/agents/harness.md` Layout row for exchange-service (and the website row) describes the drift check, Awaiting Approval, the route and the refund Stage; the comments on `Exchange.Stage`, the state machine and `ExchangeWorkflowImpl` that say a refund is Failed until confirmed are updated; `grep` for "the check ... writes nothing" and fix it
 - [x] 9.2 Grep each new `testFixtures` method for a caller; grep the test classes for each case a task or scenario names
-- [ ] 9.3 `make check-changed` passes
+- [x] 9.3 `make check-changed` passes
