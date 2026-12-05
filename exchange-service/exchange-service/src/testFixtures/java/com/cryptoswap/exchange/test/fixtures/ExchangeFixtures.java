@@ -114,7 +114,8 @@ public final class ExchangeFixtures {
   public static NewExchange uniqueNewExchangeWithoutRefundAddress() {
     var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).refundAddress(null)
       .build();
-    return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS);
+    return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS,
+      SOME_IP_KEY);
   }
 
   // The same Exchange under another Exchange ID and idempotency key.
