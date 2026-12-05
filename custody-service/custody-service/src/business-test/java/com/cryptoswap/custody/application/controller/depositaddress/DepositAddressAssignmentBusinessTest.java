@@ -16,6 +16,7 @@ import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
 import com.cryptoswap.custody.api.model.DepositAddressPoolResponse;
 import com.cryptoswap.custody.api.model.DepositAddressResponse;
 import com.cryptoswap.custody.client.CustodyServiceUnavailableException;
+import com.cryptoswap.custody.client.DepositAddressPoolEmptyException;
 import feign.FeignException;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -87,11 +88,12 @@ class DepositAddressAssignmentBusinessTest extends BusinessTest {
     custodyService.assignDepositAddress(UUID.randomUUID(), BTC);
 
     // when
-    var refusal = catchThrowableOfType(FeignException.Conflict.class,
+    var refusal = catchThrowableOfType(DepositAddressPoolEmptyException.class,
       () -> custodyService.assignDepositAddress(UUID.randomUUID(), BTC));
 
-    // then
-    assertThat(apiErrorOf(refusal)).isEqualTo(new ApiError("CSW-CUS-0002", "Conflict",
+    // then: the client names the empty pool and keeps the 409 it was told
+    assertThat(refusal).hasCauseInstanceOf(FeignException.Conflict.class);
+    assertThat(apiErrorOf((FeignException) refusal.getCause())).isEqualTo(new ApiError("CSW-CUS-0002", "Conflict",
       "The BTC Deposit Address pool is empty", new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0002", Map.of())));
     assertThat(custodyService.depositAddressPool(AssetCode.BTC))
       .isEqualTo(new DepositAddressPoolResponse(AssetCode.BTC, 2, 0));
