@@ -1,4 +1,10 @@
-## ADDED Requirements
+# action-link-reissue Specification
+
+## Purpose
+
+TBD - created by archiving change operator-reissues-action-link. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: An operator emails a Guest a new action link
 `POST /ops/v1/exchanges/{exchangeId}/action-link` with an operator's key, an `Idempotency-Key`, an `email` and a `reason` SHALL make a new action token for the Exchange with purpose `OPERATOR_REISSUE`, store its hash, and email the address a link `{website-url}/exchanges/{exchangeId}#secret={token}`. It SHALL answer 200 with the Exchange ID and the outcome `SENT`.
