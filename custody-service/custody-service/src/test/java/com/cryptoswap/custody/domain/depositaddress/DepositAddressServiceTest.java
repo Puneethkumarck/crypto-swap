@@ -12,14 +12,18 @@ import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.heldAd
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.reservedSlot;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
+import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddressPool;
+import com.cryptoswap.custody.domain.depositaddress.model.core.PoolLowLevels;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Assigned;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Claimed;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.InProgress;
@@ -32,15 +36,23 @@ import com.cryptoswap.custody.domain.exceptions.WalletServerException;
 import com.cryptoswap.custody.domain.wallet.Wallet;
 import java.io.IOException;
 import java.time.Clock;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class DepositAddressServiceTest {
+
+  // ETH alerts below 2 remaining; BTC never alerts.
+  private static final PoolLowLevels LOW_LEVELS = new PoolLowLevels(Map.of(Asset.BTC, 0, Asset.ETH, 2,
+    Asset.USDT_ERC20, 0, Asset.USDC_ERC20, 0));
 
   private static final ExchangeHoldsDepositAddressException CONCURRENT_RESERVATION = ExchangeHoldsDepositAddressException
     .of(SOME_EXCHANGE_ID, new IllegalStateException("duplicate"));
@@ -60,11 +72,15 @@ class DepositAddressServiceTest {
   @Mock
   private Pause pause;
 
+  @Mock
+  private DepositAddressPoolQueryHandler pools;
+
   private DepositAddressService service;
 
   @BeforeEach
   void setUp() {
-    service = new DepositAddressService(handler, wallet, pause, SOME_TIMINGS, ASSIGN_CLOCK);
+    service = new DepositAddressService(handler, wallet, pause, SOME_TIMINGS, ASSIGN_CLOCK, pools, LOW_LEVELS);
+    lenient().when(pools.poolOf(any())).thenAnswer(call -> new DepositAddressPool(call.getArgument(0), 3, 3));
   }
 
   @Test
@@ -209,7 +225,7 @@ class DepositAddressServiceTest {
     var start = ASSIGNED_AT;
     given(clock.instant()).willReturn(start, start.plus(SOME_TIMINGS.longestWait()),
       start.plus(SOME_TIMINGS.longestWait()).plusMillis(1));
-    service = new DepositAddressService(handler, wallet, pause, SOME_TIMINGS, clock);
+    service = new DepositAddressService(handler, wallet, pause, SOME_TIMINGS, clock, pools, LOW_LEVELS);
     given(handler.reserve(ETH_COMMAND)).willReturn(new InProgress(start.plus(CLAIM)));
 
     // when / then
@@ -218,5 +234,80 @@ class DepositAddressServiceTest {
       .hasMessage("Gave up waiting for the ETH Deposit Address of Exchange %s after %s"
         .formatted(SOME_EXCHANGE_ID, SOME_TIMINGS.longestWait()));
     then(pause).should(times(1)).pause(POLL_INTERVAL);
+  }
+
+  @Nested
+  class WhenThePoolRunsLow {
+
+    @Test
+    void shouldLogAnErrorWhenTheAssignmentLeavesThePoolBelowItsLevel(CapturedOutput output) {
+      // given
+      var held = heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID);
+      given(handler.reserve(ETH_COMMAND)).willReturn(new Assigned(held));
+      given(pools.poolOf(Asset.ETH)).willReturn(new DepositAddressPool(Asset.ETH, 3, 1));
+
+      // when
+      var actual = service.assign(SOME_EXCHANGE_ID, Asset.ETH);
+
+      // then
+      assertThat(actual).isEqualTo(held);
+      assertThat(output.getOut()).contains("ERROR").contains(
+        "Deposit Address pool low exchangeId=%s asset=ETH remaining=1 lowLevel=2".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldNotAlertAtTheLevel(CapturedOutput output) {
+      // given
+      given(handler.reserve(ETH_COMMAND)).willReturn(new Assigned(heldAddress(Asset.ETH, SOME_ETH_ADDRESS,
+        SOME_EXCHANGE_ID)));
+      given(pools.poolOf(Asset.ETH)).willReturn(new DepositAddressPool(Asset.ETH, 3, 2));
+
+      // when
+      service.assign(SOME_EXCHANGE_ID, Asset.ETH);
+
+      // then
+      assertThat(output.getOut()).doesNotContain("Deposit Address pool low");
+    }
+
+    @Test
+    void shouldNeverAlertForALevelOfZero(CapturedOutput output) {
+      // given
+      given(handler.reserve(BTC_COMMAND)).willReturn(new Assigned(heldAddress(Asset.BTC, SOME_ETH_ADDRESS,
+        SOME_EXCHANGE_ID)));
+      given(pools.poolOf(Asset.BTC)).willReturn(new DepositAddressPool(Asset.BTC, 2, 0));
+
+      // when
+      service.assign(SOME_EXCHANGE_ID, Asset.BTC);
+
+      // then
+      assertThat(output.getOut()).doesNotContain("Deposit Address pool low");
+    }
+
+    @Test
+    void shouldAssignWhenThePoolCannotBeRead(CapturedOutput output) {
+      // given
+      var held = heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID);
+      given(handler.reserve(ETH_COMMAND)).willReturn(new Assigned(held));
+      given(pools.poolOf(Asset.ETH)).willThrow(new IllegalStateException("database down"));
+
+      // when
+      var actual = service.assign(SOME_EXCHANGE_ID, Asset.ETH);
+
+      // then
+      assertThat(actual).isEqualTo(held);
+      assertThat(output.getOut()).contains("Could not read the Deposit Address pool after an assignment")
+        .doesNotContain("Deposit Address pool low");
+    }
+
+    @Test
+    void shouldNotReadThePoolWhenTheAssignmentFails() {
+      // given
+      willThrow(DepositAddressPoolEmptyException.forAsset(Asset.BTC)).given(handler).reserve(BTC_COMMAND);
+
+      // when / then
+      assertThatThrownBy(() -> service.assign(SOME_EXCHANGE_ID, Asset.BTC))
+        .isInstanceOf(DepositAddressPoolEmptyException.class);
+      then(pools).shouldHaveNoInteractions();
+    }
   }
 }

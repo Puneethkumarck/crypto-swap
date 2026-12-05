@@ -47,6 +47,11 @@ application:
       ETH: 3
       USDT_ERC20: 3
       USDC_ERC20: 3
+    low-level:
+      BTC: 0
+      ETH: 2
+      USDT_ERC20: 0
+      USDC_ERC20: 0
   # Off: a cached context would reconcile against the shared WireMock in the background. The
   # tests of the reconciliation job switch it on for their own context.
   schedule:

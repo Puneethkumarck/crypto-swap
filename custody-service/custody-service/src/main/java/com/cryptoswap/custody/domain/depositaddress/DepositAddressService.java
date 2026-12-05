@@ -2,6 +2,7 @@ package com.cryptoswap.custody.domain.depositaddress;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
+import com.cryptoswap.custody.domain.depositaddress.model.core.PoolLowLevels;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Assigned;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.Claimed;
 import com.cryptoswap.custody.domain.depositaddress.model.core.Reservation.InProgress;
@@ -21,7 +22,8 @@ import org.springframework.stereotype.Service;
 // (ADR-0010). Not transactional: the custody vendor is called with no transaction open and no
 // lock held, only for a slot the handler has reserved and committed (ADR-0004). A failed vendor
 // call or fill releases its slot; a request for an Exchange whose reservation another request
-// holds waits for that request rather than asking the vendor itself.
+// holds waits for that request rather than asking the vendor itself. An assignment that leaves the pool
+// below its low level is logged at ERROR, which alerts (#46); reading the pool for that never fails it.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -32,8 +34,29 @@ public class DepositAddressService {
   private final Pause pause;
   private final ReservationTimings timings;
   private final Clock clock;
+  private final DepositAddressPoolQueryHandler pools;
+  private final PoolLowLevels lowLevels;
 
   public DepositAddress assign(UUID exchangeId, Asset asset) {
+    var depositAddress = assignOrWait(exchangeId, asset);
+    alertIfLow(exchangeId, asset);
+    return depositAddress;
+  }
+
+  private void alertIfLow(UUID exchangeId, Asset asset) {
+    try {
+      var pool = pools.poolOf(asset);
+      if (lowLevels.isLow(pool)) {
+        log.error("Deposit Address pool low exchangeId={} asset={} remaining={} lowLevel={}", exchangeId, asset,
+          pool.remaining(), lowLevels.levelOf(asset));
+      }
+    } catch (RuntimeException e) {
+      log.warn("Could not read the Deposit Address pool after an assignment exchangeId={} asset={}", exchangeId,
+        asset, e);
+    }
+  }
+
+  private DepositAddress assignOrWait(UUID exchangeId, Asset asset) {
     var command = new AssignDepositAddressCommand(exchangeId, asset);
     var giveUpAt = clock.instant().plus(timings.longestWait());
     while (true) {
