@@ -6,13 +6,19 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
+import com.cryptoswap.exchange.application.controller.ops.argumentresolver.OperatorIdempotencyKeyHeader;
 import com.cryptoswap.exchange.application.controller.ops.mapper.OpsExchangeMapper;
+import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
+import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.OperatorRefundAddressService;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListPostingsQuery;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
@@ -23,14 +29,18 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.annotation.Secured;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 // The Ops Console routes that find an Exchange and show where its coins are (#36; #3, stories 71 and 72): the
 // search, one Exchange with its Stage history and deposit, and its Postings and compliance record as ledger-service
-// and compliance-service hold them. The operator actions on an Exchange are read through OperatorActionController
+// and compliance-service hold them, and an operator's Refund Address for a Guest who cannot give one (#42). The
+// operator actions on an Exchange are read through OperatorActionController
 // with subject type EXCHANGE. Reads record no operator action. A page or value out of bounds is refused with 400
 // rather than clamped (Architecture standard).
 @RestController
@@ -44,6 +54,7 @@ class OpsExchangeController {
   private static final String NOT_BLANK = "(?s).*\\P{javaWhitespace}.*";
 
   private final ExchangeQueryHandler queryHandler;
+  private final OperatorRefundAddressService refundAddressService;
   private final OpsExchangeMapper mapper;
 
   @Secured(Roles.OPERATOR)
@@ -80,5 +91,16 @@ class OpsExchangeController {
   @GetMapping(path = OpsRoutes.EXCHANGE_COMPLIANCE_RECORD, produces = MediaType.APPLICATION_JSON_VALUE)
   OpsComplianceRecordResponse complianceRecord(@PathVariable UUID exchangeId) {
     return mapper.toResponse(queryHandler.complianceRecordOf(exchangeId));
+  }
+
+  // An operator's Refund Address for a Guest who cannot give one (#42). The Idempotency-Key is 3 to 36 visible ASCII
+  // characters: sent again with the same address and reason, it answers the Exchange as it is and changes nothing.
+  @Secured(Roles.OPERATOR)
+  @PostMapping(path = OpsRoutes.EXCHANGE_REFUND_ADDRESS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  OpsExchangeResponse setRefundAddress(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
+    @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody SetRefundAddressRequest request) {
+    var exchange = refundAddressService.set(exchangeId, mapper.toRefundAddressOrder(idempotencyKey, request),
+      new UserDetails(operator.name()));
+    return mapper.toResponse(exchange);
   }
 }

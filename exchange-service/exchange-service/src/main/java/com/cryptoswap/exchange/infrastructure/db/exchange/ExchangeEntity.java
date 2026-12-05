@@ -121,6 +121,10 @@ public class ExchangeEntity {
   @Column(name = "approval")
   private @Nullable ApprovalJson approval;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "refund_address_orders")
+  private @Nullable List<RefundAddressOrderJson> refundAddressOrders;
+
   // ADR-0027: the HMAC of the creator's address, held until the Exchange is funded or expired. Never selected by a
   // view.
   @Column(name = "creation_ip_key", length = 64)

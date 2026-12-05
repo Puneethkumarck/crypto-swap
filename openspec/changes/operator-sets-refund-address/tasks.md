@@ -1,8 +1,8 @@
 ## 1. Domain
 
-- [ ] 1.1 `RefundAddressOrder` value object and `Exchange.refundAddressOrders`; `Exchange.refundAddressSettable()`, `refundAddressSetWith(order)` (replay / 422) and `setRefundAddress(order)` (event only when waiting); tests in `ExchangeRefundTest` or the Exchange's refund test class, each refused Stage named in the spec
-- [ ] 1.2 `RefundAddressNotSettableException` (409 `CSW-EXC-0033`), `OperatorActionType.SET_REFUND_ADDRESS`
-- [ ] 1.3 `ExchangeCommandHandler.setRefundAddress` (one transaction with the `OperatorAction`, replay, Stage re-check) and `RefundAddressSettingService` (read, replay, Stage, validation before any transaction); unit tests
+- [x] 1.1 `RefundAddressOrder` value object and `Exchange.refundAddressOrders`; `Exchange.refundAddressSettable()`, `refundAddressSetWith(order)` (replay / 422) and `setRefundAddress(order)` (event only when waiting); tests in `ExchangeRefundTest` or the Exchange's refund test class, each refused Stage named in the spec
+- [x] 1.2 `RefundAddressNotSettableException` (409 `CSW-EXC-0033`), `OperatorActionType.SET_REFUND_ADDRESS`
+- [x] 1.3 `ExchangeCommandHandler.setRefundAddress` (one transaction with the `OperatorAction`, replay, Stage re-check) and `RefundAddressSettingService` (read, replay, Stage, validation before any transaction); unit tests
 
 ## 2. Persistence
 
