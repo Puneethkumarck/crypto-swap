@@ -1,4 +1,4 @@
-import { newAttempt } from "./creation-secrets";
+import { newAttempt, newIdempotencyKey } from "./creation-secrets";
 
 const VERSION_4_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BASE64URL_43 = /^[A-Za-z0-9_-]{43}$/;
@@ -43,5 +43,16 @@ describe("newAttempt", () => {
 
     // In base64, 32 bytes of 0xfb are "+/v7" ten times then "+/s=": base64url swaps + and / and drops the "=".
     expect(attempt.actionSecret).toBe("-_v7".repeat(10) + "-_s");
+  });
+});
+
+describe("newIdempotencyKey", () => {
+  it("makes a new version 4 UUID each time", () => {
+    const first = newIdempotencyKey();
+    const second = newIdempotencyKey();
+
+    expect(first).toMatch(VERSION_4_UUID);
+    expect(second).toMatch(VERSION_4_UUID);
+    expect(second).not.toBe(first);
   });
 });

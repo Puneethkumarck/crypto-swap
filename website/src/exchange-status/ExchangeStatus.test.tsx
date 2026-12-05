@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { SUPPORT_EMAIL } from "@/support/support-email";
@@ -522,6 +522,86 @@ describe("ExchangeStatus", () => {
       expect(service.callsTo(REFUND_ADDRESS).map((call) => [call.method, call.body])).toEqual([
         ["POST", { refundAddress: "bc1qrefund", actionSecret: SECRET }],
       ]);
+    });
+
+    it("sends the same Idempotency-Key again for the same address and a new one for another", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () => apiError(503, "CSW-EXC-0020", "Service Unavailable"));
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+      await waitFor(() => expect(service.callsTo(REFUND_ADDRESS)).toHaveLength(1));
+      await waitFor(() => expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled());
+      submit(" bc1qrefund ");
+      await waitFor(() => expect(service.callsTo(REFUND_ADDRESS)).toHaveLength(2));
+      await waitFor(() => expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled());
+      submit("bc1qother");
+      await waitFor(() => expect(service.callsTo(REFUND_ADDRESS)).toHaveLength(3));
+
+      const [first, retry, other] = service.callsTo(REFUND_ADDRESS).map((call) => call.headers.get("Idempotency-Key"));
+      expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(retry).toBe(first);
+      expect(other).not.toBe(first);
+    });
+
+    it("takes no more than the 128 characters exchange-service takes", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+
+      open();
+
+      expect(await screen.findByLabelText(FIELD)).toHaveAttribute("maxLength", "128");
+    });
+
+    it("asks the Guest to check the address and keeps it when exchange-service refuses the request", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () =>
+        apiError(400, "CSW-EXC-0001", "The request is invalid", { refundAddress: ["size must be between 0 and 128"] }),
+      );
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Your Refund Address was not taken. Check it and send it again.",
+      );
+      expect(field().value).toBe("bc1qrefund");
+    });
+
+    it("keeps showing the answer to the address when a read asked before it answers after it", async () => {
+      openedAt(`#secret=${SECRET}`);
+      let answerTheSecondRead: (answer: FakeAnswer) => void = () => {};
+      let reads = 0;
+      service.on(EXCHANGES, () => {
+        reads += 1;
+        if (reads === 1) {
+          return { status: 200, body: refundPendingBody("NO_REFUND_ADDRESS") };
+        }
+        // The second read answers when the test says; later ones never do, so only the second can change the page.
+        return new Promise<FakeAnswer>((resolve) => {
+          if (reads === 2) {
+            answerTheSecondRead = resolve;
+          }
+        });
+      });
+      service.on(REFUND_ADDRESS, () => ({ status: 200, body: refundPendingBody("REFUNDING") }));
+      open(EXCHANGE_ID, 0);
+      await screen.findByLabelText(FIELD);
+      await waitFor(() => expect(reads).toBe(2));
+      submit("bc1qrefund");
+      await screen.findByText(RECEIVED);
+
+      await act(async () => {
+        answerTheSecondRead({ status: 200, body: refundPendingBody("NO_REFUND_ADDRESS") });
+        await settle();
+      });
+
+      expect(screen.getByText(RECEIVED)).toBeVisible();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     });
 
     it("shows exchange-service's message and keeps the address when the address is not valid", async () => {

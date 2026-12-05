@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import {
   getExchange,
@@ -15,6 +15,7 @@ import {
   type Result,
 } from "@/api/guest-api";
 import { assetLabel } from "@/exchange/asset-label";
+import { newIdempotencyKey } from "@/exchange/creation-secrets";
 import { isExchangeId } from "@/exchange/private-link";
 import { EstimateNotice } from "@/site/guest-warnings";
 import { SUPPORT_EMAIL } from "@/support/support-email";
@@ -50,17 +51,41 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
   // Anything other than a UUID names no Exchange, so it is never put in a request path.
   const wellFormed = isExchangeId(exchangeId);
   const view = viewed.exchangeId === exchangeId ? viewed.view : LOADING;
+  // Every request about the Exchange, the poll's reads and an action's, is numbered when it is sent. An answer is
+  // shown only when no answer to a later request was shown, so a read sent before an action and answered after it
+  // never puts back what the action's answer replaced.
+  const sent = useRef(0);
+  const shown = useRef(0);
+  const send = useCallback(() => ++sent.current, []);
+  const isNews = useCallback((request: number) => {
+    if (request < shown.current) {
+      return false;
+    }
+    shown.current = request;
+    return true;
+  }, []);
   // An answer to an action is the Exchange as exchange-service then reads it, shown as a read would be.
-  const show = useCallback(
-    (next: Exchange) => setViewed({ exchangeId, view: { state: "shown", exchange: next, stale: false } }),
-    [exchangeId],
+  const showAnswer = useCallback(
+    (request: number, answer: Result<Exchange>) => {
+      if (answer.ok && isNews(request)) {
+        setViewed({ exchangeId, view: { state: "shown", exchange: answer.value, stale: false } });
+      }
+    },
+    [exchangeId, isNews],
+  );
+  const giveAddress = useCallback(
+    async (refundAddress: string, secret: string, idempotencyKey: string) => {
+      const request = send();
+      const answer = await giveRefundAddress(exchangeId, refundAddress, secret, idempotencyKey);
+      showAnswer(request, answer);
+      return answer;
+    },
+    [exchangeId, send, showAnswer],
   );
   const readAgain = useCallback(async () => {
-    const answer = await getExchange(exchangeId);
-    if (answer.ok) {
-      show(answer.value);
-    }
-  }, [exchangeId, show]);
+    const request = send();
+    showAnswer(request, await getExchange(exchangeId));
+  }, [exchangeId, send, showAnswer]);
 
   useEffect(() => {
     if (!wellFormed) {
@@ -71,11 +96,11 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
     // The Assets are read with the Exchange until they name its coin to send, then no more. They are read on
     // their own, so a slow answer about them never holds back the Status, and only one such read is on its way.
     let known: Asset[] | null = null;
-    let send: string | null = null;
+    let sendAsset: string | null = null;
     let readingAssets = false;
 
     const readAssets = async () => {
-      if (readingAssets || (known?.some((asset) => asset.code === send) ?? false)) {
+      if (readingAssets || (known?.some((asset) => asset.code === sendAsset) ?? false)) {
         return;
       }
       readingAssets = true;
@@ -89,14 +114,15 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
 
     const read = async () => {
       void readAssets();
+      const request = send();
       const answer = await getExchange(exchangeId, controller.signal);
       if (controller.signal.aborted) {
         return;
       }
       if (answer.ok) {
-        send = answer.value.send;
+        sendAsset = answer.value.send;
       }
-      if (!keepReading(answer)) {
+      if (isNews(request) && !keepReading(answer)) {
         return;
       }
       timer = setTimeout(() => void read(), pollMs);
@@ -126,7 +152,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       controller.abort();
       clearTimeout(timer);
     };
-  }, [exchangeId, wellFormed, pollMs]);
+  }, [exchangeId, wellFormed, pollMs, send, isNews]);
 
   if (!wellFormed || view.state === "not found") {
     return (
@@ -178,7 +204,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
           exchange={exchange}
           actionSecret={actionSecret}
           asset={assets?.find((asset) => asset.code === exchange.send)}
-          onAnswer={show}
+          onGive={giveAddress}
           onReadAgain={readAgain}
         />
       )}
@@ -360,13 +386,13 @@ function RefundPending({
   exchange,
   actionSecret,
   asset,
-  onAnswer,
+  onGive,
   onReadAgain,
 }: {
   exchange: Exchange;
   actionSecret: string | null;
   asset: Asset | undefined;
-  onAnswer: (exchange: Exchange) => void;
+  onGive: GiveRefundAddress;
   onReadAgain: () => Promise<void>;
 }) {
   const state = exchange.refund?.state;
@@ -387,16 +413,22 @@ function RefundPending({
           </p>
         ) : (
           <RefundAddressForm
-            exchangeId={exchange.exchangeId}
             actionSecret={actionSecret}
             coin={asset ? assetLabel(asset) : exchange.send}
-            onAnswer={onAnswer}
+            onGive={onGive}
             onReadAgain={onReadAgain}
           />
         ))}
     </section>
   );
 }
+
+// Sends a Refund Address and shows the Exchange answered, unless a later answer was shown already.
+type GiveRefundAddress = (
+  refundAddress: string,
+  actionSecret: string,
+  idempotencyKey: string,
+) => Promise<Result<Exchange>>;
 
 const INVALID_REFUND_ADDRESS = "CSW-EXC-0016";
 const CONCURRENT_CHANGE = "CSW-EXC-0022";
@@ -407,21 +439,24 @@ const CANNOT_ACT =
   "This link cannot act on this Exchange. Open the private link you saved when you created it, or the link in our " +
   "email.";
 const TRY_AGAIN = "Your Refund Address could not be sent just now. Try again.";
+const CHECK_ADDRESS = "Your Refund Address was not taken. Check it and send it again.";
+// exchange-service takes no longer Refund Address.
+const MAX_ADDRESS_LENGTH = 128;
 
 // Sends the Refund Address the Guest typed, trimmed, with the action secret, and shows what exchange-service answers.
-// Every refusal keeps what was typed. An Exchange that wants no address any more, as when a first answer was lost, is
-// read again. The field has no name, so a submit before the script runs sends nothing anywhere.
+// One Idempotency-Key is made for each address and sent again with every retry of it, so a retry whose first answer
+// was lost is answered as the first was. Every refusal keeps what was typed and says what to do. An Exchange that
+// wants no address any more is read again. The field has no name, so a submit before the script runs sends nothing
+// anywhere.
 function RefundAddressForm({
-  exchangeId,
   actionSecret,
   coin,
-  onAnswer,
+  onGive,
   onReadAgain,
 }: {
-  exchangeId: string;
   actionSecret: string;
   coin: string;
-  onAnswer: (exchange: Exchange) => void;
+  onGive: GiveRefundAddress;
   onReadAgain: () => Promise<void>;
 }) {
   const id = useId();
@@ -429,6 +464,7 @@ function RefundAddressForm({
   const [address, setAddress] = useState("");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const attempt = useRef<{ refundAddress: string; idempotencyKey: string } | null>(null);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -437,12 +473,14 @@ function RefundAddressForm({
       setProblem(BLANK);
       return;
     }
+    if (attempt.current?.refundAddress !== refundAddress) {
+      attempt.current = { refundAddress, idempotencyKey: newIdempotencyKey() };
+    }
     setSending(true);
     setProblem(null);
-    const answer = await giveRefundAddress(exchangeId, refundAddress, actionSecret);
+    const answer = await onGive(refundAddress, actionSecret, attempt.current.idempotencyKey);
     setSending(false);
     if (answer.ok) {
-      onAnswer(answer.value);
       return;
     }
     const { failure } = answer;
@@ -453,7 +491,7 @@ function RefundAddressForm({
     } else if (failure.code === REFUND_ADDRESS_NOT_WANTED || failure.code === CONCURRENT_CHANGE) {
       await onReadAgain();
     } else {
-      setProblem(failure.code === INVALID_REFUND_ADDRESS ? failure.message : TRY_AGAIN);
+      setProblem(failure.code === INVALID_REFUND_ADDRESS ? failure.message : CHECK_ADDRESS);
     }
   };
 
@@ -468,6 +506,7 @@ function RefundAddressForm({
         autoComplete="off"
         spellCheck={false}
         autoCapitalize="none"
+        maxLength={MAX_ADDRESS_LENGTH}
         value={address}
         onChange={(event) => setAddress(event.target.value)}
         aria-invalid={problem ? true : undefined}

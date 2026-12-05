@@ -315,6 +315,9 @@ export type ExchangeResponse2 = ExchangeResponses[keyof ExchangeResponses];
 
 export type GiveRefundAddressData = {
     body: RefundAddressRequest;
+    headers: {
+        'Idempotency-Key': string;
+    };
     path: {
         exchangeId: string;
     };

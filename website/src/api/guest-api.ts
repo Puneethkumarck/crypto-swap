@@ -147,14 +147,18 @@ export async function getExchange(exchangeId: string, signal?: AbortSignal): Pro
 }
 
 // Gives the Refund Address an Exchange in Refund Pending waits for, with the action secret that proves the Guest may
-// act on it (#31, ADR-0009). Answers the Exchange as exchange-service then reads it, its refund under way.
+// act on it (#31, ADR-0009). Answers the Exchange as exchange-service then reads it, its refund under way. The key is
+// made once for this address and sent again unchanged on every retry of it, so a retry whose first answer was lost is
+// answered as the first was.
 export async function giveRefundAddress(
   exchangeId: string,
   refundAddress: string,
   actionSecret: string,
+  idempotencyKey: string,
 ): Promise<Result<Exchange>> {
   const answer = await postRefundAddress({
     baseUrl: baseUrl(),
+    headers: { "Idempotency-Key": idempotencyKey },
     path: { exchangeId },
     body: { refundAddress, actionSecret },
   });

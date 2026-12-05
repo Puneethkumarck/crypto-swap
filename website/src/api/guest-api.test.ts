@@ -377,17 +377,19 @@ describe("guest API", () => {
 
   describe("giving a Refund Address", () => {
     const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+    const KEY = "3f2a7c1e-5b4d-4a6e-9c8b-0d1e2f3a4b5c";
 
-    it("posts the address and the action secret to the Exchange's route", async () => {
-      await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+    it("posts the address and the action secret to the Exchange's route with the Idempotency-Key", async () => {
+      await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET, KEY);
 
       const [call] = service.callsTo(REFUND_ADDRESS);
       expect(call?.method).toBe("POST");
+      expect(call?.headers.get("Idempotency-Key")).toBe(KEY);
       expect(call?.body).toEqual({ refundAddress: "bc1qrefund", actionSecret: SECRET });
     });
 
     it("returns the Exchange exchange-service answers, its refund under way", async () => {
-      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET, KEY);
 
       expect(result).toEqual({
         ok: true,
@@ -402,7 +404,7 @@ describe("guest API", () => {
     ])("reports a %i refusal with exchange-service's code and message", async (status, code, message) => {
       service.on(REFUND_ADDRESS, () => apiError(status, code, message));
 
-      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET, KEY);
 
       expect(result).toEqual({ ok: false, failure: { kind: "refused", code, message } });
     });
@@ -410,7 +412,7 @@ describe("guest API", () => {
     it("reports an unavailable service as unavailable", async () => {
       service.on(REFUND_ADDRESS, () => apiError(503, "CSW-EXC-0020", "Service Unavailable"));
 
-      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET, KEY);
 
       expect(result).toEqual({ ok: false, failure: { kind: "unavailable" } });
     });
@@ -418,7 +420,7 @@ describe("guest API", () => {
     it("reports an answer that is not an Exchange as failed", async () => {
       service.on(REFUND_ADDRESS, () => ({ status: 200, body: refundPendingBody("REFUNDING", { status: undefined }) }));
 
-      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET, KEY);
 
       expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
     });
