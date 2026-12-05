@@ -47,6 +47,11 @@ public final class ExchangeStatusFixtures {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.FAILED, changedAt);
   }
 
+  // An Exchange's move to Refund Pending once a refund is due and no Refund Address is on file (#31).
+  public static ExchangeStatusChangedEvent refundPendingStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.REFUND_PENDING, changedAt);
+  }
+
   // An Exchange's move to Refunded once custody-service confirmed its refund (#30).
   public static ExchangeStatusChangedEvent refundedStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.REFUNDED, changedAt);

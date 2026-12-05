@@ -3,8 +3,11 @@ package com.cryptoswap.exchange;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.failedStatusChanged;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.refundPendingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.refundedStatusChanged;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.REFUND_ADDRESS_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundAddressRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
@@ -15,15 +18,17 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_H
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
+import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
+import com.cryptoswap.exchange.api.model.GuestRoutes;
+import com.cryptoswap.exchange.api.model.RefundAddressRequest;
 import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
@@ -34,27 +39,31 @@ import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
-import io.grpc.StatusRuntimeException;
-import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
-import io.temporal.client.WorkflowNotFoundException;
 import tools.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 
 // A deposit outside the pair's limits is refunded to the Refund Address (#30): once screened clear, exchange-service
 // reads the limits again from venue-service, finds the 0.5 BTC received above them, reads custody-service's fee
 // estimate and asks custody-service to send the rest back, then asks ledger-service to record the refund. The test
 // plays the other services' results on their result topics; venue-service and custody-service's reads are WireMock
-// stubs.
+// stubs. With no Refund Address on file the Exchange waits in Refund Pending until the Guest gives one with the
+// action secret (#31).
 class ExchangeRefundBusinessTest extends BusinessTest {
 
   // Long enough for a record published after the last one awaited to reach its topic.
@@ -67,6 +76,10 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     new CryptoAmountResponse("0.1", com.cryptoswap.venue.api.model.Asset.BTC), "0.001",
     new CryptoAmountResponse("0.001", com.cryptoswap.venue.api.model.Asset.ETH));
 
+  private static final CreateExchangeRequest WITHOUT_REFUND_ADDRESS = createExchangeRequestBuilder().refundAddress(null)
+    .build();
+
+  private final HttpClient http = HttpClient.newHttpClient();
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
@@ -194,27 +207,110 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(postingTopic.readFor(refundPostingOf(created), QUIET)).hasSize(1);
   }
 
-  // The Refund Address is optional (#3): with none on file the Exchange stops for an operator, who has to ask the
-  // Guest for one, and no transfer is requested.
+  // The Refund Address is optional (#3): with none on file the Exchange waits in Refund Pending for the Guest to give
+  // one (#31), and no transfer is requested meanwhile.
   @Test
-  void shouldAnswerNoRefundAddressAndRequestNoTransferWhenNoneIsOnFile() {
+  void shouldAnswerRefundPendingAndRequestNoTransferWhenNoRefundAddressIsOnFile() {
     // given
     givenEveryCheckPasses();
-    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(),
-      createExchangeRequestBuilder().refundAddress(null).build());
-    await().atMost(PATIENCE).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
-      .ignoreExceptionsInstanceOf(WorkflowNotFoundException.class)
-      .untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
-        .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING));
-    screeningRequested(created);
+    var created = screeningRequested(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
 
     // when
     helper.publishDecision(created, Decision.PROCEED);
 
     // then
-    helper.awaitAnswer(refundExchangeResponse(created.exchangeId(), created.depositDeadline(),
-      SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.NO_REFUND_ADDRESS), true));
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
     assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+  }
+
+  // Only the browser that created the Exchange holds its action secret (ADR-0009): a Refund Address sent with another
+  // is refused, and the Exchange still waits for one.
+  @Test
+  void shouldRefuseARefundAddressWithTheWrongActionSecretAndChangeNothing() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = screeningRequested(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
+    helper.publishDecision(created, Decision.PROCEED);
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+
+    // when
+    var answer = giveRefundAddress(created, refundAddressRequestBuilder().actionSecret("x".repeat(43)).build());
+
+    // then
+    assertThat(new Answer(answer.statusCode(), answer.body().contains("\"CSW-EXC-0027\"")))
+      .isEqualTo(new Answer(403, true));
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()))
+      .isEqualTo(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+  }
+
+  // Once the Guest gives the Refund Address with the action secret, the deposit less the fee estimate is sent there
+  // (#31).
+  @Test
+  void shouldAskCustodyServiceToRefundToTheRefundAddressTheGuestGave() throws Exception {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    givenEveryCheckPasses();
+    var created = screeningRequested(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
+    helper.publishDecision(created, Decision.PROCEED);
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+
+    // when
+    var answer = giveRefundAddress(created, REFUND_ADDRESS_REQUEST);
+
+    // then
+    assertThat(new Answer(answer.statusCode(), objectMapper.readValue(answer.body(), ExchangeResponse.class)))
+      .isEqualTo(new Answer(200, refundPending(created, RefundState.REFUNDING)));
+    assertThat(transferTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+      .containsExactly(refundOf(created));
+  }
+
+  // The refund to the address given in Refund Pending is confirmed and recorded as any other: the Guest saw Refund
+  // Pending, then Failed while it was in flight, then Refunded.
+  @Test
+  void shouldBeRefundedOnceTheRefundToTheGivenAddressIsConfirmed() throws Exception {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    givenEveryCheckPasses();
+    var created = screeningRequested(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
+    helper.publishDecision(created, Decision.PROCEED);
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+    giveRefundAddress(created, REFUND_ADDRESS_REQUEST);
+    transferTopic.await(keyedBy(created), 1, PATIENCE);
+
+    // when
+    otherServices.send(context.transferResults(), created.exchangeId().toString(), objectMapper.writeValueAsString(
+      completed(refundOf(created), SOME_REFUND_HASH, new BigDecimal("0.00009"), AssetCode.BTC)));
+
+    // then
+    assertThat(postingTopic.await(refundPostingOf(created), 1, PATIENCE)).hasSize(1);
+    helper.awaitAnswer(refundExchangeResponse(created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH,
+      ExchangeStatus.REFUNDED, refundResponse(RefundState.REFUNDED, "0.4999", SOME_REFUND_HASH), false));
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
+      .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        failedStatusChanged(created.exchangeId(), Instant.EPOCH),
+        refundedStatusChanged(created.exchangeId(), Instant.EPOCH));
+  }
+
+  private record Answer(int status, Object body) {
+  }
+
+  private static ExchangeResponse refundPending(ExchangeResponse created, RefundState state) {
+    return refundExchangeResponse(created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH,
+      ExchangeStatus.REFUND_PENDING, refundResponse(state), false);
+  }
+
+  private HttpResponse<String> giveRefundAddress(ExchangeResponse created, RefundAddressRequest request)
+    throws IOException, InterruptedException {
+    var path = GuestRoutes.REFUND_ADDRESS.replace("{exchangeId}", created.exchangeId().toString());
+    return http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(request)))
+      .build(), HttpResponse.BodyHandlers.ofString());
   }
 
   // Creates nothing itself: takes the created Exchange through its deposit and Posting to the screening request, and

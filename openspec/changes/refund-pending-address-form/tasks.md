@@ -28,7 +28,7 @@
 
 ## 5. Business test
 
-- [ ] 5.1 In `ExchangeRefundBusinessTest`, the no-Refund-Address case runs end to end with stubs. The deposit outside the limits reads Refund Pending, `NO_REFUND_ADDRESS`, `delayed` false, with no transfer request. A POST with a wrong secret answers 403 and changes nothing. A POST with the secret answers 200 `REFUNDING`. Then the transfer request is for the deposit less the fee estimate, to the given address, and the custody and ledger results lead to Refunded with the hash. The Status topic carries Confirming, Refund Pending, Failed and Refunded, in order. Shared steps go in `common/` helpers. Verify with `ExchangeRefundBusinessTest`.
+- [x] 5.1 In `ExchangeRefundBusinessTest`, the no-Refund-Address case runs end to end with stubs. The deposit outside the limits reads Refund Pending, `NO_REFUND_ADDRESS`, `delayed` false, with no transfer request. A POST with a wrong secret answers 403 and changes nothing. A POST with the secret answers 200 `REFUNDING`. Then the transfer request is for the deposit less the fee estimate, to the given address, and the custody and ledger results lead to Refunded with the hash. The Status topic carries Confirming, Refund Pending, Failed and Refunded, in order. Shared steps go in `common/` helpers. Verify with `ExchangeRefundBusinessTest`.
 
 ## 6. Website
 

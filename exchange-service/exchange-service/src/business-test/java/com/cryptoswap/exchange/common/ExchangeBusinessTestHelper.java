@@ -24,6 +24,7 @@ import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferSettledEvent;
+import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.client.ExchangeServiceClient;
@@ -71,7 +72,12 @@ public class ExchangeBusinessTestHelper {
 
   // Creates an Exchange, its checks stubbed to pass by the caller, and waits for its Workflow to run.
   public ExchangeResponse createdWithRunningWorkflow() {
-    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+    return createdWithRunningWorkflow(CREATE_EXCHANGE_REQUEST);
+  }
+
+  // As createdWithRunningWorkflow, from this request.
+  public ExchangeResponse createdWithRunningWorkflow(CreateExchangeRequest request) {
+    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), request);
     await().atMost(PATIENCE).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
       .ignoreExceptionsInstanceOf(WorkflowNotFoundException.class)
       .untilAsserted(() -> assertThat(workflowStatus(created.exchangeId()))
