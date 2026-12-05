@@ -420,6 +420,16 @@ describe("ExchangeStatus", () => {
       expect(screen.getByText("Network fees were deducted, and no Margin was taken.", { exact: false })).toBeVisible();
     });
 
+    it("shows no failure reason once Refunded", async () => {
+      answers(refunded({}));
+
+      open();
+
+      await screen.findByText("Your refund");
+      expect(screen.queryByText(OUTSIDE_LIMITS, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByText(CANNOT_COMPLETE)).not.toBeInTheDocument();
+    });
+
     it("links a USDT refund to the Ethereum explorer", async () => {
       answers(
         refunded(

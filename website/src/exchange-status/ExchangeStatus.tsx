@@ -163,6 +163,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       {(exchange.status === "FAILED" || exchange.status === "REFUNDED") && (
         <FailedDetails
           exchangeId={exchange.exchangeId}
+          failed={exchange.status === "FAILED"}
           reason={exchange.failedReason}
           refund={exchange.refund}
           network={assets?.find((asset) => asset.code === exchange.refund?.amount?.asset)?.network}
@@ -329,16 +330,18 @@ const FAILED_REASONS: Record<string, string> = {
 };
 const CANNOT_COMPLETE = "This Exchange cannot be completed.";
 
-// A Failed or Refunded Exchange (#30): why it cannot complete, from the reason exchange-service answers, and what
-// happens to the deposit, from the refund's state. Once the refund is confirmed, the amount refunded and its
+// A Failed or Refunded Exchange (#30): while Failed, why it cannot complete, from the reason exchange-service
+// answers, and what happens to the deposit, from the refund's state. Once the refund is confirmed, the amount refunded and its
 // transaction, linked once the network of the Asset sent is known. The page states no fee or limit figure of its own.
 function FailedDetails({
   exchangeId,
+  failed,
   reason,
   refund,
   network,
 }: {
   exchangeId: string;
+  failed: boolean;
   reason: string | undefined;
   refund: Refund | undefined;
   network: string | undefined;
@@ -351,7 +354,7 @@ function FailedDetails({
   return (
     <section className="exchange-status__deposit" aria-labelledby="exchange-status-refund">
       <h2 id="exchange-status-refund">{state === "REFUNDED" ? "Your refund" : "This Exchange cannot complete"}</h2>
-      <p className="exchange-status__note">{(reason && FAILED_REASONS[reason]) ?? CANNOT_COMPLETE}</p>
+      {failed && <p className="exchange-status__note">{(reason && FAILED_REASONS[reason]) ?? CANNOT_COMPLETE}</p>}
       {state === "REFUNDING" && (
         <p className="exchange-status__note">
           {amount
