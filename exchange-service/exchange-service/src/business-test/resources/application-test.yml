@@ -39,6 +39,14 @@ application:
   # The operators of OperatorFixtures, whose keys the tests send (ADR-0025).
   ops:
     operators: ops-alice:d037e50fb13ba462f32a11acfd64d9f847af5c2bc0e86d416709bde3e6240819,ops-bob:9435bea561925170fa9f076d2f032bab140f88b0a055d1c401ed418316509831
+  # The Notifier's links and sender (#41); Postmark is the shared WireMock server, whose URL is set at run time
+  # (ADR-0016), and its token a placeholder.
+  notifier:
+    website-url: https://crypto-swap.test
+    from: notices@crypto-swap.test
+  clients:
+    postmark:
+      server-token: test-postmark-server-token
   # The base file's creation budget and the called services' base timeouts stay, so the business tests
   # prove that a slow dependency answers the client before its own read timeout. The Temporal
   # container's address is registered at run time (TestcontainersConfiguration).

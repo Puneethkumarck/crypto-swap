@@ -33,3 +33,5 @@ ADR-0010 refines this: services own MySQL databases under the shared engineering
 ADR-0014 refines this: all asynchronous communication between services, requests as well as events, travels as Kafka events; SQS and SNS are not used.
 
 ADR-0024 refines this: Activities do not call the other services over HTTP. They publish Kafka request events through the outbox, and the results reach the Workflow as signals. The exceptions, each a fresh read with no side effects that ADR-0024 lists, are the Venue's funding address, read from venue-service by the Activity that requests the sweep (#24), and a fresh Estimate before the sweep (#30): the pair's terms from venue-service, read by the Activity that checks the amount received, and custody-service's network-fee estimate, read by the Activity that requests a BTC or ETH refund.
+
+ADR-0028 refines this: the email adapter sends through Postmark's HTTP API.

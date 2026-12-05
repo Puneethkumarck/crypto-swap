@@ -39,6 +39,7 @@ public abstract class FullContextIntegrationTest {
     registry.add("application.clients.custody-service.url", () -> WireMockHolder.server().baseUrl());
     registry.add("application.clients.compliance.url", () -> WireMockHolder.server().baseUrl());
     registry.add("application.clients.ledger.url", () -> WireMockHolder.server().baseUrl());
+    registry.add("application.clients.postmark.url", () -> WireMockHolder.server().baseUrl());
   }
 
   @BeforeEach
