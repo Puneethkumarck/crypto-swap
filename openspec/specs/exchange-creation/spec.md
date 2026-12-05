@@ -109,7 +109,7 @@ exchange-service SHALL store only a SHA-256 hash of the action secret. No respon
 - **THEN** no answer body contains the action secret or its hash, and the Exchange record holds the hash and not the secret
 
 ### Requirement: Reading an Exchange by Exchange ID
-exchange-service SHALL answer `GET /v1/guest/exchanges/{exchangeId}`, a public route with no credential, with the Exchange's ID, Status, pair, side, amount to send, Estimate, Deposit Address and deadline, and, once a deposit is recorded, the deposit: its transaction hash, the amount received with its Asset, the confirmations reached and the confirmations needed. Before a deposit is recorded the deposit SHALL be absent. The answer SHALL carry `delayed`, true only while the Exchange waits for an operator because a step took longer than it should, and, in Verifying, `verifyingReason`: `DEPOSIT_SCREENING` when screening held the deposit; outside Verifying `verifyingReason` SHALL be absent. The answer SHALL NOT carry the Stage, the Recipient or Refund Address, the email, the action secret's hash, the vendor's transfer ID or anything of the screening but that reason. Reading SHALL change nothing and call no other service. An unknown Exchange ID SHALL answer 404 with `CSW-EXC-0019`, and a path value that is not a UUID SHALL answer 400 with `CSW-EXC-0001`.
+exchange-service SHALL answer `GET /v1/guest/exchanges/{exchangeId}`, a public route with no credential, with the Exchange's ID, Status, pair, side, amount to send, Estimate, Deposit Address and deadline, and, once a deposit is recorded, the deposit: its transaction hash, the amount received with its Asset, the confirmations reached and the confirmations needed. Before a deposit is recorded the deposit SHALL be absent. Once the payout is confirmed, the answer SHALL carry the payout: its transaction hash and the amount paid out with its Asset; before, the payout SHALL be absent. The answer SHALL carry `delayed`, true only while the Exchange waits for an operator because a step took longer than it should, and, in Verifying, `verifyingReason`: `DEPOSIT_SCREENING` when screening held the deposit; outside Verifying `verifyingReason` SHALL be absent. The answer SHALL NOT carry the Stage, the Recipient or Refund Address, the email, the action secret's hash, the vendor's transfer ID or anything of the screening but that reason. Reading SHALL change nothing and call no other service. An unknown Exchange ID SHALL answer 404 with `CSW-EXC-0019`, and a path value that is not a UUID SHALL answer 400 with `CSW-EXC-0001`.
 
 #### Scenario: Read after creation
 - **WHEN** a Guest reads the Exchange they created
@@ -126,6 +126,14 @@ exchange-service SHALL answer `GET /v1/guest/exchanges/{exchangeId}`, a public r
 #### Scenario: Read while waiting for an operator
 - **WHEN** a Guest reads an Exchange whose screening result did not arrive in time
 - **THEN** the answer is 200 with Status `CONFIRMING` and `delayed` true
+
+#### Scenario: Read in Sending
+- **WHEN** a Guest reads an Exchange whose payout is requested and not yet confirmed
+- **THEN** the answer is 200 with Status `SENDING`, `delayed` false and no payout
+
+#### Scenario: Read in Finished
+- **WHEN** a Guest reads an Exchange whose payout completed with hash `0xabc`, 1490.256125 USDT paid out
+- **THEN** the answer is 200 with Status `FINISHED`, `delayed` false and the payout's hash `0xabc` and amount 1490.256125 USDT, beside the Estimate
 
 #### Scenario: Unknown Exchange
 - **WHEN** a Guest reads a random UUID that names no Exchange

@@ -9,7 +9,16 @@ import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depos
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
@@ -52,6 +61,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -272,6 +283,55 @@ class ExchangeEventMapperTest {
       eth("0"), eth("0"), btc("0.00001"));
     var expected = venueOrderPosting(SOME_EXCHANGE_ID, 1, List.of(
       debit(Account.OWED_TO_GUESTS, LedgerAsset.BTC, "0.00001"), credit(Account.MARGIN, LedgerAsset.BTC, "0.00001")));
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
+  void shouldAskVenueServiceToWithdrawThePayoutToTheRecipientAddress() {
+    // given
+    var event = new PayoutRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT,
+      SOME_RECIPIENT_ADDRESS);
+
+    // when
+    var actual = MAPPER.toWithdrawCommand(event);
+
+    // then
+    assertThat(actual).isEqualTo(withdrawCommand(SOME_EXCHANGE_ID, "8.07470021", SOME_RECIPIENT_ADDRESS));
+  }
+
+  // What the Guest received and the network fee leave the Venue; the rest of the gross proceeds owed to the Guest is
+  // Margin.
+  @Test
+  void shouldPostWhatTheGuestReceivedTheNetworkFeeAndTheMargin() {
+    // given
+    var event = new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT,
+      SOME_PAYOUT_FEE, SOME_PAYOUT_MARGIN);
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(payoutPosting(SOME_EXCHANGE_ID, "8.07430021", "0.0004",
+      "0.04909979"));
+  }
+
+  @Test
+  void shouldLeaveOutTheNetworkFeeOfAPayoutWhenItIsZero() {
+    // given
+    var event = new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, eth("8"), eth("0"),
+      eth("0.1234"));
+    var expected = PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference(SOME_PAYOUT_POSTING_REFERENCE)
+      .description("Payout to the Guest")
+      .entries(List.of(debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "8"), credit(Account.VENUE, LedgerAsset.ETH, "8"),
+        debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "0.1234"), credit(Account.MARGIN, LedgerAsset.ETH, "0.1234")))
+      .build();
 
     // when
     var actual = MAPPER.toPostingRequest(event);

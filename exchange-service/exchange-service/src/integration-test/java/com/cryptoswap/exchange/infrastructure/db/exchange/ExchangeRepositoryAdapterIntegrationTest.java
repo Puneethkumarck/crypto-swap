@@ -13,6 +13,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPO
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
@@ -160,6 +162,34 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(stored).isEqualTo("0.19");
+    }
+
+    @Test
+    void shouldReadBackACompletedPayout() {
+      // given
+      var paid = payoutPostedExchange();
+      exchanges.save(paid);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(paid);
+    }
+
+    @Test
+    void shouldStoreThePayoutAsJsonWithItsAmountsAsText() {
+      // given
+      exchanges.save(paidOutExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(payout, '$.paidOut')) from exchange where public_id = ?", String.class,
+        SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("8.07430021");
     }
 
     @Test

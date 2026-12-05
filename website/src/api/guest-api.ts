@@ -12,6 +12,7 @@ import {
   type DepositResponse,
   type EstimateResponse,
   type ExchangeResponse,
+  type PayoutResponse,
 } from "./generated";
 
 // The website's only door to exchange-service: the generated client (ADR-0010), with every optional field
@@ -35,6 +36,8 @@ export type Deposit = {
   confirmations: number;
   requiredConfirmations: number;
 };
+// The payout once the Venue confirmed it: its transaction hash and the amount the Guest received.
+export type Payout = { transactionHash: string; amount: CryptoAmount };
 export type KnownStatus = NonNullable<ExchangeResponse["status"]>;
 // The Status is not checked against the document's enum, so a Status added to exchange-service first is
 // shown by its own name rather than failing the read.
@@ -53,6 +56,8 @@ export type Exchange = Pair & {
   delayed?: true;
   // Why an Exchange in Verifying is held, kept as exchange-service names it, as the Status is; left out otherwise.
   verifyingReason?: string;
+  // Left out until the Venue confirmed the payout.
+  payout?: Payout;
 };
 // What the Guest asks for. An empty Refund Address or email was not given and is left out.
 export type CreationRequest = EstimateQuery & { recipientAddress: string; refundAddress?: string; email?: string };
@@ -215,6 +220,11 @@ function toDeposit(data: DepositResponse): Deposit | undefined {
     : undefined;
 }
 
+function toPayout(data: PayoutResponse): Payout | undefined {
+  const amount = toAmount(data.amount);
+  return data.transactionHash && amount ? { transactionHash: data.transactionHash, amount } : undefined;
+}
+
 function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   const pair = toPair(data);
   const sendAmount = toAmount(data?.sendAmount);
@@ -225,6 +235,10 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   // A deposit that is answered but cannot be read fails the answer, as any other field does.
   const deposit = data.deposit ? toDeposit(data.deposit) : undefined;
   if (data.deposit && !deposit) {
+    return undefined;
+  }
+  const payout = data.payout ? toPayout(data.payout) : undefined;
+  if (data.payout && !payout) {
     return undefined;
   }
   return pair && sendAmount && receiveAmount
@@ -240,6 +254,7 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
         ...(deposit ? { deposit } : {}),
         ...(data.delayed === true ? { delayed: true as const } : {}),
         ...(data.verifyingReason ? { verifyingReason: data.verifyingReason } : {}),
+        ...(payout ? { payout } : {}),
       }
     : undefined;
 }

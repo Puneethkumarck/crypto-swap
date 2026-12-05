@@ -63,6 +63,7 @@ export type ExchangeResponse = {
     depositAddress?: string;
     depositDeadline?: string;
     exchangeId?: string;
+    payout?: PayoutResponse;
     receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     receiveAmount?: CryptoAmountResponse;
     send?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
@@ -82,6 +83,11 @@ export type LimitsResponse = {
 export type PairResponse = {
     receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     send?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
+};
+
+export type PayoutResponse = {
+    amount?: CryptoAmountResponse;
+    transactionHash?: string;
 };
 
 export type AssetsData = {

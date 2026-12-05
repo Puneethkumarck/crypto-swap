@@ -175,6 +175,9 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "payout" : {
+            "$ref" : "#/components/schemas/PayoutResponse"
+          },
           "receive" : {
             "enum" : [ "BTC", "ETH", "USDT", "USDC" ],
             "type" : "string"
@@ -231,6 +234,17 @@
           },
           "send" : {
             "enum" : [ "BTC", "ETH", "USDT", "USDC" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PayoutResponse" : {
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "transactionHash" : {
             "type" : "string"
           }
         },

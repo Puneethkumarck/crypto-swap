@@ -36,7 +36,8 @@ class DepositConfirmationsPropertiesIntegrationTest {
       "application.exchange.creation-timeout=15s", "application.exchange.posting-timeout=PT30M",
       "application.exchange.screening-timeout=PT30M", "application.exchange.sweep-timeout=PT2H",
       "application.exchange.venue-credit-timeout=PT2H",
-      "application.exchange.venue-order-timeout=PT30M", "application.exchange.max-venue-orders=5");
+      "application.exchange.venue-order-timeout=PT30M", "application.exchange.max-venue-orders=5",
+      "application.exchange.payout-timeout=PT2H");
 
   @Test
   void shouldGiveEachAssetItsConfiguredCount() {

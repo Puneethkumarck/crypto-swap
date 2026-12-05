@@ -3,12 +3,14 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.mapper.PayoutSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.VenueOrderSignalMapper;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -44,6 +46,7 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   private final DepositSignalMapper mapper;
   private final TransferSignalMapper transferMapper;
   private final VenueOrderSignalMapper venueOrderMapper;
+  private final PayoutSignalMapper payoutMapper;
 
   @Override
   public void depositSeen(UUID exchangeId, SeenDeposit deposit) {
@@ -85,6 +88,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   public void venueOrderSettled(UUID exchangeId, String reference, VenueOrderResult result) {
     signal(exchangeId, workflow -> workflow.venueOrderSettled(venueOrderMapper.toSignal(reference, result)),
       "Venue Order result reference=%s outcome=%s".formatted(reference, result.outcome()));
+  }
+
+  @Override
+  public void payoutSettled(UUID exchangeId, String reference, PayoutResult result) {
+    signal(exchangeId, workflow -> workflow.payoutSettled(payoutMapper.toSignal(reference, result)),
+      "Payout result reference=%s outcome=%s".formatted(reference, result.outcome()));
   }
 
   // Sends the signal to the Exchange's Workflow; what names the signal in the log lines.

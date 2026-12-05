@@ -33,6 +33,7 @@ import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.RefusalReason;
 import com.cryptoswap.venue.api.model.VenueOrderSettledEvent;
+import com.cryptoswap.venue.api.model.WithdrawalSettledEvent;
 import io.grpc.StatusRuntimeException;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
@@ -137,6 +138,12 @@ public class ExchangeBusinessTestHelper {
   // venue-service's result for one of the Exchange's Venue Orders.
   public void publishOrderResult(VenueOrderSettledEvent result) {
     otherServices.send(context.orderResults(), result.exchangeId().toString(), objectMapper.writeValueAsString(result));
+  }
+
+  // venue-service's result for the Exchange's payout withdrawal.
+  public void publishWithdrawalResult(WithdrawalSettledEvent result) {
+    otherServices.send(context.withdrawResults(), result.exchangeId().toString(),
+      objectMapper.writeValueAsString(result));
   }
 
   // ledger-service's result for a Posting the Exchange requested: recorded.

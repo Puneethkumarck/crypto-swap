@@ -32,6 +32,16 @@ public final class ExchangeStatusFixtures {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.EXCHANGING, changedAt);
   }
 
+  // An Exchange's move to Sending once its converted proceeds' payout is requested (#28).
+  public static ExchangeStatusChangedEvent sendingStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.SENDING, changedAt);
+  }
+
+  // An Exchange's move to Finished once the Venue confirmed its payout (#28).
+  public static ExchangeStatusChangedEvent finishedStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.FINISHED, changedAt);
+  }
+
   // An Exchange's move to Expired once its deadline passed with no deposit.
   public static ExchangeStatusChangedEvent expiredStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.EXPIRED, changedAt);

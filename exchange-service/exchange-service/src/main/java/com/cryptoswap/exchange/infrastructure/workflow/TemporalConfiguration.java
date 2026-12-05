@@ -38,13 +38,14 @@ class TemporalConfiguration {
     DepositActivities depositActivities, PostingActivities postingActivities,
     ScreeningActivities screeningActivities, SweepActivities sweepActivities,
     VenueCreditActivities venueCreditActivities, SweepPostingActivities sweepPostingActivities,
-    VenueOrderActivities venueOrderActivities, VenueOrderPostingActivities venueOrderPostingActivities) {
+    VenueOrderActivities venueOrderActivities, VenueOrderPostingActivities venueOrderPostingActivities,
+    PayoutActivities payoutActivities, PayoutPostingActivities payoutPostingActivities) {
     var factory = WorkerFactory.newInstance(client);
     var worker = factory.newWorker(properties.taskQueue());
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(depositActivities, postingActivities, screeningActivities,
       sweepActivities, venueCreditActivities, sweepPostingActivities, venueOrderActivities,
-      venueOrderPostingActivities);
+      venueOrderPostingActivities, payoutActivities, payoutPostingActivities);
     return factory;
   }
 
