@@ -431,8 +431,9 @@ class TemporalExchangeWorkflowSignalsTest {
     signals.refundAddressGiven(SOME_EXCHANGE_ID);
 
     // then
-    assertThat(output.getAll()).containsPattern("ERROR .*Signal dropped: the Exchange Workflow has closed exchangeId="
-      + SOME_EXCHANGE_ID + " status=WORKFLOW_EXECUTION_STATUS_TERMINATED signal=\\[Refund Address given]");
+    assertThat(output.getAll()).containsPattern("ERROR .*Signal dropped: the Exchange Workflow has closed, so an "
+      + "operator must send the refund exchangeId=" + SOME_EXCHANGE_ID
+      + " status=WORKFLOW_EXECUTION_STATUS_TERMINATED signal=\\[Refund Address given]");
   }
 
   @Test

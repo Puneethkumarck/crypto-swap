@@ -17,6 +17,7 @@ public final class GuestRoutes {
   // Where a Guest gives the Refund Address an Exchange in Refund Pending waits for (#31).
   public static final String REFUND_ADDRESS = "/v1/guest/exchanges/{exchangeId}/refund-address";
 
-  // The header that makes a creation safe to retry: a random (version 4) UUID the browser makes.
+  // The header that makes a creation, or a Refund Address given (#31), safe to retry: a random (version 4) UUID the
+  // browser makes.
   public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 }

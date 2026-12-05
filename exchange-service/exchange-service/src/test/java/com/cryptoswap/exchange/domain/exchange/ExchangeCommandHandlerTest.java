@@ -22,6 +22,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posti
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
@@ -29,6 +30,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXPIRY
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
@@ -2630,12 +2632,12 @@ class ExchangeCommandHandlerTest {
     void shouldSaveTheRefundAddressGivenAndPublishThatItWasGiven() {
       // given
       var pending = refundAddressMissingExchange();
-      var change = pending.giveRefundAddress(SOME_REFUND_ADDRESS);
+      var change = pending.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS);
+      handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
 
       // then
       InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
@@ -2647,15 +2649,42 @@ class ExchangeCommandHandlerTest {
     void shouldAnswerTheExchangeWithTheRefundAddressGiven() {
       // given
       var pending = refundAddressMissingExchange();
-      var change = pending.giveRefundAddress(SOME_REFUND_ADDRESS);
+      var change = pending.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      var actual = handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS);
+      var actual = handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
 
       // then
       assertThat(actual).isEqualTo(change.exchange());
+    }
+
+    @Test
+    void shouldAnswerARetryWithTheSameKeyAndAddressWithTheExchangeAsItIs() {
+      // given
+      var given = refundAddressGivenExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(given));
+
+      // when
+      var actual = handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isEqualTo(given);
+    }
+
+    @Test
+    void shouldWriteNothingForARetryWithTheSameKeyAndAddress() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+
+      // when
+      handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
     }
 
     @Test
@@ -2664,7 +2693,8 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
 
       // when / then
-      assertThatThrownBy(() -> handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS))
+      assertThatThrownBy(() -> handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS,
+        OTHER_REFUND_ADDRESS_KEY))
         .isInstanceOf(RefundAddressNotWantedException.class)
         .hasMessage("Exchange %s wants no Refund Address".formatted(SOME_EXCHANGE_ID));
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);

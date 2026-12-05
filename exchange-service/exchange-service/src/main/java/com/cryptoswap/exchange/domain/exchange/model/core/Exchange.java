@@ -7,6 +7,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
@@ -58,6 +59,7 @@ public record Exchange(
   CryptoAmount receiveAmount,
   String recipientAddress,
   @Nullable String refundAddress,
+  @Nullable IdempotencyKey refundAddressKey,
   @Nullable String email,
   ActionSecretHash actionSecretHash,
   String depositAddress,
@@ -942,14 +944,30 @@ public record Exchange(
     return refundReason != null && !(getCurrentState() == Stage.REFUND_ADDRESS_MISSING && refundAddress != null);
   }
 
-  // Records the Refund Address the Guest gave in Refund Pending, with no Stage change, and tells the Workflow, which
-  // then requests the refund (#31). Throws RefundAddressNotWantedException unless the Exchange waits for one.
-  public ExchangeChangeResult giveRefundAddress(String address) {
+  // Whether the Guest already gave this Refund Address with this Idempotency-Key, so a retry is answered as it was
+  // and changes nothing (Architecture standard, Idempotency keys). Throws IdempotencyException when the key was given
+  // with another address: a key never names two requests.
+  public boolean refundAddressGivenWith(String address, IdempotencyKey key) {
+    if (!key.equals(refundAddressKey)) {
+      return false;
+    }
+    if (!address.equals(refundAddress)) {
+      throw IdempotencyException.keyReused(key);
+    }
+    return true;
+  }
+
+  // Records the Refund Address the Guest gave in Refund Pending, with the Idempotency-Key it came with and no Stage
+  // change, and tells the Workflow, which then requests the refund (#31). Throws RefundAddressNotWantedException
+  // unless the Exchange waits for one.
+  public ExchangeChangeResult giveRefundAddress(String address, IdempotencyKey key) {
     Objects.requireNonNull(address, "address");
+    Objects.requireNonNull(key, "key");
     if (!awaitsRefundAddress()) {
       throw RefundAddressNotWantedException.of(publicId);
     }
-    return new ExchangeChangeResult(toBuilder().refundAddress(address).build(), new RefundAddressGiven(publicId));
+    return new ExchangeChangeResult(toBuilder().refundAddress(address).refundAddressKey(key).build(),
+      new RefundAddressGiven(publicId));
   }
 
   // The refund could not be requested, as the network fee could not be read (ADR-0024): the Exchange moves to Failed

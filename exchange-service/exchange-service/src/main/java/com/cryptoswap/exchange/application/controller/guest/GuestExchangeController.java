@@ -72,9 +72,12 @@ class GuestExchangeController {
   }
 
   // Gives the Refund Address an Exchange in Refund Pending waits for (#31), proven by the action secret; answers the
-  // Exchange as read, with its refund under way.
+  // Exchange as read, with its refund under way. The address starts the refund, so it takes an Idempotency-Key, as a
+  // creation does: a retry with the same key and address answers the Exchange as it is (Architecture standard).
   @PostMapping(path = GuestRoutes.REFUND_ADDRESS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-  ExchangeResponse giveRefundAddress(@PathVariable UUID exchangeId, @Valid @RequestBody RefundAddressRequest request) {
-    return mapper.toResponse(refundAddressService.give(exchangeId, request.refundAddress(), request.actionSecret()));
+  ExchangeResponse giveRefundAddress(@PathVariable UUID exchangeId, @IdempotencyKeyHeader IdempotencyKey idempotencyKey,
+    @Valid @RequestBody RefundAddressRequest request) {
+    return mapper.toResponse(
+      refundAddressService.give(exchangeId, request.refundAddress(), request.actionSecret(), idempotencyKey));
   }
 }

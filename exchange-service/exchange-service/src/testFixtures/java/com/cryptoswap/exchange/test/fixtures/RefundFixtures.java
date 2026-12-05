@@ -13,6 +13,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
@@ -160,10 +161,10 @@ public final class RefundFixtures {
       .exchange();
   }
 
-  // The fixtures' Exchange in Refund Pending once the Guest gave the fixtures' Refund Address, before its refund is
-  // requested.
+  // The fixtures' Exchange in Refund Pending once the Guest gave the fixtures' Refund Address with the fixtures' key,
+  // before its refund is requested.
   public static Exchange refundAddressGivenExchange() {
-    return refundAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS).exchange();
+    return refundAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
   }
 
   // The fixtures' Exchange screened clear with no Refund Address on file (it is optional, #3): created without one and

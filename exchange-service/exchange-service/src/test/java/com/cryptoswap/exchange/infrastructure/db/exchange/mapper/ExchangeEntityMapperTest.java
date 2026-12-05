@@ -18,6 +18,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExch
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
@@ -205,6 +206,18 @@ class ExchangeEntityMapperTest {
   void shouldReadBackTheRefundAndItsReasonItWrote() {
     // given
     var exchange = refundPostedExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldReadBackTheRefundAddressGivenInRefundPendingAndItsKey() {
+    // given
+    var exchange = refundAddressGivenExchange();
 
     // when
     var actual = mapper.toDomain(mapper.toEntity(exchange));

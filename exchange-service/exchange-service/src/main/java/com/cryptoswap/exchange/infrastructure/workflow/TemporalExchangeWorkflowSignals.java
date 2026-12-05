@@ -23,7 +23,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import org.slf4j.event.Level;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 // Signals an Exchange's Workflow under its Exchange ID (ADR-0024). Temporal refuses a signal with the same
@@ -97,29 +97,34 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
       "Payout result reference=%s outcome=%s".formatted(reference, result.outcome()));
   }
 
+  // A Workflow in Refund Pending waits for the address with no deadline, so a closed one never sends the refund: the
+  // drop is an ERROR telling an operator to send it (#31).
   @Override
   public void refundAddressGiven(UUID exchangeId) {
-    signal(exchangeId, ExchangeWorkflow::refundAddressGiven, "Refund Address given", Level.ERROR);
+    signal(exchangeId, ExchangeWorkflow::refundAddressGiven, "Refund Address given",
+      "an operator must send the refund");
   }
 
   private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what) {
-    signal(exchangeId, signal, what, Level.INFO);
+    signal(exchangeId, signal, what, null);
   }
 
-  // Sends the signal to the Exchange's Workflow; what names the signal in the log lines, and droppedAt is the level a
-  // closed Workflow's drop is logged at: ERROR for a signal the Workflow cannot have finished without.
-  private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what, Level droppedAt) {
+  // Sends the signal to the Exchange's Workflow; what names the signal in the log lines. A closed Workflow's drop is
+  // logged at INFO, or, when operatorAction names what an operator must do instead, at ERROR saying so.
+  private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what,
+    @Nullable String operatorAction) {
     try {
       signal.accept(client.newWorkflowStub(ExchangeWorkflow.class, exchangeId.toString()));
       log.info("Signalled exchangeId={} signal=[{}]", exchangeId, what);
     } catch (WorkflowNotFoundException e) {
-      dropIfClosed(exchangeId, what, droppedAt, e);
+      dropIfClosed(exchangeId, what, operatorAction, e);
     } catch (WorkflowServiceException e) {
       throw ExchangeWorkflowUnavailableException.of(exchangeId, e);
     }
   }
 
-  private void dropIfClosed(UUID exchangeId, String what, Level droppedAt, WorkflowNotFoundException refused) {
+  private void dropIfClosed(UUID exchangeId, String what, @Nullable String operatorAction,
+    WorkflowNotFoundException refused) {
     WorkflowExecutionStatus status;
     try {
       status = client.newUntypedWorkflowStub(exchangeId.toString()).describe().getStatus();
@@ -131,7 +136,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
     if (!CLOSED.contains(status)) {
       throw ExchangeWorkflowNotStartedException.of(exchangeId, refused);
     }
-    log.atLevel(droppedAt).log("Signal dropped: the Exchange Workflow has closed exchangeId={} status={} signal=[{}]",
-      exchangeId, status, what);
+    if (operatorAction == null) {
+      log.info("Signal dropped: the Exchange Workflow has closed exchangeId={} status={} signal=[{}]", exchangeId,
+        status, what);
+      return;
+    }
+    log.error("Signal dropped: the Exchange Workflow has closed, so {} exchangeId={} status={} signal=[{}]",
+      operatorAction, exchangeId, status, what);
   }
 }

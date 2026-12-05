@@ -24,8 +24,10 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
@@ -65,25 +67,24 @@ import com.cryptoswap.exchange.domain.creationpause.CreationPauseCommandHandler;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvider;
+import com.cryptoswap.exchange.test.fixtures.InvalidRefundAddressRequestProvider;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsSource;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -739,7 +740,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
   }
 
   // An Exchange in Refund Pending, made with SOME_ACTION_SECRET, takes its Refund Address once custody-service judges
-  // it valid for BTC, the Asset sent (#31).
+  // it valid for BTC, the Asset sent (#31). Each request carries the test's own Idempotency-Key.
   @Nested
   class RefundAddressTests {
 
@@ -752,7 +753,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       custodyService.stubValidation(valid(VALIDATE_REFUND));
 
       // when
-      var result = giveRefundAddress(pending.publicId(), REFUND_ADDRESS_REQUEST);
+      var result = giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
 
       // then
       assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
@@ -762,17 +763,82 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
 
     @Test
-    void shouldRecordTheRefundAddress() throws Exception {
+    void shouldRecordTheRefundAddressAndItsKey() throws Exception {
       // given
       var pending = savedRefundPendingExchange();
       custodyService.stubValidation(valid(VALIDATE_REFUND));
 
       // when
-      giveRefundAddress(pending.publicId(), REFUND_ADDRESS_REQUEST);
+      giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
 
       // then
-      assertThat(exchanges.findByPublicId(pending.publicId())).get()
-        .extracting(Exchange::refundAddress).isEqualTo(SOME_REFUND_ADDRESS);
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version")
+        .isEqualTo(pending.giveRefundAddress(SOME_REFUND_ADDRESS, IdempotencyKey.parse(key)).exchange());
+    }
+
+    @Test
+    void shouldAnswerARetryWithTheSameKeyAsTheFirstAndAskNoOneAgain() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      var first = responseReader.read(giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST),
+        ExchangeResponse.class);
+
+      // when
+      var retry = giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertThat(retry.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(retry, ExchangeResponse.class)).isEqualTo(first);
+      assertThat(custodyService.validations(VALIDATE_REFUND)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRefuseTheSameKeyWithAnotherAddressAndChangeNothing() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
+      var given = exchanges.findByPublicId(pending.publicId()).orElseThrow();
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), key,
+        refundAddressRequestBuilder().refundAddress(OTHER_REFUND_ADDRESS).build());
+
+      // then
+      assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
+        "The Idempotency-Key %s was already used for a different request".formatted(key));
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison().isEqualTo(given);
+    }
+
+    @Test
+    void shouldRefuseARefundAddressWithNoKeyAndAskNoOne() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), null, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Required header 'Idempotency-Key' is not present.");
+      assertThat(custodyService.validations()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "c232ab00-9414-11ec-b3c8-9f6bdeced846"})
+    void shouldRefuseAKeyThatIsNotARandomUuid(String badKey) throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), badKey, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "The Idempotency-Key header must be a random (version 4) UUID");
+      assertThat(custodyService.validations()).isZero();
     }
 
     @Test
@@ -782,7 +848,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       custodyService.stubValidation(valid(VALIDATE_REFUND));
 
       // when
-      var result = giveRefundAddress(pending.publicId(), REFUND_ADDRESS_REQUEST);
+      var result = giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
 
       // then
       assertThat(result.getResponse().getContentAsString())
@@ -792,28 +858,18 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
 
     @ParameterizedTest
-    @MethodSource("malformedRequests")
+    @ArgumentsSource(InvalidRefundAddressRequestProvider.class)
     void shouldRefuseAMalformedRequestNamingTheFieldAndAskingNoOne(RefundAddressRequest request,
       Map<String, List<String>> errors) throws Exception {
       // given
       var pending = savedRefundPendingExchange();
 
       // when
-      var result = giveRefundAddress(pending.publicId(), request);
+      var result = giveRefundAddress(pending.publicId(), key, request);
 
       // then
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid", errors);
       assertThat(custodyService.validations()).isZero();
-    }
-
-    static Stream<Arguments> malformedRequests() {
-      return Stream.of(
-        Arguments.of(refundAddressRequestBuilder().actionSecret(null).build(),
-          Map.of("actionSecret", List.of("must not be null"))),
-        Arguments.of(refundAddressRequestBuilder().refundAddress(" ").build(),
-          Map.of("refundAddress", List.of("must not be blank"))),
-        Arguments.of(refundAddressRequestBuilder().refundAddress("a".repeat(129)).build(),
-          Map.of("refundAddress", List.of("size must be between 0 and 128"))));
     }
 
     @Test
@@ -824,14 +880,14 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         AddressRefusalReason.NOT_VALID_ON_NETWORK, "Bad checksum"));
 
       // when
-      var result = giveRefundAddress(pending.publicId(), REFUND_ADDRESS_REQUEST);
+      var result = giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
 
       // then
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REFUND_ADDRESS,
         "The Refund Address is not a valid BTC address: it fails the Bitcoin network's check, which is often a "
           + "typing mistake");
-      assertThat(exchanges.findByPublicId(pending.publicId())).get()
-        .extracting(Exchange::refundAddress).isNull();
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(pending);
     }
 
     @Test
@@ -840,15 +896,15 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       var pending = savedRefundPendingExchange();
 
       // when
-      var result = giveRefundAddress(pending.publicId(),
+      var result = giveRefundAddress(pending.publicId(), key,
         refundAddressRequestBuilder().actionSecret(WRONG_SECRET).build());
 
       // then
       assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
         "The action secret does not allow acting on Exchange %s".formatted(pending.publicId()));
       assertThat(custodyService.validations()).isZero();
-      assertThat(exchanges.findByPublicId(pending.publicId())).get()
-        .extracting(Exchange::refundAddress).isNull();
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(pending);
     }
 
     @Test
@@ -858,7 +914,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       exchanges.save(refunding);
 
       // when
-      var result = giveRefundAddress(refunding.publicId(),
+      var result = giveRefundAddress(refunding.publicId(), key,
         refundAddressRequestBuilder().actionSecret(WRONG_SECRET).build());
 
       // then
@@ -869,11 +925,12 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     @Test
     void shouldRefuseAnAddressForAnExchangeThatAlreadyHasOne() throws Exception {
       // given
-      var given = uniqueRefundAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS).exchange();
+      var given = uniqueRefundAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY)
+        .exchange();
       exchanges.save(given);
 
       // when
-      var result = giveRefundAddress(given.publicId(), REFUND_ADDRESS_REQUEST);
+      var result = giveRefundAddress(given.publicId(), key, REFUND_ADDRESS_REQUEST);
 
       // then
       assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.REFUND_ADDRESS_NOT_WANTED,
@@ -887,7 +944,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       var unknown = UUID.randomUUID();
 
       // when
-      var result = giveRefundAddress(unknown, REFUND_ADDRESS_REQUEST);
+      var result = giveRefundAddress(unknown, key, REFUND_ADDRESS_REQUEST);
 
       // then
       assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.EXCHANGE_NOT_FOUND,
@@ -901,12 +958,12 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       custodyService.stubValidationFault(VALIDATE_REFUND);
 
       // when
-      var result = giveRefundAddress(pending.publicId(), REFUND_ADDRESS_REQUEST);
+      var result = giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
 
       // then
       assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
-      assertThat(exchanges.findByPublicId(pending.publicId())).get()
-        .extracting(Exchange::refundAddress).isNull();
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(pending);
     }
 
     private Exchange savedRefundPendingExchange() {
@@ -915,9 +972,14 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       return pending;
     }
 
-    private MvcResult giveRefundAddress(UUID exchangeId, RefundAddressRequest request) throws Exception {
-      return mockMvc.perform(post(GuestRoutes.REFUND_ADDRESS, exchangeId).contentType(MediaType.APPLICATION_JSON)
-        .content(objectMapper.writeValueAsString(request))).andReturn();
+    private MvcResult giveRefundAddress(UUID exchangeId, @Nullable String idempotencyKey,
+      RefundAddressRequest request) throws Exception {
+      var builder = post(GuestRoutes.REFUND_ADDRESS, exchangeId).contentType(MediaType.APPLICATION_JSON)
+        .content(objectMapper.writeValueAsString(request));
+      if (idempotencyKey != null) {
+        builder.header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, idempotencyKey);
+      }
+      return mockMvc.perform(builder).andReturn();
     }
   }
 

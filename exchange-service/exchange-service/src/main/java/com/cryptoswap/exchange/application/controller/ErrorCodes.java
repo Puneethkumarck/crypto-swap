@@ -47,7 +47,7 @@ public final class ErrorCodes {
   public static final String INVALID_REFUND_ADDRESS = code(16);
   // compliance-service's screening did not let the Recipient Address proceed.
   public static final String RECIPIENT_ADDRESS_REFUSED = code(17);
-  // The Idempotency-Key was already used for a creation with a different payload.
+  // The Idempotency-Key was already used for a creation, or a Refund Address (#31), with a different payload.
   public static final String IDEMPOTENCY_KEY_REUSED = code(18);
   // No Exchange has the Exchange ID.
   public static final String EXCHANGE_NOT_FOUND = code(19);

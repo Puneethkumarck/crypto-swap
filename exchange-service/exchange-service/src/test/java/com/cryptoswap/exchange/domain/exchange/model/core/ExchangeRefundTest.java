@@ -1,8 +1,11 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
@@ -27,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
@@ -200,14 +204,14 @@ class ExchangeRefundTest {
     }
 
     @Test
-    void shouldRecordTheRefundAddressGivenWithNoStageChange() {
+    void shouldRecordTheRefundAddressGivenAndItsKeyWithNoStageChange() {
       // given
       var pending = refundAddressMissingExchange();
-      var expected = new ExchangeChangeResult(pending.toBuilder().refundAddress(SOME_REFUND_ADDRESS).build(),
-        new RefundAddressGiven(SOME_EXCHANGE_ID));
+      var expected = new ExchangeChangeResult(pending.toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build(), new RefundAddressGiven(SOME_EXCHANGE_ID));
 
       // when
-      var actual = pending.giveRefundAddress(SOME_REFUND_ADDRESS);
+      var actual = pending.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
@@ -216,7 +220,8 @@ class ExchangeRefundTest {
     @Test
     void shouldRefuseARefundAddressOnceOneIsOnFile() {
       // when / then
-      assertThatThrownBy(() -> refundAddressGivenExchange().giveRefundAddress(SOME_REFUND_ADDRESS))
+      assertThatThrownBy(
+        () -> refundAddressGivenExchange().giveRefundAddress(SOME_REFUND_ADDRESS, OTHER_REFUND_ADDRESS_KEY))
         .isInstanceOf(RefundAddressNotWantedException.class)
         .hasMessage("Exchange %s wants no Refund Address".formatted(SOME_EXCHANGE_ID));
     }
@@ -224,9 +229,46 @@ class ExchangeRefundTest {
     @Test
     void shouldRefuseARefundAddressOutsideRefundPending() {
       // when / then
-      assertThatThrownBy(() -> refundingExchange().giveRefundAddress(SOME_REFUND_ADDRESS))
+      assertThatThrownBy(() -> refundingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
         .isInstanceOf(RefundAddressNotWantedException.class)
         .hasMessage("Exchange %s wants no Refund Address".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldKnowARetryOfTheRefundAddressGivenWithTheSameKey() {
+      // when
+      var actual = refundAddressGivenExchange().refundAddressGivenWith(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNotTakeAnotherKeyForARetry() {
+      // when
+      var actual = refundAddressGivenExchange().refundAddressGivenWith(SOME_REFUND_ADDRESS, OTHER_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldNotTakeAnyKeyForARetryWhileNoRefundAddressWasGiven() {
+      // when
+      var actual = refundAddressMissingExchange().refundAddressGivenWith(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfTheRefundAddressGivenWithAnotherAddress() {
+      // when / then
+      assertThatThrownBy(() -> refundAddressGivenExchange().refundAddressGivenWith(OTHER_REFUND_ADDRESS,
+        SOME_REFUND_ADDRESS_KEY))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key %s was already used for a different request".formatted(
+          SOME_REFUND_ADDRESS_KEY));
     }
 
     @Test

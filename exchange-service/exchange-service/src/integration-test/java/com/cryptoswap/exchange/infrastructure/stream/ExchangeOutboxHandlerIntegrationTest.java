@@ -7,6 +7,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
@@ -397,7 +398,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     commandHandler.stopWithoutRefundAddress(created, SOME_REFUND_REASON);
 
     // when
-    commandHandler.giveRefundAddress(created, SOME_REFUND_ADDRESS);
+    commandHandler.giveRefundAddress(created, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
 
     // then
     await().atMost(RELAYED_WITHIN).ignoreExceptionsInstanceOf(StatusRuntimeException.class)

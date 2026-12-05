@@ -10,6 +10,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
@@ -849,13 +850,18 @@ public class ExchangeCommandHandler {
 
   // Records the Refund Address the Guest gave an Exchange in Refund Pending (#31): the address and the entry that tells
   // the Workflow commit together through the outbox, so the refund is requested once it commits (ADR-0024). Returns
-  // the Exchange saved. Throws ExchangeNotFoundException when no Exchange has the ID, RefundAddressNotWantedException
-  // when it waits for no Refund Address, as when one was given already, and ConcurrentChangeException when another
-  // request changed it at the same moment.
+  // the Exchange saved; a retry with the same Idempotency-Key and address returns the Exchange as it is and writes
+  // nothing. Throws ExchangeNotFoundException when no Exchange has the ID, IdempotencyException when the key came with
+  // another address, RefundAddressNotWantedException when it waits for no Refund Address, as when one was given
+  // already, and ConcurrentChangeException when another request changed it at the same moment.
   @Transactional
-  public Exchange giveRefundAddress(UUID exchangeId, String address) {
+  public Exchange giveRefundAddress(UUID exchangeId, String address, IdempotencyKey key) {
     var exchange = find(exchangeId);
-    var change = exchange.giveRefundAddress(address);
+    if (exchange.refundAddressGivenWith(address, key)) {
+      log.info("Refund Address already given with this key exchangeId={}", exchangeId);
+      return exchange;
+    }
+    var change = exchange.giveRefundAddress(address, key);
     var saved = exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
     log.info("Refund Address given exchangeId={}", exchangeId);

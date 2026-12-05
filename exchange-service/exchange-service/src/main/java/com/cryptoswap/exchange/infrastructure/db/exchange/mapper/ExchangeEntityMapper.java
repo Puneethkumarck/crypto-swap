@@ -47,6 +47,7 @@ import org.mapstruct.Mapping;
 public interface ExchangeEntityMapper {
 
   @Mapping(target = "idempotencyKey", source = "idempotencyKey.value")
+  @Mapping(target = "refundAddressKey", source = "refundAddressKey.value")
   @Mapping(target = "sendAsset", source = "pair.send")
   @Mapping(target = "receiveAsset", source = "pair.receive")
   @Mapping(target = "sendAmount", source = "sendAmount.value")
@@ -185,8 +186,9 @@ public interface ExchangeEntityMapper {
     return value == null ? null : new CryptoAmount(new BigDecimal(value), asset);
   }
 
-  default IdempotencyKey toIdempotencyKey(UUID value) {
-    return new IdempotencyKey(value);
+  // A creation's key is always there; the key of a Refund Address given in Refund Pending is null until one is (#31).
+  default @Nullable IdempotencyKey toIdempotencyKey(@Nullable UUID value) {
+    return value == null ? null : new IdempotencyKey(value);
   }
 
   default ActionSecretHash toActionSecretHash(String value) {
