@@ -1,10 +1,18 @@
 package com.cryptoswap.exchange.test.fixtures;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posted;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static lombok.AccessLevel.PRIVATE;
 
@@ -17,7 +25,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalThreshold;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -60,6 +70,17 @@ public final class ApprovalFixtures {
   }
 
   public static final String SOME_UNAPPROVED_REFUND_REFERENCE = unapprovedRefundReference(SOME_EXCHANGE_ID);
+
+  // The fixtures' Exchange expired with no deposit, then screened clear on a late 0.5 BTC deposit: its original
+  // Estimate is still the one made at creation.
+  public static Exchange lateDepositScreenedExchange() {
+    var confirming = depositSeen(expiredExchange(), seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
+    var confirmed = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
+    var posted = posted(confirmed.requestPosting(SOME_POSTING_CLOCK).exchange(), PostingOutcome.POSTED).getLast()
+      .exchange();
+    return screened(posted.requestScreening(SOME_SCREENING_CLOCK).exchange(), ScreeningDecision.PROCEED).getLast()
+      .exchange();
+  }
 
   // The fixtures' Exchange in Awaiting Approval, with the fixtures' Refund Address on file.
   public static Exchange awaitingApprovalExchange() {

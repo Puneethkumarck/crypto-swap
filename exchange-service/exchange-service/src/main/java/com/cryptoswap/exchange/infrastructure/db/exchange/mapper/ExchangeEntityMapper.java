@@ -7,22 +7,22 @@ import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
+import com.cryptoswap.exchange.domain.exchange.model.core.Approval;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
-import com.cryptoswap.exchange.domain.exchange.model.core.Approval;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ApprovalJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
-import com.cryptoswap.exchange.infrastructure.db.exchange.ApprovalJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
@@ -173,7 +173,8 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var key = json.answerKey();
-    return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()), json.deadline(), json.answer(),
+    return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()), json.deadline(),
+      json.answer(),
       key == null ? null : new IdempotencyKey(key), json.answeredAt());
   }
 

@@ -35,6 +35,7 @@ import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
@@ -128,7 +129,7 @@ class ExchangeWorkflowImplTest {
     payoutPosting = mock(PayoutPostingActivities.class, withSettings().withoutAnnotations());
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
     refundPosting = mock(RefundPostingActivities.class, withSettings().withoutAnnotations());
-    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheck.WITHIN_LIMITS);
+    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.WITHIN_LIMITS));
     given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
     given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
     given(sweepPosting.requestSweepPosting(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_POSTING_REFERENCE,
@@ -1438,7 +1439,7 @@ class ExchangeWorkflowImplTest {
 
     @BeforeEach
     void checkTheAmountOutside() {
-      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheck.OUTSIDE_LIMITS);
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
       given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
         POSTING_TIMEOUT));
     }
@@ -1631,7 +1632,7 @@ class ExchangeWorkflowImplTest {
 
     @BeforeEach
     void checkTheAmountOutsideWithNoRefundAddress() {
-      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheck.OUTSIDE_LIMITS);
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
       given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(true);
       given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
         POSTING_TIMEOUT));
@@ -1790,7 +1791,7 @@ class ExchangeWorkflowImplTest {
     void shouldSweepWhenVenueServiceAnswersWithinTheBound() {
       // given
       given(sweep.checkAmountReceived(EXCHANGE_ID)).willThrow(UNAVAILABLE, UNAVAILABLE)
-        .willReturn(AmountCheck.WITHIN_LIMITS);
+        .willReturn(AmountCheckResult.of(AmountCheck.WITHIN_LIMITS));
       screenTheDepositClear();
       settled(FAILED);
 

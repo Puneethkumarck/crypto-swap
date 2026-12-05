@@ -1,6 +1,18 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.DRIFTED_RECEIVE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.OTHER_APPROVAL_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_ANSWER_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_DEADLINE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_DEADLINE_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.approvedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -123,10 +135,13 @@ import static org.mockito.Mockito.times;
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
+import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
@@ -146,13 +161,17 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -180,6 +199,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_CLOCK);
     }
@@ -223,6 +243,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DEPOSIT_CLOCK);
     }
@@ -368,6 +389,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -454,6 +476,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -534,6 +557,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -595,6 +619,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -680,6 +705,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -758,6 +784,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -1422,7 +1449,7 @@ class ExchangeCommandHandlerTest {
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
       new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-      new RefundTimeout(SOME_REFUND_TIMEOUT),
+      new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT,
       SOME_MARGIN, new ExchangeStateUpdater(),
       SOME_SWEEP_CLOCK);
   }
@@ -1437,6 +1464,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DROP_CLOCK);
     }
@@ -1542,6 +1570,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_EXPIRY_CLOCK);
     }
@@ -2152,7 +2181,7 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_MARGIN,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_MARGIN,
         new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
@@ -2482,7 +2511,7 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT,
         margin, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
@@ -2499,7 +2528,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(), SOME_REFUND_CLOCK);
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_REFUND_CLOCK);
     }
 
     @Test
@@ -2977,6 +3007,236 @@ class ExchangeCommandHandlerTest {
         case REFUND_ADDRESS_MISSING -> refundAddressMissingExchange();
         default -> refundUnrequestedExchange();
       };
+    }
+  }
+
+  @Nested
+  class ApprovalTests {
+
+    @Test
+    void shouldSaveOnceThenPublishTheStatusChangeToAwaitingApproval() {
+      // given
+      var screened = screenedExchange();
+      var change = screened.awaitApproval(DRIFTED_RECEIVE, SOME_APPROVAL_TIMEOUT, SOME_APPROVAL_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(SOME_APPROVAL_CLOCK).awaitApproval(SOME_EXCHANGE_ID, DRIFTED_RECEIVE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @Test
+    void shouldAnswerTheDeadlineForTheGuestsAnswer() {
+      // given
+      var screened = screenedExchange();
+      var change = screened.awaitApproval(DRIFTED_RECEIVE, SOME_APPROVAL_TIMEOUT, SOME_APPROVAL_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_APPROVAL_CLOCK).awaitApproval(SOME_EXCHANGE_ID, DRIFTED_RECEIVE);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_APPROVAL_DEADLINE);
+    }
+
+    @Test
+    void shouldAnswerTheDeadlineOnFileOnceAwaitingApprovalWasEntered() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(approvedExchange()));
+
+      // when
+      var actual = handlerAt(SOME_ANSWER_CLOCK).awaitApproval(SOME_EXCHANGE_ID, DRIFTED_RECEIVE);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_APPROVAL_DEADLINE);
+    }
+
+    @Test
+    void shouldWriteNothingWhenAwaitingApprovalIsEnteredAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaitingApprovalExchange()));
+
+      // when
+      handlerAt(SOME_ANSWER_CLOCK).awaitApproval(SOME_EXCHANGE_ID, DRIFTED_RECEIVE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ApprovalAnswer.class, names = {"APPROVED", "DECLINED"})
+    void shouldSaveTheAnswerThenPublishThatItWasGiven(ApprovalAnswer answer) {
+      // given
+      var awaiting = awaitingApprovalExchange();
+      var change = awaiting.answerApproval(answer, SOME_APPROVAL_KEY, SOME_ANSWER_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaiting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(SOME_ANSWER_CLOCK).answerApproval(SOME_EXCHANGE_ID, answer, SOME_APPROVAL_KEY);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @Test
+    void shouldAnswerTheExchangeWithTheAnswerSaved() {
+      // given
+      var awaiting = awaitingApprovalExchange();
+      var change = awaiting.answerApproval(ApprovalAnswer.APPROVED, SOME_APPROVAL_KEY, SOME_ANSWER_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaiting));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_ANSWER_CLOCK).answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED,
+        SOME_APPROVAL_KEY);
+
+      // then
+      assertThat(actual).isEqualTo(change.exchange());
+    }
+
+    @Test
+    void shouldAnswerARetryWithTheSameKeyAndAnswerWithTheExchangeAsItIs() {
+      // given
+      var approved = approvedExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(approved));
+
+      // when
+      var actual = handlerAt(SOME_ANSWER_CLOCK).answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED,
+        SOME_APPROVAL_KEY);
+
+      // then
+      assertThat(actual).isEqualTo(approved);
+    }
+
+    @Test
+    void shouldWriteNothingForARetryWithTheSameKeyAndAnswer() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(approvedExchange()));
+
+      // when
+      handlerAt(SOME_ANSWER_CLOCK).answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED, SOME_APPROVAL_KEY);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSameKeyComesWithTheOtherAnswer() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(approvedExchange()));
+      var handler = handlerAt(SOME_ANSWER_CLOCK);
+
+      // when / then
+      assertThatThrownBy(() -> handler.answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.DECLINED, SOME_APPROVAL_KEY))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key %s was already used for a different request".formatted(SOME_APPROVAL_KEY));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenAnAnswerIsGivenAgainWithAnotherKey() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(approvedExchange()));
+      var handler = handlerAt(SOME_ANSWER_CLOCK);
+
+      // when / then
+      assertThatThrownBy(() -> handler.answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED, OTHER_APPROVAL_KEY))
+        .isInstanceOf(ApprovalNotWantedException.class)
+        .hasMessage("Exchange %s waits for no answer to a new Estimate".formatted(SOME_EXCHANGE_ID));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenAnAnswerComesAtTheDeadline() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaitingApprovalExchange()));
+      var handler = handlerAt(SOME_DEADLINE_CLOCK);
+
+      // when / then
+      assertThatThrownBy(() -> handler.answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED, SOME_APPROVAL_KEY))
+        .isInstanceOf(ApprovalNotWantedException.class);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRecordThatTheTimeRanOutWithNoAnswer() {
+      // given
+      var awaiting = awaitingApprovalExchange();
+      var timedOut = awaiting.closeApproval(SOME_DEADLINE_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaiting));
+
+      // when
+      handlerAt(SOME_DEADLINE_CLOCK).closeApproval(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(timedOut);
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @MethodSource("closedApprovals")
+    void shouldCloseWithTheAnswerOnFileOrTheTimeout(Exchange exchange, ApprovalAnswer expected) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+
+      // when
+      var actual = handlerAt(SOME_DEADLINE_CLOCK).closeApproval(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @MethodSource("answeredApprovals")
+    void shouldWriteNothingWhenClosedWithAnAnswerOnFile(Exchange answered) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(answered));
+
+      // when
+      handlerAt(SOME_DEADLINE_CLOCK).closeApproval(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    static Stream<Arguments> closedApprovals() {
+      return Stream.of(Arguments.of(awaitingApprovalExchange(), ApprovalAnswer.TIMED_OUT),
+        Arguments.of(approvedExchange(), ApprovalAnswer.APPROVED),
+        Arguments.of(declinedExchange(), ApprovalAnswer.DECLINED),
+        Arguments.of(timedOutApprovalExchange(), ApprovalAnswer.TIMED_OUT));
+    }
+
+    static Stream<Exchange> answeredApprovals() {
+      return Stream.of(approvedExchange(), declinedExchange(), timedOutApprovalExchange());
+    }
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_MARGIN, new ExchangeStateUpdater(), clock);
     }
   }
 }

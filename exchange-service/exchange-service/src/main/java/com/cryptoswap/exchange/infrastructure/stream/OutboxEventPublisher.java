@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
@@ -19,6 +20,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import io.namastack.outbox.Outbox;
@@ -78,6 +80,8 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
         requested.publicId().toString());
       case RefundAddressGiven given -> outbox.schedule(new RefundAddressSignalEntry(given.publicId()),
         given.publicId().toString());
+      case ApprovalAnswered answered -> outbox.schedule(new ApprovalSignalEntry(answered.publicId()),
+        answered.publicId().toString());
       case UnassignedDepositPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.depositAddress());
       case UnassignedDepositReturnRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),

@@ -59,7 +59,8 @@ class ResultTimeoutPropertiesIntegrationTest {
       "application.exchange.creation-timeout=15s",
       "application.deposit-confirmations.required.BTC=2", "application.deposit-confirmations.required.ETH=12",
       "application.deposit-confirmations.required.USDT=12", "application.deposit-confirmations.required.USDC=12",
-      MAX_VENUE_ORDERS + "=5");
+      MAX_VENUE_ORDERS + "=5", "application.exchange.approval-threshold=0.02",
+      "application.exchange.approval-timeout=PT24H");
 
   @Test
   void shouldWaitTheConfiguredTimeouts() {

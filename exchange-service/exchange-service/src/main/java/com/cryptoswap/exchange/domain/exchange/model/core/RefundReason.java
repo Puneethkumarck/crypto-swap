@@ -5,6 +5,7 @@ package com.cryptoswap.exchange.domain.exchange.model.core;
 // ESTIMATE_DECLINED: the Guest declined the new Estimate in Awaiting Approval; APPROVAL_TIMED_OUT: they did not answer
 // it by the deadline (#32).
 public enum RefundReason {
+
   AMOUNT_OUTSIDE_LIMITS, ESTIMATE_DECLINED, APPROVAL_TIMED_OUT;
 
   // The Stage the refund is in while it is in flight: in Failed for an amount outside the limits, and in Refund Pending

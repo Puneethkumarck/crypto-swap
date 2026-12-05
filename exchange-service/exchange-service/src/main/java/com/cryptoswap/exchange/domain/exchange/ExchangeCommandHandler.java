@@ -5,6 +5,8 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
@@ -68,6 +70,7 @@ public class ExchangeCommandHandler {
   private final VenueOrderCap venueOrderCap;
   private final PayoutTimeout payoutTimeout;
   private final RefundTimeout refundTimeout;
+  private final ApprovalTimeout approvalTimeout;
   private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
@@ -846,6 +849,67 @@ public class ExchangeCommandHandler {
     log.info("No Refund Address on file, the Exchange waits for the Guest's Refund Address exchangeId={} reason={}",
       exchangeId, reason);
     return Optional.empty();
+  }
+
+  // The fresh Estimate before the sweep drifted beyond the threshold (#32): the Exchange moves to Awaiting Approval
+  // with the fresh Estimate and the deadline for the Guest's answer, and the Status change commits with it through the
+  // outbox. Once Awaiting Approval was entered it changes nothing. Returns the deadline the Workflow waits until.
+  // Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried,
+  // when the Exchange is not screened clear.
+  @Transactional
+  public Instant awaitApproval(UUID exchangeId, CryptoAmount freshReceive) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.AWAITING_APPROVAL)) {
+      log.info("Awaiting Approval already entered exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return Objects.requireNonNull(exchange.approval()).deadline();
+    }
+    var change = exchange.awaitApproval(freshReceive, approvalTimeout, clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    var deadline = Objects.requireNonNull(change.exchange().approval()).deadline();
+    log.info("Fresh Estimate drifted, the Exchange waits for the Guest's answer exchangeId={} original={} fresh={} "
+      + "deadline={}", exchangeId, exchange.receiveAmount(), freshReceive, deadline);
+    return deadline;
+  }
+
+  // Records the Guest's answer to the new Estimate of an Exchange in Awaiting Approval (#32): the answer and the entry
+  // that tells the Workflow commit together through the outbox (ADR-0024). Returns the Exchange saved; a retry with the
+  // same Idempotency-Key and answer returns the Exchange as it is and writes nothing. Throws ExchangeNotFoundException
+  // when no Exchange has the ID, IdempotencyException when the key came with the other answer,
+  // ApprovalNotWantedException when it waits for no answer, and ConcurrentChangeException when another request, or
+  // the timeout, changed it at the same moment.
+  @Transactional
+  public Exchange answerApproval(UUID exchangeId, ApprovalAnswer answer, IdempotencyKey key) {
+    var exchange = find(exchangeId);
+    if (exchange.approvalAnsweredWith(answer, key)) {
+      log.info("Answer already given with this key exchangeId={} answer={}", exchangeId, answer);
+      return exchange;
+    }
+    var change = exchange.answerApproval(answer, key, clock);
+    var saved = exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    log.info("Answer to the new Estimate given exchangeId={} answer={}", exchangeId, answer);
+    return saved;
+  }
+
+  // The deadline for the Guest's answer passed (#32): an answer already on file stands and is returned, so one saved
+  // before the timer's Activity ran is followed; with none, the Exchange records that the time ran out, and TIMED_OUT
+  // is returned. Run again, it returns the answer recorded and writes nothing. Throws ExchangeNotFoundException when no
+  // Exchange has the ID, and IllegalStateException when it never waited for an answer.
+  @Transactional
+  public ApprovalAnswer closeApproval(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var approval = exchange.approval();
+    var onFile = approval == null ? null : approval.answer();
+    if (onFile != null) {
+      log.info("Awaiting Approval closed with the answer on file exchangeId={} answer={}", exchangeId, onFile);
+      return onFile;
+    }
+    var change = exchange.closeApproval(clock);
+    exchanges.save(change.exchange());
+    log.info("No answer to the new Estimate by the deadline exchangeId={}", exchangeId);
+    return ApprovalAnswer.TIMED_OUT;
   }
 
   // Records the Refund Address the Guest gave an Exchange in Refund Pending (#31): the address and the entry that tells

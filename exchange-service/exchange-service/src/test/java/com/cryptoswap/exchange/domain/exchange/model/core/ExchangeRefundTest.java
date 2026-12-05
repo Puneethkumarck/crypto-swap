@@ -500,7 +500,8 @@ class ExchangeRefundTest {
       var refunding = unapprovedRefundingExchange();
       var refused = Objects.requireNonNull(refunding.refund()).settled(FAILED_REFUND);
       var expected = List.of(new ExchangeChangeResult(withStages(refunding.toBuilder().refund(refused).build(),
-        Exchange.Stage.REFUND_FAILED), new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
+        Exchange.Stage.REFUND_FAILED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
           SOME_REFUND_TIME)));
 
       // when
@@ -530,7 +531,8 @@ class ExchangeRefundTest {
       var refunding = unapprovedRefundingExchange();
       var settled = Objects.requireNonNull(refunding.refund()).settled(COMPLETED_REFUND);
       var expected = List.of(new ExchangeChangeResult(withStages(refunding.toBuilder().refund(settled).build(),
-        Exchange.Stage.REFUND_COMPLETED), new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUNDED,
+        Exchange.Stage.REFUND_COMPLETED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUNDED,
           SOME_REFUND_TIME)));
 
       // when

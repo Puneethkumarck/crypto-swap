@@ -9,7 +9,6 @@ import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListPostingsQuery;
 import lombok.RequiredArgsConstructor;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -32,7 +31,7 @@ public class ExchangeQueryHandler {
   }
 
   // A Status matches the Exchanges whose current Stage maps to it (ADR-0011), so the mapping lives only in
-  // Exchange.Stage. A Status no Stage maps to yet matches nothing, and the view is not read.
+  // Exchange.Stage; every Status has at least one.
   @Transactional(readOnly = true)
   public ExchangeSummaryPage search(ListExchangesQuery query) {
     var status = query.status();
@@ -42,9 +41,6 @@ public class ExchangeQueryHandler {
     var stages = Arrays.stream(Exchange.Stage.values())
       .filter(stage -> stage.status() == status)
       .collect(Collectors.toUnmodifiableSet());
-    if (stages.isEmpty()) {
-      return new ExchangeSummaryPage(List.of(), query.page(), query.size(), 0);
-    }
     return exchanges.search(query, Set.copyOf(stages));
   }
 

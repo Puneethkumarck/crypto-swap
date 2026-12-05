@@ -44,4 +44,7 @@ public interface ExchangeWorkflowSignals {
   // Tells the Workflow the Guest gave the Refund Address it waits for in Refund Pending (#31), on the same terms as
   // depositSeen, except that a closed Workflow is reported for an operator: the refund it waited for is not made.
   void refundAddressGiven(UUID exchangeId);
+
+  // Tells the Exchange's Workflow the Guest answered the new Estimate it waits on in Awaiting Approval (#32).
+  void approvalAnswered(UUID exchangeId);
 }

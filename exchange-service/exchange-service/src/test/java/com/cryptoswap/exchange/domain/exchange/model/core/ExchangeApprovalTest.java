@@ -1,8 +1,8 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.AT_THRESHOLD_RECEIVE;
-import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.OTHER_APPROVAL_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.DRIFTED_RECEIVE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.OTHER_APPROVAL_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_ANSWER_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_ANSWER_TIME;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_CLOCK;
@@ -43,8 +43,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-// The fixtures' screened Exchange was created to send 0.5 BTC for an Estimate of 9.93905 ETH and received 0.5 BTC;
-// the threshold is 0.02, so a fresh Estimate below 9.740269 ETH has drifted (#32).
+// The fixtures' screened Exchange was created to send 0.5 BTC for an Estimate of 9.93905 ETH and received 0.5 BTC.
+// The threshold is 0.02, so a fresh Estimate below 9.740269 ETH has drifted (#32).
 class ExchangeApprovalTest {
 
   @Nested

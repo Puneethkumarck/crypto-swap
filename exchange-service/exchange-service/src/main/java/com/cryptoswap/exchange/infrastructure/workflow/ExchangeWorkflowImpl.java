@@ -4,6 +4,8 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
@@ -26,6 +28,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -48,7 +51,10 @@ import org.jspecify.annotations.Nullable;
 // is still applied. The first result for the reference is applied, once; any other is ignored. A refused Posting or a
 // failed sweep leaves the Exchange for an operator and the Workflow goes no further, as does a sweep that could not be
 // requested because the Venue's funding address could not be read. Before the sweep, the amount received is checked
-// against the pair's limits, read fresh (#30); a deposit outside them is refunded to the Refund Address instead, the
+// against the pair's limits, read fresh (#30), and within them, the fresh Estimate against the original (#32): one
+// worse beyond the threshold waits in Awaiting Approval for the Guest's answer signal until its deadline, a durable
+// timer; an approval goes on to the sweep, and a decline or no answer by then refunds the deposit, which reads Refund
+// Pending while in flight. A deposit outside the limits is refunded to the Refund Address instead, the
 // refund waited for and recorded in the Ledger, and a refund that could not be requested, failed, or was not made
 // (nothing to refund) leaves the Exchange where it stopped; with no Refund Address the Workflow waits in Refund
 // Pending until the Guest gives one (#31). A limits read that failed for good
@@ -112,6 +118,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final PayoutActivities payouts = Workflow.newActivityStub(PayoutActivities.class, ACTIVITY);
   private final PayoutPostingActivities payoutPosting = Workflow.newActivityStub(PayoutPostingActivities.class,
     ACTIVITY);
+  private final ApprovalActivities approvals = Workflow.newActivityStub(ApprovalActivities.class, ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
   // The latest report of each transfer seen, in the order first seen, to apply again after a drop.
   private final Map<String, DepositSignal> latestSeen = new LinkedHashMap<>();
@@ -125,6 +132,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final List<VenueOrderSignal> venueOrderResults = new ArrayList<>();
   private final List<PayoutSignal> payoutResults = new ArrayList<>();
   private boolean refundAddressGiven;
+  private boolean approvalAnswered;
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -183,9 +191,18 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       // TODO(#40): wait for the operator's retry of a check whose limits could not be read.
       return;
     }
-    if (check == AmountCheck.OUTSIDE_LIMITS) {
+    if (check.check() == AmountCheck.OUTSIDE_LIMITS) {
       refund(exchangeId, RefundReason.AMOUNT_OUTSIDE_LIMITS);
       return;
+    }
+    if (check.check() == AmountCheck.DRIFTED) {
+      var answer = awaitApproval(exchangeId, Objects.requireNonNull(check.approvalDeadline()));
+      if (answer != ApprovalAnswer.APPROVED) {
+        refund(exchangeId, answer == ApprovalAnswer.DECLINED
+          ? RefundReason.ESTIMATE_DECLINED
+          : RefundReason.APPROVAL_TIMED_OUT);
+        return;
+      }
     }
     if (sweep(exchangeId) != TransferOutcome.COMPLETED) {
       // TODO(#40): wait for the operator's retry of a failed or unrequested sweep, or the return of the deposit.
@@ -307,6 +324,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   @Override
+  public void approvalAnswered() {
+    approvalAnswered = true;
+  }
+
+  @Override
   public void payoutSettled(PayoutSignal result) {
     payoutResults.add(result);
   }
@@ -378,13 +400,24 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   // has failed for good, the sweep could not be requested: an Activity stops the Exchange for an operator, and null is
   // given. A wait it gives instead, for a sweep an earlier run requested, cannot follow a failed check, so it counts as
   // within the limits.
-  private @Nullable AmountCheck checkAmountReceived(UUID exchangeId) {
+  private @Nullable AmountCheckResult checkAmountReceived(UUID exchangeId) {
     try {
       return sweepRequest.checkAmountReceived(exchangeId);
     } catch (ActivityFailure failure) {
       var wait = sweep.sweepUnrequested(exchangeId, causeOf(failure));
-      return wait == null ? null : AmountCheck.WITHIN_LIMITS;
+      return wait == null ? null : AmountCheckResult.of(AmountCheck.WITHIN_LIMITS);
     }
+  }
+
+  // Waits in Awaiting Approval for the Guest's answer until the deadline (#32), a durable timer, then has an Activity
+  // close it: the answer on file, which may have been saved before its signal arrived, or TIMED_OUT, which it records.
+  // A signal that arrives after that is ignored.
+  private ApprovalAnswer awaitApproval(UUID exchangeId, Instant deadline) {
+    var untilDeadline = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), deadline);
+    if (untilDeadline.isPositive()) {
+      Workflow.await(untilDeadline, () -> approvalAnswered);
+    }
+    return approvals.closeApproval(exchangeId);
   }
 
   // Refunds the deposit to the Refund Address (#30): requests the refund within its bound, waits for custody-service's

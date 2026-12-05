@@ -275,6 +275,11 @@ application:
     # Exchange stops for an operator (ADR-0024, #30). custody-service reports a refund only once it is confirmed on
     # chain, as it does a sweep, and a late result is still applied.
     refund-timeout: ${EXCHANGE_REFUND_TIMEOUT:PT2H}
+    # How much worse than the original Estimate a fresh Estimate before the sweep may be, as a fraction above 0 and
+    # below 1, before the Exchange waits in Awaiting Approval for the Guest's answer (ADR-0003, #32), and how long it
+    # waits there before the deposit is refunded.
+    approval-threshold: ${EXCHANGE_APPROVAL_THRESHOLD:0.02}
+    approval-timeout: ${EXCHANGE_APPROVAL_TIMEOUT:PT24H}
   # The limits on creating Exchanges per IP address (#46, ADR-0027), keyed by an HMAC of the address the ingress
   # sets in X-Client-IP. The secret is at least 32 characters and has no default; changing it starts every limit
   # afresh. At most rate.max-attempts creation attempts per address within rate.window, refused ones included, and at

@@ -98,27 +98,16 @@ class ExchangeQueryHandlerTest {
   }
 
   @Test
-  void shouldMatchNothingForAStatusNoStageMapsTo() {
+  void shouldSearchAwaitingApprovalByItsStage() {
     // given
     var query = new ListExchangesQuery(null, Exchange.Status.AWAITING_APPROVAL, null, null, 2, 10);
+    given(exchanges.search(query, Set.of(Exchange.Stage.AWAITING_APPROVAL))).willReturn(SOME_SUMMARY_PAGE);
 
     // when
     var actual = handler.search(query);
 
     // then
-    assertThat(actual).isEqualTo(new ExchangeSummaryPage(List.of(), 2, 10, 0));
-  }
-
-  @Test
-  void shouldNotReadTheViewForAStatusNoStageMapsTo() {
-    // given
-    var query = new ListExchangesQuery(null, Exchange.Status.AWAITING_APPROVAL, null, null, 0, 20);
-
-    // when
-    handler.search(query);
-
-    // then
-    then(exchanges).shouldHaveNoInteractions();
+    assertThat(actual).isEqualTo(SOME_SUMMARY_PAGE);
   }
 
   @Test

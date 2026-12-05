@@ -13,14 +13,14 @@ Each task is test-first. Tests follow the Testing standard and `docs/agents/lear
 
 ## 2. Domain services and the check
 
-- [ ] 2.1 `Estimator.quote(pair, received)`: limits and, within them, the Estimate from one terms read; `EstimatorTest` proves one `terms` call
-- [ ] 2.2 `AmountReceivedChecker` answers `DRIFTED` (new `AmountCheck` value) and calls the handler's `awaitApproval`; re-runs answer from the record (`SWEEP_TRIGGERED`, `AWAITING_APPROVAL`, an `AMOUNT_OUTSIDE_LIMITS` reason) without a read; tests for each, and for a late deposit's Exchange checked against the creation Estimate
-- [ ] 2.3 `ExchangeCommandHandler.awaitApproval`, `answerApproval`, `closeApproval` in a `@Nested` `ApprovalTests` group of `ExchangeCommandHandlerTest`, each with a `shouldWriteNothing...` test for a re-run
+- [x] 2.1 `Estimator.quote(pair, received)`: limits and, within them, the Estimate from one terms read; `EstimatorTest` proves one `terms` call
+- [x] 2.2 `AmountReceivedChecker` answers `DRIFTED` (new `AmountCheck` value) and calls the handler's `awaitApproval`; re-runs answer from the record (`SWEEP_TRIGGERED`, `AWAITING_APPROVAL`, an `AMOUNT_OUTSIDE_LIMITS` reason) without a read; tests for each, and for a late deposit's Exchange checked against the creation Estimate
+- [x] 2.3 `ExchangeCommandHandler.awaitApproval`, `answerApproval`, `closeApproval` in a `@Nested` `ApprovalTests` group of `ExchangeCommandHandlerTest`, each with a `shouldWriteNothing...` test for a re-run
 - [ ] 2.4 `ApprovalService.answer` (secret first, then key, then wanted, including a deadline already passed per the clock) with `ApprovalNotWantedException`; `ApprovalServiceTest` covers wrong secret on a non-waiting Exchange (403 path), same key same answer, same key other answer, not wanted, past deadline
 
 ## 3. Configuration
 
-- [ ] 3.1 `ExchangeProperties.approvalThreshold` and `approvalTimeout` with bounds and beans; `application.yml` 0.02 and 24 h; every test profile and every test that builds `ExchangeProperties` updated; a properties test for the defaults and each refused value (learnings: build the empty map case, `withInitializer` for an empty env value)
+- [x] 3.1 `ExchangeProperties.approvalThreshold` and `approvalTimeout` with bounds and beans; `application.yml` 0.02 and 24 h; every test profile and every test that builds `ExchangeProperties` updated; a properties test for the defaults and each refused value (learnings: build the empty map case, `withInitializer` for an empty env value)
 
 ## 4. Persistence
 
