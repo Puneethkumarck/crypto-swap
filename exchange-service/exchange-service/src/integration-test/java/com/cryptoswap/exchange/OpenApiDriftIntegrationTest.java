@@ -65,9 +65,9 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
 
     // What springdoc cannot read from the code. The Idempotency-Key is read by IdempotencyKeyArgumentResolver,
     // not @RequestHeader, so it is described here as the required header it is. X-Client-IP, read by
-    // ClientAddressArgumentResolver, is left out: the ingress sets it and the browser never sends it (ADR-0027). The creation sets its status
-    // at run time: 201 for a new Exchange and 200 for a replay (GuestExchangeController), both with the
-    // Exchange.
+    // ClientAddressArgumentResolver, is left out: the ingress sets it and the browser never sends it (ADR-0027).
+    // The creation sets its status at run time: 201 for a new Exchange and 200 for a replay
+    // (GuestExchangeController), both with the Exchange.
     @Bean
     OperationCustomizer guestRouteDetails() {
       SpringDocUtils.getConfig().addAnnotationsToIgnore(IdempotencyKeyHeader.class, ClientAddressHeader.class);

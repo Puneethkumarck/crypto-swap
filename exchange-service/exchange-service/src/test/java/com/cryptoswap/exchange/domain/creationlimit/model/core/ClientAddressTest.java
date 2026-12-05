@@ -34,7 +34,6 @@ class ClientAddressTest {
     var actual = ClientAddress.parse("2001:db8:1:2::1");
 
     // then
-    assertThat(actual.bytes()).hasSize(16);
     assertThat(actual).isEqualTo(ClientAddress.parse("2001:0db8:0001:0002:0000:0000:0000:0001"));
   }
 

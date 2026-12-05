@@ -28,13 +28,30 @@ class ClientAddressArgumentResolverTest {
   private static final MethodParameter MARKED = parameter(0);
 
   @Test
-  void shouldSupportOnlyAMarkedClientAddress() {
+  void shouldSupportAMarkedClientAddress() {
     // when
-    var actual = new boolean[]{resolver.supportsParameter(MARKED), resolver.supportsParameter(parameter(1)),
-      resolver.supportsParameter(parameter(2))};
+    var actual = resolver.supportsParameter(MARKED);
 
     // then
-    assertThat(actual).containsExactly(true, false, false);
+    assertThat(actual).isTrue();
+  }
+
+  @Test
+  void shouldNotSupportAnUnmarkedClientAddress() {
+    // when
+    var actual = resolver.supportsParameter(parameter(1));
+
+    // then
+    assertThat(actual).isFalse();
+  }
+
+  @Test
+  void shouldNotSupportAMarkedParameterOfAnotherType() {
+    // when
+    var actual = resolver.supportsParameter(parameter(2));
+
+    // then
+    assertThat(actual).isFalse();
   }
 
   @Test

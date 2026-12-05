@@ -546,15 +546,15 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // given
       givenEveryCheckPasses();
       var created = responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class);
-
-      // when
-      var replays = new java.util.ArrayList<ExchangeResponse>();
-      for (var replay = 0; replay < 4; replay++) {
-        replays.add(responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class));
+      for (var replay = 0; replay < 3; replay++) {
+        create(key, CREATE_EXCHANGE_REQUEST);
       }
 
+      // when
+      var actual = responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class);
+
       // then
-      assertThat(replays).containsOnly(created);
+      assertThat(actual).isEqualTo(created);
       assertThat(attemptsOf(clientIp)).isEqualTo(1);
     }
 

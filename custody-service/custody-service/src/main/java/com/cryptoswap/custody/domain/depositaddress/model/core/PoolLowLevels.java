@@ -10,7 +10,12 @@ import java.util.Map;
 public record PoolLowLevels(Map<Asset, Integer> levels) {
 
   public PoolLowLevels {
-    var given = new EnumMap<>(levels);
+    var given = new EnumMap<Asset, Integer>(Asset.class);
+    levels.forEach((asset, level) -> {
+      if (level != null) {
+        given.put(asset, level);
+      }
+    });
     var missing = Arrays.stream(Asset.values()).filter(asset -> !given.containsKey(asset)).toList();
     if (!missing.isEmpty()) {
       throw new IllegalArgumentException("No Deposit Address pool low level for " + missing);

@@ -33,22 +33,26 @@ class IpKeyHasherTest {
 
   @Test
   void shouldGiveOneKeyWithinOneSixtyFourBitPrefix() {
-    // when
+    // given
     var first = hasher.keyOf(ClientAddress.parse("2001:db8:1:2::1"));
-    var second = hasher.keyOf(ClientAddress.parse("2001:db8:1:2:ffff::9"));
+
+    // when
+    var actual = hasher.keyOf(ClientAddress.parse("2001:db8:1:2:ffff::9"));
 
     // then
-    assertThat(first).isEqualTo(second);
+    assertThat(actual).isEqualTo(first);
   }
 
   @Test
   void shouldGiveAnotherKeyForAnotherSixtyFourBitPrefix() {
-    // when
+    // given
     var first = hasher.keyOf(ClientAddress.parse("2001:db8:1:2::1"));
-    var second = hasher.keyOf(ClientAddress.parse("2001:db8:1:3::1"));
+
+    // when
+    var actual = hasher.keyOf(ClientAddress.parse("2001:db8:1:3::1"));
 
     // then
-    assertThat(first).isNotEqualTo(second);
+    assertThat(actual).isNotEqualTo(first);
   }
 
   @Test

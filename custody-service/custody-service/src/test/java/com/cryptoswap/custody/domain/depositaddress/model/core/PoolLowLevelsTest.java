@@ -50,6 +50,14 @@ class PoolLowLevelsTest {
   }
 
   @Test
+  void shouldRefuseNoLevelsAtAll() {
+    // when / then
+    assertThatThrownBy(() -> new PoolLowLevels(Map.of()))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("No Deposit Address pool low level for [BTC, ETH, USDT_ERC20, USDC_ERC20]");
+  }
+
+  @Test
   void shouldBeLowOnlyBelowTheLevel() {
     // given
     var levels = new PoolLowLevels(Map.of(Asset.BTC, 0, Asset.ETH, 2, Asset.USDT_ERC20, 0, Asset.USDC_ERC20, 0));

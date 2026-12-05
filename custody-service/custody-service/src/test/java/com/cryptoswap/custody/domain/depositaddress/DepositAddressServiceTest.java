@@ -12,12 +12,10 @@ import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.heldAd
 import static com.cryptoswap.custody.test.fixtures.DepositAddressFixtures.reservedSlot;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 
@@ -53,6 +51,7 @@ class DepositAddressServiceTest {
   // ETH alerts below 2 remaining; BTC never alerts.
   private static final PoolLowLevels LOW_LEVELS = new PoolLowLevels(Map.of(Asset.BTC, 0, Asset.ETH, 2,
     Asset.USDT_ERC20, 0, Asset.USDC_ERC20, 0));
+  private static final DepositAddressPool FULL_ETH_POOL = new DepositAddressPool(Asset.ETH, 3, 3);
 
   private static final ExchangeHoldsDepositAddressException CONCURRENT_RESERVATION = ExchangeHoldsDepositAddressException
     .of(SOME_EXCHANGE_ID, new IllegalStateException("duplicate"));
@@ -80,7 +79,6 @@ class DepositAddressServiceTest {
   @BeforeEach
   void setUp() {
     service = new DepositAddressService(handler, wallet, pause, SOME_TIMINGS, ASSIGN_CLOCK, pools, LOW_LEVELS);
-    lenient().when(pools.poolOf(any())).thenAnswer(call -> new DepositAddressPool(call.getArgument(0), 3, 3));
   }
 
   @Test
@@ -88,6 +86,7 @@ class DepositAddressServiceTest {
     // given
     var held = heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID);
     given(handler.reserve(ETH_COMMAND)).willReturn(new Assigned(held));
+    given(pools.poolOf(Asset.ETH)).willReturn(FULL_ETH_POOL);
 
     // when
     var actual = service.assign(SOME_EXCHANGE_ID, Asset.ETH);
@@ -105,6 +104,7 @@ class DepositAddressServiceTest {
     given(handler.reserve(ETH_COMMAND)).willReturn(new Claimed(reserved));
     given(wallet.issueDepositAddress(Asset.ETH)).willReturn(SOME_ETH_ADDRESS);
     given(handler.fillIn(reserved, SOME_ETH_ADDRESS)).willReturn(Optional.of(filled));
+    given(pools.poolOf(Asset.ETH)).willReturn(FULL_ETH_POOL);
 
     // when
     var actual = service.assign(SOME_EXCHANGE_ID, Asset.ETH);
@@ -180,6 +180,7 @@ class DepositAddressServiceTest {
     given(handler.reserve(ETH_COMMAND)).willReturn(new Claimed(lost), new Assigned(held));
     given(wallet.issueDepositAddress(Asset.ETH)).willReturn(SOME_ETH_ADDRESS);
     given(handler.fillIn(lost, SOME_ETH_ADDRESS)).willReturn(Optional.empty());
+    given(pools.poolOf(Asset.ETH)).willReturn(FULL_ETH_POOL);
 
     // when
     var actual = service.assign(SOME_EXCHANGE_ID, Asset.ETH);
@@ -195,6 +196,7 @@ class DepositAddressServiceTest {
     var held = heldAddress(Asset.ETH, SOME_ETH_ADDRESS, SOME_EXCHANGE_ID);
     var inProgress = new InProgress(ASSIGNED_AT.plus(CLAIM));
     given(handler.reserve(ETH_COMMAND)).willReturn(inProgress, inProgress, new Assigned(held));
+    given(pools.poolOf(Asset.ETH)).willReturn(FULL_ETH_POOL);
 
     // when
     var actual = service.assign(SOME_EXCHANGE_ID, Asset.ETH);

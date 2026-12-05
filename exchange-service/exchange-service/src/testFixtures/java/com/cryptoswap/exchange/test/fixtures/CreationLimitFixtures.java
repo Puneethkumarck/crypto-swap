@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.test.fixtures;
 
 import static lombok.AccessLevel.PRIVATE;
 
+import com.cryptoswap.exchange.api.model.GuestExchangeFixtures;
 import com.cryptoswap.exchange.domain.creationlimit.model.core.ClientAddress;
 import com.cryptoswap.exchange.domain.creationlimit.model.core.CreationLimits;
 import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
@@ -18,7 +19,7 @@ public final class CreationLimitFixtures {
   // The test profiles' application.creation-limits.ip-key-secret.
   public static final String SOME_IP_KEY_SECRET = "test-ip-key-secret-0123456789abcdef";
   public static final IpKeyHasher SOME_IP_KEY_HASHER = new IpKeyHasher(SOME_IP_KEY_SECRET);
-  public static final String SOME_CLIENT_IP = "198.51.100.4";
+  public static final String SOME_CLIENT_IP = GuestExchangeFixtures.SOME_CLIENT_IP;
   public static final ClientAddress SOME_CLIENT_ADDRESS = ClientAddress.parse(SOME_CLIENT_IP);
   public static final IpKey SOME_IP_KEY = SOME_IP_KEY_HASHER.keyOf(SOME_CLIENT_ADDRESS);
   public static final String OTHER_CLIENT_IP = "203.0.113.7";

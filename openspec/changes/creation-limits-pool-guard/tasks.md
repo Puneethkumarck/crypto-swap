@@ -17,7 +17,7 @@
 ## 3. Pool empty refused cleanly
 
 - [x] 3.1 In custody-service-client, turn a 409 carrying `CSW-CUS-0002` into `DepositAddressPoolEmptyException`; verify in `CustodyServiceClientIntegrationTest` (that 409, a 409 with another code, a 409 with no body)
-- [x] 3.2 In exchange-service, map it in `CustodyServiceAddressAdapter.assign` to the domain's `DepositAddressPoolEmptyException(asset)` answered 409 `CSW-EXC-0029`; verify the spec's pool-empty, retry-after-pool-empty and other-refusal scenarios in the adapter's integration test and the creation business test
+- [x] 3.2 In exchange-service, map it in `CustodyServiceAddressAdapter.assign` to the domain's `DepositAddressPoolEmptyException(asset)` answered 409 `CSW-EXC-0029`; verify the pool-empty and other-refusal scenarios in the adapter's integration test, and the pool-empty and retry-after-pool-empty scenarios in `CreationLimitBusinessTest`
 
 ## 4. exchange-service-client and tests that create Exchanges
 

@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.client;
 
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_CLIENT_IP;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
@@ -279,14 +280,14 @@ class ExchangeServiceClientTest {
     var created = exchangeResponse(EXCHANGE_ID, DEPOSIT_DEADLINE);
     SERVER.stubFor(post(urlPathEqualTo(EXCHANGES))
       .withHeader("Idempotency-Key", equalTo(SOME_IDEMPOTENCY_KEY))
-      .withHeader("X-Client-IP", equalTo("198.51.100.4"))
+      .withHeader("X-Client-IP", equalTo(SOME_CLIENT_IP))
       .withHeader("Content-Type", containing("application/json"))
       .withHeader("Authorization", absent())
       .withRequestBody(equalToJson(JSON.writeValueAsString(CREATE_EXCHANGE_REQUEST)))
       .willReturn(jsonResponse(JSON.writeValueAsString(created), 201)));
 
     // when
-    var actual = client.createExchange(SOME_IDEMPOTENCY_KEY, "198.51.100.4", CREATE_EXCHANGE_REQUEST);
+    var actual = client.createExchange(SOME_IDEMPOTENCY_KEY, SOME_CLIENT_IP, CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(actual).isEqualTo(created);
@@ -314,7 +315,7 @@ class ExchangeServiceClientTest {
 
     // when
     var actual = catchThrowableOfType(ServiceUnavailableException.class,
-      () -> client.createExchange(SOME_IDEMPOTENCY_KEY, "198.51.100.4", CREATE_EXCHANGE_REQUEST));
+      () -> client.createExchange(SOME_IDEMPOTENCY_KEY, SOME_CLIENT_IP, CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(actual.error()).isEqualTo(SERVICE_UNAVAILABLE_ERROR);

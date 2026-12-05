@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 public final class GuestExchangeFixtures {
 
   public static final String SOME_IDEMPOTENCY_KEY = "8d6e4b2a-1f3c-4e5d-8b7a-9c0d1e2f3a4b";
+  // The X-Client-IP the ingress sets on a creation (ADR-0027).
+  public static final String SOME_CLIENT_IP = "198.51.100.4";
   // 32 random bytes in base64url, as the website makes it.
   public static final String SOME_ACTION_SECRET = "q8Zr2vN5xK0bL7cW3mT9pY4dH6sF1gJ2aE8uR5oI0nM";
   // The receive side of BTC to ETH: an Ethereum address (EIP-55).
