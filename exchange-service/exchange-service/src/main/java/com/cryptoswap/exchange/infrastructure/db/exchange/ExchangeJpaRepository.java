@@ -9,4 +9,6 @@ interface ExchangeJpaRepository extends JpaRepository<ExchangeEntity, UUID> {
   Optional<ExchangeEntity> findByPublicId(UUID publicId);
 
   boolean existsByPublicId(UUID publicId);
+
+  long countByCreationIpKey(String creationIpKey);
 }

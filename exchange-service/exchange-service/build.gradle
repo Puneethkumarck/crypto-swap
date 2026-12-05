@@ -77,6 +77,10 @@ dependencies {
   implementation "io.namastack:namastack-outbox-starter-jdbc:$namastackVersion"
   implementation "com.github.f4b6a3:uuid-creator:$uuidCreatorVersion"
 
+  // Scheduled jobs run on one replica at a time (Coding standard, scheduled jobs)
+  implementation "net.javacrumbs.shedlock:shedlock-spring:$shedlockVersion"
+  implementation "net.javacrumbs.shedlock:shedlock-provider-jdbc-template:$shedlockVersion"
+
   // Persistence: MySQL, JPA, Flyway
   implementation "org.springframework.boot:spring-boot-starter-data-jpa"
   implementation "org.springframework.boot:spring-boot-starter-flyway"

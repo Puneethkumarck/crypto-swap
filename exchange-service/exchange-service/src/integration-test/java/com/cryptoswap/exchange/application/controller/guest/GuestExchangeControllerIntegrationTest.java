@@ -15,6 +15,8 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundAddr
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY_HASHER;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
@@ -63,6 +65,7 @@ import com.cryptoswap.exchange.api.model.RefundAddressRequest;
 import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.domain.common.model.Sha256;
+import com.cryptoswap.exchange.domain.creationlimit.model.core.ClientAddress;
 import com.cryptoswap.exchange.domain.creationpause.CreationPauseCommandHandler;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
@@ -102,6 +105,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
   private final CreationPauseCommandHandler pauses;
   private final ExchangeRepository exchanges;
   private String key;
+  private String clientIp;
 
   @Autowired
   GuestExchangeControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate,
@@ -115,6 +119,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
   @BeforeEach
   void newKey() {
     key = UUID.randomUUID().toString();
+    clientIp = uniqueClientIp();
   }
 
   @Nested
@@ -341,7 +346,8 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
       // when
       var result = mockMvc.perform(post(GuestRoutes.EXCHANGES).header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, key)
-        .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+        .header(GuestRoutes.CLIENT_IP_HEADER, clientIp).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andReturn();
 
       // then
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.UNKNOWN_ASSET,
@@ -358,6 +364,225 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid", errors);
       assertThat(venueService.quoteQueries()).isZero();
+    }
+  }
+
+  // ADR-0027: the Guest's address comes from X-Client-IP alone, which the ingress sets.
+  @Nested
+  class ClientAddressTests {
+
+    @Test
+    void shouldRefuseACreationWithNoClientAddressBeforeAnythingIsRecorded() throws Exception {
+      // given
+      givenEveryCheckPasses();
+
+      // when
+      var result = create(key, null, CREATE_EXCHANGE_REQUEST, Map.of());
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Required header 'X-Client-IP' is not present.");
+      assertThat(venueService.quoteQueries()).isZero();
+      assertThat(creationRequestsWithKey()).isZero();
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldIgnoreForwardedHeadersWhenTheClientAddressIsMissing() throws Exception {
+      // given
+      givenEveryCheckPasses();
+
+      // when
+      var result = create(key, null, CREATE_EXCHANGE_REQUEST,
+        Map.of("X-Forwarded-For", "203.0.113.7", "Forwarded", "for=203.0.113.7"));
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Required header 'X-Client-IP' is not present.");
+      assertNothingTakenOrRecorded();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"example.com", "198.51.100.4, 203.0.113.7", "999.1.1.1", "fe80::1%eth0"})
+    void shouldRefuseAValueThatIsNotOneAddressWithoutRepeatingIt(String value) throws Exception {
+      // given
+      givenEveryCheckPasses();
+
+      // when
+      var result = create(key, value, CREATE_EXCHANGE_REQUEST, Map.of());
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "The X-Client-IP header must hold one IP address");
+      assertThat(result.getResponse().getContentAsString()).doesNotContain(value);
+      assertThat(venueService.quoteQueries()).isZero();
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldRefuseAnEmptyClientAddress() throws Exception {
+      // when
+      var result = create(key, "", CREATE_EXCHANGE_REQUEST, Map.of());
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "The X-Client-IP header must hold one IP address");
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldStoreOnlyTheKeyOfTheAddressAndAnswerNeither() throws Exception {
+      // given
+      givenEveryCheckPasses();
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      var body = result.getResponse().getContentAsString();
+      var stored = jdbcTemplate.queryForObject("select creation_ip_key from exchange where idempotency_key = ?",
+        String.class, key);
+      assertThat(stored).isEqualTo(ipKeyOf(clientIp));
+      assertThat(body).doesNotContain(clientIp).doesNotContain(ipKeyOf(clientIp));
+      var exchangeId = responseReader.read(result, ExchangeResponse.class).exchangeId().toString();
+      var outboxPayloads = jdbcTemplate.queryForList(
+        "select payload from exchange_outbox_record where payload like ?", String.class, "%" + exchangeId + "%");
+      assertThat(outboxPayloads).isNotEmpty().noneMatch(payload -> payload.contains(ipKeyOf(clientIp))
+        || payload.contains(clientIp));
+      var searchColumns = jdbcTemplate.queryForList("select column_name from information_schema.columns "
+        + "where table_schema = database() and table_name = 'exchange_search_view'", String.class);
+      assertThat(searchColumns).isNotEmpty().noneMatch(column -> column.equalsIgnoreCase("creation_ip_key"));
+    }
+  }
+
+  // #46, ADR-0027: the test profiles allow 3 attempts an hour and 2 Exchanges waiting for a deposit per address.
+  @Nested
+  class CreationLimitTests {
+
+    @Test
+    void shouldRefuseTheAttemptPastTheRateLimitAskingNoOtherService() throws Exception {
+      // given: three attempts refused for an invalid Recipient Address count too
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, SOME_RECIPIENT_ADDRESS, false,
+        AddressRefusalReason.WRONG_FORMAT, "Not an Ethereum address"));
+      for (var attempt = 0; attempt < 3; attempt++) {
+        create(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+      }
+      var quotes = venueService.quoteQueries();
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.CREATION_RATE_LIMITED,
+        "Too many Exchanges were started from your connection recently; try again later");
+      assertThat(venueService.quoteQueries()).isEqualTo(quotes);
+      assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldCountTheClientAddressWhateverTheForwardedHeadersSay() throws Exception {
+      // given
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, SOME_RECIPIENT_ADDRESS, false,
+        AddressRefusalReason.WRONG_FORMAT, "Not an Ethereum address"));
+      for (var attempt = 0; attempt < 3; attempt++) {
+        create(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+      }
+
+      // when
+      var result = create(key, clientIp, CREATE_EXCHANGE_REQUEST, Map.of("X-Forwarded-For", uniqueClientIp()));
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.CREATION_RATE_LIMITED,
+        "Too many Exchanges were started from your connection recently; try again later");
+    }
+
+    @Test
+    void shouldAdmitAnotherAddressWhileOneIsOverTheRateLimit() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      for (var attempt = 0; attempt < 3; attempt++) {
+        jdbcTemplate.update("insert into exchange_creation_attempt (id, ip_key, attempted_at) values (?, ?, ?)",
+          UUID.randomUUID().toString(), ipKeyOf(clientIp), java.sql.Timestamp.from(Instant.now()));
+      }
+
+      // when
+      var result = create(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST, Map.of());
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.CREATED.value());
+    }
+
+    @Test
+    void shouldRefuseOnceTwoExchangesOfTheAddressWaitForADeposit() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      create(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+      create(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.TOO_MANY_OPEN_EXCHANGES,
+        "Too many Exchanges started from your connection are waiting for a deposit; send a deposit to one of them "
+          + "or wait for them to expire");
+      assertThat(exchangesWithKey()).isZero();
+    }
+
+    @Test
+    void shouldAdmitAgainOnceAnExchangeOfTheAddressIsFunded() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      var first = responseReader.read(create(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST),
+        ExchangeResponse.class);
+      create(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+      var waiting = exchanges.findByPublicId(first.exchangeId()).orElseThrow();
+      exchanges.save(depositSeen(waiting, seenDeposit(0), REQUIRED_CONFIRMATIONS).getLast().exchange());
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.CREATED.value());
+    }
+
+    @Test
+    void shouldNotCountAReplayAsAnAttempt() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      var created = responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class);
+      for (var replay = 0; replay < 3; replay++) {
+        create(key, CREATE_EXCHANGE_REQUEST);
+      }
+
+      // when
+      var actual = responseReader.read(create(key, CREATE_EXCHANGE_REQUEST), ExchangeResponse.class);
+
+      // then
+      assertThat(actual).isEqualTo(created);
+      assertThat(attemptsOf(clientIp)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldNotCountAPausedCreationAsAnAttempt() throws Exception {
+      // given
+      givenEveryCheckPasses();
+      pauses.pause(BTC_ETH_SCOPE, ALICE_USER, SOME_REASON);
+
+      try {
+        // when
+        var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+        // then
+        assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.CREATION_PAUSED,
+          "Creation of new Exchanges is paused for BTC to ETH; try again later");
+        assertThat(attemptsOf(clientIp)).isZero();
+      } finally {
+        jdbcTemplate.update("delete from exchange_creation_pause");
+        jdbcTemplate.update("delete from exchange_operator_action");
+      }
     }
   }
 
@@ -529,6 +754,25 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error");
       assertNothingTakenOrRecorded();
+    }
+
+    @Test
+    void shouldRefuseWhenNoDepositAddressIsFree() throws Exception {
+      // given
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
+        SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
+      custodyService.stubPoolEmptyForAnyExchange(AssetCode.BTC);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY,
+        "No Deposit Address for BTC is free right now; try again later");
+      assertThat(exchangesWithKey()).isZero();
     }
 
     @Test
@@ -993,11 +1237,21 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
   }
 
   private MvcResult create(@Nullable String idempotencyKey, CreateExchangeRequest request) throws Exception {
+    return create(idempotencyKey, clientIp, request, Map.of());
+  }
+
+  // headers: any other header to send, such as X-Forwarded-For.
+  private MvcResult create(@Nullable String idempotencyKey, @Nullable String clientIpHeader,
+    CreateExchangeRequest request, Map<String, String> headers) throws Exception {
     var builder = post(GuestRoutes.EXCHANGES).contentType(MediaType.APPLICATION_JSON)
       .content(objectMapper.writeValueAsString(request));
     if (idempotencyKey != null) {
       builder.header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, idempotencyKey);
     }
+    if (clientIpHeader != null) {
+      builder.header(GuestRoutes.CLIENT_IP_HEADER, clientIpHeader);
+    }
+    headers.forEach(builder::header);
     var result = mockMvc.perform(builder).andReturn();
     return result.getRequest().isAsyncStarted() ? mockMvc.perform(asyncDispatch(result)).andReturn() : result;
   }
@@ -1005,6 +1259,22 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
   private void assertNothingTakenOrRecorded() {
     assertThat(custodyService.assignedExchangeIds()).isEmpty();
     assertThat(exchangesWithKey()).isZero();
+  }
+
+  private String ipKeyOf(String address) {
+    return SOME_IP_KEY_HASHER.keyOf(ClientAddress.parse(address)).value();
+  }
+
+  private int attemptsOf(String address) {
+    var count = jdbcTemplate.queryForObject("select count(*) from exchange_creation_attempt where ip_key = ?",
+      Integer.class, ipKeyOf(address));
+    return count == null ? 0 : count;
+  }
+
+  private int creationRequestsWithKey() {
+    var count = jdbcTemplate.queryForObject("select count(*) from exchange_creation_request where idempotency_key = ?",
+      Integer.class, key);
+    return count == null ? 0 : count;
   }
 
   private int exchangesWithKey() {

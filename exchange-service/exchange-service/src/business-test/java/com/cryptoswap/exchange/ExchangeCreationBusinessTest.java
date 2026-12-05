@@ -7,6 +7,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExch
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.workflowStatus;
 import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
@@ -74,7 +75,7 @@ class ExchangeCreationBusinessTest extends BusinessTest {
     // given
     givenEveryCheckPasses();
     var before = Instant.now();
-    var created = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var created = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
 
     // when
     var actual = exchangeServiceClient.exchange(created.exchangeId());
@@ -93,10 +94,10 @@ class ExchangeCreationBusinessTest extends BusinessTest {
   void shouldAnswerAReplayWithTheSameExchange() {
     // given
     givenEveryCheckPasses();
-    var created = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var created = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
 
     // when
-    var actual = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var actual = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(actual).isEqualTo(created);
@@ -107,12 +108,12 @@ class ExchangeCreationBusinessTest extends BusinessTest {
   void shouldRefuseTheSameKeyWithAnotherRequest() {
     // given
     givenEveryCheckPasses();
-    exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
     var other = createExchangeRequestBuilder().recipientAddress("0x0000000000000000000000000000000000000001").build();
 
     // when
     var actual = catchThrowableOfType(ExchangeServiceException.class,
-      () -> exchangeServiceClient.createExchange(key, other));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), other));
 
     // then
     assertThat(Refusal.of(actual)).isEqualTo(new Refusal(422, Optional.of(apiError(HttpStatus.UNPROCESSABLE_CONTENT,
@@ -127,7 +128,7 @@ class ExchangeCreationBusinessTest extends BusinessTest {
 
     // when
     var actual = catchThrowableOfType(ExchangeServiceException.class,
-      () -> exchangeServiceClient.createExchange("not-a-uuid", CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange("not-a-uuid", uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(Refusal.of(actual)).isEqualTo(new Refusal(400, Optional.of(apiError(HttpStatus.BAD_REQUEST,
@@ -144,7 +145,7 @@ class ExchangeCreationBusinessTest extends BusinessTest {
 
     // when
     var actual = catchThrowableOfType(ExchangeServiceException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(Refusal.of(actual)).isEqualTo(new Refusal(400, Optional.of(apiError(HttpStatus.BAD_REQUEST,
@@ -165,7 +166,7 @@ class ExchangeCreationBusinessTest extends BusinessTest {
 
     // when
     var actual = catchThrowableOfType(ExchangeServiceException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(Refusal.of(actual)).isEqualTo(new Refusal(400, Optional.of(apiError(HttpStatus.BAD_REQUEST,
@@ -182,7 +183,7 @@ class ExchangeCreationBusinessTest extends BusinessTest {
 
     // when
     var actual = catchThrowableOfType(ServiceUnavailableException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(actual.error()).isEqualTo(apiError(HttpStatus.SERVICE_UNAVAILABLE, ServiceUnavailableException.CODE,
@@ -199,10 +200,10 @@ class ExchangeCreationBusinessTest extends BusinessTest {
       SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
     custodyService.stubAssignmentForAnyExchangeOnTheSecondTry(AssetCode.BTC, SOME_DEPOSIT_ADDRESS);
     var firstTry = catchThrowableOfType(ServiceUnavailableException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // when
-    var actual = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var actual = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(firstTry.error().code()).isEqualTo(ServiceUnavailableException.CODE);
@@ -220,7 +221,7 @@ class ExchangeCreationBusinessTest extends BusinessTest {
 
     // when
     var actual = catchThrowableOfType(ServiceUnavailableException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(actual.error().code()).isEqualTo(ServiceUnavailableException.CODE);
@@ -241,7 +242,7 @@ class ExchangeCreationBusinessTest extends BusinessTest {
 
     // when
     var actual = catchThrowableOfType(ServiceUnavailableException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(actual.error().code()).isEqualTo(ServiceUnavailableException.CODE);

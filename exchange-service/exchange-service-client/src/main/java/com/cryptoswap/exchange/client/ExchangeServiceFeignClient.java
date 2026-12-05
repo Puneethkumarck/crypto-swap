@@ -36,7 +36,7 @@ interface ExchangeServiceFeignClient {
 
   @PostMapping(path = GuestRoutes.EXCHANGES, consumes = "application/json")
   ExchangeResponse createExchange(@RequestHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
-    @RequestBody CreateExchangeRequest request);
+    @RequestHeader(GuestRoutes.CLIENT_IP_HEADER) String clientIp, @RequestBody CreateExchangeRequest request);
 
   @GetMapping(GuestRoutes.EXCHANGE)
   ExchangeResponse exchange(@PathVariable("exchangeId") UUID exchangeId);

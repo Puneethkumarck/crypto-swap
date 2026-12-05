@@ -398,8 +398,8 @@ describe("guest API", () => {
     });
 
     it.each([
-      [403, "CSW-EXC-0027", "The action secret does not allow acting on this Exchange"],
-      [409, "CSW-EXC-0028", "This Exchange wants no Refund Address"],
+      [403, "CSW-EXC-0030", "The action secret does not allow acting on this Exchange"],
+      [409, "CSW-EXC-0031", "This Exchange wants no Refund Address"],
       [400, "CSW-EXC-0016", "The Refund Address is not a valid BTC address"],
     ])("reports a %i refusal with exchange-service's code and message", async (status, code, message) => {
       service.on(REFUND_ADDRESS, () => apiError(status, code, message));

@@ -281,7 +281,7 @@ exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-addr
 
 #### Scenario: No Refund Address wanted
 - **WHEN** the action secret is right and the Exchange is not in `REFUND_ADDRESS_MISSING`, or a Refund Address is already on file there given with another key
-- **THEN** the answer is 409 with `CSW-EXC-0028`, custody-service is not asked, and the Exchange is unchanged
+- **THEN** the answer is 409 with `CSW-EXC-0031`, custody-service is not asked, and the Exchange is unchanged
 
 #### Scenario: Unknown Exchange
 - **WHEN** the Exchange ID names no Exchange
@@ -292,11 +292,11 @@ exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-addr
 - **THEN** the answer is 400 with `CSW-EXC-0001` and the Exchange is unchanged
 
 ### Requirement: A Refund Address is refused without the Exchange's action secret
-A request to give a Refund Address with no action secret SHALL answer 400 with `CSW-EXC-0001`, and one whose action secret does not hash to the Exchange's SHALL answer 403 with `CSW-EXC-0027`, whatever its Stage. The hashes SHALL be compared in constant time. A refused request SHALL change nothing, publish nothing and ask custody-service nothing. No answer and no log line SHALL carry the secret, its hash or the address.
+A request to give a Refund Address with no action secret SHALL answer 400 with `CSW-EXC-0001`, and one whose action secret does not hash to the Exchange's SHALL answer 403 with `CSW-EXC-0030`, whatever its Stage. The hashes SHALL be compared in constant time. A refused request SHALL change nothing, publish nothing and ask custody-service nothing. No answer and no log line SHALL carry the secret, its hash or the address.
 
 #### Scenario: Wrong action secret
 - **WHEN** a request for an Exchange in Refund Pending carries an action secret that is not the Exchange's
-- **THEN** the answer is 403 with `CSW-EXC-0027`, custody-service is not asked, the Exchange is unchanged and nothing is published
+- **THEN** the answer is 403 with `CSW-EXC-0030`, custody-service is not asked, the Exchange is unchanged and nothing is published
 
 #### Scenario: No action secret
 - **WHEN** the request carries no action secret
@@ -304,7 +304,7 @@ A request to give a Refund Address with no action secret SHALL answer 400 with `
 
 #### Scenario: Wrong secret on an Exchange that wants no address
 - **WHEN** a request with a wrong action secret names an Exchange in Exchanging
-- **THEN** the answer is 403 with `CSW-EXC-0027`, not 409
+- **THEN** the answer is 403 with `CSW-EXC-0030`, not 409
 
 ### Requirement: A given Refund Address reaches the Workflow through the outbox
 The Refund Address SHALL be saved in one transaction with an outbox entry keyed by the Exchange ID. After it commits, the outbox relay SHALL signal the Exchange's Workflow that a Refund Address was given, and SHALL retry until the signal is delivered. Two requests for one Exchange that race SHALL save one address; the other SHALL be refused with 409. A signal to a Workflow that has closed SHALL be dropped and logged at ERROR, for an operator to send the refund.

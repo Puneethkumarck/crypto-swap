@@ -65,6 +65,14 @@ public class CustodyServiceStubs {
     assignment.failsForAnyExchange(asset, status);
   }
 
+  public void stubPoolEmptyForAnyExchange(AssetCode asset) {
+    assignment.poolEmptyForAnyExchange(asset);
+  }
+
+  public void stubPoolEmptyForAnyExchangeOnTheFirstTry(AssetCode asset, String address) {
+    assignment.poolEmptyForAnyExchangeOnTheFirstTry(asset, address);
+  }
+
   public void stubAssignmentForAnyExchangeOnTheSecondTry(AssetCode asset, String address) {
     assignment.respondsForAnyExchangeOnTheSecondTry(asset, address);
   }

@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.test.fixtures;
 
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
@@ -190,7 +191,7 @@ public final class OpsExchangeFixtures {
       .refundAddress(refundAddress)
       .build();
     return Exchange.createNew(new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE,
-      depositAddress), SOME_DEPOSIT_WINDOW, Clock.fixed(createdAt, ZoneOffset.UTC)).exchange();
+      depositAddress, SOME_IP_KEY), SOME_DEPOSIT_WINDOW, Clock.fixed(createdAt, ZoneOffset.UTC)).exchange();
   }
 
   // The deposit's Posting, as ledger-service-api's PostingFixtures.postingResponse records it.

@@ -330,11 +330,11 @@ Submitting the form SHALL send the Refund Address the Guest typed, trimmed, with
 - **THEN** the page shows exchange-service's message beside the field, keeps the address typed, and the form can be sent again
 
 #### Scenario: Wrong secret
-- **WHEN** exchange-service answers 403 with `CSW-EXC-0027`
+- **WHEN** exchange-service answers 403 with `CSW-EXC-0030`
 - **THEN** the page says this link cannot act on the Exchange and that the saved private link or the link in our email is needed
 
 #### Scenario: No address wanted any more
-- **WHEN** exchange-service answers 409 with `CSW-EXC-0028` or `CSW-EXC-0022`, as when another tab gave an address first
+- **WHEN** exchange-service answers 409 with `CSW-EXC-0031` or `CSW-EXC-0022`, as when another tab gave an address first
 - **THEN** the page reads the Exchange again and shows what it answers
 
 #### Scenario: Unavailable

@@ -20,4 +20,8 @@ public final class GuestRoutes {
   // The header that makes a creation, or a Refund Address given (#31), safe to retry: a random (version 4) UUID the
   // browser makes.
   public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+
+  // The Guest's address, which the ingress strips from the client's request and sets (ADR-0027). The browser never
+  // sends it; a caller behind the ingress, such as exchange-service-client's, sends its client's.
+  public static final String CLIENT_IP_HEADER = "X-Client-IP";
 }

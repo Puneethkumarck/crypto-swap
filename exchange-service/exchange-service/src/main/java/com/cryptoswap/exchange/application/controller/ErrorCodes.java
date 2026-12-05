@@ -67,10 +67,16 @@ public final class ErrorCodes {
   public static final String DEPOSIT_BELOW_NETWORK_FEE = code(25);
   // custody-service judged the address an unassigned deposit is returned to not valid for its Asset (#44).
   public static final String INVALID_RETURN_ADDRESS = code(26);
+  // Too many creation attempts came from the Guest's address within the rate limit's window (#46, ADR-0027).
+  public static final String CREATION_RATE_LIMITED = code(27);
+  // As many Exchanges as the cap allows, created from the Guest's address, wait for a deposit (#46, ADR-0027).
+  public static final String TOO_MANY_OPEN_EXCHANGES = code(28);
+  // custody-service has no Deposit Address free for the send Asset; the Guest may try again later (#46).
+  public static final String DEPOSIT_ADDRESS_POOL_EMPTY = code(29);
   // The action secret sent with a Guest's action is not the Exchange's (ADR-0009, #31).
-  public static final String ACTION_SECRET_REFUSED = code(27);
+  public static final String ACTION_SECRET_REFUSED = code(30);
   // A Refund Address was given to an Exchange that wants none: no refund is due, or one is on file (#31).
-  public static final String REFUND_ADDRESS_NOT_WANTED = code(28);
+  public static final String REFUND_ADDRESS_NOT_WANTED = code(31);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

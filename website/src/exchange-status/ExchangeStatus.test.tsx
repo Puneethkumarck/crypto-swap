@@ -625,7 +625,7 @@ describe("ExchangeStatus", () => {
     it("says this link cannot act on the Exchange when exchange-service refuses the secret", async () => {
       openedAt(`#secret=${SECRET}`);
       pending();
-      service.on(REFUND_ADDRESS, () => apiError(403, "CSW-EXC-0027", "The action secret does not allow acting"));
+      service.on(REFUND_ADDRESS, () => apiError(403, "CSW-EXC-0030", "The action secret does not allow acting"));
       open();
       await screen.findByLabelText(FIELD);
 
@@ -646,7 +646,7 @@ describe("ExchangeStatus", () => {
           body: refundPendingBody("REFUNDING"),
         },
       );
-      service.on(REFUND_ADDRESS, () => apiError(409, "CSW-EXC-0028", "Exchange wants no Refund Address"));
+      service.on(REFUND_ADDRESS, () => apiError(409, "CSW-EXC-0031", "Exchange wants no Refund Address"));
       open();
       await screen.findByLabelText(FIELD);
 

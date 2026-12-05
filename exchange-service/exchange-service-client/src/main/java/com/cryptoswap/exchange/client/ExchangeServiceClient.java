@@ -30,7 +30,9 @@ public interface ExchangeServiceClient {
   // Creates an Exchange, or returns the one an earlier call with the same key created. The key is a
   // random (version 4) UUID the caller makes and keeps for its retries. Throws
   // ServiceUnavailableException when a service the creation needs is unavailable; retry with the same key.
-  ExchangeResponse createExchange(String idempotencyKey, CreateExchangeRequest request);
+  // clientIp is the address of the Guest the caller acts for, sent as X-Client-IP, which exchange-service limits
+  // creations by (ADR-0027); a caller behind the ingress passes on the address the ingress set.
+  ExchangeResponse createExchange(String idempotencyKey, String clientIp, CreateExchangeRequest request);
 
   ExchangeResponse exchange(UUID exchangeId);
 

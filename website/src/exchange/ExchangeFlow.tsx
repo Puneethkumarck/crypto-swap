@@ -33,6 +33,11 @@ export const SCREENING_REFUSED =
 export const NOT_ACCEPTED = "This was not accepted. Check it and try again.";
 export const COULD_NOT_CREATE =
   "The Exchange could not be created. Check your entries and try again, or contact support.";
+export const CREATION_PAUSED = "New Exchanges of this pair are paused for now. Try again later.";
+export const TOO_MANY_ATTEMPTS = "Too many Exchanges were started from your connection recently. Try again later.";
+export const TOO_MANY_WAITING =
+  "Too many Exchanges started from your connection are waiting for a deposit. Send the deposit for one of them, or wait for them to expire, before starting another.";
+export const NO_DEPOSIT_ADDRESS = "New Exchanges sending this coin cannot be taken right now. Try again later.";
 export const SAVE_THE_LINK =
   "Save this private link now, for example as a bookmark or in a password manager. It is what lets you approve a new Estimate or claim a refund, and anyone who has it can do the same, so do not share it. The Exchange ID alone only shows the status.";
 export const NOT_KEPT =
@@ -41,6 +46,13 @@ export const NOT_KEPT =
 // The policies open in a new tab, so that reading one does not leave the review and lose the Guest's entries.
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" } as const;
 const AMOUNT_REFUSALS = new Set(["CSW-EXC-0008", "CSW-EXC-0009", "CSW-EXC-0010", "CSW-EXC-0011"]);
+// Refusals of the creation as a whole that say why and what the Guest can do, never a configured figure (#46).
+const FORM_REFUSALS: Readonly<Record<string, string>> = {
+  "CSW-EXC-0021": CREATION_PAUSED,
+  "CSW-EXC-0027": TOO_MANY_ATTEMPTS,
+  "CSW-EXC-0028": TOO_MANY_WAITING,
+  "CSW-EXC-0029": NO_DEPOSIT_ADDRESS,
+};
 const DETAIL_FIELDS = ["recipientAddress", "refundAddress", "email"] as const;
 
 type Step =
@@ -288,6 +300,10 @@ function errorsFor(failure: Extract<Failure, { kind: "refused" }>): CreationErro
       return { fields: { refundAddress: { message: failure.message, causes: true } } };
     case "CSW-EXC-0017":
       return { fields: { recipientAddress: { message: SCREENING_REFUSED } } };
+  }
+  const formRefusal = FORM_REFUSALS[failure.code];
+  if (formRefusal !== undefined) {
+    return { form: formRefusal };
   }
   if (AMOUNT_REFUSALS.has(failure.code)) {
     return { fields: { amount: { message: failure.message } } };

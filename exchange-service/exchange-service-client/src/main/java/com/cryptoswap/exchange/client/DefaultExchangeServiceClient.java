@@ -87,8 +87,8 @@ class DefaultExchangeServiceClient implements ExchangeServiceClient {
   }
 
   @Override
-  public ExchangeResponse createExchange(String idempotencyKey, CreateExchangeRequest request) {
-    return call(() -> feignClient.createExchange(idempotencyKey, request));
+  public ExchangeResponse createExchange(String idempotencyKey, String clientIp, CreateExchangeRequest request) {
+    return call(() -> feignClient.createExchange(idempotencyKey, clientIp, request));
   }
 
   @Override

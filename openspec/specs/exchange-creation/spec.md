@@ -49,7 +49,7 @@ Before it asks custody-service for a Deposit Address, creation SHALL make a fres
 - **THEN** the answer is 400 with `CSW-EXC-0001`, and no other service is called
 
 ### Requirement: Other services unavailable at creation
-When custody-service or compliance-service cannot be reached, times out, answers 5xx, or reports its own vendor unavailable, creation SHALL answer 503 with `CSW-EXC-0020`. The body SHALL name no service and carry no downstream text (ADR-0019, #80). When either service answers any other 4xx, creation SHALL answer a sanitised 500 with `CSW-EXC-0500`, logged at ERROR. Creation SHALL answer within the configured creation budget (`application.exchange.creation-timeout`, 15 seconds by default), and with 503 `CSW-EXC-0020` past it. The budget SHALL be below `exchange-service-client`'s read timeout, so a caller gets the 503 and not its own timeout. `exchange-service-client` SHALL turn the 503 `CSW-EXC-0020` into an exception the caller may retry.
+When custody-service or compliance-service cannot be reached, times out, answers 5xx, or reports its own vendor unavailable, creation SHALL answer 503 with `CSW-EXC-0020`. The body SHALL name no service and carry no downstream text (ADR-0019, #80). When custody-service refuses the Deposit Address assignment with 409 `CSW-CUS-0002` because the send Asset's pool is empty, creation SHALL answer 409 with `CSW-EXC-0029` and the message `No Deposit Address for <Asset> is free right now; try again later`, logged at INFO, and no Exchange SHALL be left behind (#46). When either service answers any other 4xx, creation SHALL answer a sanitised 500 with `CSW-EXC-0500`, logged at ERROR. Creation SHALL answer within the configured creation budget (`application.exchange.creation-timeout`, 15 seconds by default), and with 503 `CSW-EXC-0020` past it. The budget SHALL be below `exchange-service-client`'s read timeout, so a caller gets the 503 and not its own timeout. `exchange-service-client` SHALL turn the 503 `CSW-EXC-0020` into an exception the caller may retry, and SHALL send the caller's client address as `X-Client-IP` with each creation.
 
 #### Scenario: custody-service unreachable
 - **WHEN** custody-service resets the connection on the address validation
@@ -59,13 +59,25 @@ When custody-service or compliance-service cannot be reached, times out, answers
 - **WHEN** compliance-service answers 500 to the screening
 - **THEN** the answer is 503 with `CSW-EXC-0020`, and no Deposit Address is asked for
 
+#### Scenario: Deposit Address pool empty
+- **WHEN** custody-service answers 409 with `CSW-CUS-0002` to the BTC Deposit Address assignment
+- **THEN** the answer is 409 with `CSW-EXC-0029` and the message `No Deposit Address for BTC is free right now; try again later`, and no Exchange exists
+
+#### Scenario: Pool empty, then a retry
+- **WHEN** a creation was refused with `CSW-EXC-0029`, the pool then has a free address, and the Guest retries with the same `Idempotency-Key` and payload
+- **THEN** the Exchange is created
+
 #### Scenario: Deposit Address refused
-- **WHEN** custody-service answers 409 to the Deposit Address assignment
+- **WHEN** custody-service answers the Deposit Address assignment with a 409 carrying another code, a 409 with no readable body, or 422 `CSW-CUS-0003`
 - **THEN** the answer is a sanitised 500 with `CSW-EXC-0500`, and no Exchange exists
 
 #### Scenario: Slow dependency through the client
 - **WHEN** a dependency answers creation later than the creation budget
 - **THEN** `exchange-service-client`'s caller gets the retryable unavailable exception before its own read timeout
+
+#### Scenario: Client sends the client address
+- **WHEN** a caller creates an Exchange through `exchange-service-client` with the client address `198.51.100.4`
+- **THEN** the request carries `X-Client-IP: 198.51.100.4` beside its `Idempotency-Key`
 
 ### Requirement: Creation is idempotent on the web channel
 Creation SHALL require an `Idempotency-Key` header that is a random (version 4) UUID, scoped to the web channel because no owner exists (ADR-0012). The key and a hash of the request's payload SHALL be bound to the Exchange ID before any other service is called. A repeat with the same key and the same payload SHALL answer 200 with the same Exchange ID and the Exchange's current answer, and SHALL create nothing more. A repeat with the same key and a different payload SHALL be refused with 422 and `CSW-EXC-0018`. A missing key, or a key that is not a version 4 UUID, SHALL be refused with 400 and `CSW-EXC-0001` before anything is recorded. Two payloads SHALL count as the same when every field is equal, the amount compared by value.

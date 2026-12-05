@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.client;
 
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.REFUND_ADDRESS_REQUEST;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_CLIENT_IP;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
@@ -276,18 +277,19 @@ class ExchangeServiceClientTest {
   }
 
   @Test
-  void shouldCreateAnExchangeWithTheKeyAndTheRequestAsJson() {
+  void shouldCreateAnExchangeWithTheKeyTheClientAddressAndTheRequestAsJson() {
     // given
     var created = exchangeResponse(EXCHANGE_ID, DEPOSIT_DEADLINE);
     SERVER.stubFor(post(urlPathEqualTo(EXCHANGES))
       .withHeader("Idempotency-Key", equalTo(SOME_IDEMPOTENCY_KEY))
+      .withHeader("X-Client-IP", equalTo(SOME_CLIENT_IP))
       .withHeader("Content-Type", containing("application/json"))
       .withHeader("Authorization", absent())
       .withRequestBody(equalToJson(JSON.writeValueAsString(CREATE_EXCHANGE_REQUEST)))
       .willReturn(jsonResponse(JSON.writeValueAsString(created), 201)));
 
     // when
-    var actual = client.createExchange(SOME_IDEMPOTENCY_KEY, CREATE_EXCHANGE_REQUEST);
+    var actual = client.createExchange(SOME_IDEMPOTENCY_KEY, SOME_CLIENT_IP, CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(actual).isEqualTo(created);
@@ -328,7 +330,7 @@ class ExchangeServiceClientTest {
   @Test
   void shouldRaiseTheStatusAndTheErrorOfARefusedRefundAddress() {
     // given
-    var refused = GuestFixtures.apiError("CSW-EXC-0027", "Forbidden",
+    var refused = GuestFixtures.apiError("CSW-EXC-0030", "Forbidden",
       "The action secret does not allow acting on Exchange %s".formatted(EXCHANGE_ID));
     SERVER.stubFor(post(urlPathEqualTo(EXCHANGES + "/" + EXCHANGE_ID + "/refund-address"))
       .willReturn(jsonResponse(JSON.writeValueAsString(refused), 403)));
@@ -339,7 +341,7 @@ class ExchangeServiceClientTest {
 
     // then
     assertThat(Failure.of(actual)).isEqualTo(new Failure(403, Optional.of(refused),
-      "exchange-service answered 403 CSW-EXC-0027"));
+      "exchange-service answered 403 CSW-EXC-0030"));
   }
 
   @Test
@@ -350,7 +352,7 @@ class ExchangeServiceClientTest {
 
     // when
     var actual = catchThrowableOfType(ServiceUnavailableException.class,
-      () -> client.createExchange(SOME_IDEMPOTENCY_KEY, CREATE_EXCHANGE_REQUEST));
+      () -> client.createExchange(SOME_IDEMPOTENCY_KEY, SOME_CLIENT_IP, CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(actual.error()).isEqualTo(SERVICE_UNAVAILABLE_ERROR);

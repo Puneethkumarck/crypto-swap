@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
 public class DefaultCustodyServiceClient implements CustodyServiceClient {
 
   // The ApiError's code field; read without a JSON library, which this module does not carry.
-  private static final Pattern UNAVAILABLE_CODE = Pattern.compile(
-    "\"code\"\\s*:\\s*\"" + Pattern.quote(CustodyServiceErrorCodes.CUSTODY_VENDOR_UNAVAILABLE) + "\"");
+  private static final Pattern UNAVAILABLE_CODE = codePattern(CustodyServiceErrorCodes.CUSTODY_VENDOR_UNAVAILABLE);
+  private static final Pattern POOL_EMPTY_CODE = codePattern(CustodyServiceErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY);
 
   private final CustodyServiceFeignClient feignClient;
 
@@ -26,7 +26,14 @@ public class DefaultCustodyServiceClient implements CustodyServiceClient {
 
   @Override
   public DepositAddressResponse assignDepositAddress(UUID exchangeId, AssignDepositAddressRequest request) {
-    return call(() -> feignClient.assignDepositAddress(exchangeId, request));
+    try {
+      return call(() -> feignClient.assignDepositAddress(exchangeId, request));
+    } catch (FeignException.Conflict e) {
+      if (POOL_EMPTY_CODE.matcher(e.contentUTF8()).find()) {
+        throw new DepositAddressPoolEmptyException(e);
+      }
+      throw e;
+    }
   }
 
   @Override
@@ -42,6 +49,10 @@ public class DefaultCustodyServiceClient implements CustodyServiceClient {
   @Override
   public NetworkFeeResponse estimateNetworkFee(AssetCode asset) {
     return call(() -> feignClient.estimateNetworkFee(asset));
+  }
+
+  private static Pattern codePattern(String code) {
+    return Pattern.compile("\"code\"\\s*:\\s*\"" + Pattern.quote(code) + "\"");
   }
 
   // ADR-0019: a 503 with CSW-CUS-0006 becomes CustodyServiceUnavailableException; every other

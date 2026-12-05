@@ -432,8 +432,8 @@ type GiveRefundAddress = (
 
 const INVALID_REFUND_ADDRESS = "CSW-EXC-0016";
 const CONCURRENT_CHANGE = "CSW-EXC-0022";
-const ACTION_SECRET_REFUSED = "CSW-EXC-0027";
-const REFUND_ADDRESS_NOT_WANTED = "CSW-EXC-0028";
+const ACTION_SECRET_REFUSED = "CSW-EXC-0030";
+const REFUND_ADDRESS_NOT_WANTED = "CSW-EXC-0031";
 const BLANK = "Enter your Refund Address.";
 const CANNOT_ACT =
   "This link cannot act on this Exchange. Open the private link you saved when you created it, or the link in our " +

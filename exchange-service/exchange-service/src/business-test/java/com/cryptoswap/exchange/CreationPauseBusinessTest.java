@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.api.model.OpsFixtures.SOME_RESUME_REASON;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.pauseRequestBuilder;
 import static com.cryptoswap.exchange.api.model.OpsFixtures.resumeRequestBuilder;
 import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB;
@@ -95,7 +96,7 @@ class CreationPauseBusinessTest extends BusinessTest {
 
     // when
     var actual = catchThrowableOfType(ExchangeServiceException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
 
     // then
     assertThat(Refusal.of(actual)).isEqualTo(new Refusal(409, Optional.of(apiError(HttpStatus.CONFLICT,
@@ -112,7 +113,7 @@ class CreationPauseBusinessTest extends BusinessTest {
     change(OpsRoutes.PAUSE_CREATION, ALICE_KEY, pauseRequestBuilder().send(Asset.ETH).receive(Asset.BTC).build());
 
     // when
-    var actual = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var actual = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(actual).isEqualTo(exchangeResponse(actual.exchangeId(), actual.depositDeadline()));
@@ -122,7 +123,7 @@ class CreationPauseBusinessTest extends BusinessTest {
   void shouldReadAnExchangeCreatedBeforeThePause() throws Exception {
     // given
     givenEveryCheckPasses();
-    var created = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var created = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
     change(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_BTC_ETH);
 
     // when
@@ -136,11 +137,11 @@ class CreationPauseBusinessTest extends BusinessTest {
   void shouldReplayACreationMadeBeforeThePause() throws Exception {
     // given
     givenEveryCheckPasses();
-    var created = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var created = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
     change(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_BTC_ETH);
 
     // when
-    var actual = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var actual = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(actual).isEqualTo(created);
@@ -152,11 +153,11 @@ class CreationPauseBusinessTest extends BusinessTest {
     givenEveryCheckPasses();
     change(OpsRoutes.PAUSE_CREATION, ALICE_KEY, PAUSE_BTC_ETH);
     var refused = catchThrowableOfType(ExchangeServiceException.class,
-      () -> exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST));
+      () -> exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST));
     change(OpsRoutes.RESUME_CREATION, BOB_KEY, resumeRequestBuilder().build());
 
     // when
-    var actual = exchangeServiceClient.createExchange(key, CREATE_EXCHANGE_REQUEST);
+    var actual = exchangeServiceClient.createExchange(key, uniqueClientIp(), CREATE_EXCHANGE_REQUEST);
 
     // then
     assertThat(Refusal.of(refused)).isEqualTo(new Refusal(409, Optional.of(apiError(HttpStatus.CONFLICT,

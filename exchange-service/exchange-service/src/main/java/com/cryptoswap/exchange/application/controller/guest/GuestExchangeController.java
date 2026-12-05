@@ -5,8 +5,10 @@ import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.api.model.RefundAddressRequest;
 import com.cryptoswap.exchange.application.config.ExchangeProperties;
+import com.cryptoswap.exchange.application.controller.guest.argumentresolver.ClientAddressHeader;
 import com.cryptoswap.exchange.application.controller.guest.argumentresolver.IdempotencyKeyHeader;
 import com.cryptoswap.exchange.application.controller.guest.mapper.GuestMapper;
+import com.cryptoswap.exchange.domain.creationlimit.model.core.ClientAddress;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCreationService;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
@@ -53,10 +55,11 @@ class GuestExchangeController {
   @PostMapping(path = GuestRoutes.EXCHANGES, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   WebAsyncTask<ResponseEntity<ExchangeResponse>> createExchange(
     @IdempotencyKeyHeader IdempotencyKey idempotencyKey,
+    @ClientAddressHeader ClientAddress from,
     @Valid @RequestBody CreateExchangeRequest request) {
     var command = mapper.toCommand(idempotencyKey, request);
     var task = new WebAsyncTask<>(creationTimeout.toMillis(), () -> {
-      var outcome = creationService.create(command);
+      var outcome = creationService.create(command, from);
       return ResponseEntity.status(outcome.created() ? HttpStatus.CREATED : HttpStatus.OK)
         .body(mapper.toResponse(outcome.exchange()));
     });
