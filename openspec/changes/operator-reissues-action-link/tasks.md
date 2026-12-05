@@ -10,8 +10,8 @@
 
 ## 3. Route
 
-- [ ] 3.1 `OpsRoutes.EXCHANGE_ACTION_LINK`, `ReissueActionLinkRequest` and `ActionLinkReissueResponse`, controller method, error codes 34 and 35 with their handlers, request validation unit test, route-pinning test
-- [ ] 3.2 Controller integration tests: sent for a Refund Address and for an approval (Postmark stub gets one email whose token's hash is on file with purpose `OPERATOR_REISSUE`), Exchange with an email unchanged, each refused state, unknown Exchange, invalid requests (provider), no operator key, replay after sent, retry after 503, key reused, undeliverable, refusal 500, action write fails (rollback), audit trail read back, answer and logs carry no token or address
+- [x] 3.1 `OpsRoutes.EXCHANGE_ACTION_LINK`, `ReissueActionLinkRequest` and `ActionLinkReissueResponse`, controller method, error codes 34 and 35 with their handlers, request validation unit test, route-pinning test
+- [x] 3.2 Controller integration tests: sent for a Refund Address and for an approval (Postmark stub gets one email whose token's hash is on file with purpose `OPERATOR_REISSUE`), Exchange with an email unchanged, each refused state, unknown Exchange, invalid requests (provider), no operator key, replay after sent, retry after 503, key reused, undeliverable, refusal 500, action write fails (rollback), audit trail read back, answer and logs carry no token or address
 
 ## 4. Business test and docs
 
