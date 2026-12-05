@@ -1617,6 +1617,136 @@ class ExchangeWorkflowImplTest {
     }
   }
 
+  // The deposit is outside the limits and no Refund Address is on file, so the Exchange is in Refund Pending until the
+  // Guest gives one (#31). The claim does not expire (ADR-0004).
+  @Nested
+  class WhenNoRefundAddressIsOnFile {
+
+    private static final String REFUND = refundReference(EXCHANGE_ID);
+    private static final String REFUND_POSTING = refundPostingReference(EXCHANGE_ID);
+    private static final ResultWait REFUND_WAIT = new ResultWait(REFUND, Duration.ofHours(2));
+    private static final RefundReason REASON = RefundReason.AMOUNT_OUTSIDE_LIMITS;
+    private static final TransferSignal REFUNDED = new TransferSignal(REFUND, TransferOutcome.COMPLETED,
+      SOME_REFUND_HASH, SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+
+    @BeforeEach
+    void checkTheAmountOutsideWithNoRefundAddress() {
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheck.OUTSIDE_LIMITS);
+      given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(true);
+      given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
+        POSTING_TIMEOUT));
+    }
+
+    @Test
+    void shouldKeepWaitingInRefundPendingWithNoDeadline() {
+      // given
+      screenTheDepositClear();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+
+      // when
+      environment.sleep(Duration.ofDays(30));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRequestTheRefundOnceTheAddressIsGivenThenPostItAndComplete() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
+      screenTheDepositClear();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+      refundAddressGiven();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(refunds, refundPosting);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
+      then(refunds).should(inOrder).isRefundPending(EXCHANGE_ID);
+      then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
+      then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+
+    @Test
+    void shouldRequestTheRefundWhenTheAddressWasGivenBeforeTheWorkflowAsked() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
+      screenTheDepositClear();
+      refundAddressGiven();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
+    }
+
+    @Test
+    void shouldCompleteWhenNothingIsSentOnceTheAddressIsGiven() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null);
+      screenTheDepositClear();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+      refundAddressGiven();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(2);
+      then(refundPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRequestTheRefundOnceForAnAddressSignalledTwice() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
+      screenTheDepositClear();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+      refundAddressGiven();
+      refundAddressGiven();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(2);
+      then(refunds).should(times(1)).applyRefund(EXCHANGE_ID, REFUNDED);
+    }
+
+    @Test
+    void shouldCompleteWithoutWaitingWhenNoRefundAddressIsWanted() {
+      // given
+      given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(false);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
+      then(refundPosting).shouldHaveNoInteractions();
+    }
+
+    private void refundAddressGiven() {
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).refundAddressGiven();
+    }
+  }
+
   @Nested
   class WhenTheLimitsCannotBeRead {
 

@@ -14,10 +14,16 @@ public interface RefundActivities {
 
   // Reads the network fee estimate for BTC and ETH, then moves the Exchange to Failed with the reason and publishes the
   // refund's transfer request, in one transaction, and says what to wait for: the request's reference and the
-  // configured timeout. Null when no transfer was requested: no Refund Address, or a deposit no larger than the fee.
+  // configured timeout. Null when no transfer was requested: no Refund Address yet (Refund Pending, #31), or a deposit
+  // no larger than the fee.
   @ActivityMethod
   @Nullable
   ResultWait requestRefund(UUID exchangeId, RefundReason reason);
+
+  // Whether the Exchange is in Refund Pending, whether or not the Guest's Refund Address has arrived since: the
+  // Workflow then waits for the signal that it was given, which a given address always sends (#31).
+  @ActivityMethod
+  boolean isRefundPending(UUID exchangeId);
 
   // Called once requestRefund has failed for good, with the failure: the refund's wait when an earlier attempt
   // requested it after all; otherwise stops the Exchange for an operator and gives null.

@@ -71,11 +71,11 @@ Only Exchanges stopped under #30's code before this change can be in that state.
 
 **D6. The Workflow waits, then requests the refund again.**
 
-`ExchangeWorkflow` gains `@SignalMethod refundAddressGiven()`, which sets a flag. `RefundActivities` gains `awaitsRefundAddress(exchangeId)`, which reads `getCurrentState() == REFUND_ADDRESS_MISSING`. In `refund()`:
+`ExchangeWorkflow` gains `@SignalMethod refundAddressGiven()`, which sets a flag. `RefundActivities` gains `isRefundPending(exchangeId)`, which reads `getCurrentState() == REFUND_ADDRESS_MISSING` whether or not an address arrived since, so an address given before the Workflow asks is still waited for through its signal. In `refund()`:
 
 ```java
 var wait = requestRefund(exchangeId, reason);
-if (wait == null && refunds.awaitsRefundAddress(exchangeId)) {
+if (wait == null && refunds.isRefundPending(exchangeId)) {
   Workflow.await(() -> refundAddressGiven);
   wait = requestRefund(exchangeId, reason);
 }
