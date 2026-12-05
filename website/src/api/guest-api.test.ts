@@ -6,9 +6,19 @@ import {
   exchangeBody,
   EXCHANGES,
   fakeExchangeService,
+  REFUND_ADDRESS,
+  refundPendingBody,
 } from "@/test/fake-exchange-service";
 
-import { createExchange, getEstimate, getExchange, getLimits, listAssets, listPairs } from "./guest-api";
+import {
+  createExchange,
+  getEstimate,
+  getExchange,
+  getLimits,
+  giveRefundAddress,
+  listAssets,
+  listPairs,
+} from "./guest-api";
 
 const BTC_ETH = { send: "BTC", receive: "ETH" } as const;
 
@@ -363,6 +373,55 @@ describe("guest API", () => {
     const result = await getLimits(BTC_ETH, controller.signal);
 
     expect(result).toEqual({ ok: false, failure: { kind: "aborted" } });
+  });
+
+  describe("giving a Refund Address", () => {
+    const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
+    it("posts the address and the action secret to the Exchange's route", async () => {
+      await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+
+      const [call] = service.callsTo(REFUND_ADDRESS);
+      expect(call?.method).toBe("POST");
+      expect(call?.body).toEqual({ refundAddress: "bc1qrefund", actionSecret: SECRET });
+    });
+
+    it("returns the Exchange exchange-service answers, its refund under way", async () => {
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+
+      expect(result).toEqual({
+        ok: true,
+        value: expect.objectContaining({ status: "REFUND_PENDING", refund: { state: "REFUNDING" } }),
+      });
+    });
+
+    it.each([
+      [403, "CSW-EXC-0027", "The action secret does not allow acting on this Exchange"],
+      [409, "CSW-EXC-0028", "This Exchange wants no Refund Address"],
+      [400, "CSW-EXC-0016", "The Refund Address is not a valid BTC address"],
+    ])("reports a %i refusal with exchange-service's code and message", async (status, code, message) => {
+      service.on(REFUND_ADDRESS, () => apiError(status, code, message));
+
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "refused", code, message } });
+    });
+
+    it("reports an unavailable service as unavailable", async () => {
+      service.on(REFUND_ADDRESS, () => apiError(503, "CSW-EXC-0020", "Service Unavailable"));
+
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "unavailable" } });
+    });
+
+    it("reports an answer that is not an Exchange as failed", async () => {
+      service.on(REFUND_ADDRESS, () => ({ status: 200, body: refundPendingBody("REFUNDING", { status: undefined }) }));
+
+      const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+    });
   });
 
   describe("creating an Exchange", () => {

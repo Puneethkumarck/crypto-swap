@@ -10,6 +10,9 @@ type Responder = (query: URLSearchParams, url: URL) => FakeAnswer | Promise<Fake
 // The read of one Exchange answers on every path under this prefix; its responder gets the URL to read the ID from.
 export const EXCHANGES = "/v1/guest/exchanges/";
 export const EXCHANGE_ID = "0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5b";
+// Where that Exchange takes the Refund Address it waits for in Refund Pending (#31). A route registered by its whole
+// path answers before the read's prefix.
+export const REFUND_ADDRESS = `${EXCHANGES}${EXCHANGE_ID}/refund-address`;
 
 export const ASSETS = [
   { asset: "BTC", network: "BITCOIN", decimals: 8 },
@@ -71,6 +74,18 @@ export function exchangeBody(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// That Exchange in Refund Pending (#31): its 0.5 BTC deposit was outside the pair's limits and a refund is due, in
+// this state: NO_REFUND_ADDRESS while it waits for one, REFUNDING once it was given.
+export function refundPendingBody(state: string, overrides: Record<string, unknown> = {}) {
+  return exchangeBody({
+    status: "REFUND_PENDING",
+    deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }),
+    failedReason: "AMOUNT_OUTSIDE_LIMITS",
+    refund: { state },
+    ...overrides,
+  });
+}
+
 export function apiError(status: number, code: string, message: string, errors?: Record<string, string[]>): FakeAnswer {
   return {
     status,
@@ -85,6 +100,7 @@ export function fakeExchangeService() {
     ["/v1/guest/limits", (q) => ({ status: 200, body: limitsBody(q.get("send") ?? "", q.get("receive") ?? "") })],
     ["/v1/guest/exchanges", () => ({ status: 201, body: exchangeBody() })],
     [EXCHANGES, () => apiError(404, "CSW-EXC-0019", "No Exchange has this Exchange ID")],
+    [REFUND_ADDRESS, () => ({ status: 200, body: refundPendingBody("REFUNDING") })],
   ]);
   const calls: FakeCall[] = [];
 
@@ -93,7 +109,8 @@ export function fakeExchangeService() {
     const url = new URL(request.url);
     const text = request.method === "GET" ? "" : await request.text();
     calls.push({ url, method: request.method, headers: request.headers, body: text ? JSON.parse(text) : undefined });
-    const responder = responders.get(url.pathname.startsWith(EXCHANGES) ? EXCHANGES : url.pathname);
+    const responder =
+      responders.get(url.pathname) ?? (url.pathname.startsWith(EXCHANGES) ? responders.get(EXCHANGES) : undefined);
     const answer: FakeAnswer = responder ? await responder(url.searchParams, url) : { status: 404 };
     if (request.signal.aborted) {
       throw new DOMException("The operation was aborted.", "AbortError");
@@ -122,7 +139,9 @@ export function fakeExchangeService() {
       return [...calls];
     },
     exchangeReads() {
-      return calls.filter((call) => call.url.pathname.startsWith(EXCHANGES)).map((call) => call.url);
+      return calls
+        .filter((call) => call.method === "GET" && call.url.pathname.startsWith(EXCHANGES))
+        .map((call) => call.url);
     },
   };
 }

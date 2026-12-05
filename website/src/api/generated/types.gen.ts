@@ -92,6 +92,11 @@ export type PayoutResponse = {
     transactionHash?: string;
 };
 
+export type RefundAddressRequest = {
+    actionSecret: string;
+    refundAddress: string;
+};
+
 export type RefundResponse = {
     amount?: CryptoAmountResponse;
     state?: 'REFUNDING' | 'REFUNDED' | 'NOTHING_TO_REFUND' | 'NO_REFUND_ADDRESS';
@@ -110,6 +115,10 @@ export type AssetsErrors = {
      * Bad Request
      */
     400: ApiError;
+    /**
+     * Forbidden
+     */
+    403: ApiError;
     /**
      * Not Found
      */
@@ -161,6 +170,10 @@ export type EstimateErrors = {
      */
     400: ApiError;
     /**
+     * Forbidden
+     */
+    403: ApiError;
+    /**
      * Not Found
      */
     404: ApiError;
@@ -208,6 +221,10 @@ export type CreateExchangeErrors = {
      * Bad Request
      */
     400: ApiError;
+    /**
+     * Forbidden
+     */
+    403: ApiError;
     /**
      * Not Found
      */
@@ -260,6 +277,10 @@ export type ExchangeErrors = {
      */
     400: ApiError;
     /**
+     * Forbidden
+     */
+    403: ApiError;
+    /**
      * Not Found
      */
     404: ApiError;
@@ -292,6 +313,57 @@ export type ExchangeResponses = {
 
 export type ExchangeResponse2 = ExchangeResponses[keyof ExchangeResponses];
 
+export type GiveRefundAddressData = {
+    body: RefundAddressRequest;
+    path: {
+        exchangeId: string;
+    };
+    query?: never;
+    url: '/v1/guest/exchanges/{exchangeId}/refund-address';
+};
+
+export type GiveRefundAddressErrors = {
+    /**
+     * Bad Request
+     */
+    400: ApiError;
+    /**
+     * Forbidden
+     */
+    403: ApiError;
+    /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Conflict
+     */
+    409: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
+    /**
+     * Internal Server Error
+     */
+    500: ApiError;
+    /**
+     * Service Unavailable
+     */
+    503: ApiError;
+};
+
+export type GiveRefundAddressError = GiveRefundAddressErrors[keyof GiveRefundAddressErrors];
+
+export type GiveRefundAddressResponses = {
+    /**
+     * OK
+     */
+    200: ExchangeResponse;
+};
+
+export type GiveRefundAddressResponse = GiveRefundAddressResponses[keyof GiveRefundAddressResponses];
+
 export type LimitsData = {
     body?: never;
     path?: never;
@@ -307,6 +379,10 @@ export type LimitsErrors = {
      * Bad Request
      */
     400: ApiError;
+    /**
+     * Forbidden
+     */
+    403: ApiError;
     /**
      * Not Found
      */
@@ -352,6 +428,10 @@ export type PairsErrors = {
      * Bad Request
      */
     400: ApiError;
+    /**
+     * Forbidden
+     */
+    403: ApiError;
     /**
      * Not Found
      */

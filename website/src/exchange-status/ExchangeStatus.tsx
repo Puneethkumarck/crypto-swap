@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
 import {
   getExchange,
+  giveRefundAddress,
   listAssets,
   type Asset,
   type Deposit,
@@ -26,8 +27,9 @@ import { useActionSecret } from "./use-action-secret";
 
 // The status page of one Exchange, reached by its Exchange ID (ADR-0009). It reads the Exchange from the browser
 // after the page loads, never while the server renders it, and reads it again after each answer until nothing can
-// change. It is read-only unless it holds the Exchange's action secret, from the private link or from this browser,
-// which no request carries yet: the actions that send it come with the Statuses that ask for them (#31, #32).
+// change. It is read-only unless it holds the Exchange's action secret, from the private link or from this browser.
+// Only an action sends the secret, and only to exchange-service: the Refund Address an Exchange in Refund Pending
+// waits for (#31); approving a new Estimate comes with Awaiting Approval (#32).
 
 type View =
   | { state: "loading" }
@@ -48,6 +50,17 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
   // Anything other than a UUID names no Exchange, so it is never put in a request path.
   const wellFormed = isExchangeId(exchangeId);
   const view = viewed.exchangeId === exchangeId ? viewed.view : LOADING;
+  // An answer to an action is the Exchange as exchange-service then reads it, shown as a read would be.
+  const show = useCallback(
+    (next: Exchange) => setViewed({ exchangeId, view: { state: "shown", exchange: next, stale: false } }),
+    [exchangeId],
+  );
+  const readAgain = useCallback(async () => {
+    const answer = await getExchange(exchangeId);
+    if (answer.ok) {
+      show(answer.value);
+    }
+  }, [exchangeId, show]);
 
   useEffect(() => {
     if (!wellFormed) {
@@ -160,9 +173,17 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       <EstimateNotice className="exchange-status__note" />
       {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
       {exchange.status === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
+      {exchange.status === "REFUND_PENDING" && (
+        <RefundPending
+          exchange={exchange}
+          actionSecret={actionSecret}
+          asset={assets?.find((asset) => asset.code === exchange.send)}
+          onAnswer={show}
+          onReadAgain={readAgain}
+        />
+      )}
       {(exchange.status === "FAILED" || exchange.status === "REFUNDED") && (
         <FailedDetails
-          exchangeId={exchange.exchangeId}
           failed={exchange.status === "FAILED"}
           reason={exchange.failedReason}
           refund={exchange.refund}
@@ -330,17 +351,150 @@ const FAILED_REASONS: Record<string, string> = {
 };
 const CANNOT_COMPLETE = "This Exchange cannot be completed.";
 
-// A Failed or Refunded Exchange (#30): while Failed, why it cannot complete, from the reason exchange-service
-// answers, and what happens to the deposit, from the refund's state. Once the refund is confirmed, the amount refunded and its
-// transaction, linked once the network of the Asset sent is known. The page states no fee or limit figure of its own.
-function FailedDetails({
+const FEES_NOTE = "Network fees are deducted from a refund, and no Margin is taken.";
+
+// An Exchange in Refund Pending (#31): a refund is due and no Refund Address is on file. Why it cannot complete, that
+// fees are deducted and no Margin is taken, and the form that gives the Refund Address, shown only with the action
+// secret, which the server render never holds. Once the address is received, that the refund is being sent.
+function RefundPending({
+  exchange,
+  actionSecret,
+  asset,
+  onAnswer,
+  onReadAgain,
+}: {
+  exchange: Exchange;
+  actionSecret: string | null;
+  asset: Asset | undefined;
+  onAnswer: (exchange: Exchange) => void;
+  onReadAgain: () => Promise<void>;
+}) {
+  const state = exchange.refund?.state;
+  const reason = exchange.failedReason;
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-refund-pending">
+      <h2 id="exchange-status-refund-pending">Claim your refund</h2>
+      <p className="exchange-status__note">{(reason && FAILED_REASONS[reason]) ?? CANNOT_COMPLETE}</p>
+      <p className="exchange-status__note">{FEES_NOTE}</p>
+      {state === "REFUNDING" && (
+        <p className="exchange-status__note">Your Refund Address was received, and your refund is being sent.</p>
+      )}
+      {state === "NO_REFUND_ADDRESS" &&
+        (actionSecret === null ? (
+          <p className="exchange-status__note">
+            To give a Refund Address, open the private link you saved when you created this Exchange, or the link in our
+            email.
+          </p>
+        ) : (
+          <RefundAddressForm
+            exchangeId={exchange.exchangeId}
+            actionSecret={actionSecret}
+            coin={asset ? assetLabel(asset) : exchange.send}
+            onAnswer={onAnswer}
+            onReadAgain={onReadAgain}
+          />
+        ))}
+    </section>
+  );
+}
+
+const INVALID_REFUND_ADDRESS = "CSW-EXC-0016";
+const CONCURRENT_CHANGE = "CSW-EXC-0022";
+const ACTION_SECRET_REFUSED = "CSW-EXC-0027";
+const REFUND_ADDRESS_NOT_WANTED = "CSW-EXC-0028";
+const BLANK = "Enter your Refund Address.";
+const CANNOT_ACT =
+  "This link cannot act on this Exchange. Open the private link you saved when you created it, or the link in our " +
+  "email.";
+const TRY_AGAIN = "Your Refund Address could not be sent just now. Try again.";
+
+// Sends the Refund Address the Guest typed, trimmed, with the action secret, and shows what exchange-service answers.
+// Every refusal keeps what was typed. An Exchange that wants no address any more, as when a first answer was lost, is
+// read again. The field has no name, so a submit before the script runs sends nothing anywhere.
+function RefundAddressForm({
   exchangeId,
+  actionSecret,
+  coin,
+  onAnswer,
+  onReadAgain,
+}: {
+  exchangeId: string;
+  actionSecret: string;
+  coin: string;
+  onAnswer: (exchange: Exchange) => void;
+  onReadAgain: () => Promise<void>;
+}) {
+  const id = useId();
+  const problemId = `${id}-problem`;
+  const [address, setAddress] = useState("");
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const refundAddress = address.trim();
+    if (!refundAddress) {
+      setProblem(BLANK);
+      return;
+    }
+    setSending(true);
+    setProblem(null);
+    const answer = await giveRefundAddress(exchangeId, refundAddress, actionSecret);
+    setSending(false);
+    if (answer.ok) {
+      onAnswer(answer.value);
+      return;
+    }
+    const { failure } = answer;
+    if (failure.kind !== "refused") {
+      setProblem(TRY_AGAIN);
+    } else if (failure.code === ACTION_SECRET_REFUSED) {
+      setProblem(CANNOT_ACT);
+    } else if (failure.code === REFUND_ADDRESS_NOT_WANTED || failure.code === CONCURRENT_CHANGE) {
+      await onReadAgain();
+    } else {
+      setProblem(failure.code === INVALID_REFUND_ADDRESS ? failure.message : TRY_AGAIN);
+    }
+  };
+
+  return (
+    <form className="exchange-status__refund-form" onSubmit={(event) => void submit(event)} noValidate>
+      <label className="exchange-form__field" htmlFor={id}>
+        <span className="exchange-form__label">{`Your Refund Address (${coin})`}</span>
+      </label>
+      <input
+        id={id}
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        autoCapitalize="none"
+        value={address}
+        onChange={(event) => setAddress(event.target.value)}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? problemId : undefined}
+      />
+      <button type="submit" className="exchange-form__submit" disabled={sending}>
+        Send Refund Address
+      </button>
+      {problem && (
+        <p className="exchange-form__message" id={problemId} role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
+// A Failed or Refunded Exchange (#30): while Failed, why it cannot complete, from the reason exchange-service
+// answers, and what happens to the deposit, from the refund's state. Once the refund is confirmed, the amount refunded
+// and its transaction, linked once the network of the Asset sent is known. The page states no fee or limit figure of
+// its own. An Exchange with no Refund Address is in Refund Pending instead (#31).
+function FailedDetails({
   failed,
   reason,
   refund,
   network,
 }: {
-  exchangeId: string;
   failed: boolean;
   reason: string | undefined;
   refund: Refund | undefined;
@@ -350,7 +504,6 @@ function FailedDetails({
   const amount = refund?.amount && `${refund.amount.value} ${refund.amount.asset}`;
   const hash = refund?.transactionHash;
   const link = network && hash && explorerLink(network, hash);
-  const mailto = supportMailto(SUPPORT_EMAIL, { message: "My Exchange could not be refunded.", exchangeId });
   return (
     <section className="exchange-status__deposit" aria-labelledby="exchange-status-refund">
       <h2 id="exchange-status-refund">{state === "REFUNDED" ? "Your refund" : "This Exchange cannot complete"}</h2>
@@ -360,7 +513,7 @@ function FailedDetails({
           {amount
             ? `${amount} is being returned to your Refund Address.`
             : "Your deposit is being returned to your Refund Address."}{" "}
-          Network fees are deducted from a refund, and no Margin is taken.
+          {FEES_NOTE}
         </p>
       )}
       {state === "REFUNDED" && (
@@ -371,12 +524,6 @@ function FailedDetails({
       {state === "NOTHING_TO_REFUND" && (
         <p className="exchange-status__note">
           Your deposit is smaller than the network fee for returning it, so nothing can be refunded.
-        </p>
-      )}
-      {state === "NO_REFUND_ADDRESS" && (
-        <p className="exchange-status__note">
-          No Refund Address is on file, so your deposit cannot be returned yet. Write to support at{" "}
-          <a href={mailto}>{SUPPORT_EMAIL}</a>, quoting your Exchange ID {exchangeId}.
         </p>
       )}
       {state === "REFUNDED" && amount && hash && (

@@ -32,8 +32,8 @@
 
 ## 6. Website
 
-- [ ] 6.1 Regenerate the client (`npm run generate:api` with the downloaded Node, or the Gradle task) and add `giveRefundAddress` to `guest-api.ts`. Test first in `guest-api.test.ts`: the POST body carries the address and secret, and the 403, 409 and 503 answers map to `Result`. Verify with `./gradlew :website:unitTest`.
-- [ ] 6.2 Test first in `ExchangeStatus.test.tsx`. Cover:
+- [x] 6.1 Regenerate the client (`npm run generate:api` with the downloaded Node, or the Gradle task) and add `giveRefundAddress` to `guest-api.ts`. Test first in `guest-api.test.ts`: the POST body carries the address and secret, and the 403, 409 and 503 answers map to `Result`. Verify with `./gradlew :website:unitTest`.
+- [x] 6.2 Test first in `ExchangeStatus.test.tsx`. Cover:
   - Refund Pending with the secret: reason, fees and no-Margin note, form with the Asset's network.
   - Without the secret: no form, and the saved-link sentence.
   - `REFUNDING` in Refund Pending.
