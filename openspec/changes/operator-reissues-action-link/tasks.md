@@ -6,7 +6,7 @@
 
 ## 2. Persistence
 
-- [ ] 2.1 `V15__43_create_exchange_action_link_reissue.sql`, entity, mapper and adapter (duplicate key → `ConcurrentChangeException`); adapter integration test
+- [x] 2.1 `V15__43_create_exchange_action_link_reissue.sql`, entity, mapper and adapter (duplicate key → `ConcurrentChangeException`); adapter integration test
 
 ## 3. Route
 

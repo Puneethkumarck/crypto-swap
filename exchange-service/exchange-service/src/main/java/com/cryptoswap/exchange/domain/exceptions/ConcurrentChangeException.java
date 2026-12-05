@@ -30,9 +30,11 @@ public class ConcurrentChangeException extends RuntimeException implements Retry
   }
 
   // Two reissues of an Exchange's action link came with one new Idempotency-Key at once (#43).
-  public static ConcurrentChangeException ofActionLinkReissue(UUID exchangeId, Throwable cause) {
+  public static ConcurrentChangeException ofActionLinkReissue(String idempotencyKey, Throwable cause) {
     return new ConcurrentChangeException(
-      "A link of Exchange %s was reissued at the same moment; send the change again".formatted(exchangeId), cause);
+      "A link was reissued with the Idempotency-Key %s at the same moment; send the change again".formatted(
+        idempotencyKey),
+      cause);
   }
 
   public static ConcurrentChangeException ofCreationPause(String scopeReference, Throwable cause) {
