@@ -55,7 +55,8 @@ class RefundTransferTest {
     var actual = requested.settled(new TransferResult(TransferOutcome.FAILED, null, null));
 
     // then
-    assertThat(actual.state()).isEqualTo(TransferState.FAILED);
+    assertThat(actual).isEqualTo(new RefundTransfer(SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+      SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.FAILED, null, null));
   }
 
   @ParameterizedTest

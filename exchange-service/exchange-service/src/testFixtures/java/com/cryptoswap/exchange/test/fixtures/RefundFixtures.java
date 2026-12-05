@@ -1,7 +1,18 @@
 package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransferCommandBuilder;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posted;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
@@ -19,6 +30,7 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -144,13 +156,18 @@ public final class RefundFixtures {
     return screenedExchange().stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange screened clear with no Refund Address on file (it is optional, #3).
+  // The fixtures' Exchange screened clear with no Refund Address on file (it is optional, #3): created without one and
+  // taken through the same deposit, Posting and screening as screenedExchange.
   public static Exchange screenedExchangeWithoutRefundAddress() {
-    var e = screenedExchange();
-    return new Exchange(e.id(), e.publicId(), e.version(), e.channel(), e.idempotencyKey(), e.pair(), e.side(),
-      e.sendAmount(), e.receiveAmount(), e.recipientAddress(), null, e.email(), e.actionSecretHash(),
-      e.depositAddress(), e.depositDeadline(), e.deposit(), e.sweep(), e.venueOrders(), e.payout(), e.refundReason(),
-      e.refund(), e.createdAt(), e.stageHistory());
+    var request = createExchangeBuilder().refundAddress(null).build();
+    var created = Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, BTC_ETH_SEND_ESTIMATE,
+      SOME_DEPOSIT_ADDRESS), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+    var confirming = depositSeen(created, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
+    var confirmed = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
+    var posted = posted(confirmed.requestPosting(SOME_POSTING_CLOCK).exchange(), PostingOutcome.POSTED).getLast()
+      .exchange();
+    return screened(posted.requestScreening(SOME_SCREENING_CLOCK).exchange(), ScreeningDecision.PROCEED).getLast()
+      .exchange();
   }
 
   // An Exchange of its own, screened clear and its refund to the Refund Address requested, for tests that write it.

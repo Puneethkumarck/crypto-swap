@@ -53,7 +53,9 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_R
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
@@ -2754,6 +2756,62 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should().save(failed);
       assertThat(output.getAll()).containsPattern(
         "ERROR .*Refund Posting timed out, an operator must record it exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldWriteNothingForARefundPostingResultAppliedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostedExchange()));
+
+      // when
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingForARefusedRefundPostingAppliedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostingFailedExchange()));
+
+      // when
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingForARefundPostingTimeoutOnceRecorded() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostedExchange()));
+
+      // when
+      handler.refundPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingForARefundPostingTimeoutRecordedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostingFailedExchange()));
+
+      // when
+      handler.refundPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
     }
 
     private Exchange refundRequestedExchange(Exchange.Stage stage) {
