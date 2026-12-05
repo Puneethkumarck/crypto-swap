@@ -43,7 +43,23 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutEntered
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
@@ -95,6 +111,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.times;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -2459,6 +2476,300 @@ class ExchangeCommandHandlerTest {
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT),
         margin, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
+    }
+  }
+
+  @Nested
+  class RefundTests {
+
+    private static final String CAUSE = "custody-service refused the call with 400";
+    private static final ResultWait REFUND_WAIT = new ResultWait(SOME_REFUND_REFERENCE, SOME_REFUND_TIMEOUT);
+
+    @BeforeEach
+    void setUp() {
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(), SOME_REFUND_CLOCK);
+    }
+
+    @Test
+    void shouldSaveOnceThenPublishTheStatusChangeAndTheRefundRequestInOrder() {
+      // given
+      var screened = screenedExchange();
+      var changes = refundEntered(screened);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).contains(REFUND_WAIT);
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(changes.getLast().exchange());
+      then(eventPublisher).should(inOrder).publish(changes.getFirst().event());
+      then(eventPublisher).should(inOrder).publish(changes.getLast().event());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopWithNothingToRefundWhenTheDepositIsNoLargerThanTheFee(CapturedOutput output) {
+      // given
+      var screened = screenedExchange();
+      var change = screened.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, cryptoAmount("0.5", Asset.BTC));
+
+      // then
+      assertThat(actual).isEmpty();
+      then(eventPublisher).should().publish(change.event());
+      then(eventPublisher).shouldHaveNoMoreInteractions();
+      assertThat(output.getAll()).containsPattern("INFO .*Nothing can be refunded");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"REFUND_TRIGGERED", "REFUND_COMPLETED", "REFUND_FAILED"})
+    void shouldWriteNothingAndGiveTheWaitOnceTheRefundWasRequested(Exchange.Stage stage) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundRequestedExchange(stage)));
+
+      // when
+      var actual = handler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).contains(REFUND_WAIT);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopForAnOperatorWithoutARefundAddress(CapturedOutput output) {
+      // given
+      var screened = screenedExchange();
+      var change = screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.stopWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_REASON);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(eventPublisher).should().publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*No Refund Address on file, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldWriteNothingWhenStoppedWithoutARefundAddressAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+
+      // when
+      var actual = handler.stopWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_REASON);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopInTheRefundsFailedStageWhenTheRefundCannotBeRequested(CapturedOutput output) {
+      // given
+      var screened = screenedExchange();
+      var change = screened.failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, CAUSE);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(eventPublisher).should().publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund could not be requested, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID
+          + " cause=" + CAUSE);
+    }
+
+    @Test
+    void shouldGiveTheRefundsWaitWhenAnEarlierAttemptRequestedIt() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundingExchange()));
+
+      // when
+      var actual = handler.refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, CAUSE);
+
+      // then
+      assertThat(actual).contains(REFUND_WAIT);
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"REFUND_UNAVAILABLE", "REFUND_ADDRESS_MISSING",
+      "REFUND_FAILED"})
+    void shouldWriteNothingAndGiveNoWaitOnceStoppedWithNoTransfer(Exchange.Stage stage) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(stoppedExchange(stage)));
+
+      // when
+      var actual = handler.refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, CAUSE);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
+    void shouldApplyAConfirmedRefundOnce() {
+      // given
+      var refunding = refundingExchange();
+      var changes = refunded(refunding, COMPLETED_REFUND);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refunding),
+        Optional.of(changes.getLast().exchange()));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      handler.applyRefund(SOME_EXCHANGE_ID, COMPLETED_REFUND);
+      handler.applyRefund(SOME_EXCHANGE_ID, COMPLETED_REFUND);
+
+      // then
+      then(exchanges).should(times(1)).save(changes.getLast().exchange());
+      then(eventPublisher).should(times(1)).publish(changes.getLast().event());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldReportAFailedRefundForAnOperator(CapturedOutput output) {
+      // given
+      var refunding = refundingExchange();
+      var changes = refunded(refunding, FAILED_REFUND);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refunding));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      handler.applyRefund(SOME_EXCHANGE_ID, FAILED_REFUND);
+
+      // then
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund failed, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopForAnOperatorWhenNoRefundResultCameInTimeOnce(CapturedOutput output) {
+      // given
+      var refunding = refundingExchange();
+      var change = refunding.failRefund(SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refunding),
+        Optional.of(change.exchange()));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.refundTimedOut(SOME_EXCHANGE_ID);
+      handler.refundTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should(times(1)).save(change.exchange());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund timed out, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRequestTheRefundPostingOnce() {
+      // given
+      var refundedOne = refundedExchange();
+      var change = refundedOne.requestRefundPosting(SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundedOne),
+        Optional.of(change.exchange()));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.requestRefundPosting(SOME_EXCHANGE_ID);
+      var actual = handler.requestRefundPosting(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(SOME_REFUND_POSTING_REFERENCE, SOME_POSTING_TIMEOUT));
+      then(eventPublisher).should(times(1)).publish(change.event());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldReportARefusedRefundPostingForAnOperator(CapturedOutput output) {
+      // given
+      var posting = refundPostingExchange();
+      var failed = posting.failRefundPosting(SOME_REFUND_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(failed)).willReturn(failed);
+
+      // when
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+
+      // then
+      then(exchanges).should().save(failed);
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund Posting refused, an operator must record it exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldCompleteTheRefundPostingWhenRecorded() {
+      // given
+      var posting = refundPostingExchange();
+      var posted = new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.POSTED,
+        SOME_REFUND_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(posted)).willReturn(posted);
+
+      // when
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should().save(posted);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldFailTheRefundPostingWhenNoResultCameInTime(CapturedOutput output) {
+      // given
+      var posting = refundPostingExchange();
+      var failed = posting.failRefundPosting(SOME_REFUND_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+      given(exchanges.save(failed)).willReturn(failed);
+
+      // when
+      handler.refundPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(failed);
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund Posting timed out, an operator must record it exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    private Exchange refundRequestedExchange(Exchange.Stage stage) {
+      return switch (stage) {
+        case REFUND_TRIGGERED -> refundingExchange();
+        case REFUND_COMPLETED -> refundedExchange();
+        default -> refundTimedOutExchange();
+      };
+    }
+
+    private Exchange stoppedExchange(Exchange.Stage stage) {
+      return switch (stage) {
+        case REFUND_UNAVAILABLE -> refundUnavailableExchange();
+        case REFUND_ADDRESS_MISSING -> refundAddressMissingExchange();
+        default -> refundUnrequestedExchange();
+      };
     }
   }
 }

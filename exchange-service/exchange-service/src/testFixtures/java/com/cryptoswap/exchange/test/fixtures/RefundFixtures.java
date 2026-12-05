@@ -141,6 +141,15 @@ public final class RefundFixtures {
     return screenedExchange().stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
+  // The fixtures' Exchange screened clear with no Refund Address on file (it is optional, #3).
+  public static Exchange screenedExchangeWithoutRefundAddress() {
+    var e = screenedExchange();
+    return new Exchange(e.id(), e.publicId(), e.version(), e.channel(), e.idempotencyKey(), e.pair(), e.side(),
+      e.sendAmount(), e.receiveAmount(), e.recipientAddress(), null, e.email(), e.actionSecretHash(),
+      e.depositAddress(), e.depositDeadline(), e.deposit(), e.sweep(), e.venueOrders(), e.payout(), e.refundReason(),
+      e.refund(), e.createdAt(), e.stageHistory());
+  }
+
   // The fixtures' Exchange once its refund's Posting is requested.
   public static Exchange refundPostingExchange() {
     return refundedExchange().requestRefundPosting(SOME_REFUND_CLOCK).exchange();
