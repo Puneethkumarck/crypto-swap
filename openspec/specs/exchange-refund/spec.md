@@ -1,4 +1,10 @@
-## ADDED Requirements
+# exchange-refund Specification
+
+## Purpose
+
+How exchange-service refunds an Exchange whose amount received is outside the pair's limits: the Exchange moves to Failed, the deposit less the network fee for BTC and ETH, and whole for tokens, is sent to the Refund Address through custody-service with no Margin taken, the result reaches the Exchange Workflow as a signal, and the refund and its network fee are recorded in the Ledger (ADR-0002, ADR-0014, ADR-0024).
+
+## Requirements
 
 ### Requirement: The amount received is checked against the pair's fresh limits before the sweep
 After a proceed decision, and before the sweep is requested, an Activity SHALL read the pair's current terms from venue-service, as the Estimate does (ADR-0024, "a fresh Estimate before the sweep"), and SHALL compare the amount received with the pair's minimum and maximum, both bounds included. Within them the Exchange SHALL go on to the sweep on the amount received (exchange-sweep). Outside them it SHALL be refunded with the reason `AMOUNT_OUTSIDE_LIMITS`. The check SHALL change nothing on the Exchange. Run again once the sweep is requested, it SHALL answer within the limits, and once a refund is due, outside them, without asking venue-service.
