@@ -1333,6 +1333,22 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
 
     @Test
+    void shouldRefuseAnAnswerWithAnActionTokenPastItsLifetime() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+      var token = tokenFor(awaiting.id(), ActionTokenPurpose.APPROVAL_NEEDED_NOTICE,
+        Instant.now().minus(Duration.ofDays(7)).minusSeconds(60));
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key, approvalRequestBuilder().actionSecret(token.value())
+        .build());
+
+      // then
+      assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
+        "The action secret does not allow acting on Exchange %s".formatted(awaiting.publicId()));
+    }
+
+    @Test
     void shouldRefuseAnAnswerWithAnActionTokenOfAnotherExchange() throws Exception {
       // given
       var awaiting = savedAwaitingApprovalExchange();
@@ -1648,8 +1664,13 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
   // A new action token stored for the Exchange of this internal id, as a notice stores it.
   private ActionToken tokenFor(UUID exchangeId, ActionTokenPurpose purpose) {
+    return tokenFor(exchangeId, purpose, Instant.now());
+  }
+
+  // As tokenFor, issued at the instant; the test profile's token lifetime is the default seven days.
+  private ActionToken tokenFor(UUID exchangeId, ActionTokenPurpose purpose, Instant issuedAt) {
     var token = tokenGenerator.next();
-    tokens.save(new IssuedActionToken(exchangeId, token.hash(), purpose, Instant.now()));
+    tokens.save(new IssuedActionToken(exchangeId, token.hash(), purpose, issuedAt));
     return token;
   }
 }

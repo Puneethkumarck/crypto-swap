@@ -1,8 +1,10 @@
 package com.cryptoswap.exchange.application.config;
 
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN_LIFETIME;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_WEBSITE_URL;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.ActionTokenLifetime;
 import com.cryptoswap.exchange.domain.notice.model.core.NoticeLinks;
 import java.io.IOException;
 import java.net.URI;
@@ -28,6 +30,7 @@ class NotifierPropertiesIntegrationTest {
   private static final String POSTMARK_URL = "application.clients.postmark.url=https://api.postmarkapp.com";
   private static final String SERVER_TOKEN = "application.clients.postmark.server-token=some-token";
   private static final String MESSAGE_STREAM = "application.clients.postmark.message-stream=outbound";
+  private static final String TOKEN_LIFETIME = "application.notifier.action-token-lifetime=P7D";
 
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({NotifierProperties.class, PostmarkProperties.class})
@@ -43,11 +46,13 @@ class NotifierPropertiesIntegrationTest {
   void shouldStartWithTheWebsiteUrlTheSenderAndTheServerToken() {
     // given
     var configured = runner.withPropertyValues(WEBSITE_URL + SOME_WEBSITE_URL, FROM, POSTMARK_URL, SERVER_TOKEN,
-      MESSAGE_STREAM);
+      MESSAGE_STREAM, TOKEN_LIFETIME);
 
     // when / then
-    configured.run(context -> assertThat(context.getBean(NoticeLinks.class))
-      .isEqualTo(new NoticeLinks(URI.create(SOME_WEBSITE_URL))));
+    configured.run(context -> {
+      assertThat(context.getBean(NoticeLinks.class)).isEqualTo(new NoticeLinks(URI.create(SOME_WEBSITE_URL)));
+      assertThat(context.getBean(ActionTokenLifetime.class)).isEqualTo(SOME_ACTION_TOKEN_LIFETIME);
+    });
   }
 
   // The binding's validation names the record's field, not the property.
@@ -58,10 +63,11 @@ class NotifierPropertiesIntegrationTest {
     // given
     var all = Map.of("application.notifier.website-url", WEBSITE_URL + SOME_WEBSITE_URL,
       "application.notifier.from", FROM, "application.clients.postmark.server-token", SERVER_TOKEN);
-    var configured = runner.withPropertyValues(POSTMARK_URL, MESSAGE_STREAM).withPropertyValues(all.entrySet().stream()
-      .filter(entry -> !entry.getKey().equals(missing))
-      .map(Map.Entry::getValue)
-      .toArray(String[]::new));
+    var configured = runner.withPropertyValues(POSTMARK_URL, MESSAGE_STREAM, TOKEN_LIFETIME)
+      .withPropertyValues(all.entrySet().stream()
+        .filter(entry -> !entry.getKey().equals(missing))
+        .map(Map.Entry::getValue)
+        .toArray(String[]::new));
 
     // when / then
     configured.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
@@ -72,7 +78,7 @@ class NotifierPropertiesIntegrationTest {
   void shouldNotStartWithAWebsiteUrlThatHasAPath() {
     // given
     var configured = runner.withPropertyValues(WEBSITE_URL + "https://crypto-swap.test/exchanges", FROM, POSTMARK_URL,
-      SERVER_TOKEN, MESSAGE_STREAM);
+      SERVER_TOKEN, MESSAGE_STREAM, TOKEN_LIFETIME);
 
     // when / then
     configured.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
@@ -83,15 +89,15 @@ class NotifierPropertiesIntegrationTest {
   void shouldNotStartWithAWebsiteUrlThatIsNotHttp() {
     // given
     var configured = runner.withPropertyValues(WEBSITE_URL + "ftp://crypto-swap.test", FROM, POSTMARK_URL,
-      SERVER_TOKEN, MESSAGE_STREAM);
+      SERVER_TOKEN, MESSAGE_STREAM, TOKEN_LIFETIME);
 
     // when / then
     configured.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
       .hasMessage("The website URL must be an absolute http or https URL, got ftp://crypto-swap.test"));
   }
 
-  // The base configuration takes the three from the environment with no default, and gives Postmark's API and its
-  // transactional stream as defaults.
+  // The base configuration takes the three from the environment with no default, and gives Postmark's API, its
+  // transactional stream and a token lifetime of seven days as defaults.
   @Test
   void shouldTakeTheNotifierAndPostmarkSettingsFromTheEnvironment() throws IOException {
     // given
@@ -106,12 +112,14 @@ class NotifierPropertiesIntegrationTest {
       "from", String.valueOf(source.getProperty("application.notifier.from")),
       "url", String.valueOf(source.getProperty("application.clients.postmark.url")),
       "server-token", String.valueOf(source.getProperty("application.clients.postmark.server-token")),
-      "message-stream", String.valueOf(source.getProperty("application.clients.postmark.message-stream"))))
+      "message-stream", String.valueOf(source.getProperty("application.clients.postmark.message-stream")),
+      "action-token-lifetime", String.valueOf(source.getProperty("application.notifier.action-token-lifetime"))))
       .isEqualTo(Map.of(
         "website-url", "${WEBSITE_URL}",
         "from", "${NOTIFIER_FROM_EMAIL}",
         "url", "${POSTMARK_URL:https://api.postmarkapp.com}",
         "server-token", "${POSTMARK_SERVER_TOKEN}",
-        "message-stream", "${POSTMARK_MESSAGE_STREAM:outbound}"));
+        "message-stream", "${POSTMARK_MESSAGE_STREAM:outbound}",
+        "action-token-lifetime", "${ACTION_TOKEN_LIFETIME:P7D}"));
   }
 }
