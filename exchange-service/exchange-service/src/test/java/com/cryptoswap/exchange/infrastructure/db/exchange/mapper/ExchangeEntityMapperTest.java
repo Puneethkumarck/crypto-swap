@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExc
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.searchViewRowOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
@@ -15,6 +16,11 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_R
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
@@ -34,6 +40,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderState;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
 import java.util.List;
@@ -192,6 +199,43 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldReadBackTheRefundAndItsReasonItWrote() {
+    // given
+    var exchange = refundPostedExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldStoreTheCompletedRefundWithItsAmountsAsText() {
+    // given
+    var expected = new RefundJson(SOME_REFUND_REFERENCE, "0.4999", "0.0001", Asset.BTC, SOME_REFUND_ADDRESS,
+      TransferState.COMPLETED, SOME_REFUND_HASH, "0.00009", Asset.BTC);
+
+    // when
+    var actual = mapper.toEntity(refundedExchange()).getRefund();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldReadAReasonWithNoRefundTransfer() {
+    // given
+    var exchange = refundAddressMissingExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
   }
 
   @Test

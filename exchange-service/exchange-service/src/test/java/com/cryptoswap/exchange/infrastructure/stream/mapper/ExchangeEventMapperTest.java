@@ -10,6 +10,7 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmoun
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
@@ -19,6 +20,13 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_P
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
@@ -63,6 +71,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequ
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -94,6 +104,7 @@ class ExchangeEventMapperTest {
 
     static final com.cryptoswap.ledger.api.model.Asset BTC = com.cryptoswap.ledger.api.model.Asset.BTC;
     static final com.cryptoswap.ledger.api.model.Asset ETH = com.cryptoswap.ledger.api.model.Asset.ETH;
+    static final com.cryptoswap.ledger.api.model.Asset USDT = com.cryptoswap.ledger.api.model.Asset.USDT;
   }
 
   private static final ExchangeEventMapper MAPPER = Mappers.getMapper(ExchangeEventMapper.class);
@@ -338,6 +349,59 @@ class ExchangeEventMapperTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  // The refund is sent from custody to the Refund Address, the fee on top (#30).
+  @Test
+  void shouldAskCustodyServiceToRefundTheAmountToTheRefundAddress() {
+    // given
+    var event = new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+      SOME_REFUND_ADDRESS);
+
+    // when
+    var actual = MAPPER.toTransferRequest(event);
+
+    // then
+    assertThat(actual).isEqualTo(refundRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.4999", SOME_REFUND_ADDRESS));
+  }
+
+  // The deposit leaves what is owed to the Guest, the amount sent leaves custody, the amount withheld is kept against
+  // the fee, and the fee reported is paid from custody; no Margin is taken (#30).
+  @Test
+  void shouldPostTheRefundTheAmountWithheldAndTheFeeReportedWithNoMargin() {
+    // given
+    var event = new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, btc("0.5"),
+      SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_NETWORK_FEE);
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(refundPosting(SOME_EXCHANGE_ID, LedgerAsset.BTC, "0.5",
+      "0.4999", "0.0001", "0.00009"));
+  }
+
+  @Test
+  void shouldPostATokenRefundWholeWithItsEthFee() {
+    // given
+    var event = new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE,
+      cryptoAmount("50", Asset.USDT), cryptoAmount("50", Asset.USDT), cryptoAmount("0", Asset.USDT),
+      eth("0.002"));
+    var expected = PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference(SOME_REFUND_POSTING_REFERENCE)
+      .description("Refund to the Guest")
+      .entries(List.of(debit(Account.OWED_TO_GUESTS, LedgerAsset.USDT, "50"),
+        credit(Account.CUSTODY, LedgerAsset.USDT, "50"), debit(Account.NETWORK_FEES, LedgerAsset.ETH, "0.002"),
+        credit(Account.CUSTODY, LedgerAsset.ETH, "0.002")))
+      .build();
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(expected);
   }
 
   // An unassigned deposit's requests name no Exchange, only its Deposit Address (#44). Each event is the one the
