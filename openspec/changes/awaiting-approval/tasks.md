@@ -40,7 +40,7 @@ Each task is test-first. Tests follow the Testing standard and `docs/agents/lear
 
 ## 7. Business tests
 
-- [ ] 7.1 Business tests through `exchange-service-client`: drift then approve (sweep transfer request published, Exchanging), drift then decline with a Refund Address (refund request with `{exchangeId}:UNAPPROVED_REFUND_TRIGGERED`, Refund Pending), wrong secret (403, still Awaiting Approval, nothing published); shared steps in the existing `{Flow}BusinessTestHelper`
+- [x] 7.1 Business tests through `exchange-service-client`: drift then approve (sweep transfer request published, Exchanging), drift then decline with a Refund Address (refund request with `{exchangeId}:UNAPPROVED_REFUND_TRIGGERED`, Refund Pending), wrong secret (403, still Awaiting Approval, nothing published); shared steps in the existing `{Flow}BusinessTestHelper`
 
 ## 8. Website
 

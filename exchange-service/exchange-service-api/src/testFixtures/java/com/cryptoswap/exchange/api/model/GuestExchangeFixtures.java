@@ -143,12 +143,19 @@ public final class GuestExchangeFixtures {
   // deadline for the Guest's answer and the answer once given.
   public static ExchangeResponse awaitingApprovalExchangeResponse(UUID exchangeId, Instant depositDeadline,
     String transactionHash, Instant approvalDeadline, @Nullable ApprovalAnswer answer) {
+    return awaitingApprovalExchangeResponse(exchangeId, depositDeadline, transactionHash, "9.7", approvalDeadline,
+      answer);
+  }
+
+  // As above, with this fresh receive amount in ETH.
+  public static ExchangeResponse awaitingApprovalExchangeResponse(UUID exchangeId, Instant depositDeadline,
+    String transactionHash, String freshReceive, Instant approvalDeadline, @Nullable ApprovalAnswer answer) {
     return new ExchangeResponse(exchangeId, ExchangeStatus.AWAITING_APPROVAL, Asset.BTC, Asset.ETH, Side.SEND,
       new CryptoAmountResponse("0.5", Asset.BTC), new CryptoAmountResponse("9.93905", Asset.ETH),
       SOME_DEPOSIT_ADDRESS, depositDeadline,
       new DepositResponse(transactionHash, new CryptoAmountResponse("0.5", Asset.BTC), 2, 2), false, null, null,
       null, null, new ApprovalResponse(new CryptoAmountResponse("0.5", Asset.BTC),
-        new CryptoAmountResponse("9.7", Asset.ETH), approvalDeadline, answer));
+        new CryptoAmountResponse(freshReceive, Asset.ETH), approvalDeadline, answer));
   }
 
   // The same Exchange refunded because the Guest declined the new Estimate or did not answer it in time (#32): Refund

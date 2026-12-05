@@ -47,6 +47,11 @@ public final class ExchangeStatusFixtures {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.FAILED, changedAt);
   }
 
+  // An Exchange's move to Awaiting Approval once the fresh Estimate before the sweep drifted (#32).
+  public static ExchangeStatusChangedEvent awaitingApprovalStatusChanged(UUID exchangeId, Instant changedAt) {
+    return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.AWAITING_APPROVAL, changedAt);
+  }
+
   // An Exchange's move to Refund Pending once a refund is due and no Refund Address is on file (#31).
   public static ExchangeStatusChangedEvent refundPendingStatusChanged(UUID exchangeId, Instant changedAt) {
     return new ExchangeStatusChangedEvent(exchangeId, ExchangeStatus.REFUND_PENDING, changedAt);

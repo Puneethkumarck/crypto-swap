@@ -89,8 +89,14 @@ public final class RefundFixtures {
   // The transfer request custody-service receives to refund an Exchange's deposit to its Refund Address.
   public static RequestTransferCommand refundRequest(UUID exchangeId, AssetCode asset, String amount,
     String refundAddress) {
+    return refundRequest(refundReference(exchangeId), exchangeId, asset, amount, refundAddress);
+  }
+
+  // As above, under this reference: an unapproved refund's is {exchangeId}:UNAPPROVED_REFUND_TRIGGERED (#32).
+  public static RequestTransferCommand refundRequest(String reference, UUID exchangeId, AssetCode asset, String amount,
+    String refundAddress) {
     return requestTransferCommandBuilder()
-      .idempotencyReference(refundReference(exchangeId))
+      .idempotencyReference(reference)
       .purpose(TransferPurpose.REFUND)
       .exchangeId(exchangeId)
       .asset(asset)

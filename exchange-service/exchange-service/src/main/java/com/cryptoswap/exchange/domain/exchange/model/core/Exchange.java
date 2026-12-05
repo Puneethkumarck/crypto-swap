@@ -95,9 +95,12 @@ public record Exchange(
   // instead of swept (#30): the refund (REFUND), in Failed until confirmed and in Refunded from then on, then its
   // Posting in the Ledger (REFUND_POSTING), each a triplet; a refund that could not be requested is REFUND_FAILED with
   // no refund transfer, a deposit no larger than the network fee is REFUND_UNAVAILABLE, and an Exchange with no Refund
-  // Address is REFUND_ADDRESS_MISSING, in Refund Pending until the Guest gives one (#31), each with no transfer. An
-  // Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the late-deposit
-  // window.
+  // Address is REFUND_ADDRESS_MISSING, in Refund Pending until the Guest gives one (#31), each with no transfer. A clear
+  // deposit within the limits whose fresh Estimate drifted beyond the threshold is AWAITING_APPROVAL until the Guest
+  // answers or the deadline passes (#32): an approval goes on to the sweep, and a decline or no answer refunds it as
+  // UNAPPROVED_REFUND_TRIGGERED, in Refund Pending while in flight (or REFUND_ADDRESS_MISSING first, with no Refund
+  // Address). An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the
+  // late-deposit window.
   public enum Stage {
 
     AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, AWAITING_APPROVAL, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED, EXPIRED;
@@ -106,8 +109,10 @@ public record Exchange(
     // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
     // recorded and converted on the Venue, and while a failed step waits for an operator (#3). The payout is Sending
     // until the Venue confirms it, and Finished from then on, while its Posting is recorded (#28). A refund is Failed
-    // until custody-service confirms it, and Refunded from then on, while its Posting is recorded (#30). A refund due
-    // with no Refund Address on file is Refund Pending until the Guest gives one (#31).
+    // until custody-service confirms it, and Refunded from then on, while its Posting is recorded (#30); a refund after
+    // the Guest declined a new Estimate, or did not answer it, is Refund Pending until confirmed (#32). A refund due
+    // with no Refund Address on file is Refund Pending until the Guest gives one (#31). A drifted fresh Estimate waits
+    // in Awaiting Approval (#32).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
