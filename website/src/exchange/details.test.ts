@@ -26,16 +26,28 @@ describe("checkDetails", () => {
     });
   });
 
+  it("accepts a plain address with a tag and a dotted domain", () => {
+    expect(checkDetails({ ...VALID, email: "first.last+tag@mail.example.co.uk" })).toEqual({});
+  });
+
   it("accepts an address of 128 characters", () => {
     expect(checkDetails({ ...VALID, refundAddress: "a".repeat(128) })).toEqual({});
   });
 
-  it.each(["guest.example.com", "guest@", "@example.com", "gu est@example.com", `${"a".repeat(250)}@b.cd`])(
-    "refuses the email %s",
-    (email) => {
-      expect(checkDetails({ ...VALID, email })).toEqual({ email: MESSAGES.notAnEmail });
-    },
-  );
+  it.each([
+    "guest.example.com",
+    "guest@",
+    "@example.com",
+    "gu est@example.com",
+    `${"a".repeat(250)}@b.cd`,
+    "guest@gmail",
+    '"guest"@example.com',
+    `${"a".repeat(65)}@example.com`,
+    "guest@example.c",
+    "guest..x@example.com",
+  ])("refuses the email %s", (email) => {
+    expect(checkDetails({ ...VALID, email })).toEqual({ email: MESSAGES.notAnEmail });
+  });
 });
 
 describe("trimAddress", () => {

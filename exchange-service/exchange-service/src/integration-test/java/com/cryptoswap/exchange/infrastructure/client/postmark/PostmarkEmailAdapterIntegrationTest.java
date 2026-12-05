@@ -110,6 +110,19 @@ class PostmarkEmailAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("Postmark refused a send with status 422 and error code 400");
   }
 
+  // Postmark gives 300 for an invalid address and for a malformed request of ours alike, so it does not name the
+  // recipient as the fault: a refusal of ours, never a notice silently recorded as undeliverable.
+  @Test
+  void shouldBeRefusedOnAnInvalidEmailRequest() {
+    // given
+    postmark.stubSendError(SOME_POSTMARK_EMAIL, 422, PostmarkAnswer.refused(300, "Invalid email request"));
+
+    // when / then
+    assertThatThrownBy(() -> sender.send(SOME_NOTICE))
+      .isInstanceOf(EmailRefusedException.class)
+      .hasMessage("Postmark refused a send with status 422 and error code 300");
+  }
+
   @Test
   void shouldBeRefusedWhenAnOkAnswerReportsAnError() {
     // given

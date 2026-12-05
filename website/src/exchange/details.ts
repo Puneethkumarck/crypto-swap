@@ -7,7 +7,9 @@ export type DetailErrors = Partial<Record<DetailField, string>>;
 
 export const MAX_ADDRESS_LENGTH = 128;
 const MAX_EMAIL_LENGTH = 254;
-const EMAIL = /^[^\s@]+@[^\s@]+$/;
+// exchange-service's CreateExchangeRequest.EMAIL_PATTERN: one plain address with a dotted domain (#41).
+const EMAIL =
+  /^(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 
 export const MESSAGES = {
   recipientMissing: "Enter the address that will receive your coins.",
