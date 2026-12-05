@@ -9,8 +9,8 @@
 
 - [x] 2.1 Test first in `ExchangeEventMapperTest`: the payout Posting holds, in order, paid out, network fee paid, network fee withheld (`OWED_TO_GUESTS` debit, `NETWORK_FEES` credit), Venue fees withheld (`OWED_TO_GUESTS` debit, `VENUE_FEES` credit) and Margin; a zero network fee leaves out both `NETWORK_FEES` pairs; a zero Venue fee leaves out the `VENUE_FEES` pair. Update `PayoutFixtures.payoutPosting` with the new legs, then `ExchangeEventMapper.toPostingRequest(PayoutPostingRequested)` and its comment, and verify the mapper tests pass
 - [x] 2.2 Test in `ExchangeEventMapperTest`: across the fixtures' fill Posting and payout Posting, mapped from the events the aggregate publishes, `OWED_TO_GUESTS`, `VENUE_FEES` and `NETWORK_FEES` in ETH each net to zero; verify it passes
-- [ ] 2.3 Update `OutboxEventPublisherTest` and `ExchangeOutboxHandlerIntegrationTest` to the new event and Posting, and verify `./gradlew :exchange-service:fast` passes
+- [x] 2.3 Update `OutboxEventPublisherTest` and `ExchangeOutboxHandlerIntegrationTest` to the new event and Posting, and verify `./gradlew :exchange-service:fast` passes
 
 ## 3. End to end
 
-- [ ] 3.1 `ExchangePayoutBusinessTest` asserts the payout Posting with the new legs (Venue fee 0.0081234 ETH withheld, network fee 0.0004 ETH paid and withheld, Margin 0.04057639 ETH) and its header comment says so; verify with `make check-changed`
+- [x] 3.1 `ExchangePayoutBusinessTest` asserts the payout Posting with the new legs (Venue fee 0.0081234 ETH withheld, network fee 0.0004 ETH paid and withheld, Margin 0.04057639 ETH) and its header comment says so; verify with `make check-changed`
