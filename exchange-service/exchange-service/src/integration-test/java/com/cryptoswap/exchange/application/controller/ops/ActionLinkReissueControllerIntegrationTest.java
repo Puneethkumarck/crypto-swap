@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.application.controller.ops;
 
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.approvalRequestBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.uniqueAwaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueIpKey;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EMAIL;
@@ -18,7 +19,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.cryptoswap.exchange.api.model.ActionLinkOutcome;
 import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
-import com.cryptoswap.exchange.api.model.ApiError;
+import com.cryptoswap.exchange.api.model.ApprovalDecision;
+import com.cryptoswap.exchange.api.model.ApprovalRequest;
+import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.api.model.OperatorActionResponse;
 import com.cryptoswap.exchange.api.model.OperatorActionType;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
@@ -40,6 +43,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -53,6 +57,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -71,10 +76,6 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
   private static final Pattern SECRET = Pattern.compile("#secret=([A-Za-z0-9_-]{43})");
 
   private record ActionPage(List<OperatorActionResponse> content) {
-  }
-
-  // What a refusal carries, for an answer whose message the framework writes.
-  private record Refusal(int status, String code) {
   }
 
   // What is on file of a reissue.
@@ -218,7 +219,8 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
 
     @ParameterizedTest
     @ArgumentsSource(InvalidReissueActionLinkRequestProvider.class)
-    void shouldRefuseTheFieldAtFaultAndDoNothing(ReissueActionLinkRequest request) throws Exception {
+    void shouldRefuseTheFieldAtFaultAndDoNothing(ReissueActionLinkRequest request, Map<String, List<String>> errors)
+      throws Exception {
       // given
       var pending = exchanges.save(uniqueRefundAddressMissingExchange());
 
@@ -227,8 +229,7 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
         request));
 
       // then
-      assertThat(new Refusal(result.getResponse().getStatus(), responseReader.read(result, ApiError.class).code()))
-        .isEqualTo(new Refusal(HttpStatus.BAD_REQUEST.value(), ErrorCodes.INVALID_REQUEST));
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid", errors);
       assertNothingDone(pending);
     }
 
@@ -243,7 +244,7 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
 
       // then
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid",
-        java.util.Map.of("reason", List.of("must be well-formed Unicode")));
+        Map.of("reason", List.of("must be well-formed Unicode")));
       assertNothingDone(pending);
     }
 
@@ -284,8 +285,8 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
         .contentType(MediaType.APPLICATION_JSON).content(body(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON))).andReturn();
 
       // then
-      assertThat(new Refusal(result.getResponse().getStatus(), responseReader.read(result, ApiError.class).code()))
-        .isEqualTo(new Refusal(HttpStatus.BAD_REQUEST.value(), ErrorCodes.INVALID_REQUEST));
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Parameter exchangeId has an invalid value");
     }
 
     @Test
@@ -325,7 +326,8 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
     }
 
     @Test
-    void shouldSendAgainWithANewTokenAfterPostmarkWasUnavailable() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldSendAgainWithANewTokenAfterPostmarkWasUnavailable(CapturedOutput output) throws Exception {
       // given
       var pending = exchanges.save(uniqueRefundAddressMissingExchange());
       postmark.stubUnavailableOnceMentioning(pending.publicId().toString(), "m-after-503");
@@ -342,6 +344,8 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
       assertThat(tokens.hashesFor(pending.id())).hasSize(2);
       assertThat(actionsOn(pending)).hasSize(1);
       assertThat(reissuesOf(pending)).containsExactly(new Reissued(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON, "SENT"));
+      assertThat(first.getResponse().getContentAsString()).doesNotContain(SOME_REISSUE_EMAIL);
+      assertThat(output.getAll()).doesNotContain(SOME_REISSUE_EMAIL);
     }
 
     @ParameterizedTest
@@ -358,6 +362,47 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
       assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
         "The Idempotency-Key op-link-reused was already used to send a link elsewhere or for another reason");
       assertThat(postmark.sentAbout(pending.publicId())).hasSize(1);
+    }
+  }
+
+  @Nested
+  class WhenTheGuestActs {
+
+    @ParameterizedTest
+    @EnumSource(ApprovalDecision.class)
+    void shouldTakeTheAnswerGivenWithTheReissuedToken(ApprovalDecision decision) throws Exception {
+      // given
+      var awaiting = exchanges.save(uniqueAwaitingApprovalExchange(Clock.systemUTC()));
+      reissue(awaiting.publicId(), "op-link-answer");
+      var token = onlyTokenEmailedAbout(awaiting);
+
+      // when
+      var result = answer(awaiting, approvalRequestBuilder().answer(decision).actionSecret(token).build());
+
+      // then
+      assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString())
+        .isEqualTo(HttpStatus.OK.value());
+    }
+
+    // A reissue revokes nothing: the action secret the Guest's browser made still works (ADR-0009).
+    @Test
+    void shouldStillTakeTheActionSecretAfterAReissue() throws Exception {
+      // given
+      var awaiting = exchanges.save(uniqueAwaitingApprovalExchange(Clock.systemUTC()));
+      reissue(awaiting.publicId(), "op-link-secret");
+
+      // when
+      var result = answer(awaiting, approvalRequestBuilder().answer(ApprovalDecision.APPROVE).build());
+
+      // then
+      assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString())
+        .isEqualTo(HttpStatus.OK.value());
+    }
+
+    private MvcResult answer(Exchange exchange, ApprovalRequest request) throws Exception {
+      return mockMvc.perform(post(GuestRoutes.APPROVAL, exchange.publicId()).contentType(MediaType.APPLICATION_JSON)
+        .header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, UUID.randomUUID().toString())
+        .content(objectMapper.writeValueAsString(request))).andReturn();
     }
   }
 

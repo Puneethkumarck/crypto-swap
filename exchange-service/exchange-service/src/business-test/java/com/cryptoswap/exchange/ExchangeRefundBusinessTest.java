@@ -20,6 +20,8 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_EMAIL;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_REASON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.awaitility.Awaitility.await;
@@ -466,7 +468,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
       .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
       .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
-        new ReissueActionLinkRequest("guest.new@example.com", "Deposit checked with the Guest"))))
+        new ReissueActionLinkRequest(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON))))
       .build(), HttpResponse.BodyHandlers.ofString());
   }
 

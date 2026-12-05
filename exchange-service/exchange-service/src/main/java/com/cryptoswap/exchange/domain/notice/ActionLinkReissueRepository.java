@@ -13,6 +13,6 @@ public interface ActionLinkReissueRepository {
   // Inserts a new order in the caller's transaction. Throws ConcurrentChangeException when its key is already taken.
   ActionLinkReissue order(ActionLinkReissue reissue);
 
-  // Writes the outcome of an order on file.
+  // Writes the outcome of an order on file, unless another settle wrote one first, and answers it as it is on file.
   ActionLinkReissue settle(ActionLinkReissue reissue);
 }

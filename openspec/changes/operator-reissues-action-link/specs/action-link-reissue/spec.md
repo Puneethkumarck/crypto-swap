@@ -26,7 +26,11 @@ A reissued token SHALL stand in for the action secret as a notice's does: with i
 - **THEN** the answer is 200 and the refund is requested
 
 #### Scenario: Approval answered with a reissued token
-- **WHEN** a Guest approves with the token from a reissued email while the approval is open
+- **WHEN** a Guest approves or declines with the token from a reissued email while the approval is open
+- **THEN** the answer is 200
+
+#### Scenario: Earlier credentials still work
+- **WHEN** a Guest answers with the action secret their browser made, after a reissue
 - **THEN** the answer is 200
 
 ### Requirement: A link is reissued only while the Exchange waits for the Guest

@@ -2,10 +2,10 @@
 -- a retry is answered as it was. email is the address the operator entered, kept so a disputed refund can be traced
 -- to where the link went; it is not the Exchange's email. outcome, message_id and settled_at are written once the
 -- email vendor answered: SENT with its message ID, or UNDELIVERABLE. The token itself is in exchange_action_token, as
--- a hash only.
+-- a hash only. The key compares case and all, as the operator's client sent it.
 CREATE TABLE exchange_action_link_reissue (
   exchange_id     CHAR(36)     NOT NULL,
-  idempotency_key VARCHAR(36)  NOT NULL,
+  idempotency_key VARCHAR(36)  CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   email           VARCHAR(254) NOT NULL,
   reason          VARCHAR(255) NOT NULL,
   requested_at    TIMESTAMP(6) NOT NULL,

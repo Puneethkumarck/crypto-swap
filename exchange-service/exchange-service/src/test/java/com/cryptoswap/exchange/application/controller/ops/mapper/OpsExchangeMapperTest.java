@@ -23,6 +23,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_OPERATOR
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_ACTION_LINK_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_EMAIL;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_REASON;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.sentReissue;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -188,7 +189,7 @@ class OpsExchangeMapperTest {
     var request = new ReissueActionLinkRequest(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON);
 
     // when
-    var actual = mapper.toActionLinkOrder("ops-link-1", request);
+    var actual = mapper.toActionLinkOrder(SOME_REISSUE_KEY, request);
 
     // then
     assertThat(actual).isEqualTo(SOME_ACTION_LINK_ORDER);

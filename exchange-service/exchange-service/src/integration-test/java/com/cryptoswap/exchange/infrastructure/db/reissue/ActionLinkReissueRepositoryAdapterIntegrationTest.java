@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.infrastructure.db.reissue;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueIpKey;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueExchangeCreatedFrom;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_ACTION_LINK_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_MESSAGE_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Locale;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,7 +47,7 @@ class ActionLinkReissueRepositoryAdapterIntegrationTest extends FullContextInteg
     var ordered = reissues.order(ActionLinkReissue.order(exchange.id(), SOME_ACTION_LINK_ORDER, SOME_CLOCK));
 
     // when
-    var actual = reissues.find(exchange.id(), "ops-link-1");
+    var actual = reissues.find(exchange.id(), SOME_REISSUE_KEY);
 
     // then
     assertThat(actual).contains(ordered);
@@ -59,7 +61,7 @@ class ActionLinkReissueRepositoryAdapterIntegrationTest extends FullContextInteg
     var sent = reissues.settle(ordered.settle(new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID), SOME_CLOCK));
 
     // when
-    var actual = reissues.find(exchange.id(), "ops-link-1");
+    var actual = reissues.find(exchange.id(), SOME_REISSUE_KEY);
 
     // then
     assertThat(actual).contains(sent);
@@ -89,5 +91,34 @@ class ActionLinkReissueRepositoryAdapterIntegrationTest extends FullContextInteg
     assertThatThrownBy(() -> reissues.order(order))
       .isInstanceOf(ConcurrentChangeException.class)
       .hasMessage("A link was reissued with the Idempotency-Key ops-link-1 at the same moment; send the change again");
+  }
+
+  // Keys compare as sent: another case is another key.
+  @Test
+  void shouldFindNoOrderWithTheKeyInAnotherCase() {
+    // given
+    var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
+    reissues.order(ActionLinkReissue.order(exchange.id(), SOME_ACTION_LINK_ORDER, SOME_CLOCK));
+
+    // when
+    var actual = reissues.find(exchange.id(), SOME_REISSUE_KEY.toUpperCase(Locale.ROOT));
+
+    // then
+    assertThat(actual).isEqualTo(Optional.empty());
+  }
+
+  // Two retries that both sent settle it once: the second answers the first's outcome.
+  @Test
+  void shouldKeepTheFirstOutcome() {
+    // given
+    var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
+    var ordered = reissues.order(ActionLinkReissue.order(exchange.id(), SOME_ACTION_LINK_ORDER, SOME_CLOCK));
+    var sent = reissues.settle(ordered.settle(new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID), SOME_CLOCK));
+
+    // when
+    var actual = reissues.settle(ordered.settle(new EmailReceipt.Undeliverable(), SOME_CLOCK));
+
+    // then
+    assertThat(actual).isEqualTo(sent);
   }
 }

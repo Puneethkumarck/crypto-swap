@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.api.model;
 
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_EMAIL;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_REASON;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.test.fixtures.InvalidReissueActionLinkRequestProvider;
@@ -15,8 +17,8 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
 
 class ReissueActionLinkRequestTest {
 
-  private static final ReissueActionLinkRequest WHOLE = new ReissueActionLinkRequest("guest.new@example.com",
-    "Deposit checked with the Guest");
+  private static final ReissueActionLinkRequest WHOLE = new ReissueActionLinkRequest(SOME_REISSUE_EMAIL,
+    SOME_REISSUE_REASON);
 
   private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
@@ -48,6 +50,6 @@ class ReissueActionLinkRequestTest {
     var actual = WHOLE.toString();
 
     // then
-    assertThat(actual).doesNotContain("guest.new@example.com");
+    assertThat(actual).doesNotContain(SOME_REISSUE_EMAIL);
   }
 }

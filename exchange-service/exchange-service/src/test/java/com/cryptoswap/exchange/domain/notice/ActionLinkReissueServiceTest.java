@@ -11,6 +11,7 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_ACTION_LINK_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_EMAIL;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_MESSAGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.orderedReissue;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.sentReissue;
@@ -18,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.inOrder;
 
 import com.cryptoswap.exchange.domain.exceptions.ActionLinkNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.EmailUnavailableException;
@@ -73,7 +75,7 @@ class ActionLinkReissueServiceTest {
     var sent = sentReissue(pending.id());
     var email = composer.composeReissue(pending, SOME_REISSUE_EMAIL, SOME_ACTION_TOKEN);
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
-    given(reissues.find(pending.id(), "ops-link-1")).willReturn(Optional.empty());
+    given(reissues.find(pending.id(), SOME_REISSUE_KEY)).willReturn(Optional.empty());
     given(commandHandler.order(pending.id(), SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER))
       .willReturn(ordered);
     given(tokenGenerator.next()).willReturn(SOME_ACTION_TOKEN);
@@ -85,8 +87,31 @@ class ActionLinkReissueServiceTest {
 
     // then
     assertThat(actual).isEqualTo(sent);
-    then(tokens).should().save(new IssuedActionToken(pending.id(), SOME_ACTION_TOKEN.hash(),
+  }
+
+  @Test
+  void shouldSaveTheTokensHashBeforeTheEmailIsSent() {
+    // given
+    var pending = refundAddressMissingExchange();
+    var ordered = orderedReissue(pending.id());
+    var email = composer.composeReissue(pending, SOME_REISSUE_EMAIL, SOME_ACTION_TOKEN);
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
+    given(reissues.find(pending.id(), SOME_REISSUE_KEY)).willReturn(Optional.empty());
+    given(commandHandler.order(pending.id(), SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER))
+      .willReturn(ordered);
+    given(tokenGenerator.next()).willReturn(SOME_ACTION_TOKEN);
+    given(sender.send(email)).willReturn(new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID));
+    given(commandHandler.settle(ordered, new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID)))
+      .willReturn(sentReissue(pending.id()));
+
+    // when
+    service.reissue(SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER);
+
+    // then
+    var inOrder = inOrder(tokens, sender);
+    inOrder.verify(tokens).save(new IssuedActionToken(pending.id(), SOME_ACTION_TOKEN.hash(),
       ActionTokenPurpose.OPERATOR_REISSUE, SOME_ACTION_CLOCK.instant()));
+    inOrder.verify(sender).send(email);
   }
 
   @Test
@@ -98,7 +123,7 @@ class ActionLinkReissueServiceTest {
     var service = new ActionLinkReissueService(exchanges, reissues, commandHandler, tokenGenerator, tokens, composer,
       sender, SOME_ANSWER_CLOCK);
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaiting));
-    given(reissues.find(awaiting.id(), "ops-link-1")).willReturn(Optional.empty());
+    given(reissues.find(awaiting.id(), SOME_REISSUE_KEY)).willReturn(Optional.empty());
     given(commandHandler.order(awaiting.id(), SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER))
       .willReturn(ordered);
     given(tokenGenerator.next()).willReturn(SOME_ACTION_TOKEN);
@@ -118,7 +143,7 @@ class ActionLinkReissueServiceTest {
     var pending = refundAddressMissingExchange();
     var sent = sentReissue(pending.id());
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
-    given(reissues.find(pending.id(), "ops-link-1")).willReturn(Optional.of(sent));
+    given(reissues.find(pending.id(), SOME_REISSUE_KEY)).willReturn(Optional.of(sent));
 
     // when
     var actual = service.reissue(SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER);
@@ -135,19 +160,18 @@ class ActionLinkReissueServiceTest {
     // given
     var pending = refundAddressMissingExchange();
     var ordered = orderedReissue(pending.id());
-    var sent = sentReissue(pending.id());
     var email = composer.composeReissue(pending, SOME_REISSUE_EMAIL, SOME_ACTION_TOKEN);
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
-    given(reissues.find(pending.id(), "ops-link-1")).willReturn(Optional.of(ordered));
+    given(reissues.find(pending.id(), SOME_REISSUE_KEY)).willReturn(Optional.of(ordered));
     given(tokenGenerator.next()).willReturn(SOME_ACTION_TOKEN);
     given(sender.send(email)).willReturn(new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID));
-    given(commandHandler.settle(ordered, new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID))).willReturn(sent);
+    given(commandHandler.settle(ordered, new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID)))
+      .willReturn(sentReissue(pending.id()));
 
     // when
-    var actual = service.reissue(SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER);
+    service.reissue(SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER);
 
     // then
-    assertThat(actual).isEqualTo(sent);
     then(commandHandler).should().settle(ordered, new EmailReceipt.Sent(SOME_REISSUE_MESSAGE_ID));
     then(commandHandler).shouldHaveNoMoreInteractions();
   }
@@ -159,7 +183,7 @@ class ActionLinkReissueServiceTest {
     var ordered = orderedReissue(pending.id());
     var email = composer.composeReissue(pending, SOME_REISSUE_EMAIL, SOME_ACTION_TOKEN);
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
-    given(reissues.find(pending.id(), "ops-link-1")).willReturn(Optional.empty());
+    given(reissues.find(pending.id(), SOME_REISSUE_KEY)).willReturn(Optional.empty());
     given(commandHandler.order(pending.id(), SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER))
       .willReturn(ordered);
     given(tokenGenerator.next()).willReturn(SOME_ACTION_TOKEN);
@@ -167,7 +191,8 @@ class ActionLinkReissueServiceTest {
 
     // when / then
     assertThatThrownBy(() -> service.reissue(SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER))
-      .isInstanceOf(EmailUnavailableException.class);
+      .isInstanceOf(EmailUnavailableException.class)
+      .hasMessage("Postmark is unavailable, status 503");
     then(commandHandler).should().order(pending.id(), SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER);
     then(commandHandler).shouldHaveNoMoreInteractions();
   }
@@ -177,8 +202,8 @@ class ActionLinkReissueServiceTest {
     // given
     var pending = refundAddressMissingExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
-    given(reissues.find(pending.id(), "ops-link-1")).willReturn(Optional.of(sentReissue(pending.id())));
-    var other = new ActionLinkOrder("ops-link-1", "other@example.com", SOME_ACTION_LINK_ORDER.reason());
+    given(reissues.find(pending.id(), SOME_REISSUE_KEY)).willReturn(Optional.of(sentReissue(pending.id())));
+    var other = new ActionLinkOrder(SOME_REISSUE_KEY, "other@example.com", SOME_ACTION_LINK_ORDER.reason());
 
     // when / then
     assertThatThrownBy(() -> service.reissue(SOME_EXCHANGE_ID, other, ALICE_USER))
@@ -193,7 +218,7 @@ class ActionLinkReissueServiceTest {
     // given
     var created = createdExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(created));
-    given(reissues.find(created.id(), "ops-link-1")).willReturn(Optional.empty());
+    given(reissues.find(created.id(), SOME_REISSUE_KEY)).willReturn(Optional.empty());
 
     // when / then
     assertThatThrownBy(() -> service.reissue(SOME_EXCHANGE_ID, SOME_ACTION_LINK_ORDER, ALICE_USER))
