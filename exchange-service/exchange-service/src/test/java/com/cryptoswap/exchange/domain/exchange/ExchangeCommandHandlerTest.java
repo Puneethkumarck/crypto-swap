@@ -3267,6 +3267,42 @@ class ExchangeCommandHandlerTest {
           + " cause=" + REFUND_CAUSE);
     }
 
+    // The check before the sweep falls back on sweepUnrequested when it fails for good, which can follow a drift it
+    // recorded: the Guest can still answer, so nothing changes until they do or the deadline passes.
+    @Test
+    void shouldWriteNothingWhenTheSweepCannotBeRequestedForAnExchangeStillAwaitingAnAnswer() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaitingApprovalExchange()));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).sweepUnrequested(SOME_EXCHANGE_ID, SWEEP_CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @MethodSource("refundUnrequestedLeavesAlone")
+    void shouldWriteNothingWhenTheRefundCannotBeRequestedForAnExchangeNotRefused(Exchange notRefused) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(notRefused));
+
+      // when
+      handlerAt(SOME_REFUND_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, RefundReason.APPROVAL_TIMED_OUT,
+        REFUND_CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    static Stream<Exchange> refundUnrequestedLeavesAlone() {
+      return Stream.of(awaitingApprovalExchange(), approvedExchange());
+    }
+
     static Stream<Arguments> refusedApprovals() {
       return Stream.of(Arguments.of(declinedExchange(), RefundReason.ESTIMATE_DECLINED),
         Arguments.of(timedOutApprovalExchange(), RefundReason.APPROVAL_TIMED_OUT));

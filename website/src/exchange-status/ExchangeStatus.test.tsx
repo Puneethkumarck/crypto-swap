@@ -503,7 +503,7 @@ describe("ExchangeStatus", () => {
       expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
     });
 
-    it("says the Guest declined the new Estimate and the refund is being sent, with no form", async () => {
+    it("says the Guest declined the new Estimate and the refund is being sent, with no claim and no form", async () => {
       openedAt(`#secret=${SECRET}`);
       answers({
         status: 200,
@@ -518,7 +518,10 @@ describe("ExchangeStatus", () => {
       expect(
         await screen.findByText("You declined the new Estimate, so this Exchange cannot be completed."),
       ).toBeVisible();
-      expect(screen.getByText(RECEIVED)).toBeVisible();
+      expect(screen.getByRole("heading", { level: 2, name: "Your refund" })).toBeVisible();
+      expect(screen.getByText("Your refund is being sent to your Refund Address.")).toBeVisible();
+      expect(screen.queryByText("Claim your refund")).not.toBeInTheDocument();
+      expect(screen.queryByText(RECEIVED)).not.toBeInTheDocument();
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     });
 

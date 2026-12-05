@@ -314,7 +314,7 @@ public class ExchangeCommandHandler {
       return Optional.of(sweepWait(exchange));
     }
     if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
-      && exchange.getCurrentState() != Exchange.Stage.AWAITING_APPROVAL) {
+      && !answeredWith(exchange, ApprovalAnswer.APPROVED)) {
       log.info("Unrequested sweep changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
     }
@@ -949,7 +949,7 @@ public class ExchangeCommandHandler {
     }
     if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
       && exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING
-      && exchange.getCurrentState() != Exchange.Stage.AWAITING_APPROVAL) {
+      && !answeredWith(exchange, ApprovalAnswer.DECLINED) && !answeredWith(exchange, ApprovalAnswer.TIMED_OUT)) {
       log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
     }
@@ -960,6 +960,14 @@ public class ExchangeCommandHandler {
     log.error("Refund could not be requested, the Exchange waits for an operator exchangeId={} cause={}", exchangeId,
       cause);
     return Optional.empty();
+  }
+
+  // Whether the Exchange is in Awaiting Approval with this answer on file (#32): one with none can still be answered,
+  // so a failed request leaves it alone.
+  private static boolean answeredWith(Exchange exchange, ApprovalAnswer answer) {
+    var approval = exchange.approval();
+    return exchange.getCurrentState() == Exchange.Stage.AWAITING_APPROVAL && approval != null
+      && approval.answer() == answer;
   }
 
   // Applies custody-service's result for the refund that the Workflow received (#30), as applySweep does for the

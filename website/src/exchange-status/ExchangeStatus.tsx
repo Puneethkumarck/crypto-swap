@@ -405,7 +405,9 @@ const FEES_NOTE = "Network fees are deducted from a refund, and no Margin is tak
 
 // An Exchange in Refund Pending (#31): a refund is due and no Refund Address is on file. Why it cannot complete, that
 // fees are deducted and no Margin is taken, and the form that gives the Refund Address, shown only with the action
-// secret, which the server render never holds. Once the address is received, that the refund is being sent.
+// secret, which the server render never holds. Once the address is received, that the refund is being sent. A refund
+// after the Guest declined a new Estimate or did not answer it (#32) is in Refund Pending while in flight: with a Refund
+// Address given at creation there is nothing to claim, so it only says the refund is being sent.
 function RefundPending({
   exchange,
   actionSecret,
@@ -421,13 +423,18 @@ function RefundPending({
 }) {
   const state = exchange.refund?.state;
   const reason = exchange.failedReason;
+  const unapproved = state === "REFUNDING" && (reason === "ESTIMATE_DECLINED" || reason === "APPROVAL_TIMED_OUT");
   return (
     <section className="exchange-status__deposit" aria-labelledby="exchange-status-refund-pending">
-      <h2 id="exchange-status-refund-pending">Claim your refund</h2>
+      <h2 id="exchange-status-refund-pending">{unapproved ? "Your refund" : "Claim your refund"}</h2>
       <p className="exchange-status__note">{(reason && FAILED_REASONS[reason]) ?? CANNOT_COMPLETE}</p>
       <p className="exchange-status__note">{FEES_NOTE}</p>
       {state === "REFUNDING" && (
-        <p className="exchange-status__note">Your Refund Address was received, and your refund is being sent.</p>
+        <p className="exchange-status__note">
+          {unapproved
+            ? "Your refund is being sent to your Refund Address."
+            : "Your Refund Address was received, and your refund is being sent."}
+        </p>
       )}
       {state === "NO_REFUND_ADDRESS" &&
         (actionSecret === null ? (
