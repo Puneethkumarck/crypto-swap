@@ -25,6 +25,8 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchange
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.OTHER_REFUND_ADDRESS_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
@@ -224,6 +226,36 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(given);
+    }
+
+    // An operator's orders (#42), every one kept with its key.
+    @Test
+    void shouldReadBackTheOperatorsRefundAddressOrders() {
+      // given
+      var given = createdExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange()
+        .setRefundAddress(OTHER_REFUND_ADDRESS_ORDER).exchange();
+      exchanges.save(given);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(given);
+    }
+
+    @Test
+    void shouldStoreNoOperatorOrdersAsNull() {
+      // given
+      exchanges.save(createdExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select refund_address_orders is null from exchange where public_id = ?", Boolean.class,
+        SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isTrue();
     }
 
     @ParameterizedTest

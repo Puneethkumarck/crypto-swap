@@ -6,12 +6,12 @@
 
 ## 2. Persistence
 
-- [ ] 2.1 `V14__42_add_exchange_refund_address_orders.sql`, entity JSON column and mapper; repository adapter integration test round-trips the orders
+- [x] 2.1 `V14__42_add_exchange_refund_address_orders.sql`, entity JSON column and mapper; repository adapter integration test round-trips the orders
 
 ## 3. Route
 
-- [ ] 3.1 `OpsRoutes.EXCHANGE_REFUND_ADDRESS`, `SetRefundAddressRequest` with its bounds, controller method, error mapping, route-pinning test
-- [ ] 3.2 Controller integration tests: set before a refund, waiting Exchange refunded (signal scheduled), each refused Stage, invalid address, custody-service unavailable, unknown Exchange, invalid requests (provider), no key, replay, key reused, action write fails (rollback), Guest's form after the operator, audit trail read back
+- [x] 3.1 `OpsRoutes.EXCHANGE_REFUND_ADDRESS`, `SetRefundAddressRequest` with its bounds, controller method, error mapping, route-pinning test
+- [x] 3.2 Controller integration tests: set before a refund, waiting Exchange refunded (signal scheduled), each refused Stage, invalid address, custody-service unavailable, unknown Exchange, invalid requests (provider), no key, replay, key reused, action write fails (rollback), Guest's form after the operator, audit trail read back
 
 ## 4. Business test and docs
 
