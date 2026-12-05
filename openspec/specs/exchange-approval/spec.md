@@ -1,8 +1,10 @@
+# exchange-approval Specification
+
 ## Purpose
 
 How exchange-service keeps a Guest from being converted at a rate much worse than the one they saw (ADR-0003): before the sweep a fresh Estimate on the amount received is compared with the original, and one worse than the configured threshold waits in Awaiting Approval for the Guest's answer, with a refund when they decline or do not answer in time.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A fresh Estimate is compared with the original before the sweep
 When the amount received is within the pair's limits (exchange-refund), the same terms read SHALL give a fresh Estimate of the receive amount for the amount received, as the Estimate API computes it. The expected receive amount SHALL be the original Estimate's receive amount times the amount received divided by the original amount to send. A fresh receive amount below the expected one less the threshold SHALL count as drifted; at the threshold or better the sweep SHALL be requested.

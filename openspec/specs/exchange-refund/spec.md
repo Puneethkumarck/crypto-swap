@@ -7,7 +7,7 @@ How exchange-service refunds an Exchange whose amount received is outside the pa
 ## Requirements
 
 ### Requirement: The amount received is checked against the pair's fresh limits before the sweep
-After a proceed decision, and before the sweep is requested, an Activity SHALL read the pair's current terms from venue-service, as the Estimate does (ADR-0024, "a fresh Estimate before the sweep"), and SHALL compare the amount received with the pair's minimum and maximum, both bounds included. Within them the Exchange SHALL go on to the sweep on the amount received (exchange-sweep). Outside them it SHALL be refunded with the reason `AMOUNT_OUTSIDE_LIMITS`. The check SHALL change nothing on the Exchange. Run again once the sweep is requested, it SHALL answer within the limits, and once a refund is due, outside them, without asking venue-service.
+After a proceed decision, and before the sweep is requested, an Activity SHALL read the pair's current terms from venue-service, as the Estimate does (ADR-0024, "a fresh Estimate before the sweep"), and SHALL compare the amount received with the pair's minimum and maximum, both bounds included. Within them the same read's fresh Estimate SHALL be compared with the original (exchange-approval), and the Exchange SHALL go on to the sweep on the amount received (exchange-sweep) unless it drifted. Outside them it SHALL be refunded with the reason `AMOUNT_OUTSIDE_LIMITS`. The check SHALL change nothing on the Exchange but the move to Awaiting Approval on a drift (exchange-approval). Run again once the sweep is requested, it SHALL answer within the limits, once Awaiting Approval was entered, drifted, and once a refund is due for the amount, outside them, without asking venue-service.
 
 #### Scenario: Within the limits
 - **WHEN** a BTC Exchange's 0.5 BTC deposit is screened clear and venue-service quotes the pair with limits 0.0001 to 100 BTC
@@ -36,6 +36,10 @@ After a proceed decision, and before the sweep is requested, an Activity SHALL r
 #### Scenario: Check run again after the sweep was requested
 - **WHEN** the Activity that checks the amount runs again for an Exchange whose sweep is requested
 - **THEN** it answers within the limits, venue-service is not asked, and the Exchange is unchanged
+
+#### Scenario: Check run again after Awaiting Approval was entered
+- **WHEN** the Activity that checks the amount runs again for an Exchange that entered `AWAITING_APPROVAL`
+- **THEN** it answers drifted, venue-service is not asked, and the Exchange is unchanged
 
 ### Requirement: The limits read is retried within a bound, then the Exchange stops for an operator
 The Activity that checks the amount received SHALL NOT be retried when venue-service refuses the quote (a 4xx) or answers something that is not a quote for the pair asked for. Any other failure (venue-service answering 5xx or not answering, the Venue unavailable, no amount between the pair's minimum and maximum) SHALL be retried at most 10 times in all, at most a minute apart. Once it has failed for good, the Exchange SHALL stop for an operator as when the funding address cannot be read (exchange-sweep): in `SWEEP_FAILED` with no sweep transfer, reading as Exchanging with `delayed` true, logged at ERROR with the failure, and the Workflow SHALL go no further (#40). No refund SHALL be requested.
@@ -322,7 +326,7 @@ The Refund Address SHALL be saved in one transaction with an outbox entry keyed 
 - **THEN** the signal is dropped and an ERROR line names the Exchange ID and says an operator must send the refund (`Signal dropped: the Exchange Workflow has closed, so an operator must send the refund exchangeId=...`)
 
 ### Requirement: The Workflow waits for the Refund Address, then refunds
-In `REFUND_ADDRESS_MISSING` the Workflow SHALL wait for the Refund Address signal with no timeout, as the Guest's claim does not expire (ADR-0004); the move to the holding wallet is #34's. On the signal it SHALL request the refund again, now reading the fee estimate: the refund is sent, or the Exchange moves to `REFUND_UNAVAILABLE` or `REFUND_FAILED`, as for an Exchange with a Refund Address at creation, each publishing the Status change to Failed. A second signal SHALL change nothing.
+In `REFUND_ADDRESS_MISSING` the Workflow SHALL wait for the Refund Address signal with no timeout, as the Guest's claim does not expire (ADR-0004); the move to the holding wallet is #34's. On the signal it SHALL request the refund again, now reading the fee estimate: the refund is sent, or the Exchange moves to `REFUND_UNAVAILABLE` or `REFUND_FAILED`, as for an Exchange with a Refund Address at creation, each publishing the Status change to Failed. A refund after a decline or a timeout in Awaiting Approval (exchange-approval) is sent in `UNAPPROVED_REFUND_TRIGGERED` instead, which stays Refund Pending and publishes no Status change; its other ways out are as above. A second signal SHALL change nothing.
 
 #### Scenario: Refund sent once the address is given
 - **WHEN** the Workflow of a BTC Exchange in `REFUND_ADDRESS_MISSING` receives the Refund Address signal and custody-service estimates the fee at 0.0001 BTC for a 0.5 BTC deposit
@@ -347,3 +351,7 @@ In `REFUND_ADDRESS_MISSING` the Workflow SHALL wait for the Refund Address signa
 #### Scenario: Other stops still complete
 - **WHEN** the refund request ends the Exchange in `REFUND_UNAVAILABLE` or `REFUND_FAILED` before any Refund Address was asked for
 - **THEN** the Workflow completes without waiting for a signal
+
+#### Scenario: Refund after a decline sent once the address is given
+- **WHEN** the Workflow of an Exchange declined in Awaiting Approval and waiting in `REFUND_ADDRESS_MISSING` receives the Refund Address signal
+- **THEN** one transfer request is published with the reference `{exchangeId}:UNAPPROVED_REFUND_TRIGGERED`, the Exchange is in `UNAPPROVED_REFUND_TRIGGERED` and reads as Refund Pending, and no Status change is published
