@@ -23,7 +23,7 @@ spring:
   cloud:
     # Every message consumer bean, ;-separated.
     function:
-      definition: depositNotification;depositDropped;postingResult;depositScreeningResult;transferResult;venueCredit;venueOrderResult;withdrawalResult;depositNotificationDeadLetters
+      definition: depositNotification;depositDropped;postingResult;depositScreeningResult;transferResult;venueCredit;venueOrderResult;withdrawalResult;exchangeStatusNotice;depositNotificationDeadLetters
     stream:
       default-binder: kafka
       kafka:
@@ -96,6 +96,13 @@ spring:
                 max.poll.interval.ms: 900000
               enable-dlq: true
               dlq-name: ${application.event-routing.inbound.withdrawal-result}-dlq
+          exchangeStatusNotice-in-0:
+            consumer:
+              configuration:
+                max.poll.records: 1
+                max.poll.interval.ms: 900000
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.status-notification}-dlq
       bindings:
         # A record is tried five times in all, with waits of 1, 3, 9 and 27 s: 40 s, longer than the outbox relay
         # takes to start an Exchange's Workflow, so a notification that races its Exchange's creation is applied
@@ -211,10 +218,27 @@ spring:
               com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
               org.springframework.messaging.converter.MessageConversionException: false
               tools.jackson.core.JacksonException: false
+        # exchange-service's own Status changes, read by the Notifier on a consumer group of its own (#41, ADR-0007),
+        # so no other reader of the topic shares its offsets. A new group starts from the earliest record: v1 has no
+        # history to replay, and a deployment with one sets start-offset: latest here before the group first runs.
+        # Retried as the deposit notifications are; each attempt calls the email vendor at most once, within its 2 s
+        # connect and 5 s read timeouts.
+        exchangeStatusNotice-in-0:
+          destination: ${application.event-routing.inbound.status-notification}
+          group: ${spring.application.name}-notifier
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 1000
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions:
+              com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              tools.jackson.core.JacksonException: false
         # Logs and counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014): every
         # consumed topic's dead-letter topic, on one consumer group.
         depositNotificationDeadLetters-in-0:
-          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.deposit-dropped-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq,${application.event-routing.inbound.venue-credit}-dlq,${application.event-routing.inbound.venue-order-result}-dlq,${application.event-routing.inbound.withdrawal-result}-dlq
+          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.deposit-dropped-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq,${application.event-routing.inbound.venue-credit}-dlq,${application.event-routing.inbound.venue-order-result}-dlq,${application.event-routing.inbound.withdrawal-result}-dlq,${application.event-routing.inbound.status-notification}-dlq
           group: ${spring.application.name}-dead-letters
     openfeign:
       client:
@@ -224,6 +248,12 @@ spring:
           custody-service:
             connect-timeout: 2000
             read-timeout: 5000
+          # Postmark (ADR-0028): the standard's 2 s connect and 5 s read for a vendor, and no redirect followed, since
+          # the JDK client would send the POST again to the new location.
+          postmark:
+            connect-timeout: 2000
+            read-timeout: 5000
+            follow-redirects: false
   jackson:
     generator:
       write-bigdecimal-as-plain: true
@@ -314,6 +344,11 @@ application:
   # no one is admitted until OPS_OPERATORS lists someone.
   ops:
     operators: ${OPS_OPERATORS:}
+  # The Notifier's email notices (#41, ADR-0007, ADR-0028): the website's public origin, where a notice's link opens
+  # the Exchange's status page, and the sender, a signature confirmed with Postmark. No defaults.
+  notifier:
+    website-url: ${WEBSITE_URL}
+    from: ${NOTIFIER_FROM_EMAIL}
   # The topics exchange-service consumes (inbound, by consumer) and publishes to (outbound, by contract class). A
   # consumed topic's dead-letter topic is its name with -dlq (ADR-0014).
   event-routing:
@@ -334,6 +369,8 @@ application:
       venue-order-result: ${RESOURCE_NAME_PREFIX:}venue-venue-order-status-notifications
       # venue-service's WithdrawalSettledEvent: its prefix variable and topic name, so both services agree.
       withdrawal-result: ${RESOURCE_NAME_PREFIX:}venue-withdrawal-status-notifications
+      # exchange-service's own ExchangeStatusChangedEvent (ExchangeTopics.STATUS_NOTIFICATIONS), read by the Notifier.
+      status-notification: exchange-exchange-status-notifications
     outbound:
       ExchangeStatusChangedEvent:
         channel: KAFKA
@@ -378,6 +415,12 @@ application:
     # ledger-service, for the Ops Console's read of an Exchange's Postings (#36).
     ledger:
       url: ${LEDGER_SERVICE_URL}
+    # Postmark, which sends the email notices (ADR-0028): its API, the server token (no default) and the
+    # transactional message stream.
+    postmark:
+      url: ${POSTMARK_URL:https://api.postmarkapp.com}
+      server-token: ${POSTMARK_SERVER_TOKEN}
+      message-stream: ${POSTMARK_MESSAGE_STREAM:outbound}
 
 # The transactional outbox (Architecture standard). A Workflow start is retried until it succeeds
 # (ADR-0024): waits double up to a minute, and max-retries is the largest Namastack takes

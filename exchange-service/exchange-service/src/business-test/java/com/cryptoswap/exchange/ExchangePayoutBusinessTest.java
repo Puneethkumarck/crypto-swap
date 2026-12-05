@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmin
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.exchangingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.finishedStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.sendingStatusChanged;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_EMAIL;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
@@ -33,6 +34,7 @@ import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
+import com.cryptoswap.exchange.test.stubs.postmark.PostmarkEmail;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
@@ -136,6 +138,33 @@ class ExchangePayoutBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH),
         sendingStatusChanged(created.exchangeId(), Instant.EPOCH),
         finishedStatusChanged(created.exchangeId(), Instant.EPOCH));
+  }
+
+  // The Guest who gave an email is told the Exchange finished, with what they received and the payout's hash (#41).
+  @Test
+  void shouldEmailTheGuestWhatTheyReceivedOnceFinished() {
+    // given
+    var created = payoutRequested();
+    helper.publishWithdrawalResult(completedWithdrawal(created.exchangeId(), "8.07470021", "0.0004"));
+
+    // when
+    helper.publishPosted(postingWith(created, payoutPostingReference(created.exchangeId())));
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(postmark.sentAbout(created.exchangeId()))
+      .containsExactly(PostmarkEmail.of(SOME_EMAIL, "Your Exchange is finished", """
+        Hello,
+
+        Your Exchange %1$s is finished.
+
+        You received: 8.07430021 ETH
+        Transaction: %2$s
+
+        See your Exchange here:
+        https://crypto-swap.test/exchanges/%1$s
+
+        We use this email address only for notices about this Exchange.
+        """.formatted(created.exchangeId(), SOME_PAYOUT_HASH))));
   }
 
   @Test

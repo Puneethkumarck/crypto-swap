@@ -164,6 +164,27 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
+  // The Guest is emailed a link whose action token stands in for the action secret (#41): approving with it sweeps
+  // the deposit as an approval from the browser does.
+  @Test
+  void shouldSweepTheDepositOnceTheGuestApprovesWithTheTokenEmailedToThem() {
+    // given
+    var created = screeningRequested();
+    helper.publishDecision(created, Decision.PROCEED);
+    var awaiting = awaitAwaitingApproval(created);
+    var token = emailedActionToken(created.exchangeId(), "Your Exchange needs your answer");
+
+    // when
+    var actual = exchangeServiceClient.answerApproval(created.exchangeId(), key,
+      approvalRequestBuilder().answer(ApprovalDecision.APPROVE).actionSecret(token).build());
+
+    // then
+    assertThat(actual).isEqualTo(awaitingApproval(created, deadlineOf(awaiting), ApprovalAnswer.APPROVED));
+    assertThat(transferTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+      .containsExactly(sweepRequest(created.exchangeId(), AssetCode.BTC, "0.5", SOME_FUNDING_ADDRESS));
+  }
+
   @Test
   void shouldRefundTheDepositToTheRefundAddressOnceTheGuestDeclines() {
     // given

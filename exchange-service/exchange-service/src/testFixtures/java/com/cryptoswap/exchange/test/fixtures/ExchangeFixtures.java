@@ -86,6 +86,13 @@ public final class ExchangeFixtures {
     return Exchange.createNew(NEW_EXCHANGE, SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
   }
 
+  // The Exchange CREATE_EXCHANGE records, created with no email (it is optional, #3), in Waiting.
+  public static Exchange createdExchangeWithoutEmail() {
+    var request = createExchangeBuilder().email(null).build();
+    return Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS,
+      SOME_IP_KEY), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+  }
+
   // The Exchange CREATE_EXCHANGE records, Expired at SOME_EXPIRY_TIME with no deposit.
   public static Exchange expiredExchange() {
     return createdExchange().expire(SOME_EXPIRY_CLOCK).exchange();

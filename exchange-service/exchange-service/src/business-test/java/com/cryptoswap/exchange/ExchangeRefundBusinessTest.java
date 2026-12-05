@@ -20,6 +20,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -231,6 +232,23 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
+  // The email is optional (#3): an Exchange created without one is sent no notice, even when it waits for the Guest
+  // (#41).
+  @Test
+  void shouldEmailNoOneAboutAnExchangeCreatedWithoutAnEmail() {
+    // given
+    givenEveryCheckPasses();
+    var created = screeningRequested(helper.createdWithRunningWorkflow(createExchangeRequestBuilder()
+      .refundAddress(null).email(null).build()));
+
+    // when
+    helper.publishDecision(created, Decision.PROCEED);
+
+    // then
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+    await().during(QUIET).atMost(QUIET.plusSeconds(5)).until(() -> postmark.sentAbout(created.exchangeId()).isEmpty());
+  }
+
   // Only the browser that created the Exchange holds its action secret (ADR-0009): a Refund Address sent with another
   // is refused, and the Exchange still waits for one.
   @Test
@@ -267,6 +285,29 @@ class ExchangeRefundBusinessTest extends BusinessTest {
 
     // when
     var actual = exchangeServiceClient.giveRefundAddress(created.exchangeId(), key, REFUND_ADDRESS_REQUEST);
+
+    // then
+    assertThat(actual).isEqualTo(refundPending(created, RefundState.REFUNDING));
+    assertThat(transferTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+      .containsExactly(refundOf(created));
+  }
+
+  // The Guest is emailed a link whose action token stands in for the action secret (#41): the Refund Address given
+  // with it is refunded to as one given from the browser.
+  @Test
+  void shouldRefundToTheRefundAddressGivenWithTheTokenEmailedToTheGuest() {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    givenEveryCheckPasses();
+    var created = screeningRequested(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
+    helper.publishDecision(created, Decision.PROCEED);
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+    var token = emailedActionToken(created.exchangeId(), "Your Exchange needs a Refund Address");
+
+    // when
+    var actual = exchangeServiceClient.giveRefundAddress(created.exchangeId(), key,
+      refundAddressRequestBuilder().actionSecret(token).build());
 
     // then
     assertThat(actual).isEqualTo(refundPending(created, RefundState.REFUNDING));

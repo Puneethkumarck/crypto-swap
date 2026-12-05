@@ -21,6 +21,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingE
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.uniqueAwaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY_HASHER;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueIpKey;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_RECIPIENT;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
@@ -34,6 +35,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueExchangeCreatedFrom;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
@@ -77,9 +79,14 @@ import com.cryptoswap.exchange.domain.common.model.Sha256;
 import com.cryptoswap.exchange.domain.creationlimit.model.core.ClientAddress;
 import com.cryptoswap.exchange.domain.creationpause.CreationPauseCommandHandler;
 import com.cryptoswap.exchange.domain.creationpause.model.core.CreationScope;
+import com.cryptoswap.exchange.domain.exchange.ActionTokenGenerator;
+import com.cryptoswap.exchange.domain.exchange.ActionTokenRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
+import com.cryptoswap.exchange.domain.exchange.model.core.ActionToken;
+import com.cryptoswap.exchange.domain.exchange.model.core.ActionTokenPurpose;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.IssuedActionToken;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.fixtures.InvalidApprovalRequestProvider;
@@ -118,16 +125,21 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
   private final JdbcTemplate jdbcTemplate;
   private final CreationPauseCommandHandler pauses;
   private final ExchangeRepository exchanges;
+  private final ActionTokenRepository tokens;
+  private final ActionTokenGenerator tokenGenerator;
   private String key;
   private String clientIp;
 
   @Autowired
   GuestExchangeControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate,
-    CreationPauseCommandHandler pauses, ExchangeRepository exchanges) {
+    CreationPauseCommandHandler pauses, ExchangeRepository exchanges, ActionTokenRepository tokens,
+    ActionTokenGenerator tokenGenerator) {
     super(objectMapper, mockMvc);
     this.jdbcTemplate = jdbcTemplate;
     this.pauses = pauses;
     this.exchanges = exchanges;
+    this.tokens = tokens;
+    this.tokenGenerator = tokenGenerator;
   }
 
   @BeforeEach
@@ -1148,6 +1160,42 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         .ignoringFields("version").isEqualTo(pending);
     }
 
+    // An action token emailed to the Guest stands in for the action secret (#41).
+    @Test
+    void shouldTakeTheRefundAddressGivenWithAnActionTokenOfTheExchange() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      var token = tokenFor(pending.id(), ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE);
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), key,
+        refundAddressRequestBuilder().actionSecret(token.value()).build());
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
+        pending.publicId(), pending.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING,
+        refundResponse(RefundState.REFUNDING), false));
+    }
+
+    @Test
+    void shouldRefuseAnActionTokenOfAnotherExchange() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      var other = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
+      var token = tokenFor(other.id(), ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE);
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), key,
+        refundAddressRequestBuilder().actionSecret(token.value()).build());
+
+      // then
+      assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
+        "The action secret does not allow acting on Exchange %s".formatted(pending.publicId()));
+      assertThat(custodyService.validations()).isZero();
+    }
+
     @Test
     void shouldRefuseAWrongSecretAskingNoOneAndRecordingNothing() throws Exception {
       // given
@@ -1264,6 +1312,40 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
       assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(awaitingApprovalExchangeResponse(
         awaiting.publicId(), awaiting.depositDeadline(), SOME_TRANSACTION_HASH, deadlineOf(awaiting), answer));
+    }
+
+    // An action token emailed to the Guest stands in for the action secret (#41).
+    @Test
+    void shouldTakeAnAnswerGivenWithAnActionTokenOfTheExchange() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+      var token = tokenFor(awaiting.id(), ActionTokenPurpose.APPROVAL_NEEDED_NOTICE);
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key, approvalRequestBuilder()
+        .answer(ApprovalDecision.APPROVE).actionSecret(token.value()).build());
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(awaitingApprovalExchangeResponse(
+        awaiting.publicId(), awaiting.depositDeadline(), SOME_TRANSACTION_HASH, deadlineOf(awaiting),
+        ApprovalAnswer.APPROVED));
+    }
+
+    @Test
+    void shouldRefuseAnAnswerWithAnActionTokenOfAnotherExchange() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+      var other = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
+      var token = tokenFor(other.id(), ActionTokenPurpose.APPROVAL_NEEDED_NOTICE);
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key, approvalRequestBuilder().actionSecret(token.value())
+        .build());
+
+      // then
+      assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
+        "The action secret does not allow acting on Exchange %s".formatted(awaiting.publicId()));
     }
 
     @Test
@@ -1562,5 +1644,12 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     var count = jdbcTemplate.queryForObject("select count(*) from exchange where idempotency_key = ?",
       Integer.class, key);
     return count == null ? 0 : count;
+  }
+
+  // A new action token stored for the Exchange of this internal id, as a notice stores it.
+  private ActionToken tokenFor(UUID exchangeId, ActionTokenPurpose purpose) {
+    var token = tokenGenerator.next();
+    tokens.save(new IssuedActionToken(exchangeId, token.hash(), purpose, Instant.now()));
+    return token;
   }
 }

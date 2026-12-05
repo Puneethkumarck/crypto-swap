@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.approvedExc
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_ACTION_SECRET;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -20,6 +21,7 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +40,8 @@ class ApprovalServiceTest {
   private ExchangeRepository exchanges;
   @Mock
   private ExchangeCommandHandler commandHandler;
+  @Mock
+  private ActionTokenRepository tokens;
 
   @ParameterizedTest
   @EnumSource(value = ApprovalAnswer.class, names = {"APPROVED", "DECLINED"})
@@ -49,6 +53,25 @@ class ApprovalServiceTest {
 
     // when
     var actual = serviceAt(SOME_ANSWER_CLOCK).answer(SOME_EXCHANGE_ID, answer, SOME_ACTION_SECRET, SOME_APPROVAL_KEY);
+
+    // then
+    assertThat(actual).isEqualTo(answered);
+  }
+
+  // An action token emailed to the Guest stands in for the secret (#41).
+  @Test
+  void shouldRecordTheAnswerWithOneOfTheExchangesActionTokens() {
+    // given
+    var awaiting = awaitingApprovalExchange();
+    var answered = awaiting.answerApproval(ApprovalAnswer.APPROVED, SOME_APPROVAL_KEY, SOME_ANSWER_CLOCK).exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaiting));
+    given(tokens.hashesFor(awaiting.id())).willReturn(List.of(SOME_ACTION_TOKEN.hash()));
+    given(commandHandler.answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED, SOME_APPROVAL_KEY))
+      .willReturn(answered);
+
+    // when
+    var actual = serviceAt(SOME_ANSWER_CLOCK).answer(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED,
+      SOME_ACTION_TOKEN.value(), SOME_APPROVAL_KEY);
 
     // then
     assertThat(actual).isEqualTo(answered);
@@ -187,6 +210,6 @@ class ApprovalServiceTest {
   }
 
   private ApprovalService serviceAt(Clock clock) {
-    return new ApprovalService(exchanges, commandHandler, clock);
+    return new ApprovalService(exchanges, new ActionCredentials(tokens), commandHandler, clock);
   }
 }

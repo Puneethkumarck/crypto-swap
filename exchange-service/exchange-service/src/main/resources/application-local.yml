@@ -33,6 +33,8 @@ application:
       url: ${COMPLIANCE_SERVICE_URL:http://localhost:8074}
     ledger:
       url: ${LEDGER_SERVICE_URL:http://localhost:8073}
+    postmark:
+      server-token: ${POSTMARK_SERVER_TOKEN:POSTMARK_API_TEST}
   # One operator for local development (ADR-0025), unless OPS_OPERATORS lists others. Its key, for the
   # Authorization header (Bearer <key>), is g-vuuAWDeSEEF-Djtv9wiwQoOvRyWE6hwwBkbn31DMM. Never use it
   # anywhere but a laptop.
@@ -41,3 +43,7 @@ application:
     ip-key-secret: ${CREATION_IP_KEY_SECRET:local-only-ip-key-secret-never-deploy}
   ops:
     operators: ${OPS_OPERATORS:ops-local:0388948e8fc15ad77f45f9518d3c7030a72507b55de1362a44aa8f62cbad42e9}
+  # The website's dev server, and Postmark's test token, which Postmark accepts and delivers nothing for (ADR-0028).
+  notifier:
+    website-url: ${WEBSITE_URL:http://localhost:3000}
+    from: ${NOTIFIER_FROM_EMAIL:notices@crypto-swap.example}

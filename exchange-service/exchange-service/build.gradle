@@ -72,6 +72,11 @@ dependencies {
   implementation "com.cryptoswap.ledger:ledger-service-api"
   implementation "com.cryptoswap.ledger:ledger-service-client"
 
+  // Postmark, which sends the email notices (ADR-0028): a Feign client on the JDK HTTP client, which never resends a
+  // POST by itself
+  implementation "org.springframework.cloud:spring-cloud-starter-openfeign"
+  implementation "io.github.openfeign:feign-java11"
+
   // The Exchange Workflow and its worker (ADR-0005, ADR-0024), started from the transactional outbox
   implementation "io.temporal:temporal-sdk:$temporalVersion"
   implementation "io.namastack:namastack-outbox-starter-jdbc:$namastackVersion"
