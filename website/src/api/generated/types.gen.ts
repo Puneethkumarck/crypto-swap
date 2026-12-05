@@ -11,6 +11,18 @@ export type ApiError = {
     status: string;
 };
 
+export type ApprovalRequest = {
+    actionSecret: string;
+    answer: 'APPROVE' | 'DECLINE';
+};
+
+export type ApprovalResponse = {
+    answer?: 'APPROVED' | 'DECLINED';
+    deadline?: string;
+    receive?: CryptoAmountResponse;
+    received?: CryptoAmountResponse;
+};
+
 export type AssetResponse = {
     asset?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     decimals?: number;
@@ -58,12 +70,13 @@ export type EstimateResponse = {
 };
 
 export type ExchangeResponse = {
+    approval?: ApprovalResponse;
     delayed?: boolean;
     deposit?: DepositResponse;
     depositAddress?: string;
     depositDeadline?: string;
     exchangeId?: string;
-    failedReason?: 'AMOUNT_OUTSIDE_LIMITS';
+    failedReason?: 'AMOUNT_OUTSIDE_LIMITS' | 'ESTIMATE_DECLINED' | 'APPROVAL_TIMED_OUT';
     payout?: PayoutResponse;
     receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     receiveAmount?: CryptoAmountResponse;
@@ -312,6 +325,60 @@ export type ExchangeResponses = {
 };
 
 export type ExchangeResponse2 = ExchangeResponses[keyof ExchangeResponses];
+
+export type AnswerApprovalData = {
+    body: ApprovalRequest;
+    headers: {
+        'Idempotency-Key': string;
+    };
+    path: {
+        exchangeId: string;
+    };
+    query?: never;
+    url: '/v1/guest/exchanges/{exchangeId}/approval';
+};
+
+export type AnswerApprovalErrors = {
+    /**
+     * Bad Request
+     */
+    400: ApiError;
+    /**
+     * Forbidden
+     */
+    403: ApiError;
+    /**
+     * Not Found
+     */
+    404: ApiError;
+    /**
+     * Conflict
+     */
+    409: ApiError;
+    /**
+     * Unprocessable Content
+     */
+    422: ApiError;
+    /**
+     * Internal Server Error
+     */
+    500: ApiError;
+    /**
+     * Service Unavailable
+     */
+    503: ApiError;
+};
+
+export type AnswerApprovalError = AnswerApprovalErrors[keyof AnswerApprovalErrors];
+
+export type AnswerApprovalResponses = {
+    /**
+     * OK
+     */
+    200: ExchangeResponse;
+};
+
+export type AnswerApprovalResponse = AnswerApprovalResponses[keyof AnswerApprovalResponses];
 
 export type GiveRefundAddressData = {
     body: RefundAddressRequest;

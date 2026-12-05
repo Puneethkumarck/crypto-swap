@@ -4,9 +4,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import {
+  answerApproval,
   getExchange,
   giveRefundAddress,
   listAssets,
+  type Approval,
+  type ApprovalAnswer,
   type Asset,
   type Deposit,
   type Exchange,
@@ -30,7 +33,7 @@ import { useActionSecret } from "./use-action-secret";
 // after the page loads, never while the server renders it, and reads it again after each answer until nothing can
 // change. It is read-only unless it holds the Exchange's action secret, from the private link or from this browser.
 // Only an action sends the secret, and only to exchange-service: the Refund Address an Exchange in Refund Pending
-// waits for (#31); approving a new Estimate comes with Awaiting Approval (#32).
+// waits for (#31), and the answer to a new Estimate an Exchange in Awaiting Approval waits for (#32).
 
 type View =
   | { state: "loading" }
@@ -79,6 +82,15 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       const answer = await giveRefundAddress(exchangeId, refundAddress, secret, idempotencyKey);
       showAnswer(request, answer);
       return answer;
+    },
+    [exchangeId, send, showAnswer],
+  );
+  const answer = useCallback(
+    async (given: ApprovalAnswer, secret: string, idempotencyKey: string) => {
+      const request = send();
+      const answered = await answerApproval(exchangeId, given, secret, idempotencyKey);
+      showAnswer(request, answered);
+      return answered;
     },
     [exchangeId, send, showAnswer],
   );
@@ -195,6 +207,15 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       )}
       {exchange.status === "VERIFYING" && (
         <VerifyingNotice exchangeId={exchange.exchangeId} reason={exchange.verifyingReason} />
+      )}
+      {exchange.status === "AWAITING_APPROVAL" && exchange.approval && (
+        <AwaitingApproval
+          exchange={exchange}
+          approval={exchange.approval}
+          actionSecret={actionSecret}
+          onAnswer={answer}
+          onReadAgain={readAgain}
+        />
       )}
       <EstimateNotice className="exchange-status__note" />
       {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
@@ -371,9 +392,12 @@ function PayoutDetails({ payout, network }: { payout: Payout; network: string | 
   );
 }
 
-// Why an Exchange is Failed, by the reason exchange-service answers.
+// Why an Exchange is Failed or in Refund Pending, by the reason exchange-service answers. The two after Awaiting
+// Approval (#32) state no threshold or timeout figure: both are configuration.
 const FAILED_REASONS: Record<string, string> = {
   AMOUNT_OUTSIDE_LIMITS: "The amount received was outside this pair's minimum and maximum, so it cannot be exchanged.",
+  ESTIMATE_DECLINED: "You declined the new Estimate, so this Exchange cannot be completed.",
+  APPROVAL_TIMED_OUT: "No answer to the new Estimate came in time, so this Exchange cannot be completed.",
 };
 const CANNOT_COMPLETE = "This Exchange cannot be completed.";
 
@@ -420,6 +444,141 @@ function RefundPending({
           />
         ))}
     </section>
+  );
+}
+
+// An Exchange in Awaiting Approval (#32): the rate moved against the Guest between the Estimate and the deposit, so it
+// waits for the Guest to approve the new Estimate or decline it. The original Estimate beside the new one, the
+// deadline, and the buttons, shown only with the action secret, which the server render never holds. Once an answer is
+// on file, which one. The copy states no threshold or timeout figure: both are configuration.
+function AwaitingApproval({
+  exchange,
+  approval,
+  actionSecret,
+  onAnswer,
+  onReadAgain,
+}: {
+  exchange: Exchange;
+  approval: Approval;
+  actionSecret: string | null;
+  onAnswer: AnswerApproval;
+  onReadAgain: () => Promise<void>;
+}) {
+  const amount = ({ value, asset }: { value: string; asset: string }) => `${value} ${asset}`;
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-approval">
+      <h2 id="exchange-status-approval">A new Estimate needs your answer</h2>
+      <p className="exchange-status__note">
+        The rate moved against you since you saw the Estimate, so this Exchange waits for your answer.
+      </p>
+      <dl className="exchange-status__details">
+        <Detail term="Original Estimate">{`${amount(exchange.sendAmount)} for ${amount(exchange.receiveAmount)}`}</Detail>
+        <Detail term="New Estimate">{`${amount(approval.received)} for ${amount(approval.receive)}`}</Detail>
+        <Detail term="Answer by">
+          <time dateTime={approval.deadline}>{formatDeadline(approval.deadline)}</time>
+        </Detail>
+      </dl>
+      {approval.answer === "APPROVED" && (
+        <p className="exchange-status__note">You approved the new Estimate, and the Exchange continues.</p>
+      )}
+      {approval.answer === "DECLINED" && (
+        <p className="exchange-status__note">You declined the new Estimate, so your deposit will be refunded.</p>
+      )}
+      {!approval.answer && (
+        <>
+          <p className="exchange-status__note">If no answer arrives by then, your deposit is refunded.</p>
+          {actionSecret === null ? (
+            <p className="exchange-status__note">
+              To answer, open the private link you saved when you created this Exchange, or the link in our email.
+            </p>
+          ) : (
+            <ApprovalButtons actionSecret={actionSecret} onAnswer={onAnswer} onReadAgain={onReadAgain} />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+// Sends the Guest's answer to a new Estimate and shows the Exchange answered, unless a later answer was shown already.
+type AnswerApproval = (
+  answer: ApprovalAnswer,
+  actionSecret: string,
+  idempotencyKey: string,
+) => Promise<Result<Exchange>>;
+
+const APPROVAL_NOT_WANTED = "CSW-EXC-0032";
+const ANSWER_TRY_AGAIN = "Your answer could not be sent just now. Try again.";
+
+// Sends approve or decline with the action secret, as the Refund Address form sends an address. One Idempotency-Key is
+// made for each answer and sent again with every retry of it, so a retry whose first answer was lost is answered as
+// the first was; the other answer has its own. Both buttons wait while an answer is on its way. An Exchange that waits
+// for no answer any more, as when the deadline passed or another tab answered first, is read again.
+function ApprovalButtons({
+  actionSecret,
+  onAnswer,
+  onReadAgain,
+}: {
+  actionSecret: string;
+  onAnswer: AnswerApproval;
+  onReadAgain: () => Promise<void>;
+}) {
+  const problemId = useId();
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const keys = useRef<Partial<Record<ApprovalAnswer, string>>>({});
+
+  const give = async (answer: ApprovalAnswer) => {
+    const idempotencyKey = (keys.current[answer] ??= newIdempotencyKey());
+    setSending(true);
+    setProblem(null);
+    const answered = await onAnswer(answer, actionSecret, idempotencyKey);
+    setSending(false);
+    if (answered.ok) {
+      return;
+    }
+    const { failure } = answered;
+    if (failure.kind === "refused" && failure.code === ACTION_SECRET_REFUSED) {
+      setProblem(CANNOT_ACT);
+    } else if (
+      failure.kind === "refused" &&
+      (failure.code === APPROVAL_NOT_WANTED || failure.code === CONCURRENT_CHANGE)
+    ) {
+      await onReadAgain();
+    } else {
+      setProblem(ANSWER_TRY_AGAIN);
+    }
+  };
+
+  return (
+    <div className="exchange-status__refund-form">
+      <p className="exchange-status__note">
+        Approve to go on at the new Estimate, or decline to have your deposit refunded.
+      </p>
+      <button
+        type="button"
+        className="exchange-form__submit"
+        disabled={sending}
+        aria-describedby={problem ? problemId : undefined}
+        onClick={() => void give("APPROVE")}
+      >
+        Approve
+      </button>
+      <button
+        type="button"
+        className="exchange-form__submit"
+        disabled={sending}
+        aria-describedby={problem ? problemId : undefined}
+        onClick={() => void give("DECLINE")}
+      >
+        Decline
+      </button>
+      {problem && (
+        <p className="exchange-form__message" id={problemId} role="alert">
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 

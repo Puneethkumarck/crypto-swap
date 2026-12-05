@@ -1,5 +1,7 @@
 import {
   apiError,
+  APPROVAL,
+  awaitingApprovalBody,
   depositBody,
   estimateBody,
   EXCHANGE_ID,
@@ -11,6 +13,7 @@ import {
 } from "@/test/fake-exchange-service";
 
 import {
+  answerApproval,
   createExchange,
   getEstimate,
   getExchange,
@@ -293,6 +296,51 @@ describe("guest API", () => {
     expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
   });
 
+  it("reads an Exchange in Awaiting Approval with the new Estimate, its deadline and no answer yet", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: awaitingApprovalBody() }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.approval).toEqual({
+      received: { value: "1", asset: "BTC" },
+      receive: { value: "58700", asset: "USDT" },
+      deadline: "2026-12-05T10:30:00Z",
+    });
+  });
+
+  it("reads the answer given to a new Estimate", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: awaitingApprovalBody("DECLINED") }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.approval).toEqual({
+      received: { value: "1", asset: "BTC" },
+      receive: { value: "58700", asset: "USDT" },
+      deadline: "2026-12-05T10:30:00Z",
+      answer: "DECLINED",
+    });
+  });
+
+  it("reads an Exchange with no approval as having none", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ status: "EXCHANGING" }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && "approval" in result.value).toBe(false);
+  });
+
+  it.each([
+    ["received", { receive: { value: "58700", asset: "USDT" }, deadline: "2026-12-05T10:30:00Z" }],
+    ["receive", { received: { value: "1", asset: "BTC" }, deadline: "2026-12-05T10:30:00Z" }],
+    ["deadline", { received: { value: "1", asset: "BTC" }, receive: { value: "58700", asset: "USDT" } }],
+  ])("reports an approval missing its %s as failed", async (_field, approval) => {
+    service.on(EXCHANGES, () => ({ status: 200, body: awaitingApprovalBody(undefined, { approval }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
   it("reads an Exchange with no deposit as having none", async () => {
     service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody() }));
 
@@ -421,6 +469,70 @@ describe("guest API", () => {
       service.on(REFUND_ADDRESS, () => ({ status: 200, body: refundPendingBody("REFUNDING", { status: undefined }) }));
 
       const result = await giveRefundAddress(EXCHANGE_ID, "bc1qrefund", SECRET, KEY);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+    });
+  });
+
+  describe("answering a new Estimate", () => {
+    const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+    const KEY = "7c1e3f2a-4b5d-4e6a-8c9b-1d0e2f3a4b5c";
+
+    it.each(["APPROVE", "DECLINE"] as const)(
+      "posts %s and the action secret to the Exchange's route with the Idempotency-Key",
+      async (answer) => {
+        await answerApproval(EXCHANGE_ID, answer, SECRET, KEY);
+
+        const [call] = service.callsTo(APPROVAL);
+        expect(call && [call.method, call.headers.get("Idempotency-Key"), call.body]).toEqual([
+          "POST",
+          KEY,
+          { answer, actionSecret: SECRET },
+        ]);
+      },
+    );
+
+    it("returns the Exchange exchange-service answers, with the answer on file", async () => {
+      const result = await answerApproval(EXCHANGE_ID, "APPROVE", SECRET, KEY);
+
+      expect(result).toEqual({
+        ok: true,
+        value: expect.objectContaining({
+          status: "AWAITING_APPROVAL",
+          approval: {
+            received: { value: "1", asset: "BTC" },
+            receive: { value: "58700", asset: "USDT" },
+            deadline: "2026-12-05T10:30:00Z",
+            answer: "APPROVED",
+          },
+        }),
+      });
+    });
+
+    it.each([
+      [403, "CSW-EXC-0030", "The action secret does not allow acting on this Exchange"],
+      [409, "CSW-EXC-0032", "This Exchange waits for no answer"],
+      [422, "CSW-EXC-0018", "The Idempotency-Key was used with another answer"],
+    ])("reports a %i refusal with exchange-service's code and message", async (status, code, message) => {
+      service.on(APPROVAL, () => apiError(status, code, message));
+
+      const result = await answerApproval(EXCHANGE_ID, "APPROVE", SECRET, KEY);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "refused", code, message } });
+    });
+
+    it("reports an unavailable service as unavailable", async () => {
+      service.on(APPROVAL, () => apiError(503, "CSW-EXC-0020", "Service Unavailable"));
+
+      const result = await answerApproval(EXCHANGE_ID, "APPROVE", SECRET, KEY);
+
+      expect(result).toEqual({ ok: false, failure: { kind: "unavailable" } });
+    });
+
+    it("reports no answer as failed", async () => {
+      service.on(APPROVAL, () => "no answer");
+
+      const result = await answerApproval(EXCHANGE_ID, "APPROVE", SECRET, KEY);
 
       expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
     });

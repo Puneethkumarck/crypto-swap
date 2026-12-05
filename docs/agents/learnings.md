@@ -70,7 +70,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### `Clock.systemUTC()` gives nanoseconds on Linux and microseconds on macOS
 
-#17, 2026-12-01. An instant taken from the system clock and stored in a `TIMESTAMP(6)` column comes back to the microsecond, so a value compared before and after a database round trip matches on a Mac and differs on the CI runner, which runs only after the merge. Truncate instants a record stores to `ChronoUnit.MICROS` when they are made, as custody-service's `Deposit` does.
+#17, 2026-12-01. An instant taken from the system clock and stored in a `TIMESTAMP(6)` column comes back to the microsecond, so a value compared before and after a database round trip matches on a Mac and differs on the CI runner, which runs only after the merge. Truncate instants a record stores to `ChronoUnit.MICROS` when they are made, as custody-service's `Deposit` does. exchange-service's transitions take `clock.instant()` as it comes (only `createNew` and some value objects truncate), so a controller integration test that saves a lifecycle fixture walked with the real clock and compares it after reading back needs `Clock.tick(Clock.systemUTC(), Duration.of(1, ChronoUnit.MICROS))` (#32, `GuestExchangeControllerIntegrationTest.ApprovalTests`).
 
 ### An outbox handler must wait for the broker: Kafka sends are asynchronous by default
 
@@ -313,3 +313,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `new EnumMap<>(map)` throws on an empty map that is not an `EnumMap`
 
 #46, 2026-12-05. The copy constructor needs at least one key to learn the enum type, so a configuration record that copies an absent block (`Map.of()`) fails start-up with "Specified map is empty" instead of its own "No ... for [every Asset]" message. Copy into `new EnumMap<>(Asset.class)` entry by entry, as custody-service's `ConfirmationThresholds` and `PoolLowLevels` do, and test the empty map.
+
+### A JSON column loses an `Instant`'s microseconds; store times as ISO-8601 strings
+
+#32, 2026-12-05. Jackson writes an `Instant` field of a `@JdbcTypeCode(SqlTypes.JSON)` record as a number of seconds, which is read back as a double, so `10:28:07.946765Z` returns as `10:28:07.9467652Z`. The fixtures' times happen to survive a double, so a round-trip test passes until a real clock's time is stored. Keep times in a `*Json` record as `String` (`Instant.toString()` and `Instant.parse`), as amounts are kept as decimal strings (`ApprovalJson`), and round-trip one time with odd microseconds in `ExchangeRepositoryAdapterIntegrationTest`.
+
+### A Workflow test whose Activity returns a result wait it never gets hangs `getResult` forever
+
+#32, 2026-12-05. On the time-skipping environment an unstubbed Activity mock returns null, which most request Activities treat as "nothing requested", but one stubbed with a `ResultWait` (such as `requestRefund`) leads to the next request (`requestRefundPosting`), and an unstubbed wait there keeps the Workflow running, so `getResult` never returns and the Gradle run sits past ten minutes. Stub and signal every wait a test's path reaches, as `WhenNoRefundAddressIsOnFile` does, and run a single Workflow test class with `timeout` so a hang shows; `jstack` on the `GradleWorkerMain` process names the stuck test line.

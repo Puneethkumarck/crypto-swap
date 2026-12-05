@@ -44,13 +44,13 @@ Each task is test-first. Tests follow the Testing standard and `docs/agents/lear
 
 ## 8. Website
 
-- [ ] 8.1 Regenerate the guest API client; `status-label` for the two reasons if it names them
-- [ ] 8.2 `ExchangeStatus` Awaiting Approval section: both Estimates, the deadline, buttons only with the secret, the read-only note, the answer shown once given; tests for each scenario including "no percentage and no number of hours" in its text
-- [ ] 8.3 The answer action: `APPROVE`/`DECLINE` with the secret and one `Idempotency-Key` per answer, kept on retry; disabled while in flight; 403, 409 (`CSW-EXC-0032`: read again), 503 and no answer; `isNews` keeps a late older read from replacing the answer (test with a read released after the action)
-- [ ] 8.4 Reason texts for `ESTIMATE_DECLINED` and `APPROVAL_TIMED_OUT` in Failed and Refund Pending, with tests
+- [x] 8.1 Regenerate the guest API client; `status-label` for the two reasons if it names them
+- [x] 8.2 `ExchangeStatus` Awaiting Approval section: both Estimates, the deadline, buttons only with the secret, the read-only note, the answer shown once given; tests for each scenario including "no percentage and no number of hours" in its text
+- [x] 8.3 The answer action: `APPROVE`/`DECLINE` with the secret and one `Idempotency-Key` per answer, kept on retry; disabled while in flight; 403, 409 (`CSW-EXC-0032`: read again), 503 and no answer; `isNews` keeps a late older read from replacing the answer (test with a read released after the action)
+- [x] 8.4 Reason texts for `ESTIMATE_DECLINED` and `APPROVAL_TIMED_OUT` in Failed and Refund Pending, with tests
 
 ## 9. Docs and checks
 
-- [ ] 9.1 `docs/agents/harness.md` Layout row for exchange-service (and the website row) describes the drift check, Awaiting Approval, the route and the refund Stage; the comments on `Exchange.Stage`, the state machine and `ExchangeWorkflowImpl` that say a refund is Failed until confirmed are updated; `grep` for "the check ... writes nothing" and fix it
-- [ ] 9.2 Grep each new `testFixtures` method for a caller; grep the test classes for each case a task or scenario names
+- [x] 9.1 `docs/agents/harness.md` Layout row for exchange-service (and the website row) describes the drift check, Awaiting Approval, the route and the refund Stage; the comments on `Exchange.Stage`, the state machine and `ExchangeWorkflowImpl` that say a refund is Failed until confirmed are updated; `grep` for "the check ... writes nothing" and fix it
+- [x] 9.2 Grep each new `testFixtures` method for a caller; grep the test classes for each case a task or scenario names
 - [ ] 9.3 `make check-changed` passes
