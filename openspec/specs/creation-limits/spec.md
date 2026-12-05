@@ -1,8 +1,10 @@
+# creation-limits Specification
+
 ## Purpose
 
 Limits how many Exchanges one IP address can create, by a rate limit and by a cap on Exchanges waiting for a deposit, so that a script cannot exhaust the Deposit Address pool. The address comes only from the header the ingress sets, and only a keyed hash of it is stored (ADR-0027).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The Guest's address comes only from the header the ingress sets
 exchange-service SHALL take the address of a Guest who creates an Exchange from the `X-Client-IP` header only, which the ingress strips from the client's request and sets to the address it accepted the connection from (ADR-0027). It SHALL NOT read `X-Forwarded-For`, `Forwarded` or the connection's remote address. The header SHALL hold exactly one IPv4 or IPv6 address literal, which SHALL be read without any name lookup. An IPv4-mapped IPv6 address SHALL count as its IPv4 address. A creation with no `X-Client-IP` header, or with a value that is not one address literal, SHALL be refused with 400 `CSW-EXC-0001` before the idempotency key is bound or any other service is asked. The answer and the log line SHALL NOT repeat the header's value.
