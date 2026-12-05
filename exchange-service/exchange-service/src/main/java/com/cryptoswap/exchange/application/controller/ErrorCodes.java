@@ -67,6 +67,10 @@ public final class ErrorCodes {
   public static final String DEPOSIT_BELOW_NETWORK_FEE = code(25);
   // custody-service judged the address an unassigned deposit is returned to not valid for its Asset (#44).
   public static final String INVALID_RETURN_ADDRESS = code(26);
+  // The action secret sent with a Guest's action is not the Exchange's (ADR-0009, #31).
+  public static final String ACTION_SECRET_REFUSED = code(27);
+  // A Refund Address was given to an Exchange that wants none: no refund is due, or one is on file (#31).
+  public static final String REFUND_ADDRESS_NOT_WANTED = code(28);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

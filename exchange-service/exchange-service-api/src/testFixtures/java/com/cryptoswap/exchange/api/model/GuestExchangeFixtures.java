@@ -23,6 +23,12 @@ public final class GuestExchangeFixtures {
   public static final String SOME_DEPOSIT_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
 
   public static final CreateExchangeRequest CREATE_EXCHANGE_REQUEST = createExchangeRequestBuilder().build();
+  // The Refund Address the Guest gives in Refund Pending, with the action secret the Exchange was created with (#31).
+  public static final RefundAddressRequest REFUND_ADDRESS_REQUEST = refundAddressRequestBuilder().build();
+
+  public static RefundAddressRequest.RefundAddressRequestBuilder refundAddressRequestBuilder() {
+    return RefundAddressRequest.builder().refundAddress(SOME_REFUND_ADDRESS).actionSecret(SOME_ACTION_SECRET);
+  }
 
   public static CreateExchangeRequest.CreateExchangeRequestBuilder createExchangeRequestBuilder() {
     return CreateExchangeRequest.builder()

@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.application.controller;
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.AboveMaximumException;
+import com.cryptoswap.exchange.domain.exceptions.ActionSecretRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
@@ -16,6 +17,7 @@ import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
 import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.UnsupportedPairException;
@@ -152,11 +154,30 @@ class GlobalExceptionHandler {
     return conflict(ErrorCodes.CREATION_PAUSED, exception);
   }
 
-  // Architecture standard: a conflicting concurrent change is a 409. Only operators change what it guards.
+  // Architecture standard: a conflicting concurrent change is a 409: two operators, or a Guest's two Refund Addresses
+  // sent at the same moment (#31).
   @ExceptionHandler(ConcurrentChangeException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleConcurrentChange(ConcurrentChangeException exception) {
     return conflict(ErrorCodes.CONCURRENT_CHANGE, exception);
+  }
+
+  // ADR-0009: the action secret is not the Exchange's. The answer is the same whatever the Exchange's Stage, so a
+  // caller without the secret learns nothing of it (#31).
+  @ExceptionHandler(ActionSecretRefusedException.class)
+  @ResponseStatus(HttpStatus.FORBIDDEN)
+  ResponseEntity<ApiError> handleActionSecretRefused(ActionSecretRefusedException exception) {
+    var message = String.valueOf(exception.getMessage());
+    log.info("Refused a request code={} reason={}", ErrorCodes.ACTION_SECRET_REFUSED, message);
+    return answer(HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED, message);
+  }
+
+  // Architecture standard: not eligible now. The Exchange is not in Refund Pending, or its Refund Address is already
+  // on file (#31).
+  @ExceptionHandler(RefundAddressNotWantedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleRefundAddressNotWanted(RefundAddressNotWantedException exception) {
+    return conflict(ErrorCodes.REFUND_ADDRESS_NOT_WANTED, exception);
   }
 
   // ADR-0019, #80, #36: a crypto-swap service the request needs is unavailable, or creation ran past its budget.
