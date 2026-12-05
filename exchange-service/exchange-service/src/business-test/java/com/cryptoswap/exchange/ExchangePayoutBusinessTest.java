@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmin
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.exchangingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.finishedStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.sendingStatusChanged;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_EMAIL;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
@@ -136,6 +137,25 @@ class ExchangePayoutBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH),
         sendingStatusChanged(created.exchangeId(), Instant.EPOCH),
         finishedStatusChanged(created.exchangeId(), Instant.EPOCH));
+  }
+
+  // The Guest who gave an email is told the Exchange finished, with what they received and the payout's hash (#41).
+  @Test
+  void shouldEmailTheGuestWhatTheyReceivedOnceFinished() {
+    // given
+    var created = payoutRequested();
+    helper.publishWithdrawalResult(completedWithdrawal(created.exchangeId(), "8.07470021", "0.0004"));
+
+    // when
+    helper.publishPosted(postingWith(created, payoutPostingReference(created.exchangeId())));
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(postmark.sentAbout(created.exchangeId()))
+      .singleElement().satisfies(email -> {
+        assertThat(email.to()).isEqualTo(SOME_EMAIL);
+        assertThat(email.subject()).isEqualTo("Your Exchange is finished");
+        assertThat(email.textBody()).contains("You received: 8.07430021 ETH", "Transaction: " + SOME_PAYOUT_HASH);
+      }));
   }
 
   @Test

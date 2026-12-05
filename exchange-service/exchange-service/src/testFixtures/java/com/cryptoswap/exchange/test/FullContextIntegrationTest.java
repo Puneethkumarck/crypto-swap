@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.test;
 import com.cryptoswap.exchange.test.stubs.compliance.ComplianceServiceStubs;
 import com.cryptoswap.exchange.test.stubs.custody.CustodyServiceStubs;
 import com.cryptoswap.exchange.test.stubs.ledger.LedgerServiceStubs;
+import com.cryptoswap.exchange.test.stubs.postmark.PostmarkStubs;
 import com.cryptoswap.exchange.test.stubs.venue.VenueServiceStubs;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +25,7 @@ public abstract class FullContextIntegrationTest {
   protected final CustodyServiceStubs custodyService;
   protected final ComplianceServiceStubs complianceService;
   protected final LedgerServiceStubs ledgerService;
+  protected final PostmarkStubs postmark;
 
   protected FullContextIntegrationTest(ObjectMapper objectMapper) {
     this.objectMapper = objectMapper;
@@ -31,6 +33,7 @@ public abstract class FullContextIntegrationTest {
     this.custodyService = new CustodyServiceStubs(objectMapper, WireMockHolder.server());
     this.complianceService = new ComplianceServiceStubs(objectMapper, WireMockHolder.server());
     this.ledgerService = new LedgerServiceStubs(objectMapper, WireMockHolder.server());
+    this.postmark = new PostmarkStubs(objectMapper, WireMockHolder.server());
   }
 
   @DynamicPropertySource
@@ -42,8 +45,11 @@ public abstract class FullContextIntegrationTest {
     registry.add("application.clients.postmark.url", () -> WireMockHolder.server().baseUrl());
   }
 
+  // Postmark takes any notice, so an Exchange a test takes through a notified Status is emailed (#41); a test
+  // stubs a send of its own to answer otherwise.
   @BeforeEach
   void resetStubs() {
     WireMockHolder.server().resetAll();
+    postmark.stubAnySend();
   }
 }

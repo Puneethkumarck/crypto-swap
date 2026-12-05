@@ -28,7 +28,7 @@
 
 ## 6. Business tests and docs
 
-- [ ] 6.1 Stub Postmark to accept any email in `BusinessTest.resetStubs` and point its URL at WireMock; add `ExchangeNoticeBusinessTest`: approval email then approve with its token (sweep requested); Refund Pending email then Refund Address with its token (refund requested); Finished email after the payout; no email for an Exchange created without one. Verify with `make check-changed`
+- [ ] 6.1 Stub Postmark to accept any email in `BusinessTest.resetStubs` and point its URL at WireMock; add a business test beside each flow it extends, reusing that class's set-up: approval email then approve with its token, sweep requested (`ExchangeApprovalBusinessTest`); Refund Pending email then Refund Address with its token, refund requested, and no email for an Exchange created without one (`ExchangeRefundBusinessTest`); Finished email after the payout (`ExchangePayoutBusinessTest`). Verify with `make check-changed`
 - [ ] 6.2 Update the exchange-service row of `docs/agents/harness.md`'s Layout table (Notifier, topic, group, Postmark, action tokens, variables) and `CONTEXT.md` if a term changes; verify by `grep -n "Notifier\|POSTMARK" docs/agents/harness.md`
 
 ## Workflow follow-up
