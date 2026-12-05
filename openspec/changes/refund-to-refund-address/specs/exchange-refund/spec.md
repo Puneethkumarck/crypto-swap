@@ -1,0 +1,235 @@
+## ADDED Requirements
+
+### Requirement: The amount received is checked against the pair's fresh limits before the sweep
+After a proceed decision, and before the sweep is requested, an Activity SHALL read the pair's current terms from venue-service, as the Estimate does (ADR-0024, "a fresh Estimate before the sweep"), and SHALL compare the amount received with the pair's minimum and maximum, both bounds included. Within them the Exchange SHALL go on to the sweep on the amount received (exchange-sweep). Outside them it SHALL be refunded with the reason `AMOUNT_OUTSIDE_LIMITS`. The check SHALL change nothing on the Exchange. Run again once the sweep is requested, it SHALL answer within the limits, and once a refund is due, outside them, without asking venue-service.
+
+#### Scenario: Within the limits
+- **WHEN** a BTC Exchange's 0.5 BTC deposit is screened clear and venue-service quotes the pair with limits 0.0001 to 100 BTC
+- **THEN** the sweep of 0.5 BTC is requested and no refund is requested
+
+#### Scenario: Equal to the minimum
+- **WHEN** the amount received equals the pair's minimum
+- **THEN** it is within the limits and the sweep is requested
+
+#### Scenario: Equal to the maximum
+- **WHEN** the amount received equals the pair's maximum
+- **THEN** it is within the limits and the sweep is requested
+
+#### Scenario: Below the minimum
+- **WHEN** the amount received is below the pair's minimum
+- **THEN** no sweep is requested and the deposit is refunded with the reason `AMOUNT_OUTSIDE_LIMITS`
+
+#### Scenario: Above the maximum
+- **WHEN** a BTC Exchange's 0.5 BTC deposit is screened clear and venue-service now quotes the pair with a maximum of 0.1 BTC
+- **THEN** no sweep is requested and the deposit is refunded with the reason `AMOUNT_OUTSIDE_LIMITS`
+
+#### Scenario: Limits read for the Exchange's pair
+- **WHEN** the amount received of an Exchange that sends USDT for BTC is checked
+- **THEN** venue-service is asked for the quote of USDT to BTC
+
+#### Scenario: Check run again after the sweep was requested
+- **WHEN** the Activity that checks the amount runs again for an Exchange whose sweep is requested
+- **THEN** it answers within the limits, venue-service is not asked, and the Exchange is unchanged
+
+### Requirement: The limits read is retried within a bound, then the Exchange stops for an operator
+The Activity that checks the amount received SHALL NOT be retried when venue-service refuses the quote (a 4xx) or answers something that is not a quote for the pair asked for. Any other failure (venue-service answering 5xx or not answering, the Venue unavailable, no amount between the pair's minimum and maximum) SHALL be retried at most 10 times in all, at most a minute apart. Once it has failed for good, the Exchange SHALL stop for an operator as when the funding address cannot be read (exchange-sweep): in `SWEEP_FAILED` with no sweep transfer, reading as Exchanging with `delayed` true, logged at ERROR with the failure, and the Workflow SHALL go no further (#40). No refund SHALL be requested.
+
+#### Scenario: venue-service refuses the quote
+- **WHEN** venue-service answers the quote for the Exchange's pair with a 4xx
+- **THEN** the check is tried once, the Exchange is in `SWEEP_FAILED` with no sweep transfer, reads as Exchanging with `delayed` true, no transfer request is published and the Workflow completes
+
+#### Scenario: Quote for another pair
+- **WHEN** venue-service answers the quote for BTC to ETH with a quote for ETH to BTC
+- **THEN** the check is tried once and the Exchange stops for an operator in `SWEEP_FAILED`
+
+#### Scenario: venue-service unavailable past the bound
+- **WHEN** venue-service answers 503 to every quote, on Temporal's time-skipping test environment
+- **THEN** the check is tried 10 times, then the Exchange stops for an operator in `SWEEP_FAILED`
+
+#### Scenario: Venue unavailable for a while
+- **WHEN** venue-service answers 503 and then the quote on a later attempt
+- **THEN** no Stage changes until it answers, and the sweep or the refund then follows as the amount decides
+
+### Requirement: A deposit outside the limits is refunded to the Refund Address on file
+For an Exchange with a Refund Address whose amount received is outside the pair's limits, an Activity SHALL, in one transaction through the outbox, move the Exchange to `REFUND_TRIGGERED`, record the refund's reason and its refund transfer, and publish one transfer request to custody-service, keyed by the Exchange ID: purpose `REFUND`, the Exchange ID, the deposit's Asset, the amount to send, the Refund Address as destination, no deposit's transfer ID or Deposit Address, and the reference `{exchangeId}:REFUND_TRIGGERED`. custody-service sends a `REFUND` from the Asset's deposit wallet, where the Deposit Address is, and pays the network fee on top of the amount. For BTC and ETH, which pay their network fee in themselves, the Activity SHALL first read custody-service's network-fee estimate for the Asset, outside any transaction, and the amount to send SHALL be the deposit less that estimate, the estimate being withheld toward the fee. For USDT and USDC, whose fee is paid in ETH, no estimate SHALL be read and the whole deposit SHALL be sent, nothing withheld. No Margin SHALL be taken. Once the refund is requested, running the Activity again SHALL change nothing and ask custody-service nothing.
+
+#### Scenario: BTC refund less the fee estimate
+- **WHEN** a BTC Exchange's 0.5 BTC deposit is above the pair's maximum and custody-service estimates the BTC network fee at 0.0001 BTC
+- **THEN** one transfer request is published on custody-service's transfer request topic, keyed by the Exchange ID, with purpose `REFUND`, the Exchange ID, BTC, 0.4999, the Refund Address as destination, no deposit fields and the reference `{exchangeId}:REFUND_TRIGGERED`
+
+#### Scenario: Token refunded whole
+- **WHEN** a USDT Exchange's 50 USDT deposit is below the pair's minimum
+- **THEN** the transfer request is for 50 USDT, and custody-service is not asked for a fee estimate
+
+#### Scenario: Failed while the refund is in flight
+- **WHEN** the refund is requested
+- **THEN** the Exchange reads as Failed with `failedReason` `AMOUNT_OUTSIDE_LIMITS` and `delayed` false, and one Status change to Failed, keyed by the Exchange ID, is published in the same transaction as the transfer request
+
+#### Scenario: custody-service unavailable for a while
+- **WHEN** custody-service cannot give the fee estimate (it answers 503, or does not answer) and then gives it on a later attempt
+- **THEN** no Stage changes and nothing is published until it answers, and the refund is then requested as above
+
+#### Scenario: Activity run twice
+- **WHEN** the Activity that requests the refund runs again for the same Exchange
+- **THEN** the Exchange and the outbox are as after its first run, one transfer request was published, and custody-service is not asked again for the fee
+
+### Requirement: The fee-estimate read is retried within a bound, then the Exchange stops for an operator
+The Activity that requests the refund SHALL NOT be retried when custody-service refuses the fee estimate (a 4xx) or answers something that cannot be used: no fee, a fee that is not positive, one for another Asset or paid in another Asset, or one with more decimals than the Asset has. A body cut off while it was read is custody-service unavailable, not an unusable answer. Any other failure SHALL be retried at most 10 times in all, at most a minute apart. Once the Activity has failed for good and no refund was requested, an Activity SHALL move the Exchange to `REFUND_FAILED` with the refund's reason and no refund transfer, publish the Status change to Failed, and log at ERROR, with the failure, that it waits for an operator; the guest read SHALL answer `delayed` true and the Workflow SHALL go no further (#40). When an earlier attempt did request the refund, that Activity SHALL change nothing and the Workflow SHALL wait for the refund's result as usual. When an earlier attempt ended the Exchange in `REFUND_UNAVAILABLE` or `REFUND_ADDRESS_MISSING`, it SHALL change nothing and the Workflow SHALL go no further.
+
+#### Scenario: custody-service refuses the estimate
+- **WHEN** custody-service answers the fee estimate for BTC with a 4xx
+- **THEN** the Activity is tried once, the Exchange is in `REFUND_FAILED` with no refund transfer, reads as Failed with `failedReason` `AMOUNT_OUTSIDE_LIMITS` and `delayed` true, one Status change to Failed is published, no transfer request is published, and the Workflow completes
+
+#### Scenario: Unusable estimate
+- **WHEN** custody-service answers the fee estimate for BTC with a fee in ETH
+- **THEN** the Activity is tried once and the Exchange stops for an operator in `REFUND_FAILED`
+
+#### Scenario: custody-service unavailable past the bound
+- **WHEN** custody-service answers 503 to every fee estimate, on Temporal's time-skipping test environment
+- **THEN** the Activity is tried 10 times, then the Exchange stops for an operator in `REFUND_FAILED`
+
+#### Scenario: Refund requested by an attempt that then failed
+- **WHEN** the Activity has failed for good but an earlier attempt moved the Exchange to `REFUND_TRIGGERED`
+- **THEN** the Exchange is unchanged, and the Workflow waits for the refund's result and applies it
+
+#### Scenario: Refund already found unavailable
+- **WHEN** the Activity has failed for good but an earlier attempt ended the Exchange in `REFUND_UNAVAILABLE`
+- **THEN** the Exchange is unchanged and the Workflow completes
+
+#### Scenario: Stop run twice
+- **WHEN** the Activity that stops the Exchange runs again
+- **THEN** the Exchange and the outbox are as after its first run
+
+### Requirement: A deposit no larger than the network fee is not refunded
+When the deposit of a BTC or ETH Exchange is no larger than custody-service's fee estimate for returning it, the Activity SHALL publish no transfer request and SHALL move the Exchange to `REFUND_UNAVAILABLE`, a Stage it does not leave, with the refund's reason and no refund transfer, publishing the Status change to Failed and logging at INFO the deposit and the estimate. No Posting SHALL be requested: the deposit stays owed to the Guest in the Ledger. The guest read SHALL answer `refund` with state `NOTHING_TO_REFUND` and `delayed` false, and the Workflow SHALL complete.
+
+#### Scenario: Deposit below the fee
+- **WHEN** a BTC Exchange's 0.00005 BTC deposit is below the pair's minimum and custody-service estimates the fee at 0.0001 BTC
+- **THEN** no transfer request and no Posting request is published, the Exchange is in `REFUND_UNAVAILABLE`, reads as Failed with refund state `NOTHING_TO_REFUND`, one Status change to Failed is published, and the Workflow completes
+
+#### Scenario: Deposit equal to the fee
+- **WHEN** the deposit equals the fee estimate
+- **THEN** nothing is refunded and the Exchange is in `REFUND_UNAVAILABLE`
+
+#### Scenario: Deposit just above the fee
+- **WHEN** a 0.00010001 BTC deposit is outside the limits and the fee estimate is 0.0001 BTC
+- **THEN** a refund of 0.00000001 BTC is requested
+
+### Requirement: An Exchange with no Refund Address stops for an operator
+When the amount received is outside the pair's limits and the Exchange has no Refund Address on file, the Activity SHALL request no refund, read no fee estimate, and move the Exchange to `REFUND_ADDRESS_MISSING` with the refund's reason and no refund transfer, publishing the Status change to Failed and logging at ERROR that it waits for an operator. The guest read SHALL answer `refund` with state `NO_REFUND_ADDRESS` and `delayed` true, and the Workflow SHALL complete. Refund Pending and the Guest's refund form are #31's, which finds these Exchanges by this Stage.
+
+#### Scenario: No Refund Address
+- **WHEN** an Exchange created without a Refund Address receives a deposit above the pair's maximum and screening lets it proceed
+- **THEN** no transfer request is published, custody-service is not asked for a fee estimate, the Exchange is in `REFUND_ADDRESS_MISSING`, reads as Failed with refund state `NO_REFUND_ADDRESS` and `delayed` true, one Status change to Failed is published, and the Workflow completes
+
+### Requirement: exchange-service keeps its own copy of the refund transfer
+The Exchange SHALL keep why its refund is due and, once requested, its refund transfer: the reference, the amount sent, the amount withheld toward the network fee (zero for a token), the destination, its state (`REQUESTED`, `COMPLETED` or `FAILED`), and, once custody-service reports them, the transaction hash and the network fee with its Asset. Both SHALL be written in the transaction that changes them.
+
+#### Scenario: Requested
+- **WHEN** the refund of a 0.5 BTC deposit is requested with a fee estimate of 0.0001 BTC
+- **THEN** the stored refund transfer holds the reference `{exchangeId}:REFUND_TRIGGERED`, 0.4999 BTC sent, 0.0001 BTC withheld, the Refund Address and state `REQUESTED`, with no hash
+
+#### Scenario: Completed with an ETH fee for a token
+- **WHEN** custody-service reports a USDT refund completed with hash `H` and a network fee of 0.002 ETH
+- **THEN** the stored refund transfer is in state `COMPLETED` with hash `H` and the fee 0.002 ETH
+
+#### Scenario: Failed
+- **WHEN** custody-service reports the refund failed
+- **THEN** the stored refund transfer is in state `FAILED`, with the hash if the result carries one
+
+### Requirement: A confirmed refund moves the Exchange to Refunded
+custody-service's result for the refund SHALL reach the Workflow through the transfer result consumer (exchange-sweep), matched by its reference. A completed result SHALL record the hash and fee, move the Exchange to `REFUND_COMPLETED`, which reads as Refunded, and publish the Status change to Refunded. The guest read SHALL then answer `refund` with state `REFUNDED`, the amount sent and the hash.
+
+#### Scenario: Refund confirmed
+- **WHEN** the Workflow of an Exchange in `REFUND_TRIGGERED` receives a completed result for its refund reference with hash `H`
+- **THEN** the Exchange is in `REFUND_COMPLETED` and reads as Refunded with the hash `H`, one Status change to Refunded is published, and the refund's Posting is requested
+
+#### Scenario: Sweep result does not answer the refund
+- **WHEN** the Workflow waiting on its refund receives a transfer result with the sweep's reference
+- **THEN** it changes nothing and keeps waiting
+
+### Requirement: A failed refund stops the Exchange for an operator
+When the Workflow receives a failed result for the refund's reference, an Activity SHALL move the Exchange to `REFUND_FAILED`, record the transfer as failed, and log at ERROR that it waits for an operator. The Exchange SHALL read as Failed with `delayed` true, no Posting SHALL be requested, and the Workflow SHALL go no further; the operator's retry is #40.
+
+#### Scenario: Refund refused
+- **WHEN** the Workflow of an Exchange in `REFUND_TRIGGERED` receives a failed result for its refund reference
+- **THEN** the Exchange is in `REFUND_FAILED`, reads as Failed with `delayed` true, publishes no Status change, requests no Posting, and the Workflow completes
+
+### Requirement: The refund wait has a timeout, then an operator
+The wait for the refund's result SHALL end after `EXCHANGE_REFUND_TIMEOUT`, 2 hours by default. Past it, an Activity SHALL move the Exchange to `REFUND_FAILED` and log at ERROR that it waits for an operator; the guest read SHALL answer `delayed` true. The Workflow SHALL keep waiting and apply a later result as before it.
+
+#### Scenario: No refund result in time
+- **WHEN** no transfer result arrives within the refund timeout, on Temporal's time-skipping test environment
+- **THEN** the Exchange is in `REFUND_FAILED`, reads as Failed with `delayed` true, its refund transfer is still `REQUESTED`, and the Workflow is still running
+
+#### Scenario: Late completed refund
+- **WHEN** a completed result for the refund reference arrives after the timeout
+- **THEN** the Exchange moves to `REFUND_COMPLETED`, reads as Refunded with `delayed` false, and the refund's Posting is requested
+
+#### Scenario: Late failed refund
+- **WHEN** a failed result for the refund reference arrives after the timeout
+- **THEN** the Exchange stays in `REFUND_FAILED`, its refund transfer becomes `FAILED`, and no Posting is requested
+
+#### Scenario: Invalid timeout
+- **WHEN** `EXCHANGE_REFUND_TIMEOUT` is zero or negative
+- **THEN** the service does not start
+
+### Requirement: The refund and its network fee are recorded in the Ledger, with no Margin
+Once the refund is confirmed, an Activity SHALL move the Exchange to `REFUND_POSTING_TRIGGERED` and publish through the outbox, keyed by the Exchange ID, a Posting request `{exchangeId}:REFUND_POSTING_TRIGGERED`, `Refund to the Guest`: `OWED_TO_GUESTS` debit of the deposit, `CUSTODY` credit of the amount sent, `NETWORK_FEES` credit of the amount withheld when it is positive, and, for a reported fee above zero, `NETWORK_FEES` debit and `CUSTODY` credit in the fee's Asset. It SHALL hold no `MARGIN` entry. A gap between the amount withheld and the fee paid stays in `NETWORK_FEES`.
+
+#### Scenario: BTC refund Posting
+- **WHEN** a 0.5 BTC deposit's refund of 0.4999 BTC, 0.0001 BTC withheld, is confirmed with a fee of 0.00008 BTC
+- **THEN** one Posting request is published with the reference `{exchangeId}:REFUND_POSTING_TRIGGERED`, a debit of `OWED_TO_GUESTS` 0.5 BTC, a credit of `CUSTODY` 0.4999 BTC, a credit of `NETWORK_FEES` 0.0001 BTC, a debit of `NETWORK_FEES` 0.00008 BTC and a credit of `CUSTODY` 0.00008 BTC, and no `MARGIN` entry
+
+#### Scenario: Token refund Posting with an ETH fee
+- **WHEN** a 50 USDT refund is confirmed with a fee of 0.002 ETH
+- **THEN** the Posting request debits `OWED_TO_GUESTS` and credits `CUSTODY` 50 USDT, and debits `NETWORK_FEES` and credits `CUSTODY` 0.002 ETH, so it balances per Asset
+
+#### Scenario: No fee reported
+- **WHEN** the refund's result carried no network fee
+- **THEN** the Posting request holds only the `OWED_TO_GUESTS`, `CUSTODY` and, when something was withheld, `NETWORK_FEES` credit entries
+
+#### Scenario: Activity run twice
+- **WHEN** the Activity that requests the refund's Posting runs again for the same Exchange
+- **THEN** the Exchange and the outbox are as after its first run, and one Posting request was published
+
+### Requirement: The refund Posting's result completes the Exchange or alerts an operator
+ledger-service's result for the refund Posting SHALL reach the Workflow through the Posting result consumer, matched by its reference, and SHALL be waited for with `EXCHANGE_POSTING_TIMEOUT`. `POSTED` SHALL move the Exchange to `REFUND_POSTING_COMPLETED`. `REFUSED`, or no result in time, SHALL move it to `REFUND_POSTING_FAILED` and log at ERROR that an operator must record it; the Guest has the coins, so it SHALL stay Refunded with `delayed` false. A later `POSTED` SHALL still complete the step. The Workflow SHALL complete once the result is applied.
+
+#### Scenario: Recorded
+- **WHEN** the Workflow of an Exchange in `REFUND_POSTING_TRIGGERED` receives `POSTED` for its refund Posting reference
+- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and the Workflow completes
+
+#### Scenario: Refused
+- **WHEN** the Workflow receives `REFUSED` for its refund Posting reference
+- **THEN** the Exchange is in `REFUND_POSTING_FAILED`, reads as Refunded with `delayed` false, and the Workflow completes
+
+#### Scenario: No result in time
+- **WHEN** no result for the refund Posting arrives within the Posting timeout
+- **THEN** the Exchange is in `REFUND_POSTING_FAILED`, reads as Refunded, and a later `POSTED` moves it to `REFUND_POSTING_COMPLETED`
+
+### Requirement: Refund results are applied once
+The Workflow SHALL apply only the first result whose reference is the one it is waiting on; a result for another reference, a redelivered result, or a result after one was applied SHALL change nothing. The Activity that applies a result SHALL change nothing when the Exchange has already left that step.
+
+#### Scenario: Same refund result consumed twice
+- **WHEN** the same completed refund result is consumed twice
+- **THEN** the Exchange passes `REFUND_COMPLETED` once, one Status change to Refunded and one refund Posting request are published
+
+#### Scenario: Apply Activity run twice
+- **WHEN** the Activity that applies a refund result or a refund Posting result runs again for the same Exchange
+- **THEN** the Exchange and the outbox are as after its first run
+
+### Requirement: Business tests play the refund as events
+The business tests SHALL take an Exchange through deposit, Posting and a proceed decision with venue-service's quote and custody-service's fee estimate answered by stubs, read the refund request exchange-service publishes, publish custody-service's result and ledger-service's result as those services would, and assert on what the public API answers, on the Status topic and on every request published.
+
+#### Scenario: Refunded end to end
+- **WHEN** a business test plays a 0.5 BTC deposit above the pair's maximum through the refund and its Posting
+- **THEN** the refund request is for 0.5 BTC less the fee estimate, to the Refund Address, the public API answers Failed while it is in flight and Refunded with the hash once confirmed, the refund Posting request holds the entries above, and the Status topic carries Confirming, Failed and Refunded, in that order
+
+#### Scenario: Nothing to refund end to end
+- **WHEN** a business test plays a deposit no larger than the fee estimate, outside the limits
+- **THEN** the public API answers Failed with refund state `NOTHING_TO_REFUND`, and no transfer request and no refund Posting request are published
+
+#### Scenario: No Refund Address end to end
+- **WHEN** a business test creates an Exchange with no Refund Address and plays a deposit outside the limits
+- **THEN** the public API answers Failed with refund state `NO_REFUND_ADDRESS` and `delayed` true, and no transfer request is published
