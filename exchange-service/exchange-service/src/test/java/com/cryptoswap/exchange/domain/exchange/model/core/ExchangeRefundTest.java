@@ -1,5 +1,10 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_UNAPPROVED_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundEntered;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
@@ -448,6 +453,134 @@ class ExchangeRefundTest {
   }
 
   // The Exchange with the given Stages entered at the fixtures' refund time.
+  // A refund after a decline or a timeout in Awaiting Approval reads Refund Pending while in flight (#32).
+  @Nested
+  class AfterAwaitingApproval {
+
+    @Test
+    void shouldMoveToRefundPendingThenRecordTheRefundUnderItsOwnReference() {
+      // given
+      var declined = declinedExchange();
+      var pending = withStages(declined.toBuilder().refundReason(RefundReason.ESTIMATE_DECLINED).build(),
+        Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(pending, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUND_PENDING,
+          SOME_REFUND_TIME)),
+        new ExchangeChangeResult(pending.toBuilder().refund(RefundTransfer.requested(SOME_UNAPPROVED_REFUND_REFERENCE,
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS)).build(),
+          new RefundRequested(SOME_EXCHANGE_ID, SOME_UNAPPROVED_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+            SOME_REFUND_ADDRESS)));
+
+      // when
+      var actual = unapprovedRefundEntered(declined);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMoveFromRefundPendingWithoutAStatusChangeOnceTheRefundAddressIsGiven() {
+      // given
+      var given = declinedExchangeWithoutRefundAddress()
+        .stopWithoutRefundAddress(RefundReason.ESTIMATE_DECLINED, SOME_REFUND_CLOCK).exchange()
+        .giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var expected = new ExchangeChangeResult(withStages(given, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED), null);
+
+      // when
+      var actual = given.refundSteps(RefundReason.ESTIMATE_DECLINED, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_CLOCK)
+        .getFirst().apply(given);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMoveToFailedWhenTheRefundFails() {
+      // given
+      var refunding = unapprovedRefundingExchange();
+      var refused = Objects.requireNonNull(refunding.refund()).settled(FAILED_REFUND);
+      var expected = List.of(new ExchangeChangeResult(withStages(refunding.toBuilder().refund(refused).build(),
+        Exchange.Stage.REFUND_FAILED), new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
+          SOME_REFUND_TIME)));
+
+      // when
+      var actual = refunded(refunding, FAILED_REFUND);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMoveToFailedWhenTheRefundTimesOut() {
+      // given
+      var refunding = unapprovedRefundingExchange();
+      var expected = new ExchangeChangeResult(withStages(refunding, Exchange.Stage.REFUND_FAILED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED, SOME_REFUND_TIME));
+
+      // when
+      var actual = refunding.failRefund(SOME_REFUND_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMoveToRefundedWhenTheRefundIsConfirmed() {
+      // given
+      var refunding = unapprovedRefundingExchange();
+      var settled = Objects.requireNonNull(refunding.refund()).settled(COMPLETED_REFUND);
+      var expected = List.of(new ExchangeChangeResult(withStages(refunding.toBuilder().refund(settled).build(),
+        Exchange.Stage.REFUND_COMPLETED), new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUNDED,
+          SOME_REFUND_TIME)));
+
+      // when
+      var actual = refunded(refunding, COMPLETED_REFUND);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldWaitForTheRefundsResultInItsOwnStage() {
+      // when
+      var actual = unapprovedRefundingExchange().awaitsRefund();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNotBeDelayedWhileTheRefundIsInFlight() {
+      // when
+      var actual = unapprovedRefundingExchange().isDelayed();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AMOUNT_OUTSIDE_LIMITS, REFUND_TRIGGERED", "ESTIMATE_DECLINED, UNAPPROVED_REFUND_TRIGGERED",
+      "APPROVAL_TIMED_OUT, UNAPPROVED_REFUND_TRIGGERED"})
+    void shouldRefundInTheStageOfItsReason(RefundReason reason, Exchange.Stage expected) {
+      // when
+      var actual = reason.refundStage();
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
+    void shouldHaveNoRefundStageBeforeARefundIsDue() {
+      // given
+      var screened = screenedExchange();
+
+      // when / then
+      assertThatThrownBy(screened::refundStage)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no refund due".formatted(SOME_EXCHANGE_ID));
+    }
+  }
+
   private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
     var history = new ArrayList<>(exchange.stageHistory());
     for (var stage : stages) {

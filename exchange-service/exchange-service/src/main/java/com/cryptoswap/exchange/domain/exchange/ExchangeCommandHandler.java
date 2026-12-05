@@ -793,10 +793,10 @@ public class ExchangeCommandHandler {
   // What the Workflow waits for once a refund Stage is entered (#30): the refund's result when a refund transfer was
   // requested, none when the Exchange stopped with no transfer.
   public Optional<ResultWait> refundWait(Exchange exchange) {
-    if (!exchange.hasBeen(Exchange.Stage.REFUND_TRIGGERED)) {
+    if (exchange.refundReason() == null || !exchange.hasBeen(exchange.refundStage())) {
       return Optional.empty();
     }
-    return Optional.of(new ResultWait(exchange.referenceOf(Exchange.Stage.REFUND_TRIGGERED), refundTimeout.duration()));
+    return Optional.of(new ResultWait(exchange.referenceOf(exchange.refundStage()), refundTimeout.duration()));
   }
 
   // Requests the refund of a screened Exchange's deposit to its Refund Address, less the fee estimate for BTC and ETH
@@ -912,7 +912,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (result.outcome() == TransferOutcome.FAILED) {
       log.error("Refund failed, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.REFUND_TRIGGERED));
+        exchange.referenceOf(exchange.refundStage()));
       return;
     }
     log.info("Refund result applied exchangeId={} outcome={} transactionHash={}", exchangeId, result.outcome(),
@@ -925,7 +925,7 @@ public class ExchangeCommandHandler {
   @Transactional
   public void refundTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
-    if (exchange.getCurrentState() != Exchange.Stage.REFUND_TRIGGERED) {
+    if (exchange.refundReason() == null || exchange.getCurrentState() != exchange.refundStage()) {
       log.info("Refund timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return;
     }
@@ -934,7 +934,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Refund timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.REFUND_TRIGGERED));
+      exchange.referenceOf(exchange.refundStage()));
   }
 
   // Asks ledger-service to record the confirmed refund and its network fee (#30): the Stage change and the Posting

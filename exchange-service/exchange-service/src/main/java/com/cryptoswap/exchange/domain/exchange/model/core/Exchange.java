@@ -7,10 +7,12 @@ import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
+import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
@@ -31,6 +33,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateProvider;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
@@ -71,6 +74,7 @@ public record Exchange(
   @Nullable PayoutTransfer payout,
   @Nullable RefundReason refundReason,
   @Nullable RefundTransfer refund,
+  @Nullable Approval approval,
   @Nullable IpKey creationIpKey,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
@@ -96,7 +100,7 @@ public record Exchange(
   // window.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, EXPIRED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, AWAITING_APPROVAL, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011). The Posting and the screening keep the
     // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
@@ -118,7 +122,8 @@ public record Exchange(
         case PAYOUT_COMPLETED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
           Status.FINISHED;
         case REFUND_TRIGGERED, REFUND_FAILED, REFUND_UNAVAILABLE -> Status.FAILED;
-        case REFUND_ADDRESS_MISSING -> Status.REFUND_PENDING;
+        case REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED -> Status.REFUND_PENDING;
+        case AWAITING_APPROVAL -> Status.AWAITING_APPROVAL;
         case REFUND_COMPLETED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED ->
           Status.REFUNDED;
         case DEPOSIT_HELD -> Status.VERIFYING;
@@ -222,6 +227,16 @@ public record Exchange(
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.REFUND_FAILED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.AWAITING_APPROVAL, Exchange::statusChanged)
+    .withTransition(Stage.AWAITING_APPROVAL, Stage.SWEEP_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.AWAITING_APPROVAL, Stage.SWEEP_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.AWAITING_APPROVAL, Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.AWAITING_APPROVAL, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.AWAITING_APPROVAL, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.AWAITING_APPROVAL, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.UNAPPROVED_REFUND_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.UNAPPROVED_REFUND_TRIGGERED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
+    .withTransition(Stage.UNAPPROVED_REFUND_TRIGGERED, Stage.REFUND_FAILED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_TRIGGERED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_TRIGGERED, Stage.REFUND_FAILED, StateMachine.noAction())
     .withTransition(Stage.REFUND_FAILED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
@@ -286,6 +301,7 @@ public record Exchange(
       .payout(null)
       .refundReason(null)
       .refund(null)
+      .approval(null)
       .creationIpKey(created.creationIpKey())
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
@@ -384,7 +400,7 @@ public record Exchange(
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
         PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED,
         REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE,
-        REFUND_ADDRESS_MISSING -> DepositFit.ALREADY_CONFIRMED;
+        REFUND_ADDRESS_MISSING, AWAITING_APPROVAL, UNAPPROVED_REFUND_TRIGGERED -> DepositFit.ALREADY_CONFIRMED;
     };
   }
 
@@ -426,7 +442,7 @@ public record Exchange(
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
         PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED,
         REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE,
-        REFUND_ADDRESS_MISSING -> DepositProgress.CONFIRMED;
+        REFUND_ADDRESS_MISSING, AWAITING_APPROVAL, UNAPPROVED_REFUND_TRIGGERED -> DepositProgress.CONFIRMED;
     };
   }
 
@@ -906,7 +922,7 @@ public record Exchange(
   // custody-service (#30, ADR-0024).
   public List<Function<Exchange, ExchangeChangeResult>> refundSteps(RefundReason reason,
     @Nullable CryptoAmount feeEstimate, Clock clock) {
-    return List.of(exchange -> exchange.withRefundReason(reason).changeStage(Stage.REFUND_TRIGGERED, clock.instant()),
+    return List.of(exchange -> exchange.withRefundReason(reason).changeStage(reason.refundStage(), clock.instant()),
       exchange -> exchange.recordRefund(feeEstimate));
   }
 
@@ -914,14 +930,14 @@ public record Exchange(
   // reference of the refund's Stage, and asks custody-service to send it. Only once, and only once the refund is
   // triggered.
   public ExchangeChangeResult recordRefund(@Nullable CryptoAmount feeEstimate) {
-    if (getCurrentState() != Stage.REFUND_TRIGGERED || refund != null) {
+    if (refundReason == null || getCurrentState() != refundStage() || refund != null) {
       throw new IllegalStateException("Exchange %s is not waiting for its refund to be recorded".formatted(publicId));
     }
     var destination = Objects.requireNonNull(refundAddress, "A refund needs a Refund Address");
     var received = amountReceived();
     var withheld = refundWithheld(feeEstimate);
     var sent = CryptoAmount.difference(received, withheld);
-    var reference = referenceOf(Stage.REFUND_TRIGGERED);
+    var reference = referenceOf(refundStage());
     var recorded = toBuilder().refund(RefundTransfer.requested(reference, sent, withheld, destination)).build();
     return new ExchangeChangeResult(recorded, new RefundRequested(publicId, reference, sent, destination));
   }
@@ -1002,7 +1018,7 @@ public record Exchange(
     if (result.outcome() == TransferOutcome.COMPLETED) {
       return settled.changeStage(Stage.REFUND_COMPLETED, clock.instant());
     }
-    if (getCurrentState() == Stage.REFUND_TRIGGERED) {
+    if (getCurrentState() == refundStage()) {
       return settled.changeStage(Stage.REFUND_FAILED, clock.instant());
     }
     return new ExchangeChangeResult(settled, null);
@@ -1019,7 +1035,7 @@ public record Exchange(
   public boolean awaitsRefund() {
     var stage = getCurrentState();
     return refund != null && refund.state() == TransferState.REQUESTED
-      && (stage == Stage.REFUND_TRIGGERED || stage == Stage.REFUND_FAILED);
+      && (stage == refundStage() || stage == Stage.REFUND_FAILED);
   }
 
   // Asks ledger-service to record the confirmed refund and its network fee, under the reference of this Stage.
@@ -1050,6 +1066,83 @@ public record Exchange(
   public boolean awaitsRefundPosting() {
     var stage = getCurrentState();
     return stage == Stage.REFUND_POSTING_TRIGGERED || stage == Stage.REFUND_POSTING_FAILED;
+  }
+
+  // The Stage a refund of this Exchange is in while in flight, from its reason (#32). Throws IllegalStateException
+  // before a refund is due.
+  public Stage refundStage() {
+    if (refundReason == null) {
+      throw new IllegalStateException("Exchange %s has no refund due".formatted(publicId));
+    }
+    return refundReason.refundStage();
+  }
+
+  // Whether the fresh Estimate's receive amount for the amount received is worse than the original Estimate beyond
+  // the threshold (ADR-0003, #32): the original receive amount is scaled to the amount received (original receive x
+  // received / original send, the decision on #32), and a fresh one below that less the threshold has drifted; one at
+  // the threshold or better has not.
+  public boolean hasDrifted(CryptoAmount freshReceive, ApprovalThreshold threshold) {
+    if (freshReceive.asset() != pair.receive()) {
+      throw new IllegalArgumentException("A fresh Estimate of %s is in %s, got %s".formatted(pair, pair.receive(),
+        freshReceive));
+    }
+    var expected = receiveAmount.value().multiply(amountReceived().value())
+      .divide(sendAmount.value(), MathContext.DECIMAL128);
+    var lowest = expected.multiply(BigDecimal.ONE.subtract(threshold.fraction()));
+    return freshReceive.value().compareTo(lowest) < 0;
+  }
+
+  // The fresh Estimate drifted beyond the threshold (#32): the Exchange moves to Awaiting Approval, publishing the
+  // Status change, with the fresh Estimate and the deadline for the Guest's answer, the timeout from now.
+  public ExchangeChangeResult awaitApproval(CryptoAmount freshReceive, ApprovalTimeout timeout, Clock clock) {
+    var now = clock.instant();
+    return toBuilder().approval(Approval.awaiting(freshReceive, now.plus(timeout.duration()))).build()
+      .changeStage(Stage.AWAITING_APPROVAL, now);
+  }
+
+  // Whether the Exchange waits for the Guest's answer: in Awaiting Approval, with no answer on file and the deadline
+  // not yet passed.
+  public boolean awaitsApproval(Clock clock) {
+    return getCurrentState() == Stage.AWAITING_APPROVAL && approval != null && approval.answer() == null
+      && clock.instant().isBefore(approval.deadline());
+  }
+
+  // Whether the Guest already gave this answer with this Idempotency-Key, so a retry is answered as it was and changes
+  // nothing (Architecture standard, Idempotency keys). Throws IdempotencyException when the key came with the other
+  // answer: a key never names two requests.
+  public boolean approvalAnsweredWith(ApprovalAnswer answer, IdempotencyKey key) {
+    if (approval == null || !key.equals(approval.answerKey())) {
+      return false;
+    }
+    if (answer != approval.answer()) {
+      throw IdempotencyException.keyReused(key);
+    }
+    return true;
+  }
+
+  // Records the Guest's answer to the new Estimate, with its Idempotency-Key and no Stage change, and tells the
+  // Workflow, which then sweeps or refunds (#32). Throws ApprovalNotWantedException unless the Exchange waits for one.
+  public ExchangeChangeResult answerApproval(ApprovalAnswer answer, IdempotencyKey key, Clock clock) {
+    Objects.requireNonNull(answer, "answer");
+    Objects.requireNonNull(key, "key");
+    if (!awaitsApproval(clock)) {
+      throw ApprovalNotWantedException.of(publicId);
+    }
+    var answered = Objects.requireNonNull(approval).answered(answer, key, clock.instant());
+    return new ExchangeChangeResult(toBuilder().approval(answered).build(), new ApprovalAnswered(publicId));
+  }
+
+  // The deadline for the Guest's answer passed (#32): an answer already on file stands, so one saved before the
+  // timer's Activity ran is followed; with none, the Exchange records that the time ran out. No Stage change and no
+  // event. Throws IllegalStateException when the Exchange never waited for an answer.
+  public ExchangeChangeResult closeApproval(Clock clock) {
+    if (approval == null) {
+      throw new IllegalStateException("Exchange %s never waited for an answer".formatted(publicId));
+    }
+    if (approval.answer() != null) {
+      return new ExchangeChangeResult(this, null);
+    }
+    return new ExchangeChangeResult(toBuilder().approval(approval.timedOut(clock.instant())).build(), null);
   }
 
   private Exchange withRefundReason(RefundReason reason) {
