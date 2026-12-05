@@ -107,13 +107,16 @@ public interface ExchangeEventMapper {
   }
 
   // The confirmed payout (#28), in the Asset received. What the Guest received leaves what is owed to them and the
-  // Venue; the network fee the Venue took from the amount withdrawn is an expense paid from the Venue; and the rest of
-  // what was owed to the Guest, the gross proceeds less what they received, is kept as Margin, so nothing is left owed
-  // to the Guest. A figure of zero gets no entries.
+  // Venue; the network fee the Venue took from the amount withdrawn is an expense paid from the Venue. The Guest bears
+  // that fee and the Venue fees the fill Postings paid, so both are withheld from what is owed to the Guest and
+  // credited to their fee accounts, which then net to the fees we bear ourselves (#126). The rest of what was owed to
+  // the Guest is kept as Margin, so nothing is left owed to the Guest. A figure of zero gets no entries.
   default PostingRequestedEvent toPostingRequest(PayoutPostingRequested event) {
     var entries = new ArrayList<PostingEntry>();
     addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE, event.paidOut());
     addPair(entries, Account.NETWORK_FEES, Account.VENUE, event.networkFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.NETWORK_FEES, event.networkFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE_FEES, event.venueFees());
     addPair(entries, Account.OWED_TO_GUESTS, Account.MARGIN, event.margin());
     return PostingRequestedEvent.builder()
       .exchangeId(event.publicId())

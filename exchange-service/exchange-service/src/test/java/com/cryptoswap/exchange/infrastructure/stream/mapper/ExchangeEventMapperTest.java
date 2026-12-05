@@ -18,7 +18,9 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_F
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.twoOrdersPaidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
@@ -31,6 +33,7 @@ import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOS
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
@@ -47,11 +50,16 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.PART_FILLED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
@@ -87,7 +95,9 @@ import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.Side;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
@@ -315,32 +325,33 @@ class ExchangeEventMapperTest {
     assertThat(actual).isEqualTo(withdrawCommand(SOME_EXCHANGE_ID, "8.07470021", SOME_RECIPIENT_ADDRESS));
   }
 
-  // What the Guest received and the network fee leave the Venue; the rest of the gross proceeds owed to the Guest is
-  // Margin.
+  // What the Guest received and the network fee leave the Venue; the network fee and the Venue fees the Guest bears
+  // are withheld from what is owed to the Guest into their fee accounts; the rest owed to the Guest is Margin (#126).
   @Test
-  void shouldPostWhatTheGuestReceivedTheNetworkFeeAndTheMargin() {
+  void shouldPostWhatTheGuestReceivedTheFeesPaidAndWithheldAndTheMargin() {
     // given
     var event = new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT,
-      SOME_PAYOUT_FEE, SOME_PAYOUT_MARGIN);
+      SOME_PAYOUT_FEE, SOME_PAYOUT_VENUE_FEES, SOME_PAYOUT_MARGIN);
 
     // when
     var actual = MAPPER.toPostingRequest(event);
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(payoutPosting(SOME_EXCHANGE_ID, "8.07430021", "0.0004",
-      "0.04909979"));
+      "0.0081234", "0.04057639"));
   }
 
   @Test
-  void shouldLeaveOutTheNetworkFeeOfAPayoutWhenItIsZero() {
+  void shouldLeaveOutBothNetworkFeeEntriesOfAPayoutWhenItIsZero() {
     // given
     var event = new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, eth("8"), eth("0"),
-      eth("0.1234"));
+      eth("0.008"), eth("0.1234"));
     var expected = PostingRequestedEvent.builder()
       .exchangeId(SOME_EXCHANGE_ID)
       .reference(SOME_PAYOUT_POSTING_REFERENCE)
       .description("Payout to the Guest")
       .entries(List.of(debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "8"), credit(Account.VENUE, LedgerAsset.ETH, "8"),
+        debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "0.008"), credit(Account.VENUE_FEES, LedgerAsset.ETH, "0.008"),
         debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "0.1234"), credit(Account.MARGIN, LedgerAsset.ETH, "0.1234")))
       .build();
 
@@ -402,6 +413,56 @@ class ExchangeEventMapperTest {
     // then
     assertThat(actual).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
       .isEqualTo(expected);
+  }
+
+  @Test
+  void shouldLeaveOutTheVenueFeeEntriesOfAPayoutWhenTheyAreZero() {
+    // given
+    var event = new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, eth("8"), eth("0.0004"),
+      eth("0"), eth("0.1234"));
+    var expected = PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference(SOME_PAYOUT_POSTING_REFERENCE)
+      .description("Payout to the Guest")
+      .entries(List.of(debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "8"), credit(Account.VENUE, LedgerAsset.ETH, "8"),
+        debit(Account.NETWORK_FEES, LedgerAsset.ETH, "0.0004"), credit(Account.VENUE, LedgerAsset.ETH, "0.0004"),
+        debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "0.0004"),
+        credit(Account.NETWORK_FEES, LedgerAsset.ETH, "0.0004"),
+        debit(Account.OWED_TO_GUESTS, LedgerAsset.ETH, "0.1234"), credit(Account.MARGIN, LedgerAsset.ETH, "0.1234")))
+      .build();
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  // The fixtures' Exchange sold in two Venue Orders and paid out, each Posting mapped from the event the aggregate
+  // publishes: across both fill Postings and the payout Posting, nothing is left owed to the Guest in ETH, and the
+  // fees the Guest bore leave nothing in the fee accounts (#126).
+  @Test
+  void shouldLeaveNothingOwedToTheGuestNorInTheFeeAccountsAcrossTheFillAndPayoutPostings() {
+    // given
+    var firstSettled = firstOrderSettledExchange(PART_FILLED_ORDER);
+    var firstFill = MAPPER.toPostingRequest((VenueOrderPostingRequested) Objects.requireNonNull(
+      firstSettled.requestVenueOrderPosting(1, SOME_SWEEP_CLOCK).event()));
+    var secondSettled = settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER);
+    var secondFill = MAPPER.toPostingRequest((VenueOrderPostingRequested) Objects.requireNonNull(
+      secondSettled.requestVenueOrderPosting(2, SOME_SWEEP_CLOCK).event()));
+    var paid = twoOrdersPaidOutExchange();
+    var event = (PayoutPostingRequested) Objects.requireNonNull(paid.requestPayoutPosting(SOME_SWEEP_CLOCK).event());
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(ethBalances(List.of(firstFill, secondFill, actual), Account.OWED_TO_GUESTS, Account.VENUE_FEES,
+      Account.NETWORK_FEES))
+      .usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(Map.of(Account.OWED_TO_GUESTS, BigDecimal.ZERO, Account.VENUE_FEES, BigDecimal.ZERO,
+        Account.NETWORK_FEES, BigDecimal.ZERO));
   }
 
   // An unassigned deposit's requests name no Exchange, only its Deposit Address (#44). Each event is the one the
@@ -538,5 +599,18 @@ class ExchangeEventMapperTest {
         .entries(entries)
         .build();
     }
+  }
+
+  // Each account's debits less its credits in ETH across the Postings.
+  private static Map<Account, BigDecimal> ethBalances(List<PostingRequestedEvent> postings, Account... accounts) {
+    var balances = new EnumMap<Account, BigDecimal>(Account.class);
+    for (var account : accounts) {
+      balances.put(account, postings.stream()
+        .flatMap(posting -> posting.entries().stream())
+        .filter(entry -> entry.account() == account && entry.asset() == LedgerAsset.ETH)
+        .map(entry -> entry.side() == Side.DEBIT ? entry.amount() : entry.amount().negate())
+        .reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+    return balances;
   }
 }

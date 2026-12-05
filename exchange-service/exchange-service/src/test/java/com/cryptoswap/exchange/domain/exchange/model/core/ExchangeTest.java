@@ -46,6 +46,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
@@ -503,7 +504,7 @@ class ExchangeTest {
       expected.put(new StateMachine.Transition<>(Exchange.Stage.PAYOUT_COMPLETED,
         Exchange.Stage.PAYOUT_POSTING_TRIGGERED),
         new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT, SOME_PAYOUT_FEE,
-          SOME_PAYOUT_MARGIN));
+          SOME_PAYOUT_VENUE_FEES, SOME_PAYOUT_MARGIN));
       expected.put(new StateMachine.Transition<>(Exchange.Stage.REFUND_COMPLETED,
         Exchange.Stage.REFUND_POSTING_TRIGGERED),
         new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC),
