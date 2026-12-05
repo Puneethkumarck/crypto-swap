@@ -16,11 +16,11 @@ import tools.jackson.databind.ObjectMapper;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Sends a notice through Postmark (ADR-0028), its answers classed as ADR-0019 classes a vendor's: no answer, a body
-// broken off, a 5xx, a 429, a 3xx or a 2xx that cannot be read is Postmark unavailable, which a later attempt may pass;
-// a 422 with ErrorCode 406 is an inactive recipient, which no attempt passes but which is no fault of ours; any other
-// 4xx, or a 200 that reports an error, is a refusal of our configuration (the token, the sender, the stream), logged at
-// ERROR. Neither the recipient, the text nor Postmark's message, which can name the recipient, is logged.
+// Sends a notice through Postmark (ADR-0028), its answers classed as ADR-0019 classes a vendor's. No answer, a body
+// broken off, a 5xx, a 429, a 3xx or a 2xx that cannot be read is Postmark unavailable, which a later attempt may
+// pass. A 422 with ErrorCode 406 is an inactive recipient, which no attempt passes but which is no fault of ours. Any
+// other 4xx, or a 200 that reports an error, is a refusal of our configuration (the token, the sender, the stream),
+// logged at ERROR. Neither the recipient, the text nor Postmark's message, which can name the recipient, is logged.
 @Slf4j
 @Component
 @RequiredArgsConstructor

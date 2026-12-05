@@ -6,6 +6,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_ACTION
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.OTHER_ACTION_TOKEN;
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
@@ -22,10 +24,11 @@ import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
+import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -41,9 +44,15 @@ class RefundAddressServiceTest {
   private AddressValidator addressValidator;
   @Mock
   private ExchangeCommandHandler commandHandler;
+  @Mock
+  private ActionTokenRepository tokens;
 
-  @InjectMocks
   private RefundAddressService service;
+
+  @BeforeEach
+  void createService() {
+    service = new RefundAddressService(exchanges, new ActionCredentials(tokens), addressValidator, commandHandler);
+  }
 
   @Test
   void shouldGiveACheckedRefundAddressWithTheExchangesSecret() {
@@ -56,6 +65,26 @@ class RefundAddressServiceTest {
 
     // when
     var actual = service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET, SOME_REFUND_ADDRESS_KEY);
+
+    // then
+    assertThat(actual).isEqualTo(given);
+  }
+
+  // An action token emailed to the Guest stands in for the secret (#41).
+  @Test
+  void shouldGiveACheckedRefundAddressWithOneOfTheExchangesActionTokens() {
+    // given
+    var missing = refundAddressMissingExchange();
+    var given = refundAddressGivenExchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(missing));
+    given(tokens.hashesFor(missing.id())).willReturn(List.of(OTHER_ACTION_TOKEN.hash(), SOME_ACTION_TOKEN.hash()));
+    given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(commandHandler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
+      .willReturn(given);
+
+    // when
+    var actual = service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_TOKEN.value(),
+      SOME_REFUND_ADDRESS_KEY);
 
     // then
     assertThat(actual).isEqualTo(given);

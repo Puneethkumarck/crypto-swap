@@ -8,9 +8,8 @@ import org.jspecify.annotations.Nullable;
 // action token made for it; the finished notice carries none.
 public enum NoticeKind {
 
-  APPROVAL_NEEDED(ActionTokenPurpose.APPROVAL_NEEDED_NOTICE),
-  REFUND_ADDRESS_NEEDED(ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE),
-  FINISHED(null);
+  APPROVAL_NEEDED(ActionTokenPurpose.APPROVAL_NEEDED_NOTICE), REFUND_ADDRESS_NEEDED(
+    ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE), FINISHED(null);
 
   private final @Nullable ActionTokenPurpose tokenPurpose;
 

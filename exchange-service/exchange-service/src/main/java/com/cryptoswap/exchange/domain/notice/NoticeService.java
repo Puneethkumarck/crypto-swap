@@ -43,16 +43,16 @@ public class NoticeService implements EventHandler<ExchangeStatusChanged> {
   public void handle(ExchangeStatusChanged event) {
     var exchange = exchanges.findByPublicId(event.publicId())
       .orElseThrow(() -> ExchangeNotFoundException.of(event.publicId()));
+    if (exchange.email() == null) {
+      log.info("No notice, the Exchange has no email exchangeId={} status={}", event.publicId(), event.status());
+      return;
+    }
     var due = noticeDue(event.status(), exchange);
     if (due.isEmpty()) {
       log.debug("No notice due exchangeId={} status={}", event.publicId(), event.status());
       return;
     }
     var kind = due.get();
-    if (exchange.email() == null) {
-      log.info("No notice, the Exchange has no email exchangeId={} kind={}", event.publicId(), kind);
-      return;
-    }
     if (notices.find(exchange.id(), kind).isPresent()) {
       log.info("Notice already recorded exchangeId={} kind={}", event.publicId(), kind);
       return;
@@ -69,11 +69,14 @@ public class NoticeService implements EventHandler<ExchangeStatusChanged> {
 
   private Optional<NoticeKind> noticeDue(Exchange.Status status, Exchange exchange) {
     return switch (status) {
-      case AWAITING_APPROVAL -> exchange.awaitsApproval(clock) ? Optional.of(NoticeKind.APPROVAL_NEEDED)
+      case AWAITING_APPROVAL -> exchange.awaitsApproval(clock)
+        ? Optional.of(NoticeKind.APPROVAL_NEEDED)
         : Optional.empty();
-      case REFUND_PENDING -> exchange.awaitsRefundAddress() ? Optional.of(NoticeKind.REFUND_ADDRESS_NEEDED)
+      case REFUND_PENDING -> exchange.awaitsRefundAddress()
+        ? Optional.of(NoticeKind.REFUND_ADDRESS_NEEDED)
         : Optional.empty();
-      case FINISHED -> exchange.status() == Exchange.Status.FINISHED ? Optional.of(NoticeKind.FINISHED)
+      case FINISHED -> exchange.status() == Exchange.Status.FINISHED
+        ? Optional.of(NoticeKind.FINISHED)
         : Optional.empty();
       case WAITING, CONFIRMING, EXCHANGING, SENDING, VERIFYING, FAILED, REFUNDED, EXPIRED -> Optional.empty();
     };
