@@ -15,5 +15,5 @@
 
 ## 4. Business test and docs
 
-- [ ] 4.1 Business test: Refund Pending, operator sets the address, refund transfer request to it
-- [ ] 4.2 `harness.md` exchange-service row, ADR-0009's note on #42 if its wording changes
+- [x] 4.1 Business test: Refund Pending, operator sets the address, refund transfer request to it
+- [x] 4.2 `harness.md` exchange-service row, ADR-0009's note on #42 if its wording changes
