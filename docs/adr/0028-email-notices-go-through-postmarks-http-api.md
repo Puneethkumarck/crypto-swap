@@ -20,3 +20,4 @@ ADR-0007 has us email a Guest who gave an address when their Exchange needs an a
 - Postmark is a new vendor: a server token (`POSTMARK_SERVER_TOKEN`) and a confirmed sender signature for `NOTIFIER_FROM_EMAIL` are new deployment configuration.
 - The Guest's email address leaves our systems for Postmark, which ADR-0007's notice to the Guest already covers.
 - Email stays inside exchange-service until something else needs it (ADR-0008).
+- An operator's reissued action link (#43) is a second path to Postmark: sent in the operator's request with no transaction held across the call, its failures answered as the operator can act on them (503 when Postmark is unavailable, sent again with the same Idempotency-Key and a new token; a sanitised 500 for a refusal of ours; undeliverable recorded and answered). Its address is one the operator entered at the Guest's request, used only for that link, not one the Guest gave under ADR-0007's notice.

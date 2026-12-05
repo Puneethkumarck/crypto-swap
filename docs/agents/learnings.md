@@ -337,3 +337,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `EntityManager.persist` in a `@Component` adapter throws Hibernate's exception, not Spring's
 
 #41, 2026-12-05. Only Spring Data repositories and `@Repository` beans translate persistence exceptions, so a duplicate key from `persist` and `flush` arrives as `org.hibernate.exception.ConstraintViolationException`, a `jakarta.persistence.PersistenceException`. To answer a duplicate rather than throw, run the insert in `TransactionTemplate.executeWithoutResult`, catch `PersistenceException` and check whether the row exists (`NoticeRepositoryAdapter.record`). In the same run: a `@Validated` `@ConfigurationProperties` record's start-up failure names the camelCase field (`on field 'websiteUrl'`) in its root cause, not the property name.
+
+### A new writer of an Exchange field reopens the check-then-act of every Activity that reads it
+
+#42, 2026-12-05. Activities such as `RefundRequester.requestRefund` read the Exchange outside a transaction, choose a path from a field (`refundAddress() == null`), then call a `@Transactional` handler method that re-reads it but trusts the choice; that was safe only while nothing else could write the field at that Stage. When a change adds a writer (an operator route, a new signal), grep the Activities and handlers for reads of the field and re-check it inside the handler's transaction, throwing the retryable `ConcurrentChangeException` when it changed; a version check does not help, because the handler's read already sees the new value. The code review of #42 found this; the spec review did not.
+
+### Never run Gradle while a background `make check` runs, and run `make fast` before starting one
+
+#43, 2026-12-05. Two Gradle builds in one project break each other without saying so. A test run started beside a background `make check-changed` rebuilds jars under its business tests (`ZipFile invalid LOC header`, an `ApplicationContext` that fails to load), and the stop hook's `make fast` at the end of a turn races the same `test` task for `build/test-results/test/binary` (`NoSuchFileException` or `EOFException` on `in-progress-results-generic.bin`). Run `make fast` in the foreground first, so its tasks are up to date, then start the background check and run no Gradle task until it ends.

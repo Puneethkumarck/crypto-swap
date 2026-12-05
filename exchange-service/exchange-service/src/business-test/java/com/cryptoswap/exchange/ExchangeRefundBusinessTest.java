@@ -15,9 +15,13 @@ import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_EMAIL;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_REASON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.awaitility.Awaitility.await;
@@ -31,7 +35,10 @@ import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
+import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.RefundState;
+import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
+import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
@@ -45,7 +52,12 @@ import com.cryptoswap.venue.api.model.CryptoAmountResponse;
 import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -56,7 +68,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 
 // A deposit outside the pair's limits is refunded to the Refund Address (#30): once screened clear, exchange-service
 // reads the limits again from venue-service, finds the 0.5 BTC received above them, reads custody-service's fee
@@ -78,6 +92,9 @@ class ExchangeRefundBusinessTest extends BusinessTest {
 
   private static final CreateExchangeRequest WITHOUT_REFUND_ADDRESS = createExchangeRequestBuilder().refundAddress(null)
     .build();
+
+  private static final CreateExchangeRequest WITHOUT_REFUND_ADDRESS_OR_EMAIL = createExchangeRequestBuilder()
+    .refundAddress(null).email(null).build();
 
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
@@ -293,6 +310,27 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       .containsExactly(refundOf(created));
   }
 
+  // An operator sets the Refund Address for a Guest who cannot (#42): the Ops Console route takes it with an
+  // operator's key, and the Workflow refunds to it as to one the Guest gave.
+  @Test
+  void shouldAskCustodyServiceToRefundToTheRefundAddressAnOperatorSet() throws Exception {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    givenEveryCheckPasses();
+    var created = screeningRequested(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
+    helper.publishDecision(created, Decision.PROCEED);
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+
+    // when
+    var actual = setRefundAddressAsOperator(created);
+
+    // then
+    assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    assertThat(transferTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+      .containsExactly(refundOf(created));
+  }
+
   // The Guest is emailed a link whose action token stands in for the action secret (#41): the Refund Address given
   // with it is refunded to as one given from the browser.
   @Test
@@ -304,6 +342,31 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     helper.publishDecision(created, Decision.PROCEED);
     helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
     var token = emailedActionToken(created.exchangeId(), "Your Exchange needs a Refund Address");
+
+    // when
+    var actual = exchangeServiceClient.giveRefundAddress(created.exchangeId(), key,
+      refundAddressRequestBuilder().actionSecret(token).build());
+
+    // then
+    assertThat(actual).isEqualTo(refundPending(created, RefundState.REFUNDING));
+    assertThat(transferTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+      .containsExactly(refundOf(created));
+  }
+
+  // A Guest who gave no email and lost the saved link asks support (#43): an operator emails a new link to the address
+  // the Guest gives, and the Refund Address given with its token is refunded to.
+  @Test
+  void shouldRefundToTheRefundAddressGivenWithTheLinkAnOperatorReissued() throws Exception {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    givenEveryCheckPasses();
+    var created = screeningRequested(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS_OR_EMAIL));
+    helper.publishDecision(created, Decision.PROCEED);
+    helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
+    var reissued = reissueActionLinkAsOperator(created);
+    assertThat(reissued.statusCode()).as(reissued.body()).isEqualTo(200);
+    var token = emailedActionToken(created.exchangeId(), "A new link to give a Refund Address");
 
     // when
     var actual = exchangeServiceClient.giveRefundAddress(created.exchangeId(), key,
@@ -381,6 +444,32 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     helper.publishPosted(created);
     screeningTopic.await(keyedBy(created), 1, PATIENCE);
     return created;
+  }
+
+  private HttpResponse<String> setRefundAddressAsOperator(ExchangeResponse created)
+    throws IOException, InterruptedException {
+    var path = OpsRoutes.EXCHANGE_REFUND_ADDRESS.replace("{exchangeId}", created.exchangeId().toString());
+    return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "business-refund-address-1")
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
+        new SetRefundAddressRequest(SOME_REFUND_ADDRESS, "Guest lost the link"))))
+      .build(), HttpResponse.BodyHandlers.ofString());
+  }
+
+  private HttpResponse<String> reissueActionLinkAsOperator(ExchangeResponse created)
+    throws IOException, InterruptedException {
+    var path = OpsRoutes.EXCHANGE_ACTION_LINK.replace("{exchangeId}", created.exchangeId().toString());
+    return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "business-action-link-1")
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
+        new ReissueActionLinkRequest(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON))))
+      .build(), HttpResponse.BodyHandlers.ofString());
   }
 
   private static RequestTransferCommand refundOf(ExchangeResponse created) {

@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_TIME;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
@@ -18,10 +19,19 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POS
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.depositPosting;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_OPERATOR_REFUND_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_ACTION_LINK_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_EMAIL;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_REASON;
+import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.sentReissue;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
 import com.cryptoswap.compliance.api.model.ReviewFixtures;
+import com.cryptoswap.exchange.api.model.ActionLinkOutcome;
+import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EntrySide;
@@ -34,14 +44,17 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
 import com.cryptoswap.exchange.api.model.ReviewOutcome;
 import com.cryptoswap.exchange.api.model.ScreeningDecision;
 import com.cryptoswap.exchange.api.model.ScreeningResult;
+import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -156,5 +169,38 @@ class OpsExchangeMapperTest {
       List.of(new OpsComplianceRecordResponse.KycDocument(ComplianceRecordFixtures.SOME_KYC_IDEMPOTENCY_KEY,
         ReviewFixtures.SOME_DOCUMENT_REFERENCE, ReviewFixtures.SOME_OPERATOR,
         ComplianceRecordFixtures.SOME_LINKED_AT))));
+  }
+
+  @Test
+  void shouldMapAnOperatorsRefundAddressToItsOrder() {
+    // given
+    var request = new SetRefundAddressRequest(OTHER_REFUND_ADDRESS, SOME_OPERATOR_REFUND_REASON);
+
+    // when
+    var actual = mapper.toRefundAddressOrder("ops-refund-1", request);
+
+    // then
+    assertThat(actual).isEqualTo(SOME_REFUND_ADDRESS_ORDER);
+  }
+
+  @Test
+  void shouldMapAReissueRequestToItsOrder() {
+    // given
+    var request = new ReissueActionLinkRequest(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON);
+
+    // when
+    var actual = mapper.toActionLinkOrder(SOME_REISSUE_KEY, request);
+
+    // then
+    assertThat(actual).isEqualTo(SOME_ACTION_LINK_ORDER);
+  }
+
+  @Test
+  void shouldAnswerAReissueWithTheExchangeIdAndItsOutcome() {
+    // when
+    var actual = mapper.toReissueResponse(SOME_EXCHANGE_ID, sentReissue(UUID.randomUUID()));
+
+    // then
+    assertThat(actual).isEqualTo(new ActionLinkReissueResponse(SOME_EXCHANGE_ID, ActionLinkOutcome.SENT));
   }
 }

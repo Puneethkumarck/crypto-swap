@@ -18,6 +18,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExch
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.operatorRefundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
@@ -224,6 +225,27 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldReadBackTheOperatorsRefundAddressOrders() {
+    // given
+    var exchange = operatorRefundAddressGivenExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldStoreNoOperatorOrdersAsNull() {
+    // when
+    var actual = mapper.toEntity(refundAddressGivenExchange());
+
+    // then
+    assertThat(actual.getRefundAddressOrders()).isNull();
   }
 
   @Test

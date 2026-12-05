@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.application.controller.ops.mapper;
 
+import com.cryptoswap.exchange.api.model.ActionLinkOutcome;
+import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
@@ -9,6 +11,8 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
+import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
@@ -16,13 +20,17 @@ import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.Posting;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
+import com.cryptoswap.exchange.domain.notice.model.core.ActionLinkOrder;
+import com.cryptoswap.exchange.domain.notice.model.core.ActionLinkReissue;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZonedDateTime;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
@@ -87,5 +95,19 @@ public interface OpsExchangeMapper {
   // MapStruct's own conversion uses toString(), which writes 6000 without trailing zeros as 6E+3.
   default String toDecimalString(BigDecimal value) {
     return value.toPlainString();
+  }
+
+  default RefundAddressOrder toRefundAddressOrder(String key, SetRefundAddressRequest request) {
+    return new RefundAddressOrder(key, request.refundAddress(), request.reason());
+  }
+
+  default ActionLinkOrder toActionLinkOrder(String key, ReissueActionLinkRequest request) {
+    return new ActionLinkOrder(key, request.email(), request.reason());
+  }
+
+  // The reissue holds the Exchange's internal id, so the answer takes the Exchange ID the operator asked about.
+  default ActionLinkReissueResponse toReissueResponse(UUID exchangeId, ActionLinkReissue reissue) {
+    return new ActionLinkReissueResponse(exchangeId,
+      ActionLinkOutcome.valueOf(Objects.requireNonNull(reissue.outcome(), "outcome").name()));
   }
 }
