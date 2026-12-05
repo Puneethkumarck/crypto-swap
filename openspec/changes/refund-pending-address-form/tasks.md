@@ -24,7 +24,7 @@
 - [x] 4.1 Add `RefundAddressRequest` (redacted `toString`) and `GuestRoutes.REFUND_ADDRESS` to `exchange-service-api`, with fixtures in its `testFixtures` (`GuestExchangeFixtures`). Add the `CreateExchangeRequestTest`-style validation test for the new record. Verify with that test and japicmp in `make check-changed`.
 - [x] 4.2 Test first in `GuestMapper`'s test: `NO_REFUND_ADDRESS` only while a Refund Address is wanted, and `REFUNDING` with no amount once one is given. Then change `toRefundResponse`. Verify with the mapper test.
 - [x] 4.3 Add `ErrorCodes.ACTION_SECRET_REFUSED` (27) and `REFUND_ADDRESS_NOT_WANTED` (28) and the `GlobalExceptionHandler` mappings (403, 409, and 409 for `ConcurrentChangeException` as now). Add `POST` to `GuestExchangeController`. Test first in `GuestExchangeControllerIntegrationTest`, covering 200 with the read body, 400 `CSW-EXC-0001` (no secret, blank or long address), 400 `CSW-EXC-0016`, 403 `CSW-EXC-0027` (also for an Exchange that wants no address), 404, 409 `CSW-EXC-0028`, and 503 when custody-service is unavailable. No answer body may carry the secret, its hash or the address. Verify with that test.
-- [ ] 4.4 Update `RouteAdmissionIntegrationTest`'s pinned routes and regenerate `exchange-service/openapi/guest-api.json` from `OpenApiDriftIntegrationTest`'s output. Verify with both tests.
+- [x] 4.4 Update `RouteAdmissionIntegrationTest`'s pinned routes and regenerate `exchange-service/openapi/guest-api.json` from `OpenApiDriftIntegrationTest`'s output. Verify with both tests.
 
 ## 5. Business test
 

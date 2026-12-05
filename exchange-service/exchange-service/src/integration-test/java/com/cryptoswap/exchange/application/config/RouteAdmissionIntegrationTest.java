@@ -58,7 +58,8 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     // then
     assertThat(actual).containsExactlyInAnyOrder("[GET] /v1/guest/assets", "[GET] /v1/guest/pairs",
       "[GET] /v1/guest/limits", "[GET] /v1/guest/estimates", "[POST] /v1/guest/exchanges",
-      "[GET] /v1/guest/exchanges/{exchangeId}", "[GET] /ops/v1/creation-pauses", "[POST] /ops/v1/creation-pauses/pause",
+      "[GET] /v1/guest/exchanges/{exchangeId}", "[POST] /v1/guest/exchanges/{exchangeId}/refund-address",
+      "[GET] /ops/v1/creation-pauses", "[POST] /ops/v1/creation-pauses/pause",
       "[POST] /ops/v1/creation-pauses/resume", "[GET] /ops/v1/operator-actions", "[GET] /ops/v1/exchanges",
       "[GET] /ops/v1/exchanges/{exchangeId}", "[GET] /ops/v1/exchanges/{exchangeId}/postings",
       "[GET] /ops/v1/exchanges/{exchangeId}/compliance-record", "[GET] /ops/v1/unassigned-deposits",

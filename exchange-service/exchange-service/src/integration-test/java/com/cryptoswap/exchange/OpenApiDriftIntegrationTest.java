@@ -120,7 +120,7 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
     assertThat(((Map<?, ?>) document.get("paths")).keySet().stream().map(String::valueOf).toList())
       .containsExactlyInAnyOrder("/v1/guest/assets",
         "/v1/guest/pairs", "/v1/guest/limits", "/v1/guest/estimates", "/v1/guest/exchanges",
-        "/v1/guest/exchanges/{exchangeId}");
+        "/v1/guest/exchanges/{exchangeId}", "/v1/guest/exchanges/{exchangeId}/refund-address");
   }
 
   @Test
