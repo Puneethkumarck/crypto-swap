@@ -207,7 +207,7 @@ The page SHALL hold an action secret when its URL carries one in a `#secret=` fr
 
 #### Scenario: Secret never sent
 - **WHEN** the page holding an action secret reads the Exchange
-- **THEN** no request carries the secret
+- **THEN** no request carries the secret; only the request that gives a Refund Address carries it (Refund Pending, below)
 
 ### Requirement: Expired shows a way to start a new Exchange
 In Expired, the page SHALL say that no deposit arrived before the deadline, so the Exchange has expired, and SHALL link to the exchange form with the Exchange's pair already chosen, so the Guest can start a new Exchange. It SHALL show no deposit instructions and SHALL keep reading the Exchange, which a late deposit can still move. Outside Expired it SHALL show neither the notice nor the link.
@@ -251,9 +251,10 @@ Whenever exchange-service answers a payout, the page SHALL show its transaction 
 When exchange-service answers Failed, the page SHALL say why the Exchange cannot complete, from the `failedReason` it answers, and what happens next, from the refund's state:
 - `REFUNDING`: the deposit is being returned to the Refund Address, with the amount sent when it is known.
 - `NOTHING_TO_REFUND`: the deposit is smaller than the network fee for returning it, so nothing can be refunded.
-- `NO_REFUND_ADDRESS`: no Refund Address is on file, with how to contact support quoting the Exchange ID.
 
-While a refund is due and not yet confirmed, the page SHALL note that network fees are deducted from a refund and that no Margin is taken. A reason or state it does not know SHALL be described in general terms rather than breaking the page. The page SHALL state no fee or limit figure of its own. Outside Failed it SHALL show none of this but the Refunded section below.
+An Exchange with no Refund Address on file is in Refund Pending, not Failed (see below).
+
+While a refund is due and not yet confirmed, the page SHALL note that network fees are deducted from a refund and that no Margin is taken. A reason or state it does not know SHALL be described in general terms rather than breaking the page. The page SHALL state no fee or limit figure of its own. Outside Failed it SHALL show none of this but the Refund Pending and Refunded sections below.
 
 #### Scenario: Amount outside the limits, refund in flight
 - **WHEN** exchange-service answers Failed with `failedReason` `AMOUNT_OUTSIDE_LIMITS` and a refund `REFUNDING` of 0.4999 BTC
@@ -264,8 +265,8 @@ While a refund is due and not yet confirmed, the page SHALL note that network fe
 - **THEN** the page says the deposit is smaller than the network fee for returning it, so nothing can be refunded, and shows no refund amount
 
 #### Scenario: No Refund Address
-- **WHEN** exchange-service answers Failed with a refund `NO_REFUND_ADDRESS`
-- **THEN** the page says no Refund Address is on file and links an email to support whose subject carries the Exchange ID
+- **WHEN** exchange-service answers Refund Pending with a refund `NO_REFUND_ADDRESS`
+- **THEN** the page shows the Refund Pending section and not the Failed section
 
 #### Scenario: Unknown reason
 - **WHEN** exchange-service answers Failed with a `failedReason` or refund state the page does not know, or with none
@@ -289,3 +290,57 @@ When exchange-service answers a confirmed refund, the page SHALL show the amount
 #### Scenario: Network not known
 - **WHEN** the Assets have not been answered
 - **THEN** the page shows the refund's hash without a link
+
+### Requirement: Refund Pending says why and how the refund is claimed
+When exchange-service answers Refund Pending, the page SHALL show a Refund Pending section: why the Exchange cannot complete, from `failedReason` as Failed does, and that network fees are deducted from a refund and no Margin is taken, before any address is given. While the refund state is `NO_REFUND_ADDRESS` it SHALL ask for a Refund Address; once it is `REFUNDING` it SHALL say the address was received and the refund is being sent.
+
+#### Scenario: Refund Pending with the action secret
+- **WHEN** a Guest opens the private link of an Exchange that exchange-service answers Refund Pending with `failedReason` `AMOUNT_OUTSIDE_LIMITS` and a refund `NO_REFUND_ADDRESS`
+- **THEN** the page shows the Status Refund Pending, says the amount received was outside the pair's minimum and maximum, notes that network fees are deducted and no Margin is taken, and shows a form with a Refund Address field for the Asset sent, named with its network, and a button to give it
+
+#### Scenario: Refund Pending with the Exchange ID alone
+- **WHEN** a Guest opens `/exchanges/{exchangeId}` for that Exchange in a browser that holds no action secret for it
+- **THEN** the page shows Refund Pending and the reason, shows no form or button, and says the saved private link or the link in our email is needed to give a Refund Address
+
+#### Scenario: Address received
+- **WHEN** exchange-service answers Refund Pending with a refund `REFUNDING`
+- **THEN** the page says the Refund Address was received and the refund is being sent, and shows no form
+
+### Requirement: The Refund Address form sends the address with the action secret
+Submitting the form SHALL send the Refund Address the Guest typed, trimmed, with the action secret the page holds and an `Idempotency-Key` the browser makes for that address and sends again unchanged on every retry of it, straight to exchange-service's guest route, and SHALL show the Exchange it answers. A read of the Exchange sent before the address SHALL NOT replace that answer when it arrives after it. While the request is in flight the button SHALL be disabled. An empty field SHALL send nothing, and the field SHALL take no more than 128 characters. Every refusal SHALL keep what the Guest typed and say what to do; the field SHALL carry no `name`, so nothing is submitted natively.
+
+#### Scenario: Address given
+- **WHEN** the Guest types a Refund Address and submits, and exchange-service answers 200 with Refund Pending and a refund `REFUNDING`
+- **THEN** the request carries the address, the action secret and a random `Idempotency-Key`, and the page says the address was received and the refund is being sent
+
+#### Scenario: Retry of the same address
+- **WHEN** the Guest sends the same address again after an answer that asked to try again
+- **THEN** the request carries the same `Idempotency-Key` as before; another address carries a new one
+
+#### Scenario: Older read answers late
+- **WHEN** a read of the Exchange sent before the address answers Refund Pending with `NO_REFUND_ADDRESS` after exchange-service answered the address with `REFUNDING`
+- **THEN** the page keeps saying the address was received and shows no form
+
+#### Scenario: Request refused
+- **WHEN** exchange-service answers 400 or 422 with any other code, such as `CSW-EXC-0001`
+- **THEN** the page asks the Guest to check the Refund Address and send it again, and keeps the address typed
+
+#### Scenario: Address not valid
+- **WHEN** exchange-service answers 400 with `CSW-EXC-0016`
+- **THEN** the page shows exchange-service's message beside the field, keeps the address typed, and the form can be sent again
+
+#### Scenario: Wrong secret
+- **WHEN** exchange-service answers 403 with `CSW-EXC-0027`
+- **THEN** the page says this link cannot act on the Exchange and that the saved private link or the link in our email is needed
+
+#### Scenario: No address wanted any more
+- **WHEN** exchange-service answers 409 with `CSW-EXC-0028` or `CSW-EXC-0022`, as when another tab gave an address first
+- **THEN** the page reads the Exchange again and shows what it answers
+
+#### Scenario: Unavailable
+- **WHEN** exchange-service answers 503, or no answer arrives
+- **THEN** the page says the Refund Address could not be sent and to try again, and keeps the address typed
+
+#### Scenario: Empty field
+- **WHEN** the Guest submits the form with an empty or blank field
+- **THEN** no request is sent and the page asks for a Refund Address
