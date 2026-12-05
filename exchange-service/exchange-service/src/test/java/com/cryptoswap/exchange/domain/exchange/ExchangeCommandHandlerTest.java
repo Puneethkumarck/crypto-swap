@@ -43,6 +43,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutEntered
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
@@ -108,6 +109,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
@@ -152,7 +154,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_CLOCK);
     }
 
@@ -194,7 +197,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DEPOSIT_CLOCK);
     }
 
@@ -338,7 +342,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
 
@@ -423,7 +428,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
 
@@ -502,7 +508,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
 
@@ -562,7 +569,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
 
@@ -646,7 +654,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
 
@@ -723,7 +732,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
 
@@ -1387,6 +1397,7 @@ class ExchangeCommandHandlerTest {
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
       new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+      new RefundTimeout(SOME_REFUND_TIMEOUT),
       SOME_MARGIN, new ExchangeStateUpdater(),
       SOME_SWEEP_CLOCK);
   }
@@ -1400,7 +1411,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DROP_CLOCK);
     }
 
@@ -1504,7 +1516,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_EXPIRY_CLOCK);
     }
 
@@ -2113,7 +2126,8 @@ class ExchangeCommandHandlerTest {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
-        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN,
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_MARGIN,
         new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
@@ -2443,6 +2457,7 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT),
         margin, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }

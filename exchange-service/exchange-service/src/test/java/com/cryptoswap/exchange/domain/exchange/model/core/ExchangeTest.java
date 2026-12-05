@@ -52,6 +52,18 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedE
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
@@ -121,6 +133,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequ
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -319,6 +332,14 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.PAYOUT_POSTING_TRIGGERED, Exchange.Status.FINISHED),
         Map.entry(Exchange.Stage.PAYOUT_POSTING_COMPLETED, Exchange.Status.FINISHED),
         Map.entry(Exchange.Stage.PAYOUT_POSTING_FAILED, Exchange.Status.FINISHED),
+        Map.entry(Exchange.Stage.REFUND_TRIGGERED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.REFUND_FAILED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.REFUND_UNAVAILABLE, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.REFUND_COMPLETED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.REFUND_POSTING_COMPLETED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.REFUND_POSTING_FAILED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.EXPIRED, Exchange.Status.EXPIRED));
 
       // when
@@ -401,6 +422,17 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.PAYOUT_POSTING_TRIGGERED, Exchange.Stage.PAYOUT_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.PAYOUT_POSTING_TRIGGERED, Exchange.Stage.PAYOUT_POSTING_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.PAYOUT_POSTING_FAILED, Exchange.Stage.PAYOUT_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_TRIGGERED, Exchange.Stage.REFUND_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_TRIGGERED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_COMPLETED, Exchange.Stage.REFUND_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Stage.REFUND_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Stage.REFUND_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_POSTING_FAILED, Exchange.Stage.REFUND_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -472,6 +504,10 @@ class ExchangeTest {
         Exchange.Stage.PAYOUT_POSTING_TRIGGERED),
         new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT, SOME_PAYOUT_FEE,
           SOME_PAYOUT_MARGIN));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.REFUND_COMPLETED,
+        Exchange.Stage.REFUND_POSTING_TRIGGERED),
+        new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC),
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_NETWORK_FEE));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -527,6 +563,14 @@ class ExchangeTest {
         case PAYOUT_POSTING_TRIGGERED -> payoutPostingExchange();
         case PAYOUT_POSTING_COMPLETED -> payoutPostedExchange();
         case PAYOUT_POSTING_FAILED -> payoutPostingFailedExchange();
+        case REFUND_TRIGGERED -> refundingExchange();
+        case REFUND_COMPLETED -> refundedExchange();
+        case REFUND_FAILED -> refundTimedOutExchange();
+        case REFUND_POSTING_TRIGGERED -> refundPostingExchange();
+        case REFUND_POSTING_COMPLETED -> refundPostedExchange();
+        case REFUND_POSTING_FAILED -> refundPostingFailedExchange();
+        case REFUND_UNAVAILABLE -> refundUnavailableExchange();
+        case REFUND_ADDRESS_MISSING -> refundAddressMissingExchange();
         case EXPIRED -> expiredExchange();
       };
     }
@@ -977,7 +1021,7 @@ class ExchangeTest {
         .of(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_FAILED,
           Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
           Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
-          Exchange.Stage.PAYOUT_FAILED)
+          Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING)
         .contains(stage));
     }
 
