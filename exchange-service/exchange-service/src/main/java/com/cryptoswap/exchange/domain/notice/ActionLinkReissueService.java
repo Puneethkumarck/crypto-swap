@@ -18,12 +18,12 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 // An operator emails a Guest a new action link (#43), to an address the operator entered, once they have checked the
-// deposit is the Guest's. Not transactional, so no transaction is held across the email vendor's call: the Exchange
-// is read (404); a key used for another address or reason is refused (422) and a settled order is answered as it is;
-// an Exchange that waits for no answer is refused (409); a new order commits with its operator action; then a new
-// token's hash commits, so the link works on arrival, the email is sent and its outcome recorded. When the vendor
-// cannot be reached the order stays unsettled, and a retry with its key sends again with another token; the earlier
-// ones stay valid (ADR-0028). The address does not become the Exchange's email. Neither it nor the token is logged.
+// deposit is the Guest's. Not transactional, so no transaction is held across the email vendor's call. The Exchange
+// is read (404). A key used for another address or reason is refused (422), and a settled order is answered as it is.
+// An Exchange that waits for no answer is refused (409). A new order commits with its operator action. Then a new
+// token's hash commits, so the link works on arrival, and the email is sent and its outcome recorded. When the vendor
+// cannot be reached the order stays unsettled, and a retry with its key sends again with another token, the earlier
+// ones staying valid (ADR-0028). The address does not become the Exchange's email. Neither it nor the token is logged.
 @Slf4j
 @Service
 @RequiredArgsConstructor
