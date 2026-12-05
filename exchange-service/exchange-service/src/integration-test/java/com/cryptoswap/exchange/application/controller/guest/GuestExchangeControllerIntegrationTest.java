@@ -35,6 +35,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingO
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
@@ -633,6 +634,36 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
         unavailable.publicId(), unavailable.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.FAILED,
         refundResponse(RefundState.NOTHING_TO_REFUND), false));
+    }
+
+    @Test
+    void shouldAnswerFailedWithTheAmountBeingRefunded() throws Exception {
+      // given
+      var refunding = uniqueRefundingExchange();
+      exchanges.save(refunding);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, refunding.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
+        refunding.publicId(), refunding.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.FAILED,
+        refundResponse(RefundState.REFUNDING, "0.4999", null), false));
+    }
+
+    @Test
+    void shouldAnswerFailedAndDelayedWithNoRefundAddress() throws Exception {
+      // given
+      var missing = uniqueRefundAddressMissingExchange();
+      exchanges.save(missing);
+
+      // when
+      var result = mockMvc.perform(get(GuestRoutes.EXCHANGE, missing.publicId())).andReturn();
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
+        missing.publicId(), missing.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.FAILED,
+        refundResponse(RefundState.NO_REFUND_ADDRESS), true));
     }
 
     // No refund is due before the check: neither field is in the answer.

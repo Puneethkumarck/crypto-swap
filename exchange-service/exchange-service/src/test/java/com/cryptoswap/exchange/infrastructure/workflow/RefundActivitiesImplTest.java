@@ -91,4 +91,13 @@ class RefundActivitiesImplTest {
     // then
     then(commandHandler).should().applyRefund(SOME_EXCHANGE_ID, COMPLETED_REFUND);
   }
+
+  @Test
+  void shouldRecordTheTimeout() {
+    // when
+    activities.refundTimedOut(SOME_EXCHANGE_ID);
+
+    // then
+    then(commandHandler).should().refundTimedOut(SOME_EXCHANGE_ID);
+  }
 }
