@@ -45,8 +45,12 @@ Before it asks custody-service for a Deposit Address, creation SHALL make a fres
 - **THEN** the answer is the guest-estimate spec's error for that case (`CSW-EXC-0007`, `CSW-EXC-0006`, `CSW-EXC-0010`, `CSW-EXC-0011`, `CSW-EXC-0009` or 503 `CSW-EXC-0012`), and no address is validated or screened and no Exchange exists
 
 #### Scenario: Malformed request
-- **WHEN** a request leaves out the Recipient Address, the amount, the side or the action secret, or carries an action secret that is not 43 to 128 base64url characters, an email that is not an email address, or an address longer than 128 characters
+- **WHEN** a request leaves out the Recipient Address, the amount, the side or the action secret, or carries an action secret that is not 43 to 128 base64url characters, an email that is not one plain address (an unquoted local part of at most 64 characters, `@`, and a domain with a dot and a top-level label of at least two letters), or an address longer than 128 characters
 - **THEN** the answer is 400 with `CSW-EXC-0001`, and no other service is called
+
+#### Scenario: Email without a dotted domain
+- **WHEN** a request carries the email `guest@gmail` or `"guest"@example.com`
+- **THEN** the answer is 400 with `CSW-EXC-0001` naming `email` as "must be a well-formed email address", and no other service is called
 
 ### Requirement: Other services unavailable at creation
 When custody-service or compliance-service cannot be reached, times out, answers 5xx, or reports its own vendor unavailable, creation SHALL answer 503 with `CSW-EXC-0020`. The body SHALL name no service and carry no downstream text (ADR-0019, #80). When custody-service refuses the Deposit Address assignment with 409 `CSW-CUS-0002` because the send Asset's pool is empty, creation SHALL answer 409 with `CSW-EXC-0029` and the message `No Deposit Address for <Asset> is free right now; try again later`, logged at INFO, and no Exchange SHALL be left behind (#46). When either service answers any other 4xx, creation SHALL answer a sanitised 500 with `CSW-EXC-0500`, logged at ERROR. Creation SHALL answer within the configured creation budget (`application.exchange.creation-timeout`, 15 seconds by default), and with 503 `CSW-EXC-0020` past it. The budget SHALL be below `exchange-service-client`'s read timeout, so a caller gets the 503 and not its own timeout. `exchange-service-client` SHALL turn the 503 `CSW-EXC-0020` into an exception the caller may retry, and SHALL send the caller's client address as `X-Client-IP` with each creation.

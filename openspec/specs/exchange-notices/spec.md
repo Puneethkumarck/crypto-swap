@@ -89,11 +89,15 @@ A send that finds the vendor unavailable (no answer, a 5xx, a 429, an unreadable
 - **THEN** it is dead-lettered at once and counted
 
 ### Requirement: A recipient the vendor will not deliver to is recorded, not retried
-When the vendor refuses a send because of its recipient (an inactive or suppressed address), exchange-service SHALL record the notice as undeliverable, log it at WARN with the Exchange ID and notice kind only, and not retry or dead-letter it.
+When the vendor refuses a send because of its recipient (an inactive or suppressed address), exchange-service SHALL record the notice as undeliverable, log it at WARN with the Exchange ID and notice kind only, and not retry or dead-letter it. A refusal that does not name the recipient as the fault, such as Postmark's code 300, SHALL be a refusal of ours, dead-lettered rather than recorded.
 
 #### Scenario: Inactive recipient
 - **WHEN** the vendor answers 422 with its inactive-recipient error code
 - **THEN** the notice is recorded as undeliverable, the record is not retried, and a redelivery sends nothing
+
+#### Scenario: A refusal that does not name the recipient
+- **WHEN** the vendor answers 422 with `ErrorCode` 300
+- **THEN** the send fails as a refusal of our configuration, logged at ERROR, and no notice is recorded
 
 ### Requirement: The email vendor is an outbound adapter, stubbed in tests
 Email SHALL be sent through a domain port whose adapter calls the vendor's HTTP API with the sender, the recipient, the subject and the text, with open and link tracking off, so the link in an email is never rewritten through the vendor. The vendor's URL, server token, sender address and the website's URL SHALL be configuration with no default for the token, the sender or the website URL. Tests SHALL stub the vendor with WireMock.

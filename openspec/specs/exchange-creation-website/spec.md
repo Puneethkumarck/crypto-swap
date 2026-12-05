@@ -18,7 +18,7 @@ Below the amounts, the exchange form SHALL have a Recipient Address field, an op
 - **THEN** the field holds `bc1qrecipient`
 
 ### Requirement: Review needs an Estimate and well-formed entries
-The Review button SHALL lead to the review screen only when an Estimate is shown for the entered amount and the entries pass the checks below. Otherwise it SHALL stay on the form and say what is missing inline, beside the field concerned, keeping every entry. Checks: a Recipient Address is given, each address has at most 128 characters, and an email, if given, has the form `name@domain`.
+The Review button SHALL lead to the review screen only when an Estimate is shown for the entered amount and the entries pass the checks below. Otherwise it SHALL stay on the form and say what is missing inline, beside the field concerned, keeping every entry. Checks: a Recipient Address is given, each address has at most 128 characters, and an email, if given, passes the same check as exchange-service's (exchange-creation).
 
 #### Scenario: No Recipient Address
 - **WHEN** the Guest presses Review with an Estimate shown and the Recipient Address empty
@@ -33,7 +33,7 @@ The Review button SHALL lead to the review screen only when an Estimate is shown
 - **THEN** the form says beside the Refund Address field that an address has at most 128 characters, and keeps what was typed
 
 #### Scenario: Email not an email address
-- **WHEN** the Guest presses Review with the email `guest.example.com`
+- **WHEN** the Guest presses Review with the email `guest.example.com` or `guest@gmail`
 - **THEN** the form says beside the email field that it is not an email address, and keeps what was typed
 
 ### Requirement: The Recipient Address can be scanned from a QR code
