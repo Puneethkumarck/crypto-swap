@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-notices Specification
 
 ## Purpose
 
 The Notifier: how exchange-service tells a Guest who gave an email that their Exchange needs an answer or is finished (ADR-0007, ADR-0009), as a consumer of its own Status topic (ADR-0014).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The Status topic is consumed for email notices
 exchange-service SHALL consume `exchange-exchange-status-notifications` on a consumer group of its own, apart from every other consumer of the topic. For each Status change, it SHALL decide from the Exchange record whether one of three notices is due: approval needed, Refund Address needed, or finished.

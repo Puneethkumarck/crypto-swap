@@ -1,10 +1,10 @@
-# Spec Delta
+# action-tokens Specification
 
 ## Purpose
 
 Action tokens: credentials made after creation, such as for an email notice, that let a Guest act on their Exchange without the action secret their browser made (ADR-0009). Only their hashes are kept.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: An action token is random and stored only as a hash
 An action token SHALL be 32 bytes from a cryptographically secure random source, written as unpadded base64url (43 characters), the shape of the action secret the website makes. exchange-service SHALL store only its SHA-256, with the Exchange it belongs to, what it was made for and when. It SHALL never store, return or log the token itself, or put it in an event. Its hash SHALL never be logged, returned or shown to an operator.
