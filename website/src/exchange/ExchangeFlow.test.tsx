@@ -13,6 +13,10 @@ import { ADDRESS_CAUSES } from "./ExchangeForm";
 import type { Scan } from "./QrScanner";
 import {
   COULD_NOT_CREATE,
+  CREATION_PAUSED,
+  NO_DEPOSIT_ADDRESS,
+  TOO_MANY_ATTEMPTS,
+  TOO_MANY_WAITING,
   ExchangeFlow,
   NOT_ACCEPTED,
   NOT_CONFIRMED,
@@ -316,6 +320,23 @@ describe("ExchangeFlow", () => {
       await refusedWith(apiError(400, "CSW-EXC-0001", "The request is invalid", { email: ["must be an email"] }));
 
       expect(describedText(field("Email (optional)"))).toContain(NOT_ACCEPTED);
+      expectEntriesKept();
+    });
+
+    it.each([
+      ["CSW-EXC-0021", "Creation of new Exchanges is paused for BTC to ETH; try again later", CREATION_PAUSED],
+      [
+        "CSW-EXC-0027",
+        "Too many Exchanges were started from your connection recently; try again later",
+        TOO_MANY_ATTEMPTS,
+      ],
+      ["CSW-EXC-0028", "Too many Exchanges started from your connection are waiting for a deposit", TOO_MANY_WAITING],
+      ["CSW-EXC-0029", "No Deposit Address for BTC is free right now; try again later", NO_DEPOSIT_ADDRESS],
+    ])("shows its own message beside the Review button for %s", async (code, message, shown) => {
+      await refusedWith(apiError(409, code, message));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(shown);
+      expect(shown).not.toMatch(/[0-9]/);
       expectEntriesKept();
     });
 
