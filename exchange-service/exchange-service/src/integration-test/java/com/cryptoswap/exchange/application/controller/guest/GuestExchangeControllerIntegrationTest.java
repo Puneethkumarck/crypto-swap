@@ -1179,6 +1179,43 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         refundResponse(RefundState.REFUNDING), false));
     }
 
+    // The token lifetime is the default seven days; the Exchange still waits for a Refund Address.
+    @Test
+    void shouldRefuseARefundAddressWithAnActionTokenPastItsLifetime() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      var token = tokenFor(pending.id(), ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE,
+        Instant.now().minus(Duration.ofDays(7)).minusSeconds(60));
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), key,
+        refundAddressRequestBuilder().actionSecret(token.value()).build());
+
+      // then
+      assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
+        "The action secret does not allow acting on Exchange %s".formatted(pending.publicId()));
+      assertThat(custodyService.validations()).isZero();
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(pending);
+    }
+
+    // The action secret has no lifetime (ADR-0004): it still works once every emailed token has expired.
+    @Test
+    void shouldTakeTheRefundAddressGivenWithTheActionSecretWhenEveryTokenHasExpired() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      tokenFor(pending.id(), ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE,
+        Instant.now().minus(Duration.ofDays(30)));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), key,
+        refundAddressRequestBuilder().actionSecret(SOME_ACTION_SECRET).build());
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    }
+
     @Test
     void shouldRefuseAnActionTokenOfAnotherExchange() throws Exception {
       // given
@@ -1346,6 +1383,8 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
         "The action secret does not allow acting on Exchange %s".formatted(awaiting.publicId()));
+      assertThat(exchanges.findByPublicId(awaiting.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(awaiting);
     }
 
     @Test

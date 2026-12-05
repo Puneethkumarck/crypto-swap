@@ -85,6 +85,18 @@ class NotifierPropertiesIntegrationTest {
       .hasMessage("The website URL must have no path, query or fragment, got https://crypto-swap.test/exchanges"));
   }
 
+  // A bare number binds as milliseconds.
+  @Test
+  void shouldNotStartWithATokenLifetimeOutsideOneMinuteToOneYear() {
+    // given
+    var configured = runner.withPropertyValues(WEBSITE_URL + SOME_WEBSITE_URL, FROM, POSTMARK_URL, SERVER_TOKEN,
+      MESSAGE_STREAM, "application.notifier.action-token-lifetime=7");
+
+    // when / then
+    configured.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+      .hasMessage("An action token lifetime is from PT1M to PT8760H, got PT0.007S"));
+  }
+
   @Test
   void shouldNotStartWithAWebsiteUrlThatIsNotHttp() {
     // given
