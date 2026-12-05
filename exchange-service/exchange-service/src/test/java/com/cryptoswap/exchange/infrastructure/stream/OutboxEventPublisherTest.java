@@ -18,6 +18,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_F
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
@@ -247,10 +248,11 @@ class OutboxEventPublisherTest {
   void shouldAskLedgerServiceForThePayoutPostingKeyedByTheExchangeId() {
     // when
     publisher.publish(new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT,
-      SOME_PAYOUT_FEE, SOME_PAYOUT_MARGIN));
+      SOME_PAYOUT_FEE, SOME_PAYOUT_VENUE_FEES, SOME_PAYOUT_MARGIN));
 
     // then
-    then(outbox).should().schedule(payoutPosting(SOME_EXCHANGE_ID, "8.07430021", "0.0004", "0.04909979"),
+    then(outbox).should().schedule(payoutPosting(SOME_EXCHANGE_ID, "8.07430021", "0.0004", "0.0081234",
+      "0.04057639"),
       SOME_EXCHANGE_ID.toString());
   }
 
