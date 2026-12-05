@@ -12,6 +12,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequ
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -42,6 +44,7 @@ public interface ExchangeEventMapper {
   String SWEEP_TO_VENUE = "Sweep to the Venue";
   String VENUE_ORDER = "Venue Order %d";
   String PAYOUT = "Payout to the Guest";
+  String REFUND = "Refund to the Guest";
 
   @Mapping(target = "exchangeId", source = "publicId")
   ExchangeStatusChangedEvent toEvent(ExchangeStatusChanged event);
@@ -121,6 +124,35 @@ public interface ExchangeEventMapper {
       .description(PAYOUT)
       .entries(List.copyOf(entries))
       .build();
+  }
+
+  // The confirmed refund (#30), as #119 records the return of an unassigned deposit. The deposit is no longer owed to
+  // the Guest; the amount sent leaves custody, and the amount withheld for the network fee is kept against it, both
+  // in the deposit's Asset; the fee custody-service reported is an expense paid from custody, in its own Asset (ETH
+  // for an ERC-20 refund). No Margin is taken. A figure of zero gets no entries.
+  default PostingRequestedEvent toPostingRequest(RefundPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    entries.add(entry(Account.OWED_TO_GUESTS, Side.DEBIT, event.deposit()));
+    entries.add(entry(Account.CUSTODY, Side.CREDIT, event.sent()));
+    if (event.withheld().isPositive()) {
+      entries.add(entry(Account.NETWORK_FEES, Side.CREDIT, event.withheld()));
+    }
+    var fee = event.networkFee();
+    if (fee != null) {
+      addPair(entries, Account.NETWORK_FEES, Account.CUSTODY, fee);
+    }
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(REFUND)
+      .entries(List.copyOf(entries))
+      .build();
+  }
+
+  // custody-service's request to send the refund to the Refund Address, from custody, the network fee on top (#30).
+  default RequestTransferCommand toTransferRequest(RefundRequested event) {
+    return new RequestTransferCommand(event.reference(), TransferPurpose.REFUND, event.publicId(),
+      toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), null, null);
   }
 
   // venue-service's request to withdraw the payout to the Recipient Address.

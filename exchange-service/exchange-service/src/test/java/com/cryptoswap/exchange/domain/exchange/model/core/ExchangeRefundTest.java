@@ -1,0 +1,273 @@
+package com.cryptoswap.exchange.domain.exchange.model.core;
+
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+
+// The fixtures' screened Exchange received 0.5 BTC; the fee estimate is 0.0001 BTC.
+class ExchangeRefundTest {
+
+  @Nested
+  class WhenRequested {
+
+    @Test
+    void shouldMoveToFailedThenRecordTheRefundLessTheFeeAndRequestIt() {
+      // given
+      var screened = screenedExchange();
+      var failed = withStages(screened.toBuilder().refundReason(SOME_REFUND_REASON).build(),
+        Exchange.Stage.REFUND_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(failed, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
+          SOME_REFUND_TIME)),
+        new ExchangeChangeResult(failed.toBuilder().refund(RefundTransfer.requested(SOME_REFUND_REFERENCE,
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS)).build(),
+          new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS)));
+
+      // when
+      var actual = refundEntered(screened);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldSendATokenDepositWholeWithNoFeeEstimate() {
+      // given
+      var usdt = tokenExchange();
+      var expected = withStages(usdt.toBuilder()
+        .refundReason(SOME_REFUND_REASON)
+        .refund(RefundTransfer.requested(SOME_REFUND_REFERENCE, cryptoAmount("50", Asset.USDT),
+          cryptoAmount("0", Asset.USDT), SOME_REFUND_ADDRESS))
+        .build(), Exchange.Stage.REFUND_TRIGGERED);
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(usdt, usdt.refundSteps(SOME_REFUND_REASON, null,
+        SOME_REFUND_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0.6, false", "0.5, false", "0.49999999, true"})
+    void shouldRefundOnlyADepositLargerThanTheFee(String fee, boolean expected) {
+      // when
+      var actual = screenedExchange().canRefund(cryptoAmount(fee, Asset.BTC));
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseToRecordTheRefundTwice() {
+      // when / then
+      assertThatThrownBy(() -> refundingExchange().recordRefund(SOME_REFUND_FEE_ESTIMATE))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s is not waiting for its refund to be recorded".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"REFUND_UNAVAILABLE", "REFUND_ADDRESS_MISSING",
+      "REFUND_FAILED"})
+    void shouldMoveToFailedWithTheReasonAndNoTransferWhenNothingIsSent(Exchange.Stage stage) {
+      // given
+      var screened = screenedExchange();
+      var expected = new ExchangeChangeResult(withStages(screened.toBuilder().refundReason(SOME_REFUND_REASON)
+        .build(), stage), new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED, SOME_REFUND_TIME));
+
+      // when
+      var actual = stopWithNoTransfer(screened, stage);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REFUND_UNAVAILABLE, false", "REFUND_ADDRESS_MISSING, true", "REFUND_FAILED, true"})
+    void shouldWaitForAnOperatorOnlyWhenTheDepositCanStillBeReturned(Exchange.Stage stage, boolean expected) {
+      // when
+      var actual = stopWithNoTransfer(screenedExchange(), stage).exchange().isDelayed();
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    private static ExchangeChangeResult stopWithNoTransfer(Exchange screened, Exchange.Stage stage) {
+      return switch (stage) {
+        case REFUND_UNAVAILABLE -> screened.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+        case REFUND_ADDRESS_MISSING -> screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+        default -> screened.failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+      };
+    }
+  }
+
+  @Nested
+  class WhenSettled {
+
+    @Test
+    void shouldMoveToRefundedWithTheHashAndFeeWhenConfirmed() {
+      // given
+      var refunding = refundingExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(refunding.toBuilder()
+        .refund(Objects.requireNonNull(refunding.refund()).settled(COMPLETED_REFUND)).build(),
+        Exchange.Stage.REFUND_COMPLETED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUNDED, SOME_REFUND_TIME)));
+
+      // when
+      var actual = refunded(refunding, COMPLETED_REFUND);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldFailTheStepWhenTheRefundFailed() {
+      // given
+      var refunding = refundingExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(refunding.toBuilder()
+        .refund(Objects.requireNonNull(refunding.refund()).settled(FAILED_REFUND)).build(),
+        Exchange.Stage.REFUND_FAILED), null));
+
+      // when
+      var actual = refunded(refunding, FAILED_REFUND);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldApplyAConfirmationThatArrivesAfterTheTimeout() {
+      // given
+      var timedOut = refundTimedOutExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(timedOut.toBuilder()
+        .refund(Objects.requireNonNull(timedOut.refund()).settled(COMPLETED_REFUND)).build(),
+        Exchange.Stage.REFUND_COMPLETED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUNDED, SOME_REFUND_TIME)));
+
+      // when
+      var actual = refunded(timedOut, COMPLETED_REFUND);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldOnlyRecordAFailureThatArrivesAfterTheTimeout() {
+      // given
+      var timedOut = refundTimedOutExchange();
+      var expected = List.of(new ExchangeChangeResult(timedOut.toBuilder()
+        .refund(Objects.requireNonNull(timedOut.refund()).settled(FAILED_REFUND)).build(), null));
+
+      // when
+      var actual = refunded(timedOut, FAILED_REFUND);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldTakeNoStepOnceTheRefundWasReported() {
+      // when
+      var actual = refundedExchange().refundResultSteps(COMPLETED_REFUND, SOME_REFUND_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class WhenPosting {
+
+    @Test
+    void shouldCompleteThePostingWithinRefundedWhenPosted() {
+      // given
+      var posting = refundPostingExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.REFUND_POSTING_COMPLETED),
+        null));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.POSTED,
+        SOME_REFUND_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldFailThePostingWithinRefundedWhenRefused() {
+      // given
+      var posting = refundPostingExchange();
+      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.REFUND_POSTING_FAILED),
+        null));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.REFUSED,
+        SOME_REFUND_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldNotDelayARefusedPosting() {
+      // when
+      var actual = refundPostingExchange().failRefundPosting(SOME_REFUND_CLOCK).exchange().isDelayed();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+  }
+
+  // The Exchange with the given Stages entered at the fixtures' refund time.
+  private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
+    var history = new ArrayList<>(exchange.stageHistory());
+    for (var stage : stages) {
+      history.add(StageHistory.newStage(stage, SOME_REFUND_TIME));
+    }
+    return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
+  }
+
+  // A clear 50 USDT deposit for ETH, screened, as the fixtures' BTC Exchange is.
+  private static Exchange tokenExchange() {
+    var screened = screenedExchange();
+    var deposit = Objects.requireNonNull(screened.deposit());
+    return screened.toBuilder()
+      .pair(new Pair(Asset.USDT, Asset.ETH))
+      .sendAmount(cryptoAmount("50", Asset.USDT))
+      .deposit(new Deposit(deposit.transferId(), deposit.transactionHash(), cryptoAmount("50", Asset.USDT),
+        deposit.confirmations(), deposit.requiredConfirmations()))
+      .build();
+  }
+}

@@ -10,6 +10,8 @@ import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.api.model.PayoutResponse;
+import com.cryptoswap.exchange.api.model.RefundResponse;
+import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.Network;
@@ -25,6 +27,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
@@ -75,7 +78,35 @@ public interface GuestMapper {
   @Mapping(target = "delayed", expression = "java(exchange.isDelayed())")
   @Mapping(target = "verifyingReason", expression = "java(toResponse(exchange.verifyingReason()))")
   @Mapping(target = "payout", expression = "java(toPayoutResponse(exchange.payout()))")
+  @Mapping(target = "failedReason", expression = "java(toResponse(exchange.refundReason()))")
+  @Mapping(target = "refund", expression = "java(toRefundResponse(exchange))")
   ExchangeResponse toResponse(Exchange exchange);
+
+  // Where the refund of an Exchange that cannot complete stands (#30), none before a refund is due: no Refund Address
+  // and nothing to refund send nothing; a refund transfer shows its amount once requested and its hash once confirmed.
+  // The Refund Address is not shown.
+  default @Nullable RefundResponse toRefundResponse(Exchange exchange) {
+    if (exchange.refundReason() == null) {
+      return null;
+    }
+    var stage = exchange.getCurrentState();
+    if (stage == Exchange.Stage.REFUND_ADDRESS_MISSING) {
+      return new RefundResponse(RefundState.NO_REFUND_ADDRESS, null, null);
+    }
+    if (stage == Exchange.Stage.REFUND_UNAVAILABLE) {
+      return new RefundResponse(RefundState.NOTHING_TO_REFUND, null, null);
+    }
+    var refund = exchange.refund();
+    if (refund == null) {
+      return new RefundResponse(RefundState.REFUNDING, null, null);
+    }
+    if (refund.state() == TransferState.COMPLETED) {
+      return new RefundResponse(RefundState.REFUNDED, toResponse(refund.amount()), refund.transactionHash());
+    }
+    return new RefundResponse(RefundState.REFUNDING, toResponse(refund.amount()), null);
+  }
+
+  com.cryptoswap.exchange.api.model.@Nullable FailedReason toResponse(@Nullable RefundReason reason);
 
   // The payout once the Venue confirmed it (#28): its hash and the amount the Guest received. Before, none: the
   // amount requested is not what the Guest gets, and the Recipient Address is not shown.

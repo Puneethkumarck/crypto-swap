@@ -11,6 +11,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
@@ -21,6 +22,13 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_R
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
@@ -52,6 +60,7 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
@@ -59,6 +68,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -71,6 +82,7 @@ import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.ledger.api.model.Account;
 import io.namastack.outbox.Outbox;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -254,6 +266,29 @@ class OutboxEventPublisherTest {
     then(outbox).should().schedule(payoutPosting(SOME_EXCHANGE_ID, "8.07430021", "0.0004", "0.0081234",
       "0.04057639"),
       SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskCustodyServiceForTheRefundKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+      SOME_REFUND_ADDRESS));
+
+    // then
+    then(outbox).should().schedule(refundRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.4999", SOME_REFUND_ADDRESS),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForTheRefundPostingKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE,
+      new CryptoAmount(new BigDecimal("0.5"), Asset.BTC), SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE,
+      SOME_REFUND_NETWORK_FEE));
+
+    // then
+    then(outbox).should().schedule(refundPosting(SOME_EXCHANGE_ID, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5",
+      "0.4999", "0.0001", "0.00009"), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

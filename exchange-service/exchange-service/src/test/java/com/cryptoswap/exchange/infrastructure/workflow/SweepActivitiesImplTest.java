@@ -10,8 +10,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
+import com.cryptoswap.exchange.domain.exchange.AmountReceivedChecker;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.SweepRequester;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
@@ -27,6 +29,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class SweepActivitiesImplTest {
 
   @Mock
+  private AmountReceivedChecker amountReceivedChecker;
+  @Mock
   private SweepRequester sweepRequester;
   @Mock
   private ExchangeCommandHandler commandHandler;
@@ -35,8 +39,20 @@ class SweepActivitiesImplTest {
 
   @BeforeEach
   void setUp() {
-    activities = new SweepActivitiesImpl(sweepRequester, commandHandler,
+    activities = new SweepActivitiesImpl(amountReceivedChecker, sweepRequester, commandHandler,
       Mappers.getMapper(TransferSignalMapper.class));
+  }
+
+  @Test
+  void shouldGiveTheCheckOfTheAmountReceived() {
+    // given
+    given(amountReceivedChecker.check(SOME_EXCHANGE_ID)).willReturn(AmountCheck.OUTSIDE_LIMITS);
+
+    // when
+    var actual = activities.checkAmountReceived(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(AmountCheck.OUTSIDE_LIMITS);
   }
 
   @Test

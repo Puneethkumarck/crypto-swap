@@ -1,7 +1,9 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import com.cryptoswap.exchange.domain.exchange.AmountReceivedChecker;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.SweepRequester;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import lombok.RequiredArgsConstructor;
@@ -15,9 +17,15 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class SweepActivitiesImpl implements SweepActivities {
 
+  private final AmountReceivedChecker amountReceivedChecker;
   private final SweepRequester sweepRequester;
   private final ExchangeCommandHandler commandHandler;
   private final TransferSignalMapper mapper;
+
+  @Override
+  public AmountCheck checkAmountReceived(UUID exchangeId) {
+    return amountReceivedChecker.check(exchangeId);
+  }
 
   @Override
   public ResultWait requestSweep(UUID exchangeId) {

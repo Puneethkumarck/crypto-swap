@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
@@ -16,6 +17,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -63,6 +66,7 @@ public class ExchangeCommandHandler {
   private final VenueOrderTimeout venueOrderTimeout;
   private final VenueOrderCap venueOrderCap;
   private final PayoutTimeout payoutTimeout;
+  private final RefundTimeout refundTimeout;
   private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
@@ -783,6 +787,193 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Payout Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED));
+  }
+
+  // What the Workflow waits for once a refund Stage is entered (#30): the refund's result when a refund transfer was
+  // requested, none when the Exchange stopped with no transfer.
+  public Optional<ResultWait> refundWait(Exchange exchange) {
+    if (!exchange.hasBeen(Exchange.Stage.REFUND_TRIGGERED)) {
+      return Optional.empty();
+    }
+    return Optional.of(new ResultWait(exchange.referenceOf(Exchange.Stage.REFUND_TRIGGERED), refundTimeout.duration()));
+  }
+
+  // Requests the refund of a screened Exchange's deposit to its Refund Address, less the fee estimate for BTC and ETH
+  // (#30): the move to Failed with its Status change, the refund transfer and the transfer request commit together
+  // through the outbox. A deposit no larger than the fee estimate is not refunded: the Exchange moves to Failed in the
+  // Stage that says nothing can be refunded, with no transfer and no Posting. Once a refund Stage is entered it
+  // changes nothing, so the Activity can run again. Returns what the Workflow waits for, or none. Throws
+  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException when its screening has
+  // not completed.
+  @Transactional
+  public Optional<ResultWait> requestRefund(UUID exchangeId, RefundReason reason, @Nullable CryptoAmount feeEstimate) {
+    var exchange = find(exchangeId);
+    if (exchange.refundReason() != null) {
+      log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return refundWait(exchange);
+    }
+    if (!exchange.canRefund(feeEstimate)) {
+      var change = exchange.stopRefundUnavailable(reason, clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+      log.info("Nothing can be refunded, the deposit is no larger than the network fee exchangeId={} received={} "
+        + "fee={}", exchangeId, exchange.amountReceived(), feeEstimate);
+      return Optional.empty();
+    }
+    var changes = stateUpdater.apply(exchange, exchange.refundSteps(reason, feeEstimate, clock));
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    return refundWait(saved);
+  }
+
+  // A screened Exchange that must be refunded has no Refund Address (#30): it moves to Failed with no refund transfer
+  // and waits for an operator, which the ERROR line reports. Once a refund Stage is entered it changes nothing. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public Optional<ResultWait> stopWithoutRefundAddress(UUID exchangeId, RefundReason reason) {
+    var exchange = find(exchangeId);
+    if (exchange.refundReason() != null) {
+      log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return refundWait(exchange);
+    }
+    var change = exchange.stopWithoutRefundAddress(reason, clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    // TODO(#31): ask the Guest for a Refund Address and move the Exchange to Refund Pending.
+    log.error("No Refund Address on file, the Exchange waits for an operator exchangeId={} reason={}", exchangeId,
+      reason);
+    return Optional.empty();
+  }
+
+  // The Activity that requests the refund failed for good, its cause given (ADR-0024). When a refund Stage was entered
+  // after all, by an attempt that committed before a later one failed, nothing changes and the refund's wait, if a
+  // transfer was requested, is returned. Otherwise a screened Exchange stops for an operator in the refund's failed
+  // Stage, with no refund transfer, which the ERROR line reports, and nothing is returned. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public Optional<ResultWait> refundUnrequested(UUID exchangeId, RefundReason reason, String cause) {
+    var exchange = find(exchangeId);
+    if (exchange.refundReason() != null) {
+      log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return refundWait(exchange);
+    }
+    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED) {
+      log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return Optional.empty();
+    }
+    var change = exchange.failRefundRequest(reason, clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Refund could not be requested, the Exchange waits for an operator exchangeId={} cause={}", exchangeId,
+      cause);
+    return Optional.empty();
+  }
+
+  // Applies custody-service's result for the refund that the Workflow received (#30), as applySweep does for the
+  // sweep's: a completed refund records its hash and fee and moves the Exchange to Refunded; a failed one is recorded
+  // and fails the step, and the Exchange waits for an operator, which the ERROR line reports. A result that changes
+  // nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void applyRefund(UUID exchangeId, TransferResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.refundResultSteps(result, clock));
+    if (changes.isEmpty()) {
+      log.info("Refund result changes nothing exchangeId={} outcome={} stage={}", exchangeId, result.outcome(),
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (result.outcome() == TransferOutcome.FAILED) {
+      log.error("Refund failed, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.REFUND_TRIGGERED));
+      return;
+    }
+    log.info("Refund result applied exchangeId={} outcome={} transactionHash={}", exchangeId, result.outcome(),
+      result.transactionHash());
+  }
+
+  // No refund result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
+  // line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
+  // ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void refundTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.REFUND_TRIGGERED) {
+      log.info("Refund timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failRefund(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Refund timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.REFUND_TRIGGERED));
+  }
+
+  // Asks ledger-service to record the confirmed refund and its network fee (#30): the Stage change and the Posting
+  // request commit together through the outbox. Once requested it changes nothing. Returns what the Workflow waits
+  // for. Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is
+  // retried, when its refund has not completed.
+  @Transactional
+  public ResultWait requestRefundPosting(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.REFUND_POSTING_TRIGGERED)) {
+      log.info("Refund Posting already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var change = exchange.requestRefundPosting(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED), postingTimeout.duration());
+  }
+
+  // Applies ledger-service's result for the refund Posting (#30), as applyPayoutPosting does: recorded completes the
+  // step; refused fails it, which the ERROR line reports for an operator, while the Exchange stays Refunded. A result
+  // that changes nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void applyRefundPosting(UUID exchangeId, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.refundPostingSteps(outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Refund Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("Refund Posting refused, an operator must record it exchangeId={} reference={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
+      return;
+    }
+    log.info("Refund Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
+  }
+
+  // No refund Posting result came in time (ADR-0024): the step fails, which the ERROR line reports for an operator,
+  // while the Exchange stays Refunded. A result applied in between, or a failure recorded already, leaves the Exchange
+  // as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void refundPostingTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.REFUND_POSTING_TRIGGERED) {
+      log.info("Refund Posting timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failRefundPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Refund Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
   }
 
   private Exchange find(UUID exchangeId) {

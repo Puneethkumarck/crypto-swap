@@ -336,6 +336,127 @@ describe("ExchangeStatus", () => {
     });
   });
 
+  describe("Failed and Refunded", () => {
+    const OUTSIDE_LIMITS = "The amount received was outside this pair's minimum and maximum";
+    const FEES_NOTE = "Network fees are deducted from a refund, and no Margin is taken.";
+    const CANNOT_COMPLETE = "This Exchange cannot be completed.";
+    const failed = (refund: Record<string, unknown> | undefined, overrides: Record<string, unknown> = {}) =>
+      exchange({
+        status: "FAILED",
+        deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }),
+        failedReason: "AMOUNT_OUTSIDE_LIMITS",
+        refund,
+        ...overrides,
+      });
+    const refunded = (refund: Record<string, unknown>, overrides: Record<string, unknown> = {}) =>
+      failed(
+        { state: "REFUNDED", amount: { value: "0.4999", asset: "BTC" }, transactionHash: "abc", ...refund },
+        { status: "REFUNDED", ...overrides },
+      );
+
+    it("says why the Exchange cannot complete, the amount being returned and that fees are deducted", async () => {
+      answers(failed({ state: "REFUNDING", amount: { value: "0.4999", asset: "BTC" } }));
+
+      open();
+
+      await screen.findByText("This Exchange cannot complete");
+      expect(detail("Status")).toBe("Failed");
+      expect(screen.getByText(OUTSIDE_LIMITS, { exact: false })).toBeInTheDocument();
+      expect(screen.getByText("0.4999 BTC is being returned to your Refund Address.", { exact: false })).toBeVisible();
+      expect(screen.getByText(FEES_NOTE, { exact: false })).toBeVisible();
+    });
+
+    it("says nothing can be refunded and shows no amount when the deposit is smaller than the fee", async () => {
+      answers(failed({ state: "NOTHING_TO_REFUND" }));
+
+      open();
+
+      expect(await screen.findByText("so nothing can be refunded", { exact: false })).toBeVisible();
+      expect(screen.queryByText("Refunded")).not.toBeInTheDocument();
+      expect(screen.queryByText(FEES_NOTE, { exact: false })).not.toBeInTheDocument();
+    });
+
+    it("says no Refund Address is on file and links an email to support with the Exchange ID", async () => {
+      answers(failed({ state: "NO_REFUND_ADDRESS" }));
+
+      open();
+
+      expect(await screen.findByText("No Refund Address is on file", { exact: false })).toBeVisible();
+      expect(screen.getByRole("link", { name: SUPPORT_EMAIL }).getAttribute("href")).toBe(
+        supportMailto(SUPPORT_EMAIL, { message: "My Exchange could not be refunded.", exchangeId: EXCHANGE_ID }),
+      );
+    });
+
+    it.each([
+      ["a reason and state it does not know", { failedReason: "SOMETHING_ELSE", refund: { state: "LATER" } }],
+      ["no reason and no refund", { failedReason: undefined, refund: undefined }],
+    ])("says the Exchange cannot complete for %s", async (_, overrides) => {
+      answers(failed(undefined, overrides));
+
+      open();
+
+      expect(await screen.findByText(CANNOT_COMPLETE)).toBeVisible();
+      expect(screen.queryByText(FEES_NOTE, { exact: false })).not.toBeInTheDocument();
+    });
+
+    it("shows no failure reason and no refund note in Exchanging", async () => {
+      answers(exchange({ status: "EXCHANGING", deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }) }));
+
+      open();
+
+      await screen.findByRole("link", { name: "9f2c" });
+      expect(screen.queryByText("This Exchange cannot complete")).not.toBeInTheDocument();
+      expect(screen.queryByText("Your refund")).not.toBeInTheDocument();
+    });
+
+    it("shows a BTC refund's amount and hash linked to the Bitcoin explorer once Refunded", async () => {
+      answers(refunded({}));
+
+      open();
+
+      expect(await screen.findByRole("link", { name: "abc" })).toHaveAttribute("href", "https://mempool.space/tx/abc");
+      expect(detail("Status")).toBe("Refunded");
+      expect(detail("Refunded")).toBe("0.4999 BTC");
+      expect(screen.getByText("Network fees were deducted, and no Margin was taken.", { exact: false })).toBeVisible();
+    });
+
+    it("shows no failure reason once Refunded", async () => {
+      answers(refunded({}));
+
+      open();
+
+      await screen.findByText("Your refund");
+      expect(screen.queryByText(OUTSIDE_LIMITS, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByText(CANNOT_COMPLETE)).not.toBeInTheDocument();
+    });
+
+    it("links a USDT refund to the Ethereum explorer", async () => {
+      answers(
+        refunded(
+          { amount: { value: "50", asset: "USDT" }, transactionHash: "0xdef" },
+          { send: "USDT", receive: "ETH", sendAmount: { value: "50", asset: "USDT" } },
+        ),
+      );
+
+      open();
+
+      const transaction = await screen.findByRole("link", { name: "0xdef" });
+      expect(transaction).toHaveAttribute("href", "https://etherscan.io/tx/0xdef");
+      expect(transaction).toHaveAttribute("target", "_blank");
+      expect(transaction).toHaveAttribute("rel", "noopener noreferrer");
+    });
+
+    it("shows the refund's hash without a link until the Assets name its network", async () => {
+      service.on("/v1/guest/assets", () => new Promise<FakeAnswer>(() => {}));
+      answers(refunded({}));
+
+      open();
+
+      expect(await screen.findByText("abc")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "abc" })).not.toBeInTheDocument();
+    });
+  });
+
   describe("Verifying", () => {
     const SCREENING_REASON = "Your deposit is held for a compliance review before anything moves.";
     const REVIEW_REASON = "Your Exchange is held for a review before anything moves.";

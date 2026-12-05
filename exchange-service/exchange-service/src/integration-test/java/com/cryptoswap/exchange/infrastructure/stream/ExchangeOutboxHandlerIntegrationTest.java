@@ -6,11 +6,18 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
@@ -333,6 +340,48 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
         .extracting(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class))
         .usingRecursiveComparison()
         .isEqualTo(payoutPosting(created, "8.07430021", "0.0004", "0.0081234", "0.04057639"));
+    }
+  }
+
+  // 0.5 BTC received outside the limits: 0.4999 BTC sent back to the Refund Address, the 0.0001 BTC estimate withheld.
+  @Test
+  void shouldPublishTheRefundOnCustodyServicesRequestTopicKeyedByTheExchangeId() {
+    // given
+    var created = screenedClear();
+    var key = created.toString();
+
+    // when
+    commandHandler.requestRefund(created, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, transferTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+        .usingRecursiveComparison()
+        .isEqualTo(refundRequest(created, AssetCode.BTC, "0.4999", SOME_REFUND_ADDRESS));
+    }
+  }
+
+  @Test
+  void shouldPublishTheRefundsPostingOnLedgerServicesRequestTopicKeyedByTheExchangeId() {
+    // given
+    var created = screenedClear();
+    commandHandler.requestRefund(created, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE);
+    commandHandler.applyRefund(created, COMPLETED_REFUND);
+    var reference = refundPostingReference(created);
+
+    // when
+    commandHandler.requestRefundPosting(created);
+
+    // then
+    try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
+      var published = topic.await(record -> created.toString().equals(record.key())
+        && record.value().contains(reference), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class))
+        .usingRecursiveComparison()
+        .isEqualTo(refundPosting(created, LedgerAsset.BTC, "0.5", "0.4999", "0.0001", "0.00009"));
     }
   }
 

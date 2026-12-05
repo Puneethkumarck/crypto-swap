@@ -11,6 +11,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
@@ -19,6 +20,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
@@ -126,6 +128,29 @@ public interface ExchangeEntityMapper {
     return new PayoutTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.recipientAddress(), json.state(), json.venueWithdrawalReference(), json.transactionHash(),
       amountOf(json.networkFee(), json.asset()), amountOf(json.paidOut(), json.asset()), json.failureReason());
+  }
+
+  // An Exchange has no refund until it is requested (#30).
+  default @Nullable RefundJson toJson(@Nullable RefundTransfer refund) {
+    if (refund == null) {
+      return null;
+    }
+    var fee = refund.networkFee();
+    return new RefundJson(refund.reference(), refund.amount().toPlainString(), refund.withheld().toPlainString(),
+      refund.amount().asset(), refund.destinationAddress(), refund.state(), refund.transactionHash(),
+      fee == null ? null : fee.toPlainString(), fee == null ? null : fee.asset());
+  }
+
+  default @Nullable RefundTransfer toRefund(@Nullable RefundJson json) {
+    if (json == null) {
+      return null;
+    }
+    var feeValue = json.networkFee();
+    var feeAsset = json.networkFeeAsset();
+    var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
+    return new RefundTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+      new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.destinationAddress(), json.state(),
+      json.transactionHash(), fee);
   }
 
   default List<VenueOrderJson> toJson(List<VenueOrder> orders) {

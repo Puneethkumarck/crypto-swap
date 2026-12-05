@@ -13,6 +13,7 @@ import {
   type EstimateResponse,
   type ExchangeResponse,
   type PayoutResponse,
+  type RefundResponse,
 } from "./generated";
 
 // The website's only door to exchange-service: the generated client (ADR-0010), with every optional field
@@ -38,6 +39,10 @@ export type Deposit = {
 };
 // The payout once the Venue confirmed it: its transaction hash and the amount the Guest received.
 export type Payout = { transactionHash: string; amount: CryptoAmount };
+// The refund of a deposit outside the pair's limits to the Refund Address (#30), its state kept as exchange-service
+// names it: REFUNDING, REFUNDED, NOTHING_TO_REFUND or NO_REFUND_ADDRESS. The amount sent is there once the refund is
+// requested, and the transaction hash once custody-service confirmed it.
+export type Refund = { state: string; amount?: CryptoAmount; transactionHash?: string };
 export type KnownStatus = NonNullable<ExchangeResponse["status"]>;
 // The Status is not checked against the document's enum, so a Status added to exchange-service first is
 // shown by its own name rather than failing the read.
@@ -58,6 +63,10 @@ export type Exchange = Pair & {
   verifyingReason?: string;
   // Left out until the Venue confirmed the payout.
   payout?: Payout;
+  // Why the Exchange is Failed, kept as exchange-service names it; left out otherwise.
+  failedReason?: string;
+  // Left out until a refund is due.
+  refund?: Refund;
 };
 // What the Guest asks for. An empty Refund Address or email was not given and is left out.
 export type CreationRequest = EstimateQuery & { recipientAddress: string; refundAddress?: string; email?: string };
@@ -225,6 +234,21 @@ function toPayout(data: PayoutResponse): Payout | undefined {
   return data.transactionHash && amount ? { transactionHash: data.transactionHash, amount } : undefined;
 }
 
+function toRefund(data: RefundResponse): Refund | undefined {
+  if (!data.state) {
+    return undefined;
+  }
+  const amount = data.amount ? toAmount(data.amount) : undefined;
+  if (data.amount && !amount) {
+    return undefined;
+  }
+  return {
+    state: data.state,
+    ...(amount ? { amount } : {}),
+    ...(data.transactionHash ? { transactionHash: data.transactionHash } : {}),
+  };
+}
+
 function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   const pair = toPair(data);
   const sendAmount = toAmount(data?.sendAmount);
@@ -241,6 +265,10 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   if (data.payout && !payout) {
     return undefined;
   }
+  const refund = data.refund ? toRefund(data.refund) : undefined;
+  if (data.refund && !refund) {
+    return undefined;
+  }
   return pair && sendAmount && receiveAmount
     ? {
         exchangeId: data.exchangeId,
@@ -255,6 +283,8 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
         ...(data.delayed === true ? { delayed: true as const } : {}),
         ...(data.verifyingReason ? { verifyingReason: data.verifyingReason } : {}),
         ...(payout ? { payout } : {}),
+        ...(data.failedReason ? { failedReason: data.failedReason } : {}),
+        ...(refund ? { refund } : {}),
       }
     : undefined;
 }

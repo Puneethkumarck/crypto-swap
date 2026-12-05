@@ -6,6 +6,8 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExch
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.finishedExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestFixtures.ASSETS_RESPONSE;
@@ -26,12 +28,21 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_H
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
+import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.PairResponse;
+import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
@@ -202,6 +213,68 @@ class GuestMapperTest {
     // then
     assertThat(actual).isEqualTo(finishedExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
       SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
+  }
+
+  @Test
+  void shouldMapAnExchangeWhoseRefundIsInFlightWithTheReasonAndTheAmountSent() {
+    // when
+    var actual = mapper.toResponse(refundingExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.REFUNDING, "0.4999", null), false));
+  }
+
+  @Test
+  void shouldMapARefundedExchangeWithTheRefundsHash() {
+    // when
+    var actual = mapper.toResponse(refundPostedExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.REFUNDED, refundResponse(RefundState.REFUNDED, "0.4999",
+        SOME_REFUND_HASH),
+      false));
+  }
+
+  @Test
+  void shouldMapARefundThatFailedAsDelayed() {
+    // when
+    var actual = mapper.toResponse(refundRefusedExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.REFUNDING, "0.4999", null), true));
+  }
+
+  @Test
+  void shouldMapAnUnrequestedRefundAsDelayedWithNoAmount() {
+    // when
+    var actual = mapper.toResponse(refundUnrequestedExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.REFUNDING), true));
+  }
+
+  @Test
+  void shouldMapNothingToRefundAsNotDelayed() {
+    // when
+    var actual = mapper.toResponse(refundUnavailableExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.NOTHING_TO_REFUND), false));
+  }
+
+  @Test
+  void shouldMapNoRefundAddressAsDelayed() {
+    // when
+    var actual = mapper.toResponse(refundAddressMissingExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.NO_REFUND_ADDRESS), true));
   }
 
   @ParameterizedTest

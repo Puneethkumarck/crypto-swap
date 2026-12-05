@@ -1,11 +1,14 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
+import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
@@ -44,8 +47,12 @@ import org.jspecify.annotations.Nullable;
 // the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a late result
 // is still applied. The first result for the reference is applied, once; any other is ignored. A refused Posting or a
 // failed sweep leaves the Exchange for an operator and the Workflow goes no further, as does a sweep that could not be
-// requested because the Venue's funding address could not be read. Workflow code is deterministic and takes its time
-// from Temporal (ADR-0011, ADR-0024).
+// requested because the Venue's funding address could not be read. Before the sweep, the amount received is checked
+// against the pair's limits, read fresh (#30); a deposit outside them is refunded to the Refund Address instead, the
+// refund waited for and recorded in the Ledger, and a refund that could not be requested, failed, or was not made
+// (no Refund Address, or nothing to refund) leaves the Exchange where it stopped. A limits read that failed for good
+// stops the Exchange as an unrequested sweep does. Workflow code is deterministic and takes its time from Temporal
+// (ADR-0011, ADR-0024).
 //
 // custody-service can drop a deposit it reported (#76). Deposit and drop signals share one queue, in the order
 // received, and a dropped transfer is remembered, so a report of it that arrives after its drop (the two topics are
@@ -75,12 +82,26 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       .setDoNotRetry(VenueServiceClientException.class.getName(), VenueServiceResponseException.class.getName())
       .build())
     .build();
+  // The refund's request reads custody-service's network fee estimate for BTC and ETH before any Stage changes, under
+  // the same terms (ADR-0024, #30): a refusal or an answer that cannot be used is not retried; any other failure is
+  // tried at most ten times. Past that, the Exchange stops for an operator.
+  static final int REFUND_REQUEST_ATTEMPTS = 10;
+  private static final ActivityOptions REFUND_REQUEST = ActivityOptions.newBuilder(ACTIVITY)
+    .setRetryOptions(RetryOptions.newBuilder(ACTIVITY.getRetryOptions())
+      .setMaximumAttempts(REFUND_REQUEST_ATTEMPTS)
+      .setDoNotRetry(DependencyRefusedException.class.getName())
+      .build())
+    .build();
 
   private final DepositActivities activities = Workflow.newActivityStub(DepositActivities.class, ACTIVITY);
   private final PostingActivities posting = Workflow.newActivityStub(PostingActivities.class, ACTIVITY);
   private final ScreeningActivities screening = Workflow.newActivityStub(ScreeningActivities.class, ACTIVITY);
   private final SweepActivities sweep = Workflow.newActivityStub(SweepActivities.class, ACTIVITY);
   private final SweepActivities sweepRequest = Workflow.newActivityStub(SweepActivities.class, SWEEP_REQUEST);
+  private final RefundActivities refunds = Workflow.newActivityStub(RefundActivities.class, ACTIVITY);
+  private final RefundActivities refundRequest = Workflow.newActivityStub(RefundActivities.class, REFUND_REQUEST);
+  private final RefundPostingActivities refundPosting = Workflow.newActivityStub(RefundPostingActivities.class,
+    ACTIVITY);
   private final VenueCreditActivities venueCredit = Workflow.newActivityStub(VenueCreditActivities.class, ACTIVITY);
   private final SweepPostingActivities sweepPosting = Workflow.newActivityStub(SweepPostingActivities.class,
     ACTIVITY);
@@ -153,6 +174,15 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     }
     if (screen(exchangeId) != ScreeningDecision.PROCEED) {
       // TODO(#38): wait for the operator's review of a held deposit.
+      return;
+    }
+    var check = checkAmountReceived(exchangeId);
+    if (check == null) {
+      // TODO(#40): wait for the operator's retry of a check whose limits could not be read.
+      return;
+    }
+    if (check == AmountCheck.OUTSIDE_LIMITS) {
+      refund(exchangeId, RefundReason.AMOUNT_OUTSIDE_LIMITS);
       return;
     }
     if (sweep(exchangeId) != TransferOutcome.COMPLETED) {
@@ -337,14 +367,63 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     return result.outcome();
   }
 
+  // Checks the amount received against the pair's fresh limits within the sweep request's bound (#30). Once the check
+  // has failed for good, the sweep could not be requested: an Activity stops the Exchange for an operator, and null is
+  // given. A wait it gives instead, for a sweep an earlier run requested, cannot follow a failed check, so it counts as
+  // within the limits.
+  private @Nullable AmountCheck checkAmountReceived(UUID exchangeId) {
+    try {
+      return sweepRequest.checkAmountReceived(exchangeId);
+    } catch (ActivityFailure failure) {
+      var wait = sweep.sweepUnrequested(exchangeId, causeOf(failure));
+      return wait == null ? null : AmountCheck.WITHIN_LIMITS;
+    }
+  }
+
+  // Refunds the deposit to the Refund Address (#30): requests the refund within its bound, waits for custody-service's
+  // result, past the timeout if need be, applies it, and once confirmed records it in the Ledger. A refund that could
+  // not be requested, or that sent nothing, or that failed, leaves the Exchange for an operator, or where it ends.
+  private void refund(UUID exchangeId, RefundReason reason) {
+    var wait = requestRefund(exchangeId, reason);
+    if (wait == null) {
+      // TODO(#31): wait for a Refund Address; the operator's retry of an unrequested refund is #40's.
+      return;
+    }
+    var result = await(wait, transferResults, signal -> signal.answers(wait.reference()),
+      () -> refunds.refundTimedOut(exchangeId));
+    refunds.applyRefund(exchangeId, result);
+    if (result.outcome() != TransferOutcome.COMPLETED) {
+      // TODO(#40): wait for the operator's retry of a failed refund.
+      return;
+    }
+    var postingWait = refundPosting.requestRefundPosting(exchangeId);
+    var outcome = await(postingWait, postingResults, posted -> posted.answers(postingWait.reference()),
+      () -> refundPosting.refundPostingTimedOut(exchangeId)).outcome();
+    refundPosting.applyRefundPosting(exchangeId, outcome);
+  }
+
+  // Requests the refund within its bound. Once the request has failed for good, an Activity gives the refund's wait
+  // when an earlier attempt requested it after all, and otherwise stops the Exchange for an operator and gives null.
+  private @Nullable ResultWait requestRefund(UUID exchangeId, RefundReason reason) {
+    try {
+      return refundRequest.requestRefund(exchangeId, reason);
+    } catch (ActivityFailure failure) {
+      return refunds.refundUnrequested(exchangeId, reason, causeOf(failure));
+    }
+  }
+
+  private static String causeOf(ActivityFailure failure) {
+    var cause = failure.getCause() == null ? failure.getMessage() : failure.getCause().getMessage();
+    return String.valueOf(cause);
+  }
+
   // Requests the sweep within its bound. Once the request has failed for good, an Activity gives the sweep's wait when
   // an earlier attempt requested it after all, and otherwise stops the Exchange for an operator and gives null.
   private @Nullable ResultWait requestSweep(UUID exchangeId) {
     try {
       return sweepRequest.requestSweep(exchangeId);
     } catch (ActivityFailure failure) {
-      var cause = failure.getCause() == null ? failure.getMessage() : failure.getCause().getMessage();
-      return sweep.sweepUnrequested(exchangeId, String.valueOf(cause));
+      return sweep.sweepUnrequested(exchangeId, causeOf(failure));
     }
   }
 

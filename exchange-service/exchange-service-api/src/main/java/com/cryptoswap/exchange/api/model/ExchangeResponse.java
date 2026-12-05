@@ -12,8 +12,10 @@ import org.jspecify.annotations.Nullable;
 // the Exchange waits for an operator because a step took longer than it should (ADR-0024). verifyingReason says
 // why an Exchange in Verifying is held, and is absent from the JSON outside Verifying. It carries no address but the
 // Deposit Address, no secret and nothing of the screening but that reason. payout is the payout once the Venue
-// confirmed it, with its transaction hash and the amount the Guest received, absent from the JSON before (#28). It
-// was added after the first contract, so it comes last and the earlier constructor is kept.
+// confirmed it, with its transaction hash and the amount the Guest received, absent from the JSON before (#28).
+// failedReason and refund say why an Exchange that cannot complete is refunded and where its refund stands, both
+// absent from the JSON until a refund is due (#30). Each was added after the first contract, so the later fields come
+// last and the earlier constructors are kept.
 public record ExchangeResponse(
   UUID exchangeId,
   ExchangeStatus status,
@@ -27,7 +29,9 @@ public record ExchangeResponse(
   @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable DepositResponse deposit,
   boolean delayed,
   @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable VerifyingReason verifyingReason,
-  @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable PayoutResponse payout) {
+  @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable PayoutResponse payout,
+  @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable FailedReason failedReason,
+  @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable RefundResponse refund) {
 
   // The constructor of the contract before payout, kept so the contract only gains members.
   public ExchangeResponse(UUID exchangeId, ExchangeStatus status, Asset send, Asset receive, Side side,
@@ -35,5 +39,14 @@ public record ExchangeResponse(
     @Nullable DepositResponse deposit, boolean delayed, @Nullable VerifyingReason verifyingReason) {
     this(exchangeId, status, send, receive, side, sendAmount, receiveAmount, depositAddress, depositDeadline, deposit,
       delayed, verifyingReason, null);
+  }
+
+  // The constructor of the contract before the refund, kept so the contract only gains members.
+  public ExchangeResponse(UUID exchangeId, ExchangeStatus status, Asset send, Asset receive, Side side,
+    CryptoAmountResponse sendAmount, CryptoAmountResponse receiveAmount, String depositAddress, Instant depositDeadline,
+    @Nullable DepositResponse deposit, boolean delayed, @Nullable VerifyingReason verifyingReason,
+    @Nullable PayoutResponse payout) {
+    this(exchangeId, status, send, receive, side, sendAmount, receiveAmount, depositAddress, depositDeadline, deposit,
+      delayed, verifyingReason, payout, null, null);
   }
 }

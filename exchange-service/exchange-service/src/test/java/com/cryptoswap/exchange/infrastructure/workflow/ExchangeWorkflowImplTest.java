@@ -7,6 +7,10 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundReference;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
@@ -25,13 +29,17 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.withSettings;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -98,6 +106,8 @@ class ExchangeWorkflowImplTest {
   private VenueOrderPostingActivities venueOrderPosting;
   private PayoutActivities payouts;
   private PayoutPostingActivities payoutPosting;
+  private RefundActivities refunds;
+  private RefundPostingActivities refundPosting;
 
   @BeforeEach
   void startEnvironment() {
@@ -116,6 +126,9 @@ class ExchangeWorkflowImplTest {
     // With nothing stubbed, the payout is not requested and the Workflow completes after the conversion.
     payouts = mock(PayoutActivities.class, withSettings().withoutAnnotations());
     payoutPosting = mock(PayoutPostingActivities.class, withSettings().withoutAnnotations());
+    refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
+    refundPosting = mock(RefundPostingActivities.class, withSettings().withoutAnnotations());
+    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheck.WITHIN_LIMITS);
     given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
     given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
     given(sweepPosting.requestSweepPosting(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_POSTING_REFERENCE,
@@ -123,7 +136,7 @@ class ExchangeWorkflowImplTest {
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
-      venueOrders, venueOrderPosting, payouts, payoutPosting);
+      venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -776,6 +789,7 @@ class ExchangeWorkflowImplTest {
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
       // then
+      then(sweep).should().checkAmountReceived(EXCHANGE_ID);
       then(sweep).should().requestSweep(EXCHANGE_ID);
       then(sweep).should().applySweep(EXCHANGE_ID, COMPLETED);
       then(sweep).shouldHaveNoMoreInteractions();
@@ -1404,6 +1418,280 @@ class ExchangeWorkflowImplTest {
       return "message='" + exception.getMessage() + "', type='" + exception.getClass().getName()
         + "', nonRetryable=false";
     }
+  }
+
+  @Nested
+  class WhenTheAmountIsOutsideTheLimits {
+
+    private static final String REFUND = refundReference(EXCHANGE_ID);
+    private static final String REFUND_POSTING = refundPostingReference(EXCHANGE_ID);
+    private static final Duration REFUND_TIMEOUT = Duration.ofHours(2);
+    private static final RefundReason REASON = RefundReason.AMOUNT_OUTSIDE_LIMITS;
+    private static final TransferSignal REFUNDED = new TransferSignal(REFUND, TransferOutcome.COMPLETED,
+      SOME_REFUND_HASH, SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    private static final TransferSignal NOT_REFUNDED = new TransferSignal(REFUND, TransferOutcome.FAILED, null, null,
+      null);
+    private static final RuntimeException REFUSED = DependencyRefusedException.unusableAnswer("custody-service",
+      "a network fee that is missing", null);
+    private static final RuntimeException UNAVAILABLE = DependencyUnavailableException.of("custody-service", 503,
+      new IllegalStateException("503 from custody-service"));
+
+    @BeforeEach
+    void checkTheAmountOutside() {
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheck.OUTSIDE_LIMITS);
+      given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
+        POSTING_TIMEOUT));
+    }
+
+    @Test
+    void shouldRefundInsteadOfSweepingThenPostTheRefundAndComplete() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(sweep, refunds, refundPosting);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweep).should(inOrder).checkAmountReceived(EXCHANGE_ID);
+      then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
+      then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
+      then(refundPosting).should(inOrder).requestRefundPosting(EXCHANGE_ID);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+      then(refunds).should(never()).refundTimedOut(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldApplyAFailedRefundAndRequestNoPosting() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      settled(NOT_REFUNDED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().applyRefund(EXCHANGE_ID, NOT_REFUNDED);
+      then(refundPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldCompleteWithoutWaitingWhenNoRefundTransferWasRequested() {
+      // given
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().requestRefund(EXCHANGE_ID, REASON);
+      then(refunds).should(never()).refundUnrequested(EXCHANGE_ID, REASON, causeOf(REFUSED));
+      then(refundPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndApplyARefundThatArrivesAfterTheTimeout() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().requestRefund(EXCHANGE_ID, REASON));
+      environment.sleep(REFUND_TIMEOUT.plusMinutes(1));
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(refunds, refundPosting);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should(inOrder).refundTimedOut(EXCHANGE_ID);
+      then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndApplyAFailedRefundThatArrivesAfterTheTimeout() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().requestRefund(EXCHANGE_ID, REASON));
+      environment.sleep(REFUND_TIMEOUT.plusMinutes(1));
+      settled(NOT_REFUNDED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().refundTimedOut(EXCHANGE_ID);
+      then(refunds).should().applyRefund(EXCHANGE_ID, NOT_REFUNDED);
+      then(refundPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAndKeepWaitingWhenNoRefundPostingResultComesInTime() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      settled(REFUNDED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refundPosting).should().requestRefundPosting(EXCHANGE_ID));
+      environment.sleep(POSTING_TIMEOUT.plusMinutes(1));
+      posted(REFUND_POSTING, PostingOutcome.REFUSED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refundPosting).should().refundPostingTimedOut(EXCHANGE_ID);
+      then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+    }
+
+    @Test
+    void shouldApplyARedeliveredRefundResultOnceAndIgnoreOneForAnotherReference() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      settled(new TransferSignal(sweepReference(EXCHANGE_ID), TransferOutcome.FAILED, null, null, null));
+      settled(REFUNDED);
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should(times(1)).applyRefund(EXCHANGE_ID, REFUNDED);
+      then(refundPosting).should(times(1)).requestRefundPosting(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldStopForAnOperatorAfterOneAttemptWhenCustodyServiceRefusesTheFeeRead() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willThrow(REFUSED);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
+      then(refunds).should().refundUnrequested(EXCHANGE_ID, REASON, causeOf(REFUSED));
+      then(refundPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAfterTenAttemptsWhenCustodyServiceStaysUnavailable() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willThrow(UNAVAILABLE);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(10);
+      then(refunds).should().refundUnrequested(EXCHANGE_ID, REASON, causeOf(UNAVAILABLE));
+    }
+
+    @Test
+    void shouldWaitForTheRefundResultWhenAnEarlierAttemptRequestedTheRefund() {
+      // given
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willThrow(UNAVAILABLE);
+      given(refunds.refundUnrequested(EXCHANGE_ID, REASON, causeOf(UNAVAILABLE)))
+        .willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      settled(NOT_REFUNDED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().applyRefund(EXCHANGE_ID, NOT_REFUNDED);
+    }
+  }
+
+  @Nested
+  class WhenTheLimitsCannotBeRead {
+
+    private static final RuntimeException REFUSED = VenueServiceClientException.refused("quote query", 400,
+      "CSW-VEN-0001", "Unsupported pair", new IllegalStateException("400 from venue-service"));
+    private static final RuntimeException UNAVAILABLE = VenueServiceServerException.of(503,
+      new IllegalStateException("503 from venue-service"));
+
+    @Test
+    void shouldStopForAnOperatorAfterOneAttemptWhenVenueServiceRefusesTheRead() {
+      // given
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willThrow(REFUSED);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(sweep, "checkAmountReceived")).isEqualTo(1);
+      then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(REFUSED));
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+      then(refunds).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorAfterTenAttemptsWhenVenueServiceStaysUnavailable() {
+      // given
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willThrow(UNAVAILABLE);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(sweep, "checkAmountReceived")).isEqualTo(10);
+      then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(UNAVAILABLE));
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldSweepWhenVenueServiceAnswersWithinTheBound() {
+      // given
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willThrow(UNAVAILABLE, UNAVAILABLE)
+        .willReturn(AmountCheck.WITHIN_LIMITS);
+      screenTheDepositClear();
+      settled(FAILED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(sweep, "checkAmountReceived")).isEqualTo(3);
+      then(sweep).should().applySweep(EXCHANGE_ID, FAILED);
+      then(sweep).should(never()).sweepUnrequested(EXCHANGE_ID, causeOf(UNAVAILABLE));
+    }
+  }
+
+  private void screenTheDepositClear() {
+    given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+    start(now().plus(Duration.ofHours(24)));
+    signal(seenDeposit(2));
+    posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+    screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+  }
+
+  private static long invocationsOf(Object mock, String method) {
+    return Mockito.mockingDetails(mock).getInvocations().stream()
+      .filter(invocation -> invocation.getMethod().getName().equals(method))
+      .count();
+  }
+
+  // The cause the Workflow passes on: the message of the ApplicationFailure Temporal wraps the Activity's exception in.
+  private static String causeOf(RuntimeException exception) {
+    return "message='" + exception.getMessage() + "', type='" + exception.getClass().getName()
+      + "', nonRetryable=false";
   }
 
   // Results that reach the Workflow before it asks for them are kept and applied once it waits for them.
