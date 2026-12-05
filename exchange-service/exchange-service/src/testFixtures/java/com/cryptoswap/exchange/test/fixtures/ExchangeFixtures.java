@@ -8,6 +8,7 @@ import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.api.model.GuestExchangeFixtures;
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.estimate.model.core.EnteredAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
@@ -94,6 +95,13 @@ public final class ExchangeFixtures {
   public static NewExchange uniqueNewExchange() {
     var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).build();
     return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS, SOME_IP_KEY);
+  }
+
+  // CREATE_EXCHANGE as a new Exchange under its own Exchange ID and key, created from the address of the IP key.
+  public static Exchange uniqueExchangeCreatedFrom(IpKey ipKey) {
+    var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).build();
+    return Exchange.createNew(new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE,
+      SOME_DEPOSIT_ADDRESS, ipKey), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
   }
 
   // The same Exchange under another Exchange ID and idempotency key.

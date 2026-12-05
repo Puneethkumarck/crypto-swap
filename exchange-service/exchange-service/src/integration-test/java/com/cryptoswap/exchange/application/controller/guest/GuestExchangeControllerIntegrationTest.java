@@ -437,6 +437,14 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         String.class, key);
       assertThat(stored).isEqualTo(ipKeyOf(clientIp));
       assertThat(body).doesNotContain(clientIp).doesNotContain(ipKeyOf(clientIp));
+      var exchangeId = responseReader.read(result, ExchangeResponse.class).exchangeId().toString();
+      var outboxPayloads = jdbcTemplate.queryForList(
+        "select payload from exchange_outbox_record where payload like ?", String.class, "%" + exchangeId + "%");
+      assertThat(outboxPayloads).isNotEmpty().noneMatch(payload -> payload.contains(ipKeyOf(clientIp))
+        || payload.contains(clientIp));
+      var searchColumns = jdbcTemplate.queryForList("select column_name from information_schema.columns "
+        + "where table_schema = database() and table_name = 'exchange_search_view'", String.class);
+      assertThat(searchColumns).isNotEmpty().noneMatch(column -> column.equalsIgnoreCase("creation_ip_key"));
     }
   }
 
