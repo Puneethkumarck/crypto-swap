@@ -386,7 +386,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private void refund(UUID exchangeId, RefundReason reason) {
     var wait = requestRefund(exchangeId, reason);
     if (wait == null) {
-      // TODO(#31, #40): wait for a Refund Address, or the operator's retry of an unrequested refund.
+      // TODO(#31): wait for a Refund Address; the operator's retry of an unrequested refund is #40's.
       return;
     }
     var result = await(wait, transferResults, signal -> signal.answers(wait.reference()),
