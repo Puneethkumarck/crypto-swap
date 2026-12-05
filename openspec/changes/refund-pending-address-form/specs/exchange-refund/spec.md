@@ -1,0 +1,156 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: An Exchange with no Refund Address waits in Refund Pending
+When the amount received is outside the pair's limits and no Refund Address is on file, the Activity SHALL request no refund and read no fee estimate. It SHALL move the Exchange to `REFUND_ADDRESS_MISSING`, which reads as Refund Pending, with the refund's reason and no refund transfer, publish the Status change to Refund Pending, and log at INFO that it waits for the Guest's Refund Address. The guest read SHALL answer `refund` state `NO_REFUND_ADDRESS` and `delayed` false.
+
+#### Scenario: No Refund Address
+- **WHEN** an Exchange created without a Refund Address receives a deposit above the pair's maximum and screening lets it proceed
+- **THEN** no transfer request is published, custody-service is not asked for a fee estimate, the Exchange is in `REFUND_ADDRESS_MISSING`, reads as Refund Pending with refund state `NO_REFUND_ADDRESS` and `delayed` false, one Status change to Refund Pending is published, and the Workflow is still running
+
+#### Scenario: Activity run twice
+- **WHEN** the Activity that requests the refund runs again for an Exchange in `REFUND_ADDRESS_MISSING` with no Refund Address on file
+- **THEN** the Exchange and the outbox are as after its first run and custody-service is not asked for a fee estimate
+
+### Requirement: The Guest gives a Refund Address with the action secret
+exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-address`, a public route, with a body of the Refund Address and the action secret. It SHALL check, in this order: the action secret against the stored hash; that a Refund Address is wanted (Stage `REFUND_ADDRESS_MISSING`, none on file); the address for the Asset sent, through custody-service, as at creation. It SHALL then save the address and answer 200 with the Exchange as the guest read does.
+
+#### Scenario: Refund Address given
+- **WHEN** a Guest posts a valid BTC address and the Exchange's action secret for a BTC Exchange in Refund Pending
+- **THEN** the answer is 200 with Status `REFUND_PENDING`, `refund` state `REFUNDING` with no amount, `delayed` false and no Refund Address in the body, and the Exchange holds the address
+
+#### Scenario: Address not valid for the Asset sent
+- **WHEN** custody-service judges the posted address not valid for the Asset sent
+- **THEN** the answer is 400 with `CSW-EXC-0016`, the Exchange is unchanged and nothing is published
+
+#### Scenario: custody-service unavailable
+- **WHEN** custody-service cannot answer the address check
+- **THEN** the answer is 503 with `CSW-EXC-0020`, and the Exchange is unchanged
+
+#### Scenario: No Refund Address wanted
+- **WHEN** the action secret is right and the Exchange is not in `REFUND_ADDRESS_MISSING`, or a Refund Address is already on file there, as for a retried request
+- **THEN** the answer is 409 with `CSW-EXC-0028`, custody-service is not asked, and the Exchange is unchanged
+
+#### Scenario: Unknown Exchange
+- **WHEN** the Exchange ID names no Exchange
+- **THEN** the answer is 404 with `CSW-EXC-0019`
+
+#### Scenario: Malformed body
+- **WHEN** the Refund Address is blank or longer than 128 characters
+- **THEN** the answer is 400 with `CSW-EXC-0001` and the Exchange is unchanged
+
+### Requirement: A Refund Address is refused without the Exchange's action secret
+A request to give a Refund Address with no action secret SHALL answer 400 with `CSW-EXC-0001`, and one whose action secret does not hash to the Exchange's SHALL answer 403 with `CSW-EXC-0027`, whatever its Stage. The hashes SHALL be compared in constant time. A refused request SHALL change nothing, publish nothing and ask custody-service nothing. No answer and no log line SHALL carry the secret, its hash or the address.
+
+#### Scenario: Wrong action secret
+- **WHEN** a request for an Exchange in Refund Pending carries an action secret that is not the Exchange's
+- **THEN** the answer is 403 with `CSW-EXC-0027`, custody-service is not asked, the Exchange is unchanged and nothing is published
+
+#### Scenario: No action secret
+- **WHEN** the request carries no action secret
+- **THEN** the answer is 400 with `CSW-EXC-0001` and the Exchange is unchanged
+
+#### Scenario: Wrong secret on an Exchange that wants no address
+- **WHEN** a request with a wrong action secret names an Exchange in Exchanging
+- **THEN** the answer is 403 with `CSW-EXC-0027`, not 409
+
+### Requirement: A given Refund Address reaches the Workflow through the outbox
+The Refund Address SHALL be saved in one transaction with an outbox entry keyed by the Exchange ID. After it commits, the outbox relay SHALL signal the Exchange's Workflow that a Refund Address was given, and SHALL retry until the signal is delivered. Two requests for one Exchange that race SHALL save one address; the other SHALL be refused with 409. A signal to a Workflow that has closed SHALL be dropped and logged at ERROR, for an operator to send the refund.
+
+#### Scenario: Signal relayed
+- **WHEN** a Refund Address is saved
+- **THEN** the Exchange's Workflow receives one Refund Address signal
+
+#### Scenario: Signal retried
+- **WHEN** Temporal does not answer the first signal
+- **THEN** the relay tries again and the Workflow receives the signal
+
+#### Scenario: Workflow already closed
+- **WHEN** the Refund Address signal is relayed for an Exchange whose Workflow has closed
+- **THEN** the signal is dropped and an ERROR line names the Exchange ID and says an operator must send the refund
+
+### Requirement: The Workflow waits for the Refund Address, then refunds
+In `REFUND_ADDRESS_MISSING` the Workflow SHALL wait for the Refund Address signal with no timeout, as the Guest's claim does not expire (ADR-0004); the move to the holding wallet is #34's. On the signal it SHALL request the refund again, now reading the fee estimate: the refund is sent, or the Exchange moves to `REFUND_UNAVAILABLE` or `REFUND_FAILED`, as for an Exchange with a Refund Address at creation, each publishing the Status change to Failed. A second signal SHALL change nothing.
+
+#### Scenario: Refund sent once the address is given
+- **WHEN** the Workflow of a BTC Exchange in `REFUND_ADDRESS_MISSING` receives the Refund Address signal and custody-service estimates the fee at 0.0001 BTC for a 0.5 BTC deposit
+- **THEN** one transfer request is published for 0.4999 BTC to the address given with the reference `{exchangeId}:REFUND_TRIGGERED`, the Exchange is in `REFUND_TRIGGERED` and reads as Failed, and one Status change to Failed is published
+
+#### Scenario: Refunded after the address is given
+- **WHEN** that refund is then confirmed and its Posting recorded
+- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and the Workflow completes
+
+#### Scenario: Nothing to refund once the address is given
+- **WHEN** the deposit is no larger than the fee estimate read once the address is given
+- **THEN** no transfer request is published, the Exchange is in `REFUND_UNAVAILABLE`, reads as Failed with refund state `NOTHING_TO_REFUND`, and the Workflow completes
+
+#### Scenario: Waiting with no signal
+- **WHEN** no Refund Address signal arrives, on Temporal's time-skipping test environment after 30 days
+- **THEN** the Exchange is still in `REFUND_ADDRESS_MISSING` and the Workflow is still running
+
+#### Scenario: Signal received twice
+- **WHEN** the Workflow receives the Refund Address signal twice
+- **THEN** one refund is requested
+
+#### Scenario: Other stops still complete
+- **WHEN** the refund request ends the Exchange in `REFUND_UNAVAILABLE` or `REFUND_FAILED` before any Refund Address was asked for
+- **THEN** the Workflow completes without waiting for a signal
+
+## MODIFIED Requirements
+
+### Requirement: The fee-estimate read is retried within a bound, then the Exchange stops for an operator
+The Activity that requests the refund SHALL NOT be retried when custody-service refuses the fee estimate (a 4xx) or answers something that cannot be used: no fee, a fee that is not positive, one for another Asset or paid in another Asset, or one with more decimals than the Asset has. A body cut off while it was read is custody-service unavailable, not an unusable answer. Any other failure SHALL be retried at most 10 times in all, at most a minute apart. Once the Activity has failed for good and no refund was requested, an Activity SHALL move the Exchange to `REFUND_FAILED` with the refund's reason and no refund transfer, publish the Status change to Failed, and log at ERROR, with the failure, that it waits for an operator; the guest read SHALL answer `delayed` true and the Workflow SHALL go no further (#40). When an earlier attempt did request the refund, that Activity SHALL change nothing and the Workflow SHALL wait for the refund's result as usual. When an earlier attempt ended the Exchange in `REFUND_UNAVAILABLE`, it SHALL change nothing and the Workflow SHALL go no further; when one ended it in `REFUND_ADDRESS_MISSING` with no Refund Address on file, it SHALL change nothing and the Workflow SHALL wait for the Refund Address. When the request made once the Guest gave a Refund Address fails for good, the Exchange SHALL move from `REFUND_ADDRESS_MISSING` to `REFUND_FAILED` as above.
+
+#### Scenario: custody-service refuses the estimate
+- **WHEN** custody-service answers the fee estimate for BTC with a 4xx
+- **THEN** the Activity is tried once, the Exchange is in `REFUND_FAILED` with no refund transfer, reads as Failed with `failedReason` `AMOUNT_OUTSIDE_LIMITS` and `delayed` true, one Status change to Failed is published, no transfer request is published, and the Workflow completes
+
+#### Scenario: Unusable estimate
+- **WHEN** custody-service answers the fee estimate for BTC with a fee in ETH
+- **THEN** the Activity is tried once and the Exchange stops for an operator in `REFUND_FAILED`
+
+#### Scenario: custody-service unavailable past the bound
+- **WHEN** custody-service answers 503 to every fee estimate, on Temporal's time-skipping test environment
+- **THEN** the Activity is tried 10 times, then the Exchange stops for an operator in `REFUND_FAILED`
+
+#### Scenario: Refund requested by an attempt that then failed
+- **WHEN** the Activity has failed for good but an earlier attempt moved the Exchange to `REFUND_TRIGGERED`
+- **THEN** the Exchange is unchanged, and the Workflow waits for the refund's result and applies it
+
+#### Scenario: Refund already found unavailable
+- **WHEN** the Activity has failed for good but an earlier attempt ended the Exchange in `REFUND_UNAVAILABLE`
+- **THEN** the Exchange is unchanged and the Workflow completes
+
+#### Scenario: Stop run twice
+- **WHEN** the Activity that stops the Exchange runs again
+- **THEN** the Exchange and the outbox are as after its first run
+
+#### Scenario: Fee read fails for good after the Refund Address is given
+- **WHEN** an Exchange in `REFUND_ADDRESS_MISSING` was given a Refund Address and custody-service then answers the fee estimate for BTC with a 4xx
+- **THEN** the Exchange moves to `REFUND_FAILED` with no refund transfer, reads as Failed with `delayed` true, one Status change to Failed is published, and the Workflow completes
+
+### Requirement: Business tests play the refund as events
+The business tests SHALL take an Exchange through deposit, Posting and a proceed decision with venue-service's quote and custody-service's fee estimate answered by stubs, read the refund request exchange-service publishes, publish custody-service's result and ledger-service's result as those services would, and assert on what the public API answers, on the Status topic and on every request published.
+
+#### Scenario: Refunded end to end
+- **WHEN** a business test plays a 0.5 BTC deposit above the pair's maximum through the refund and its Posting
+- **THEN** the refund request is for 0.5 BTC less the fee estimate, to the Refund Address, the public API answers Failed while it is in flight and Refunded with the hash once confirmed, the refund Posting request holds the entries above, and the Status topic carries Confirming, Failed and Refunded, in that order
+
+#### Scenario: Nothing to refund end to end
+- **WHEN** a business test plays a deposit no larger than the fee estimate, outside the limits
+- **THEN** the public API answers Failed with refund state `NOTHING_TO_REFUND`, and no transfer request and no refund Posting request are published
+
+#### Scenario: No Refund Address end to end
+- **WHEN** a business test creates an Exchange with no Refund Address, plays a deposit outside the limits, gives a Refund Address through the public route with the action secret, and plays custody-service's and ledger-service's results
+- **THEN** the public API answers Refund Pending with refund state `NO_REFUND_ADDRESS` and `delayed` false and no transfer request is published until the address is given; then the refund request is for the deposit less the fee estimate, to the address given, the public API answers Refunded with the hash once confirmed, and the Status topic carries Confirming, Refund Pending, Failed and Refunded, in that order
+
+#### Scenario: Wrong action secret end to end
+- **WHEN** a business test gives a Refund Address to an Exchange in Refund Pending with an action secret that is not the Exchange's
+- **THEN** the answer is 403, the public API still answers Refund Pending with refund state `NO_REFUND_ADDRESS`, and no transfer request is published
+
+## REMOVED Requirements
+
+### Requirement: An Exchange with no Refund Address stops for an operator
+**Reason**: An Exchange with no Refund Address now waits in Refund Pending for the Guest, not for an operator (#31).
+**Migration**: See "An Exchange with no Refund Address waits in Refund Pending" and "The Workflow waits for the Refund Address, then refunds".
