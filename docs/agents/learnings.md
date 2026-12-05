@@ -297,3 +297,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A design's Non-Goal cannot narrow the user's decision on the issue
 
 #26, 2026-12-04. The decision comment defined the tradable remainder by "step size and minimum notional"; `design.md` waived the notional as a Non-Goal because it needed a vendor read at settlement, and the spec reviewer took the decision comment as the authority and flagged it. When a decision names a rule the design finds costly, implement it (venue-service now reads `exchangeInfo` and `ticker/price` once a part-filled order exists) or hand off with the cost, rather than recording the gap as a Non-Goal.
+
+### Before ticking a task that names test cases, find a test for each named case
+
+#28, 2026-12-04. Task 3.3 named "not positive" among `ExchangeWorkflowImplTest`'s cases, but every payout test stubbed `requestPayout` to answer a wait; the null answer was covered only by the Mockito default in other nested groups, and the spec review flagged it as partial. Grep the test class for each case a ticked task or spec scenario names, and give a request Activity's null answer its own test with an explicit `willReturn(null)` (`WhenConverting.shouldCompleteWithoutWaitingWhenThePayoutCannotBeRequested`). The same review again caught `never()` with `any()`: keep the ignored signal in a variable and verify `never()` with it.

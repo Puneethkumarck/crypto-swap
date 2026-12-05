@@ -9,6 +9,7 @@ import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
+import com.cryptoswap.exchange.api.model.PayoutResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.Network;
@@ -23,8 +24,11 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CreateExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -70,7 +74,18 @@ public interface GuestMapper {
   @Mapping(target = "receive", source = "pair.receive")
   @Mapping(target = "delayed", expression = "java(exchange.isDelayed())")
   @Mapping(target = "verifyingReason", expression = "java(toResponse(exchange.verifyingReason()))")
+  @Mapping(target = "payout", expression = "java(toPayoutResponse(exchange.payout()))")
   ExchangeResponse toResponse(Exchange exchange);
+
+  // The payout once the Venue confirmed it (#28): its hash and the amount the Guest received. Before, none: the
+  // amount requested is not what the Guest gets, and the Recipient Address is not shown.
+  default @Nullable PayoutResponse toPayoutResponse(@Nullable PayoutTransfer payout) {
+    if (payout == null || payout.state() != TransferState.COMPLETED) {
+      return null;
+    }
+    return new PayoutResponse(Objects.requireNonNull(payout.transactionHash()),
+      toResponse(Objects.requireNonNull(payout.paidOut())));
+  }
 
   com.cryptoswap.exchange.api.model.@Nullable VerifyingReason toResponse(@Nullable VerifyingReason reason);
 

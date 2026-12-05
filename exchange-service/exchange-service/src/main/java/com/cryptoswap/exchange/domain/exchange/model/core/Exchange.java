@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange.model.core;
 import static lombok.AccessLevel.PACKAGE;
 
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
@@ -11,6 +12,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -21,6 +24,8 @@ import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import com.cryptoswap.exchange.domain.statemachine.StateProvider;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -56,6 +61,7 @@ public record Exchange(
   @Nullable Deposit deposit,
   @Nullable SweepTransfer sweep,
   List<VenueOrder> venueOrders,
+  @Nullable PayoutTransfer payout,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
 
@@ -68,15 +74,19 @@ public record Exchange(
   // (SWEEP_POSTING), each a triplet in Exchanging (ADR-0002); a sweep that could not be requested is SWEEP_FAILED with
   // no sweep transfer. The amount swept is then converted on the Venue (#26): each Venue Order (VENUE_ORDER) and its
   // Posting in the Ledger (VENUE_ORDER_POSTING) is a triplet in Exchanging, entered once per order; an Exchange that
-  // reached its cap of Venue Orders is VENUE_ORDER_FAILED with no order requested. An Exchange whose deadline passed
-  // with no deposit is EXPIRED, and still takes a first deposit within the late-deposit window.
+  // reached its cap of Venue Orders is VENUE_ORDER_FAILED with no order requested. Once the conversion ends the
+  // proceeds are paid out (#28): the withdrawal to the Recipient Address (PAYOUT), in Sending, then its Posting in the
+  // Ledger (PAYOUT_POSTING), in Finished, each a triplet; a payout whose amount would not be positive is PAYOUT_FAILED
+  // with no payout transfer. An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first
+  // deposit within the late-deposit window.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, EXPIRED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011). The Posting and the screening keep the
     // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
-    // recorded and converted on the Venue, and while a failed step waits for an operator (#3).
+    // recorded and converted on the Venue, and while a failed step waits for an operator (#3). The payout is Sending
+    // until the Venue confirms it, and Finished from then on, while its Posting is recorded (#28).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
@@ -87,6 +97,9 @@ public record Exchange(
           VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
           VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
           VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED -> Status.EXCHANGING;
+        case PAYOUT_TRIGGERED, PAYOUT_FAILED -> Status.SENDING;
+        case PAYOUT_COMPLETED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
+          Status.FINISHED;
         case DEPOSIT_HELD -> Status.VERIFYING;
         case EXPIRED -> Status.EXPIRED;
       };
@@ -121,7 +134,9 @@ public record Exchange(
   // Order asks venue-service to place it, and a triggered Venue Order Posting asks ledger-service to record its fill
   // and leftover (ADR-0024); a late result is still applied after a timeout. A completed order is followed by its
   // Posting, or straight by the next order when it has nothing to record, and the cap stops the Exchange where the
-  // next order would follow. A late deposit takes an Expired Exchange to Confirming, and a
+  // next order would follow. The end of the conversion is followed by the payout, which moves the Exchange to Sending,
+  // or to its failed Stage when there is nothing to pay out; its confirmation moves it to Finished, and a triggered
+  // payout Posting asks ledger-service to record the payout, its network fee and the Margin (#28). A late deposit takes an Expired Exchange to Confirming, and a
   // deposit dropped while it gains confirmations takes the Exchange back to Waiting (#76). Every other change
   // publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
@@ -164,9 +179,24 @@ public record Exchange(
     .withTransition(Stage.VENUE_ORDER_POSTING_FAILED, Stage.VENUE_ORDER_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.VENUE_ORDER_POSTING_COMPLETED, Stage.VENUE_ORDER_TRIGGERED, Exchange::venueOrderRequested)
     .withTransition(Stage.VENUE_ORDER_POSTING_COMPLETED, Stage.VENUE_ORDER_FAILED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_ORDER_COMPLETED, Stage.PAYOUT_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.VENUE_ORDER_COMPLETED, Stage.PAYOUT_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.VENUE_ORDER_POSTING_COMPLETED, Stage.PAYOUT_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.VENUE_ORDER_POSTING_COMPLETED, Stage.PAYOUT_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.PAYOUT_TRIGGERED, Stage.PAYOUT_COMPLETED, Exchange::statusChanged)
+    .withTransition(Stage.PAYOUT_TRIGGERED, Stage.PAYOUT_FAILED, StateMachine.noAction())
+    .withTransition(Stage.PAYOUT_FAILED, Stage.PAYOUT_COMPLETED, Exchange::statusChanged)
+    .withTransition(Stage.PAYOUT_COMPLETED, Stage.PAYOUT_POSTING_TRIGGERED, Exchange::payoutPostingRequested)
+    .withTransition(Stage.PAYOUT_POSTING_TRIGGERED, Stage.PAYOUT_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.PAYOUT_POSTING_TRIGGERED, Stage.PAYOUT_POSTING_FAILED, StateMachine.noAction())
+    .withTransition(Stage.PAYOUT_POSTING_FAILED, Stage.PAYOUT_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
     .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
+
+  // At most the decimal places Binance keeps balances and withdrawal amounts to, so an ETH payout is never finer than
+  // the Venue withdraws (#28; unverified until the vendor sandbox checks, #47).
+  static final int VENUE_WITHDRAWAL_DECIMALS = 8;
 
   public Exchange {
     Objects.requireNonNull(id, "id");
@@ -214,6 +244,7 @@ public record Exchange(
       .deposit(null)
       .sweep(null)
       .venueOrders(List.of())
+      .payout(null)
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
       .build();
@@ -305,7 +336,8 @@ public record Exchange(
         SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
         VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
         VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
-        VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED ->
+        VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
+        PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
         DepositFit.ALREADY_CONFIRMED;
     };
   }
@@ -345,7 +377,8 @@ public record Exchange(
         SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
         VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
         VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
-        VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED ->
+        VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
+        PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
         DepositProgress.CONFIRMED;
     };
   }
@@ -673,6 +706,142 @@ public record Exchange(
     return stage == Stage.VENUE_ORDER_POSTING_TRIGGERED || stage == Stage.VENUE_ORDER_POSTING_FAILED;
   }
 
+  // Whether the conversion has ended (#26): the last Venue Order completed and left no tradable remainder, and its
+  // Posting is recorded when it had something to record.
+  public boolean hasConverted() {
+    var last = lastVenueOrder();
+    return last != null && last.state() == VenueOrderState.COMPLETED && !last.reprices() && isPastVenueOrder(last);
+  }
+
+  // The amount to pay out once the conversion has ended (#28): the gross proceeds of every completed Venue Order less
+  // their Venue fees, times one less the Margin, as the Estimate builds them in. Rounded down, so it never pays more
+  // than the proceeds give, to the receive Asset's decimals and to at most the decimals the Venue withdraws. Throws
+  // IllegalStateException before the conversion has ended.
+  public CryptoAmount payoutAmount(Margin margin) {
+    if (!hasConverted()) {
+      throw new IllegalStateException("Exchange %s has not converted its deposit in %s".formatted(publicId,
+        getCurrentState()));
+    }
+    var receive = pair.receive();
+    var net = completedVenueOrders().stream()
+      .map(order -> Objects.requireNonNull(order.proceeds()).value()
+        .subtract(Objects.requireNonNull(order.venueFee()).value()))
+      .reduce(BigDecimal.ZERO, BigDecimal::add);
+    var payout = net.multiply(BigDecimal.ONE.subtract(margin.rate()))
+      .setScale(Math.min(receive.decimals(), VENUE_WITHDRAWAL_DECIMALS), RoundingMode.DOWN);
+    return new CryptoAmount(payout, receive);
+  }
+
+  // The steps that pay out the amount once the conversion has ended, for the ExchangeStateUpdater (#28): the move to
+  // Sending, which publishes the Status change, then the payout transfer recorded with its request to venue-service,
+  // as for the sweep.
+  public List<Function<Exchange, ExchangeChangeResult>> payoutSteps(CryptoAmount amount, Clock clock) {
+    return List.of(exchange -> exchange.changeStage(Stage.PAYOUT_TRIGGERED, clock.instant()),
+      exchange -> exchange.recordPayout(amount));
+  }
+
+  // Records the payout transfer of the amount to the Recipient Address, under the reference of the payout's Stage,
+  // and asks venue-service to withdraw it. Only once, and only once the payout is triggered.
+  public ExchangeChangeResult recordPayout(CryptoAmount amount) {
+    if (getCurrentState() != Stage.PAYOUT_TRIGGERED || payout != null) {
+      throw new IllegalStateException("Exchange %s is not waiting for its payout to be recorded".formatted(publicId));
+    }
+    var reference = referenceOf(Stage.PAYOUT_TRIGGERED);
+    var recorded = toBuilder().payout(PayoutTransfer.requested(reference, amount, recipientAddress)).build();
+    return new ExchangeChangeResult(recorded, new PayoutRequested(publicId, reference, amount, recipientAddress));
+  }
+
+  // The conversion ended with nothing to pay out (#28): the Exchange moves to Sending in the payout's failed Stage,
+  // with no payout transfer, and waits for an operator (#40).
+  public ExchangeChangeResult stopPayout(Clock clock) {
+    return changeStage(Stage.PAYOUT_FAILED, clock.instant());
+  }
+
+  // The steps venue-service's result for the payout takes this Exchange through, for the ExchangeStateUpdater: a
+  // completed payout records its hash, fee and the amount paid out and completes the step, from the request or after a
+  // timeout, which moves the Exchange to Finished; a failed one fails it, so the Exchange waits for an operator (#40),
+  // or, after a timeout already failed the step, only records the transfer as failed. None once the payout has been
+  // reported, so a result applied again changes nothing.
+  public List<Function<Exchange, ExchangeChangeResult>> payoutResultSteps(PayoutResult result, Clock clock) {
+    if (!awaitsPayout()) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.settlePayout(result, clock));
+  }
+
+  // Records venue-service's result on the payout transfer and moves the Stage as payoutResultSteps describes.
+  public ExchangeChangeResult settlePayout(PayoutResult result, Clock clock) {
+    if (payout == null) {
+      throw new IllegalStateException("Exchange %s has no payout".formatted(publicId));
+    }
+    var settled = toBuilder().payout(payout.settled(result)).build();
+    if (result.outcome() == PayoutOutcome.COMPLETED) {
+      return settled.changeStage(Stage.PAYOUT_COMPLETED, clock.instant());
+    }
+    if (getCurrentState() == Stage.PAYOUT_TRIGGERED) {
+      return settled.changeStage(Stage.PAYOUT_FAILED, clock.instant());
+    }
+    return new ExchangeChangeResult(settled, null);
+  }
+
+  // No payout result came in time: the step failed and the Exchange waits for an operator (ADR-0024). The transfer
+  // stays requested, since nothing is known of it.
+  public ExchangeChangeResult failPayout(Clock clock) {
+    return changeStage(Stage.PAYOUT_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for venue-service's result for the payout: requested, or timed out with nothing
+  // reported yet.
+  public boolean awaitsPayout() {
+    var stage = getCurrentState();
+    return payout != null && payout.state() == TransferState.REQUESTED
+      && (stage == Stage.PAYOUT_TRIGGERED || stage == Stage.PAYOUT_FAILED);
+  }
+
+  // Asks ledger-service to record the confirmed payout, its network fee and the Margin, under the reference of this
+  // Stage.
+  public ExchangeChangeResult requestPayoutPosting(Clock clock) {
+    return changeStage(Stage.PAYOUT_POSTING_TRIGGERED, clock.instant());
+  }
+
+  // The steps ledger-service's result for the payout Posting takes this Exchange through, as postingSteps does for the
+  // deposit's: recorded completes the step, from the request or after a timeout; refused fails it. None once
+  // completed, or for a refusal once failed.
+  public List<Function<Exchange, ExchangeChangeResult>> payoutPostingSteps(PostingOutcome outcome, Clock clock) {
+    if (outcome == PostingOutcome.POSTED && awaitsPayoutPosting()) {
+      return List.of(exchange -> exchange.changeStage(Stage.PAYOUT_POSTING_COMPLETED, clock.instant()));
+    }
+    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.PAYOUT_POSTING_TRIGGERED) {
+      return List.of(exchange -> exchange.failPayoutPosting(clock));
+    }
+    return List.of();
+  }
+
+  // ledger-service refused the payout Posting, or no result came in time: the step failed and an operator is
+  // alerted (ADR-0024). The Guest has the coins, so the Exchange stays Finished.
+  public ExchangeChangeResult failPayoutPosting(Clock clock) {
+    return changeStage(Stage.PAYOUT_POSTING_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for ledger-service's result for the payout Posting, requested or timed out.
+  public boolean awaitsPayoutPosting() {
+    var stage = getCurrentState();
+    return stage == Stage.PAYOUT_POSTING_TRIGGERED || stage == Stage.PAYOUT_POSTING_FAILED;
+  }
+
+  // The gross proceeds of every completed Venue Order, in the receive Asset: what the fill Postings recorded as owed
+  // to the Guest.
+  public CryptoAmount grossProceeds() {
+    var gross = completedVenueOrders().stream()
+      .map(order -> Objects.requireNonNull(order.proceeds()).value())
+      .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new CryptoAmount(gross, pair.receive());
+  }
+
+  private List<VenueOrder> completedVenueOrders() {
+    return venueOrders.stream().filter(order -> order.state() == VenueOrderState.COMPLETED).toList();
+  }
+
   // The last Venue Order requested, or null before the first.
   public @Nullable VenueOrder lastVenueOrder() {
     return venueOrders.isEmpty() ? null : venueOrders.getLast();
@@ -702,11 +871,11 @@ public record Exchange(
   }
 
   // Whether the Exchange waits for an operator because a step took longer than it should; the Guest is told
-  // (ADR-0024).
+  // (ADR-0024). Not once Finished: a payout Posting that failed alerts an operator, but the Guest has the coins.
   public boolean isDelayed() {
     return switch (getCurrentState()) {
       case DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_FAILED, SWEEP_FAILED, VENUE_CREDIT_FAILED,
-        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED -> true;
+        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED, PAYOUT_FAILED -> true;
       default -> false;
     };
   }
@@ -791,6 +960,23 @@ public record Exchange(
       changed.referenceOf(Stage.VENUE_ORDER_POSTING_TRIGGERED, order.number()), order.number(),
       Objects.requireNonNull(order.sold()), Objects.requireNonNull(order.proceeds()),
       Objects.requireNonNull(order.venueFee()), order.leftover());
+  }
+
+  // The action of the payout Posting's trigger: what the Guest received, the network fee, and the Margin, everything
+  // the Exchange owed the Guest and did not pay out, for the Ledger.
+  private static StateChangedEvent payoutPostingRequested(Exchange changed) {
+    var payout = changed.completedPayout();
+    var paidOut = Objects.requireNonNull(payout.paidOut());
+    return new PayoutPostingRequested(changed.publicId(), changed.referenceOf(Stage.PAYOUT_POSTING_TRIGGERED),
+      paidOut, Objects.requireNonNull(payout.networkFee()), CryptoAmount.difference(changed.grossProceeds(), paidOut));
+  }
+
+  // The payout once the Venue confirmed it.
+  public PayoutTransfer completedPayout() {
+    if (payout == null || payout.state() != TransferState.COMPLETED) {
+      throw new IllegalStateException("Exchange %s has no completed payout".formatted(publicId));
+    }
+    return payout;
   }
 
   private SweepTransfer completedSweep() {

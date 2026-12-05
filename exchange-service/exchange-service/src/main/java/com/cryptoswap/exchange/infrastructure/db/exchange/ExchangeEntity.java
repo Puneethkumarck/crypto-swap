@@ -100,6 +100,10 @@ public class ExchangeEntity {
   @Column(name = "venue_orders")
   private @Nullable List<VenueOrderJson> venueOrders;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "payout")
+  private @Nullable PayoutJson payout;
+
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;
 

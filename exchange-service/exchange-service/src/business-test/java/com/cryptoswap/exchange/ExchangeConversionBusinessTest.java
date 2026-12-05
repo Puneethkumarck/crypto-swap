@@ -2,10 +2,14 @@ package com.cryptoswap.exchange;
 
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.exchangingStatusChanged;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.sendingStatusChanged;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.exchangingExchangeResponse;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExchangeResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.failedOrderResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.filledSecondOrderResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.partFilledOrderResult;
@@ -29,6 +33,7 @@ import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
+import com.cryptoswap.venue.api.model.WithdrawCommand;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
@@ -46,7 +51,8 @@ import org.springframework.core.env.Environment;
 
 // The swept amount is converted on the Venue with Venue Orders (#26): exchange-service asks venue-service to sell it,
 // records each order's fill in the Ledger, re-prices the part of the remainder that can still sell and keeps the part
-// that cannot as Margin. The test plays venue-service and ledger-service on their topics.
+// that cannot as Margin. Once the conversion has ended the payout is requested (#28). The test plays venue-service and
+// ledger-service on their topics.
 class ExchangeConversionBusinessTest extends BusinessTest {
 
   // Long enough for a record published after the last one awaited to reach its topic.
@@ -63,6 +69,7 @@ class ExchangeConversionBusinessTest extends BusinessTest {
   private KafkaTestTopic transferTopic;
   private KafkaTestTopic watchTopic;
   private KafkaTestTopic orderTopic;
+  private KafkaTestTopic withdrawTopic;
   private ExchangeBusinessTestHelper helper;
 
   @Autowired
@@ -83,12 +90,14 @@ class ExchangeConversionBusinessTest extends BusinessTest {
     transferTopic = new KafkaTestTopic(context.kafkaBrokers(), context.transferRequests());
     watchTopic = new KafkaTestTopic(context.kafkaBrokers(), context.watchRequests());
     orderTopic = new KafkaTestTopic(context.kafkaBrokers(), context.orderRequests());
+    withdrawTopic = new KafkaTestTopic(context.kafkaBrokers(), context.withdrawRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
   }
 
   @AfterEach
   void closeTopics() {
+    withdrawTopic.close();
     orderTopic.close();
     watchTopic.close();
     transferTopic.close();
@@ -124,8 +133,9 @@ class ExchangeConversionBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
+  // The net proceeds, 7.84 ETH less 0.00784 ETH of Venue fees, times one less the Margin of 0.005: 7.7929992 ETH.
   @Test
-  void shouldEndTheConversionOnceNothingIsLeftToSell() {
+  void shouldEndTheConversionOnceNothingIsLeftToSellAndRequestThePayout() {
     // given
     var created = firstOrderRequested();
     helper.publishOrderResult(partFilledOrderResult(created.exchangeId()).build());
@@ -142,14 +152,17 @@ class ExchangeConversionBusinessTest extends BusinessTest {
       debit(Account.VENUE, Asset.ETH, "3.04"), credit(Account.OWED_TO_GUESTS, Asset.ETH, "3.04"),
       debit(Account.VENUE_FEES, Asset.ETH, "0.00304"), credit(Account.VENUE, Asset.ETH, "0.00304"))));
     helper.publishPosted(posting);
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
-      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
-    assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(exchangingExchangeResponse(
+    assertThat(withdrawTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), WithdrawCommand.class))
+      .containsExactly(withdrawCommand(created.exchangeId(), "7.7929992", SOME_RECIPIENT_ADDRESS));
+    assertThat(orderTopic.readFor(keyedBy(created), QUIET)).hasSize(2);
+    assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(sendingExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, false));
     assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
-        exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
+        exchangingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        sendingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
   @Test

@@ -7,6 +7,7 @@ import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WatchDepositCommand;
+import com.cryptoswap.venue.api.model.WithdrawCommand;
 import lombok.Builder;
 import java.util.Objects;
 import org.springframework.core.env.Environment;
@@ -25,7 +26,9 @@ public record TestContext(
   String watchRequests,
   String venueCredits,
   String orderRequests,
-  String orderResults) {
+  String orderResults,
+  String withdrawRequests,
+  String withdrawResults) {
 
   public static TestContext of(Environment environment, EventRouting routing) {
     return TestContext.builder()
@@ -40,6 +43,8 @@ public record TestContext(
       .venueCredits(routing.inbound().get("venue-credit"))
       .orderRequests(routing.outputFor(PlaceVenueOrderCommand.class).destination())
       .orderResults(routing.inbound().get("venue-order-result"))
+      .withdrawRequests(routing.outputFor(WithdrawCommand.class).destination())
+      .withdrawResults(routing.inbound().get("withdrawal-result"))
       .build();
   }
 }

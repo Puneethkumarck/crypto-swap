@@ -10,6 +10,8 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -23,6 +25,7 @@ import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.Side;
 import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WatchDepositCommand;
+import com.cryptoswap.venue.api.model.WithdrawCommand;
 import java.util.ArrayList;
 import java.util.List;
 import org.mapstruct.Mapper;
@@ -38,6 +41,7 @@ public interface ExchangeEventMapper {
   String DEPOSIT_RECEIVED = "Deposit received";
   String SWEEP_TO_VENUE = "Sweep to the Venue";
   String VENUE_ORDER = "Venue Order %d";
+  String PAYOUT = "Payout to the Guest";
 
   @Mapping(target = "exchangeId", source = "publicId")
   ExchangeStatusChangedEvent toEvent(ExchangeStatusChanged event);
@@ -97,6 +101,29 @@ public interface ExchangeEventMapper {
       .description(VENUE_ORDER.formatted(event.number()))
       .entries(List.copyOf(entries))
       .build();
+  }
+
+  // The confirmed payout (#28), in the Asset received. What the Guest received leaves what is owed to them and the
+  // Venue; the network fee the Venue took from the amount withdrawn is an expense paid from the Venue; and the rest of
+  // what was owed to the Guest, the gross proceeds less what they received, is kept as Margin, so nothing is left owed
+  // to the Guest. A figure of zero gets no entries.
+  default PostingRequestedEvent toPostingRequest(PayoutPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE, event.paidOut());
+    addPair(entries, Account.NETWORK_FEES, Account.VENUE, event.networkFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.MARGIN, event.margin());
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(PAYOUT)
+      .entries(List.copyOf(entries))
+      .build();
+  }
+
+  // venue-service's request to withdraw the payout to the Recipient Address.
+  default WithdrawCommand toWithdrawCommand(PayoutRequested event) {
+    return new WithdrawCommand(event.publicId(), event.reference(), toVenueAsset(event.amount().asset()),
+      event.amount().value(), event.recipientAddress());
   }
 
   // venue-service's request to place a Venue Order: sell the amount for the Asset to receive.

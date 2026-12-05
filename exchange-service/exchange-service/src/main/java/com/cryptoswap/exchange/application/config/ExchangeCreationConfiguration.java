@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.config;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
@@ -56,6 +57,12 @@ public class ExchangeCreationConfiguration {
   @Bean
   VenueOrderTimeout venueOrderTimeout(ExchangeProperties properties) {
     return new VenueOrderTimeout(properties.venueOrderTimeout());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  PayoutTimeout payoutTimeout(ExchangeProperties properties) {
+    return new PayoutTimeout(properties.payoutTimeout());
   }
 
   // Refuses to start when the cap is not between 1 and 99.

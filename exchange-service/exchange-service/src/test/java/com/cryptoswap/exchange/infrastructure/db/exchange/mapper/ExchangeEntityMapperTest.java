@@ -5,9 +5,16 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFE
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.searchViewRowOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
@@ -26,6 +33,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderState;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
 import java.util.List;
@@ -184,6 +192,53 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldReadBackThePayoutItWrote() {
+    // given
+    var exchange = payoutPostedExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldStoreTheCompletedPayoutWithItsAmountsAsText() {
+    // given
+    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
+      TransferState.COMPLETED, SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, "0.0004", "8.07430021", null);
+
+    // when
+    var actual = mapper.toEntity(paidOutExchange()).getPayout();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldStoreARequestedPayoutWithNothingReported() {
+    // given
+    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
+      TransferState.REQUESTED, null, null, null, null, null);
+
+    // when
+    var actual = mapper.toEntity(payingOutExchange()).getPayout();
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldStoreNoPayoutBeforeItIsRequested() {
+    // when
+    var actual = mapper.toEntity(sweptExchange()).getPayout();
+
+    // then
+    assertThat(actual).isNull();
   }
 
   @Test

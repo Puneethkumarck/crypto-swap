@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
@@ -27,8 +28,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
 // How long the Exchange Workflow waits for ledger-service's Posting result, a deposit screening decision, the sweep's
-// result, the Venue's credit and a Venue Order's result is configuration (ADR-0024): 30 minutes, 30 minutes, 2 hours,
-// 2 hours and 30 minutes by default, and the service starts only with positive timeouts. So is the most Venue Orders
+// result, the Venue's credit, a Venue Order's result and the payout's result is configuration (ADR-0024): 30 minutes,
+// 30 minutes, 2 hours, 2 hours, 30 minutes and 2 hours by default, and the service starts only with positive
+// timeouts. So is the most Venue Orders
 // an Exchange places (#26): 5 by default, and between 1 and 99.
 class ResultTimeoutPropertiesIntegrationTest {
 
@@ -37,9 +39,10 @@ class ResultTimeoutPropertiesIntegrationTest {
   private static final String SWEEP_TIMEOUT = "application.exchange.sweep-timeout";
   private static final String VENUE_CREDIT_TIMEOUT = "application.exchange.venue-credit-timeout";
   private static final String VENUE_ORDER_TIMEOUT = "application.exchange.venue-order-timeout";
+  private static final String PAYOUT_TIMEOUT = "application.exchange.payout-timeout";
   private static final String MAX_VENUE_ORDERS = "application.exchange.max-venue-orders";
   private static final List<String> TIMEOUTS = List.of(POSTING_TIMEOUT, SCREENING_TIMEOUT, SWEEP_TIMEOUT,
-    VENUE_CREDIT_TIMEOUT, VENUE_ORDER_TIMEOUT);
+    VENUE_CREDIT_TIMEOUT, VENUE_ORDER_TIMEOUT, PAYOUT_TIMEOUT);
 
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({DepositConfirmationsProperties.class, ExchangeProperties.class})
@@ -60,7 +63,8 @@ class ResultTimeoutPropertiesIntegrationTest {
   void shouldWaitTheConfiguredTimeouts() {
     // given
     var configured = runner.withPropertyValues(POSTING_TIMEOUT + "=PT10M", SCREENING_TIMEOUT + "=PT45M",
-      SWEEP_TIMEOUT + "=PT3H", VENUE_CREDIT_TIMEOUT + "=PT4H", VENUE_ORDER_TIMEOUT + "=PT20M");
+      SWEEP_TIMEOUT + "=PT3H", VENUE_CREDIT_TIMEOUT + "=PT4H", VENUE_ORDER_TIMEOUT + "=PT20M",
+      PAYOUT_TIMEOUT + "=PT5H");
 
     // when / then
     configured.run(context -> {
@@ -70,6 +74,7 @@ class ResultTimeoutPropertiesIntegrationTest {
       assertThat(context.getBean(VenueCreditTimeout.class))
         .isEqualTo(new VenueCreditTimeout(Duration.ofHours(4)));
       assertThat(context.getBean(VenueOrderTimeout.class)).isEqualTo(new VenueOrderTimeout(Duration.ofMinutes(20)));
+      assertThat(context.getBean(PayoutTimeout.class)).isEqualTo(new PayoutTimeout(Duration.ofHours(5)));
     });
   }
 
@@ -145,6 +150,7 @@ class ResultTimeoutPropertiesIntegrationTest {
       Arguments.of(SWEEP_TIMEOUT, "${EXCHANGE_SWEEP_TIMEOUT:PT2H}"),
       Arguments.of(VENUE_CREDIT_TIMEOUT, "${EXCHANGE_VENUE_CREDIT_TIMEOUT:PT2H}"),
       Arguments.of(VENUE_ORDER_TIMEOUT, "${EXCHANGE_VENUE_ORDER_TIMEOUT:PT30M}"),
+      Arguments.of(PAYOUT_TIMEOUT, "${EXCHANGE_PAYOUT_TIMEOUT:PT2H}"),
       Arguments.of(MAX_VENUE_ORDERS, "${EXCHANGE_MAX_VENUE_ORDERS:5}"));
   }
 }

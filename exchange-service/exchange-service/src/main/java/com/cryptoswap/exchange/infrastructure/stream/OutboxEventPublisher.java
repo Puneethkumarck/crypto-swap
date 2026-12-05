@@ -5,6 +5,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -61,6 +63,10 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
       case VenueOrderRequested requested -> outbox.schedule(mapper.toPlaceOrderCommand(requested),
         requested.publicId().toString());
       case VenueOrderPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
+        requested.publicId().toString());
+      case PayoutRequested requested -> outbox.schedule(mapper.toWithdrawCommand(requested),
+        requested.publicId().toString());
+      case PayoutPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.publicId().toString());
       case UnassignedDepositPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.depositAddress());

@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.exceptions.VenueServiceClientException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -36,7 +37,8 @@ import org.jspecify.annotations.Nullable;
 // each through an Activity, and a redelivered or stale one is skipped. The confirmed deposit is then recorded in the
 // Ledger, and once recorded, screened. A deposit screening lets proceed is swept to the Venue, the Venue's credit of it
 // is waited for, and the sweep is recorded in the Ledger (ADR-0002); the amount swept is then converted with Venue
-// Orders, each recorded in the Ledger, until nothing is left that can sell (#26). Each is a request and a wait
+// Orders, each recorded in the Ledger, until nothing is left that can sell (#26), and the proceeds are paid out to the
+// Recipient Address and the payout recorded in the Ledger (#28). Each is a request and a wait
 // (ADR-0024): an
 // Activity requests it, and the Workflow waits for the result under that request's reference, for at most the timeout
 // the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a late result
@@ -85,6 +87,9 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final VenueOrderActivities venueOrders = Workflow.newActivityStub(VenueOrderActivities.class, ACTIVITY);
   private final VenueOrderPostingActivities venueOrderPosting = Workflow.newActivityStub(
     VenueOrderPostingActivities.class, ACTIVITY);
+  private final PayoutActivities payouts = Workflow.newActivityStub(PayoutActivities.class, ACTIVITY);
+  private final PayoutPostingActivities payoutPosting = Workflow.newActivityStub(PayoutPostingActivities.class,
+    ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
   // The latest report of each transfer seen, in the order first seen, to apply again after a drop.
   private final Map<String, DepositSignal> latestSeen = new LinkedHashMap<>();
@@ -96,6 +101,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final List<TransferSignal> transferResults = new ArrayList<>();
   private final List<CreditSignal> credits = new ArrayList<>();
   private final List<VenueOrderSignal> venueOrderResults = new ArrayList<>();
+  private final List<PayoutSignal> payoutResults = new ArrayList<>();
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -161,7 +167,32 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     if (!convert(exchangeId)) {
       return;
     }
-    // TODO(#28): pay the Guest out once conversion has ended.
+    if (payOut(exchangeId) != PayoutOutcome.COMPLETED) {
+      // TODO(#40): wait for the operator's retry of a failed or unrequested payout.
+      return;
+    }
+    postPayout(exchangeId);
+  }
+
+  // Requests the payout of the converted proceeds (#28), waits for venue-service's result, past the timeout if need be,
+  // and applies it. Null when there was nothing to pay out and the Exchange stopped for an operator.
+  private @Nullable PayoutOutcome payOut(UUID exchangeId) {
+    var wait = payouts.requestPayout(exchangeId);
+    if (wait == null) {
+      return null;
+    }
+    var result = await(wait, payoutResults, signal -> signal.answers(wait.reference()),
+      () -> payouts.payoutTimedOut(exchangeId));
+    return payouts.applyPayout(exchangeId, result);
+  }
+
+  // Requests the payout's Posting, waits for ledger-service's result, past the timeout if need be, and applies it. A
+  // refused one alerts an operator, and the Workflow ends either way: the Guest has the coins.
+  private void postPayout(UUID exchangeId) {
+    var wait = payoutPosting.requestPayoutPosting(exchangeId);
+    var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
+      () -> payoutPosting.payoutPostingTimedOut(exchangeId)).outcome();
+    payoutPosting.applyPayoutPosting(exchangeId, outcome);
   }
 
   // Converts the amount swept on the Venue (#26): order 1 sells it, and while an order leaves a tradable remainder, the
@@ -236,6 +267,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void venueOrderSettled(VenueOrderSignal result) {
     venueOrderResults.add(result);
+  }
+
+  @Override
+  public void payoutSettled(PayoutSignal result) {
+    payoutResults.add(result);
   }
 
   // Remembers the dropped transfer, and has the Activity apply the drop when a deposit of it was recorded; once

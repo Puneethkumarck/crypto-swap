@@ -19,6 +19,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.poste
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
@@ -29,6 +30,19 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_D
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.convertedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutEntered;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
@@ -83,12 +97,15 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
@@ -101,6 +118,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import java.math.BigDecimal;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -134,7 +152,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_CLOCK);
     }
 
     @Test
@@ -175,7 +194,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_DEPOSIT_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_DEPOSIT_CLOCK);
     }
 
     @Test
@@ -318,7 +338,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -402,7 +423,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -480,7 +502,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_POSTING_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_POSTING_CLOCK);
     }
 
     @Test
@@ -539,7 +562,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -622,7 +646,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -698,7 +723,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_SCREENING_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_SCREENING_CLOCK);
     }
 
     @Test
@@ -1360,7 +1386,8 @@ class ExchangeCommandHandlerTest {
     return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
-      new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(),
+      new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+      SOME_MARGIN, new ExchangeStateUpdater(),
       SOME_SWEEP_CLOCK);
   }
 
@@ -1373,7 +1400,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_DROP_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_DROP_CLOCK);
     }
 
     @Test
@@ -1476,7 +1504,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
-        SOME_VENUE_ORDER_CAP, new ExchangeStateUpdater(), SOME_EXPIRY_CLOCK);
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN, new ExchangeStateUpdater(),
+        SOME_EXPIRY_CLOCK);
     }
 
     @Test
@@ -2084,7 +2113,337 @@ class ExchangeCommandHandlerTest {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
-        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), SOME_MARGIN,
+        new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
+    }
+  }
+
+  // The payout of the converted proceeds and its Posting (#28).
+  @Nested
+  class PayoutTests {
+
+    @BeforeEach
+    void setUp() {
+      handler = payoutHandler(SOME_MARGIN);
+    }
+
+    @Nested
+    class WhenRequestingThePayout {
+
+      @Test
+      void shouldSaveThePayoutAndPublishSendingAndTheWithdrawal() {
+        // given
+        var converted = convertedExchange();
+        var changes = payoutEntered(converted);
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(converted));
+        given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+        // when
+        handler.requestPayout(SOME_EXCHANGE_ID);
+
+        // then
+        then(exchanges).should().save(changes.getLast().exchange());
+        then(eventPublisher).should().publish(changes.getFirst().event());
+        then(eventPublisher).should().publish(changes.getLast().event());
+      }
+
+      @Test
+      void shouldSayWhatTheWorkflowWaitsFor() {
+        // given
+        var converted = convertedExchange();
+        var changes = payoutEntered(converted);
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(converted));
+        given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+        // when
+        var actual = handler.requestPayout(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(actual).isEqualTo(new ResultWait(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_TIMEOUT));
+      }
+
+      @Test
+      void shouldWriteNothingAndAnswerTheSameWaitWhenRequestedAgain() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payoutTimedOutExchange()));
+
+        // when
+        var actual = handler.requestPayout(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(actual).isEqualTo(new ResultWait(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_TIMEOUT));
+        then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+        then(exchanges).shouldHaveNoMoreInteractions();
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+
+      // A Margin this close to 1 leaves less than the smallest unit to pay out.
+      @Test
+      @ExtendWith(OutputCaptureExtension.class)
+      void shouldStopForAnOperatorWhenThereIsNothingToPayOut(CapturedOutput output) {
+        // given
+        handler = payoutHandler(new Margin(new BigDecimal("0.9999999999")));
+        var converted = convertedExchange();
+        var change = converted.stopPayout(SOME_SWEEP_CLOCK);
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(converted));
+
+        // when
+        var actual = handler.requestPayout(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(actual).isNull();
+        then(exchanges).should().save(change.exchange());
+        then(eventPublisher).should().publish(change.event());
+        assertThat(output.getAll()).containsPattern("ERROR .*Nothing to pay out, the Exchange waits for an operator "
+          + "exchangeId=" + SOME_EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldWriteNothingOnceStoppedForAnOperator() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(convertedExchange()
+          .stopPayout(SOME_SWEEP_CLOCK).exchange()));
+
+        // when
+        var actual = handler.requestPayout(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(actual).isNull();
+        then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+        then(exchanges).shouldHaveNoMoreInteractions();
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+
+      @Test
+      void shouldRefuseBeforeTheConversionHasEnded() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(firstOrderPostingExchange()));
+
+        // when / then
+        assertThatThrownBy(() -> handler.requestPayout(SOME_EXCHANGE_ID))
+          .isInstanceOf(IllegalStateException.class);
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+    }
+
+    @Nested
+    class WhenApplyingThePayoutResult {
+
+      @Test
+      void shouldSaveTheCompletedPayoutAndPublishFinished() {
+        // given
+        var payingOut = payingOutExchange();
+        var change = paidOut(payingOut, COMPLETED_PAYOUT).getFirst();
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payingOut));
+        given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+        // when
+        var actual = handler.applyPayout(SOME_EXCHANGE_ID, COMPLETED_PAYOUT);
+
+        // then
+        assertThat(actual).isEqualTo(PayoutOutcome.COMPLETED);
+        then(exchanges).should().save(change.exchange());
+        then(eventPublisher).should().publish(change.event());
+      }
+
+      @Test
+      @ExtendWith(OutputCaptureExtension.class)
+      void shouldSaveTheFailedPayoutAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+        // given
+        var payingOut = payingOutExchange();
+        var change = paidOut(payingOut, FAILED_PAYOUT).getFirst();
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payingOut));
+        given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+        // when
+        var actual = handler.applyPayout(SOME_EXCHANGE_ID, FAILED_PAYOUT);
+
+        // then
+        assertThat(actual).isEqualTo(PayoutOutcome.FAILED);
+        then(exchanges).should().save(change.exchange());
+        assertThat(output.getAll()).containsPattern("ERROR .*Payout failed, the Exchange waits for an operator "
+          + "exchangeId=" + SOME_EXCHANGE_ID + " reference=" + SOME_PAYOUT_REFERENCE);
+      }
+
+      @Test
+      void shouldWriteNothingAndAnswerTheSameForAResultAppliedAgain() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(paidOutExchange()));
+
+        // when
+        var actual = handler.applyPayout(SOME_EXCHANGE_ID, COMPLETED_PAYOUT);
+
+        // then
+        assertThat(actual).isEqualTo(PayoutOutcome.COMPLETED);
+        then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+        then(exchanges).shouldHaveNoMoreInteractions();
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+
+      @Test
+      void shouldRefuseAResultWhenNoPayoutWasRequested() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(convertedExchange()));
+
+        // when / then
+        assertThatThrownBy(() -> handler.applyPayout(SOME_EXCHANGE_ID, COMPLETED_PAYOUT))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("Exchange %s has no reported payout".formatted(SOME_EXCHANGE_ID));
+      }
+    }
+
+    @Nested
+    class WhenThePayoutTimesOut {
+
+      @Test
+      @ExtendWith(OutputCaptureExtension.class)
+      void shouldFailTheStepAndReportThatAnOperatorIsAwaited(CapturedOutput output) {
+        // given
+        var payingOut = payingOutExchange();
+        var change = payingOut.failPayout(SOME_SWEEP_CLOCK);
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payingOut));
+
+        // when
+        handler.payoutTimedOut(SOME_EXCHANGE_ID);
+
+        // then
+        then(exchanges).should().save(change.exchange());
+        assertThat(output.getAll()).containsPattern("ERROR .*Payout timed out, the Exchange waits for an operator "
+          + "exchangeId=" + SOME_EXCHANGE_ID + " reference=" + SOME_PAYOUT_REFERENCE);
+      }
+
+      @Test
+      void shouldWriteNothingOnceTheResultIsApplied() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(paidOutExchange()));
+
+        // when
+        handler.payoutTimedOut(SOME_EXCHANGE_ID);
+
+        // then
+        then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+        then(exchanges).shouldHaveNoMoreInteractions();
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+    }
+
+    @Nested
+    class WhenPostingThePayout {
+
+      @Test
+      void shouldSaveTheExchangeAndPublishThePosting() {
+        // given
+        var paid = paidOutExchange();
+        var change = paid.requestPayoutPosting(SOME_SWEEP_CLOCK);
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(paid));
+        given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+        // when
+        var actual = handler.requestPayoutPosting(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(actual).isEqualTo(new ResultWait(SOME_PAYOUT_POSTING_REFERENCE, SOME_POSTING_TIMEOUT));
+        then(exchanges).should().save(change.exchange());
+        then(eventPublisher).should().publish(change.event());
+      }
+
+      @Test
+      void shouldWriteNothingAndAnswerTheSameWaitWhenRequestedAgain() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payoutPostingExchange()));
+
+        // when
+        var actual = handler.requestPayoutPosting(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(actual).isEqualTo(new ResultWait(SOME_PAYOUT_POSTING_REFERENCE, SOME_POSTING_TIMEOUT));
+        then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+        then(exchanges).shouldHaveNoMoreInteractions();
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+
+      @Test
+      void shouldSaveARecordedPosting() {
+        // given
+        var posting = payoutPostingExchange();
+        var change = new ExchangeStateUpdater().apply(posting, posting.payoutPostingSteps(PostingOutcome.POSTED,
+          SOME_SWEEP_CLOCK)).getLast();
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+
+        // when
+        handler.applyPayoutPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+        // then
+        then(exchanges).should().save(change.exchange());
+      }
+
+      @Test
+      @ExtendWith(OutputCaptureExtension.class)
+      void shouldSaveARefusedPostingAndReportItForAnOperator(CapturedOutput output) {
+        // given
+        var posting = payoutPostingExchange();
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+
+        // when
+        handler.applyPayoutPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+
+        // then
+        then(exchanges).should().save(posting.failPayoutPosting(SOME_SWEEP_CLOCK).exchange());
+        assertThat(output.getAll()).containsPattern("ERROR .*Payout Posting refused, an operator must record it "
+          + "exchangeId=" + SOME_EXCHANGE_ID + " reference=" + SOME_PAYOUT_POSTING_REFERENCE);
+      }
+
+      @Test
+      void shouldWriteNothingForAPostingResultAppliedAgain() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payoutPostedExchange()));
+
+        // when
+        handler.applyPayoutPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+        // then
+        then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+        then(exchanges).shouldHaveNoMoreInteractions();
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+
+      @Test
+      @ExtendWith(OutputCaptureExtension.class)
+      void shouldFailThePostingWhenNoResultCameInTime(CapturedOutput output) {
+        // given
+        var posting = payoutPostingExchange();
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+
+        // when
+        handler.payoutPostingTimedOut(SOME_EXCHANGE_ID);
+
+        // then
+        then(exchanges).should().save(posting.failPayoutPosting(SOME_SWEEP_CLOCK).exchange());
+        assertThat(output.getAll()).containsPattern("ERROR .*Payout Posting timed out, an operator must record it "
+          + "exchangeId=" + SOME_EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldWriteNothingForAPostingTimeoutOnceRecorded() {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payoutPostedExchange()));
+
+        // when
+        handler.payoutPostingTimedOut(SOME_EXCHANGE_ID);
+
+        // then
+        then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+        then(exchanges).shouldHaveNoMoreInteractions();
+        then(eventPublisher).shouldHaveNoInteractions();
+      }
+    }
+
+    private ExchangeCommandHandler payoutHandler(Margin margin) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        margin, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
 }

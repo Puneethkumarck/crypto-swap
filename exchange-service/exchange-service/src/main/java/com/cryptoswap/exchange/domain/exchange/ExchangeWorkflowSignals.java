@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -35,4 +36,8 @@ public interface ExchangeWorkflowSignals {
   // Hands the Workflow venue-service's result for one of the Exchange's Venue Orders under its reference, on the same
   // terms as depositSeen.
   void venueOrderSettled(UUID exchangeId, String reference, VenueOrderResult result);
+
+  // Hands the Workflow venue-service's result for the Exchange's payout withdrawal under its reference, on the same
+  // terms as depositSeen.
+  void payoutSettled(UUID exchangeId, String reference, PayoutResult result);
 }
