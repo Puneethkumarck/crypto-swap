@@ -148,6 +148,7 @@ class ExchangeOperatorCommandHandlerTest {
 
     // when / then
     assertThatThrownBy(() -> handler.setRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER))
-      .isInstanceOf(ExchangeNotFoundException.class);
+      .isInstanceOf(ExchangeNotFoundException.class)
+      .hasMessage("No Exchange has the Exchange ID %s".formatted(SOME_EXCHANGE_ID));
   }
 }

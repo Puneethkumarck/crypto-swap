@@ -1029,7 +1029,8 @@ public record Exchange(
     return true;
   }
 
-  // Puts an operator's Refund Address on file in place of any there, keeping the order (#42). An Exchange waiting in
+  // Puts an operator's Refund Address on file in place of any there, keeping the order (#42). The Guest's key goes
+  // with the Guest's address it named, so a Guest's retry is answered as a new request, not as a replay. An Exchange waiting in
   // Refund Pending for one tells the Workflow, which then requests the refund, as for a Guest's address (#31); in any
   // other Stage nothing moves, and a later refund goes to this address. Throws RefundAddressNotSettableException
   // unless refundAddressSettable.
@@ -1040,7 +1041,8 @@ public record Exchange(
     }
     var orders = new ArrayList<>(refundAddressOrders);
     orders.add(order);
-    var updated = toBuilder().refundAddress(order.refundAddress()).refundAddressOrders(orders).build();
+    var updated = toBuilder().refundAddress(order.refundAddress()).refundAddressKey(null).refundAddressOrders(orders)
+      .build();
     return new ExchangeChangeResult(updated, awaitsRefundAddress() ? new RefundAddressGiven(publicId) : null);
   }
 

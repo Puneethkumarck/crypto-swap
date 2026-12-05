@@ -20,6 +20,9 @@ public class InvalidSetRefundAddressRequestProvider implements ArgumentsProvider
   public Stream<? extends Arguments> provideArguments(ParameterDeclarations parameters, ExtensionContext context) {
     return Stream.of(
       Arguments.of(refundAddress(null), Map.of("refundAddress", List.of("must not be blank"))),
+      Arguments.of(refundAddress(""), Map.of("refundAddress", List.of("must have no whitespace", "must not be blank"))),
+      Arguments.of(refundAddress("   "),
+        Map.of("refundAddress", List.of("must have no whitespace", "must not be blank"))),
       Arguments.of(refundAddress("a".repeat(129)),
         Map.of("refundAddress", List.of("size must be between 0 and 128"))),
       Arguments.of(refundAddress("bc1q sender"), Map.of("refundAddress", List.of("must have no whitespace"))),

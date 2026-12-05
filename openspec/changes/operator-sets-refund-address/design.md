@@ -31,15 +31,16 @@ This reads the issue's "not allowed once a refund has been sent" as "once a refu
 **What it does to the Exchange.** `Exchange.setRefundAddress(order)` sets `refundAddress` and appends the order to `refundAddressOrders`.
 - In `REFUND_ADDRESS_MISSING` with no address on file, it emits `RefundAddressGiven`, so the existing outbox signal and Workflow path refund it, unchanged.
 - In any other allowed Stage there is no Stage change and no event. The refund steps already read the address on file.
-- The Guest's `refundAddressKey` is left as it is.
+- The Guest's `refundAddressKey` is cleared with the Guest's address it named. A Guest's retry after the operator's change is then a new request, refused with 409 as too late, rather than a mismatched replay answered 422.
+- The refund Activity reads the Exchange outside a transaction, so an operator's address can arrive between its read (none on file) and its move to `REFUND_ADDRESS_MISSING`, where no signal would ever come. `stopWithoutRefundAddress` re-checks the address in its transaction and throws `ConcurrentChangeException`, which is retried, so the Activity reads again and requests the refund to it.
 
-**Layers, after #44.** `RefundAddressSettingService` does the following before any transaction:
+**Layers, after #44.** `OperatorRefundAddressService` does the following before any transaction:
 1. reads the Exchange (404);
 2. answers a replay as it is;
 3. refuses a Stage that takes no address (409);
 4. validates the address for `pair().send()` with `AddressValidator` (400 or 503).
 
-`ExchangeCommandHandler.setRefundAddress` then does the rest in one `@Transactional`:
+`ExchangeOperatorCommandHandler.setRefundAddress` (apart from `ExchangeCommandHandler`, whose constructor many tests call) then does the rest in one `@Transactional`:
 - re-reads the Exchange;
 - checks the replay and the Stage again;
 - saves it (its version settles a race with the Workflow or a Guest);
@@ -54,7 +55,7 @@ A version conflict answers 409 `CSW-EXC-0022`, as other concurrent changes do.
 - *Alternative*: look up the operator action. Rejected: it has no key.
 
 **Route and errors.** The route is `POST /ops/v1/exchanges/{exchangeId}/refund-address`.
-- The body is `SetRefundAddressRequest(refundAddress, reason)`. Its bounds are those of the return: 1 to 128 and 1 to 255 characters, not blank, well-formed Unicode.
+- The body is `SetRefundAddressRequest(refundAddress, reason)`. Its bounds are those of the return: 1 to 128 and 1 to 255 characters, not blank, well-formed Unicode, and no whitespace in the address.
 - The `Idempotency-Key` comes from `@OperatorIdempotencyKeyHeader`.
 - The answer is `OpsExchangeResponse`, through the existing ops mapper.
 - New `RefundAddressNotSettableException` maps to 409 `CSW-EXC-0033`, "Exchange {id} takes no Refund Address now".

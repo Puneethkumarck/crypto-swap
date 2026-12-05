@@ -5,9 +5,11 @@ import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.unique
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueExchangeCreatedFrom;
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.uniqueFinishedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_OPERATOR_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundUnavailableExchange;
@@ -21,8 +23,6 @@ import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.cryptoswap.exchange.api.model.ApiError;
-import com.cryptoswap.exchange.api.model.ExchangeStage;
-import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.api.model.OperatorActionResponse;
 import com.cryptoswap.exchange.api.model.OperatorActionType;
@@ -41,6 +41,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -72,12 +73,8 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
   private record ActionPage(List<OperatorActionResponse> content) {
   }
 
-  // What an answer shows of the change: where the Exchange stands and the Refund Address on file.
-  private record Shown(ExchangeStatus status, ExchangeStage stage, @Nullable String refundAddress) {
-
-    static Shown of(OpsExchangeResponse response) {
-      return new Shown(response.status(), response.stage(), response.refundAddress());
-    }
+  // What a refusal carries, for an answer whose message the framework writes.
+  private record Refusal(int status, String code) {
   }
 
   private final JdbcTemplate jdbcTemplate;
@@ -112,14 +109,15 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
 
       // then
       assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
-      var answered = responseReader.read(result, OpsExchangeResponse.class);
-      assertThat(Shown.of(answered))
-        .isEqualTo(new Shown(ExchangeStatus.WAITING, ExchangeStage.AWAITING_DEPOSIT, OTHER_REFUND_ADDRESS));
+      var expected = created.setRefundAddress(order("op-refund-1")).exchange();
+      assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
+        .isEqualTo(exchangeResponseOf(expected));
       assertThat(exchanges.findByPublicId(created.publicId())).get().usingRecursiveComparison()
-        .ignoringFields("version").isEqualTo(created.setRefundAddress(order("op-refund-1")).exchange());
+        .ignoringFields("version").isEqualTo(expected);
       assertThat(actionsOn(created)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
         .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.SET_REFUND_ADDRESS, SubjectType.EXCHANGE,
           created.publicId().toString(), SOME_OPERATOR_REFUND_REASON, Instant.EPOCH));
+      assertThat(refundAddressSignals(created)).isZero();
     }
 
     @Test
@@ -133,9 +131,9 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
 
       // then
       assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
-      var answered = responseReader.read(result, OpsExchangeResponse.class);
-      assertThat(Shown.of(answered)).isEqualTo(new Shown(ExchangeStatus.REFUND_PENDING,
-        ExchangeStage.REFUND_ADDRESS_MISSING, OTHER_REFUND_ADDRESS));
+      assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
+        .isEqualTo(exchangeResponseOf(pending.setRefundAddress(order("op-refund-pending")).exchange()));
+      assertThat(refundAddressSignals(pending)).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -311,8 +309,8 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
         .andReturn();
 
       // then
-      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.BAD_REQUEST.value());
-      assertThat(responseReader.read(result, ApiError.class).code()).isEqualTo(ErrorCodes.INVALID_REQUEST);
+      assertThat(new Refusal(result.getResponse().getStatus(), responseReader.read(result, ApiError.class).code()))
+        .isEqualTo(new Refusal(HttpStatus.BAD_REQUEST.value(), ErrorCodes.INVALID_REQUEST));
     }
 
     @Test
@@ -351,10 +349,13 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
         .isEqualTo(responseReader.read(first, OpsExchangeResponse.class));
       assertThat(custodyService.validations()).isEqualTo(1);
       assertThat(actionsOn(pending)).hasSize(1);
+      assertThat(refundAddressSignals(pending)).isEqualTo(1);
     }
 
-    @Test
-    void shouldRefuseAKeyReusedWithAnotherAddress() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq, Guest lost the link",
+      "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4, Another reason"})
+    void shouldRefuseAKeyReusedWithAnotherAddressOrReason(String address, String reason) throws Exception {
       // given
       var created = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
       validAddress();
@@ -362,7 +363,7 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       var set = exchanges.findByPublicId(created.publicId()).orElseThrow();
 
       // when
-      var result = setRefundAddress(created.publicId(), "op-reused", SOME_REFUND_ADDRESS);
+      var result = postRefundAddress(created.publicId(), ALICE_KEY, "op-reused", body(address, reason));
 
       // then
       assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
@@ -412,6 +413,7 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
     return Stream.of(
       Arguments.of("REFUND_TRIGGERED", uniqueRefundingExchange()),
       Arguments.of("REFUND_UNAVAILABLE", uniqueRefundUnavailableExchange()),
+      Arguments.of("Finished", uniqueFinishedExchange()),
       Arguments.of("Refund Pending with the Guest's address", given));
   }
 
@@ -451,10 +453,18 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
     return objectMapper.readValue(result.getResponse().getContentAsString(), ActionPage.class).content();
   }
 
-  // As saved, and no operator action recorded against it.
+  // As saved, with no operator action recorded against it and no signal to the Workflow.
   private void assertUnchanged(Exchange exchange) throws Exception {
     assertThat(exchanges.findByPublicId(exchange.publicId())).get().usingRecursiveComparison()
       .ignoringFields("version").isEqualTo(exchange);
     assertThat(actionsOn(exchange)).isEmpty();
+    assertThat(refundAddressSignals(exchange)).isZero();
+  }
+
+  // The Workflow signals scheduled through the outbox that a Refund Address was given, whether relayed yet or not.
+  private int refundAddressSignals(Exchange exchange) {
+    return Objects.requireNonNull(jdbcTemplate.queryForObject(
+      "select count(*) from exchange_outbox_record where record_key = ? and record_type like ?", Integer.class,
+      exchange.publicId().toString(), "%RefundAddressSignalEntry"));
   }
 }

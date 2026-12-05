@@ -9,9 +9,9 @@ import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.application.controller.ops.argumentresolver.OperatorIdempotencyKeyHeader;
 import com.cryptoswap.exchange.application.controller.ops.mapper.OpsExchangeMapper;
+import com.cryptoswap.exchange.application.controller.ops.mapper.OpsMapper;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
-import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.OperatorRefundAddressService;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
@@ -56,6 +56,7 @@ class OpsExchangeController {
   private final ExchangeQueryHandler queryHandler;
   private final OperatorRefundAddressService refundAddressService;
   private final OpsExchangeMapper mapper;
+  private final OpsMapper opsMapper;
 
   @Secured(Roles.OPERATOR)
   @GetMapping(path = OpsRoutes.EXCHANGES, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -100,7 +101,7 @@ class OpsExchangeController {
   OpsExchangeResponse setRefundAddress(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
     @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody SetRefundAddressRequest request) {
     var exchange = refundAddressService.set(exchangeId, mapper.toRefundAddressOrder(idempotencyKey, request),
-      new UserDetails(operator.name()));
+      opsMapper.toUserDetails(operator));
     return mapper.toResponse(exchange);
   }
 }

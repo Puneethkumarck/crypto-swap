@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange;
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
@@ -835,7 +836,9 @@ public class ExchangeCommandHandler {
   }
 
   // A screened Exchange that must be refunded has no Refund Address (#30): it moves to Refund Pending with no refund
-  // transfer and waits for the Guest to give one (#31). Once the refund is decided it changes nothing. Throws
+  // transfer and waits for the Guest to give one (#31). Once the refund is decided it changes nothing. An address an
+  // operator put on file since the Activity read the Exchange (#42) throws ConcurrentChangeException, which is retried,
+  // so the Activity requests the refund to it rather than wait for a signal that never comes. Throws
   // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public Optional<ResultWait> stopWithoutRefundAddress(UUID exchangeId, RefundReason reason) {
@@ -843,6 +846,10 @@ public class ExchangeCommandHandler {
     if (exchange.isRefundDecided()) {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
+    }
+    if (exchange.refundAddress() != null) {
+      log.info("Refund Address on file since it was read, the refund is tried again exchangeId={}", exchangeId);
+      throw ConcurrentChangeException.ofRefundAddressArrived(exchangeId);
     }
     var change = exchange.stopWithoutRefundAddress(reason, clock);
     exchanges.save(change.exchange());

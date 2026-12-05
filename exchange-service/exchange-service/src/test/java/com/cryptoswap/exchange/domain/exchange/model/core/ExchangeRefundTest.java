@@ -30,6 +30,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddress
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
@@ -646,6 +647,20 @@ class ExchangeRefundTest {
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
+    // The Guest gave an address, then the refund could not be requested (REFUND_FAILED, no transfer).
+    @Test
+    void shouldDropTheGuestsKeyWithTheGuestsAddress() {
+      // given
+      var unrequested = refundAddressGivenExchange().failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK)
+        .exchange();
+
+      // when
+      var actual = unrequested.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+
+      // then
+      assertThat(actual.refundAddressKey()).isNull();
+    }
+
     @Test
     void shouldKeepEveryOrder() {
       // given
@@ -728,6 +743,7 @@ class ExchangeRefundTest {
       Arguments.of("Refund Pending, Guest's address on file", refundAddressGivenExchange()),
       Arguments.of("Refund Pending, operator's address on file", operatorRefundAddressGivenExchange()),
       Arguments.of("REFUND_TRIGGERED", refundingExchange()),
+      Arguments.of("REFUND_FAILED with a transfer recorded", refundRefusedExchange()),
       Arguments.of("UNAPPROVED_REFUND_TRIGGERED", unapprovedRefundingExchange()),
       Arguments.of("Refunded", refundedExchange()),
       Arguments.of("REFUND_UNAVAILABLE", refundUnavailableExchange()),

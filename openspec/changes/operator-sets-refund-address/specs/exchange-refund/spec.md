@@ -20,7 +20,7 @@
 - **THEN** the answer is 404 with error code `CSW-EXC-0019`
 
 #### Scenario: Invalid request
-- **WHEN** an operator sets a Refund Address without an `Idempotency-Key`, with a key of 2 or 37 characters, with a path ID that is not a UUID, or with an address or reason that is missing, blank, longer than its bound (128 and 255) or not well-formed Unicode
+- **WHEN** an operator sets a Refund Address without an `Idempotency-Key`, with a key of 2 or 37 characters, with a path ID that is not a UUID, or with an address or reason that is missing, blank, longer than its bound (128 and 255) or not well-formed Unicode, or with an address that holds whitespace
 - **THEN** the answer is 400 with error code `CSW-EXC-0001` and nothing is recorded
 
 #### Scenario: Without an operator's key
