@@ -336,7 +336,7 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.REFUND_TRIGGERED, Exchange.Status.FAILED),
         Map.entry(Exchange.Stage.REFUND_FAILED, Exchange.Status.FAILED),
         Map.entry(Exchange.Stage.REFUND_UNAVAILABLE, Exchange.Status.FAILED),
-        Map.entry(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.REFUND_COMPLETED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_COMPLETED, Exchange.Status.REFUNDED),
@@ -427,6 +427,9 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.REFUND_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.REFUND_UNAVAILABLE),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.REFUND_UNAVAILABLE),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_TRIGGERED, Exchange.Stage.REFUND_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_TRIGGERED, Exchange.Stage.REFUND_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_COMPLETED),
@@ -1022,7 +1025,7 @@ class ExchangeTest {
         .of(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_FAILED,
           Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
           Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
-          Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING)
+          Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED)
         .contains(stage));
     }
 

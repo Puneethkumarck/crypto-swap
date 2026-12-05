@@ -11,6 +11,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
@@ -30,6 +32,7 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
@@ -50,7 +53,7 @@ import java.util.UUID;
 // The fixtures' Exchange refunded to its Refund Address five minutes after its screening, because its 0.5 BTC deposit
 // is outside the pair's limits (#30): the fee estimate of 0.0001 BTC is withheld and 0.4999 BTC sent; custody-service
 // reports a fee of 0.00009 BTC. The refund and its Posting, each requested, completed and failed, and the Stages that
-// stop the Exchange with no transfer. Each walks the real state machine, as ExchangeCommandHandler does.
+// stop the Exchange with no transfer, and Refund Pending (#31). Each walks the real state machine, as ExchangeCommandHandler does.
 @NoArgsConstructor(access = PRIVATE)
 public final class RefundFixtures {
 
@@ -151,16 +154,27 @@ public final class RefundFixtures {
     return screenedExchange().stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange stopped for an operator because no Refund Address is on file.
+  // The fixtures' Exchange created with no Refund Address, in Refund Pending until the Guest gives one (#31).
   public static Exchange refundAddressMissingExchange() {
-    return screenedExchange().stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
+    return screenedExchangeWithoutRefundAddress().stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK)
+      .exchange();
+  }
+
+  // The fixtures' Exchange in Refund Pending once the Guest gave the fixtures' Refund Address, before its refund is
+  // requested.
+  public static Exchange refundAddressGivenExchange() {
+    return refundAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS).exchange();
   }
 
   // The fixtures' Exchange screened clear with no Refund Address on file (it is optional, #3): created without one and
   // taken through the same deposit, Posting and screening as screenedExchange.
   public static Exchange screenedExchangeWithoutRefundAddress() {
-    var request = createExchangeBuilder().refundAddress(null).build();
-    var created = Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, BTC_ETH_SEND_ESTIMATE,
+    return screenedWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY);
+  }
+
+  private static Exchange screenedWithoutRefundAddress(UUID exchangeId, IdempotencyKey key) {
+    var request = createExchangeBuilder().idempotencyKey(key).refundAddress(null).build();
+    var created = Exchange.createNew(new NewExchange(exchangeId, request, BTC_ETH_SEND_ESTIMATE,
       SOME_DEPOSIT_ADDRESS), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
     var confirming = depositSeen(created, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
     var confirmed = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
@@ -182,11 +196,10 @@ public final class RefundFixtures {
     return screened.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
-  // An Exchange of its own, screened clear and stopped for an operator with no Refund Address on file, for tests that
-  // write it.
+  // An Exchange of its own, created with no Refund Address and in Refund Pending, for tests that write it.
   public static Exchange uniqueRefundAddressMissingExchange() {
-    var screened = screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange();
-    return screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
+    return screenedWithoutRefundAddress(Exchange.newExchangeId(), new IdempotencyKey(UUID.randomUUID()))
+      .stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
   // The fixtures' Exchange once its refund's Posting is requested.
