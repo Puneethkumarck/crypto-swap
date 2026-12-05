@@ -15,5 +15,5 @@
 
 ## 4. Business test and docs
 
-- [ ] 4.1 Business test: Exchange with no email in Refund Pending, operator reissues the link, the token from the stub's email gives a Refund Address, refund requested
-- [ ] 4.2 `harness.md` exchange-service row; ADR-0009's last paragraph (a reissue adds a token, revokes none) and ADR-0028 (a second send path; the operator's address and consent)
+- [x] 4.1 Business test: Exchange with no email in Refund Pending, operator reissues the link, the token from the stub's email gives a Refund Address, refund requested
+- [x] 4.2 `harness.md` exchange-service row; ADR-0009's last paragraph (a reissue adds a token, revokes none) and ADR-0028 (a second send path; the operator's address and consent)
