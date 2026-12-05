@@ -1,6 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
-import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
@@ -12,10 +12,12 @@ import org.jspecify.annotations.Nullable;
 @ActivityInterface
 public interface SweepActivities {
 
-  // Reads the pair's limits fresh from venue-service and checks the amount received against them, both included, before
-  // the sweep (#30). Writes nothing; once the sweep is requested or a refund is due it answers from the record.
+  // Reads the pair's terms fresh from venue-service and checks the amount received against the limits, both included
+  // (#30), then the fresh Estimate against the original (#32), before the sweep. A drift moves the Exchange to Awaiting
+  // Approval and answers its deadline; nothing else is written. Once the sweep is requested, Awaiting Approval
+  // entered, or a refund for the amount due, it answers from the record.
   @ActivityMethod
-  AmountCheck checkAmountReceived(UUID exchangeId);
+  AmountCheckResult checkAmountReceived(UUID exchangeId);
 
   // Reads the Venue's funding address, then moves the Exchange to the sweep and publishes the transfer request, in
   // one transaction, and says what to wait for: the request's reference and the configured timeout.

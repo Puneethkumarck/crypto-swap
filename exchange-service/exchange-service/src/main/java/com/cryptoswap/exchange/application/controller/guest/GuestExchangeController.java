@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.application.controller.guest;
 
+import com.cryptoswap.exchange.api.model.ApprovalRequest;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
@@ -10,6 +11,7 @@ import com.cryptoswap.exchange.application.controller.guest.argumentresolver.Ide
 import com.cryptoswap.exchange.application.controller.guest.mapper.GuestMapper;
 import com.cryptoswap.exchange.domain.creationlimit.model.core.ClientAddress;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exchange.ApprovalService;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCreationService;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.RefundAddressService;
@@ -40,14 +42,17 @@ class GuestExchangeController {
   private final ExchangeCreationService creationService;
   private final ExchangeQueryHandler queryHandler;
   private final RefundAddressService refundAddressService;
+  private final ApprovalService approvalService;
   private final GuestMapper mapper;
   private final Duration creationTimeout;
 
   GuestExchangeController(ExchangeCreationService creationService, ExchangeQueryHandler queryHandler,
-    RefundAddressService refundAddressService, GuestMapper mapper, ExchangeProperties properties) {
+    RefundAddressService refundAddressService, ApprovalService approvalService, GuestMapper mapper,
+    ExchangeProperties properties) {
     this.creationService = creationService;
     this.queryHandler = queryHandler;
     this.refundAddressService = refundAddressService;
+    this.approvalService = approvalService;
     this.mapper = mapper;
     this.creationTimeout = properties.creationTimeout();
   }
@@ -82,5 +87,15 @@ class GuestExchangeController {
     @Valid @RequestBody RefundAddressRequest request) {
     return mapper.toResponse(
       refundAddressService.give(exchangeId, request.refundAddress(), request.actionSecret(), idempotencyKey));
+  }
+
+  // Answers the new Estimate an Exchange in Awaiting Approval waits on (#32), proven by the action secret; answers the
+  // Exchange as read, with the answer on file. The answer sweeps or refunds the deposit, so it takes an
+  // Idempotency-Key: a retry with the same key and answer answers the Exchange as it is (Architecture standard).
+  @PostMapping(path = GuestRoutes.APPROVAL, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  ExchangeResponse answerApproval(@PathVariable UUID exchangeId, @IdempotencyKeyHeader IdempotencyKey idempotencyKey,
+    @Valid @RequestBody ApprovalRequest request) {
+    return mapper.toResponse(approvalService.answer(exchangeId, mapper.toDomain(request.answer()),
+      request.actionSecret(), idempotencyKey));
   }
 }

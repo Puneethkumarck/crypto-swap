@@ -13,6 +13,8 @@ export const EXCHANGE_ID = "0b8f6c1e-2d4a-4f3b-9c7e-5a1d2e3f4a5b";
 // Where that Exchange takes the Refund Address it waits for in Refund Pending (#31). A route registered by its whole
 // path answers before the read's prefix.
 export const REFUND_ADDRESS = `${EXCHANGES}${EXCHANGE_ID}/refund-address`;
+// Where that Exchange takes the Guest's answer to a new Estimate in Awaiting Approval (#32).
+export const APPROVAL = `${EXCHANGES}${EXCHANGE_ID}/approval`;
 
 export const ASSETS = [
   { asset: "BTC", network: "BITCOIN", decimals: 8 },
@@ -86,6 +88,25 @@ export function refundPendingBody(state: string, overrides: Record<string, unkno
   });
 }
 
+// That Exchange in Awaiting Approval (#32): 1 BTC sent for an Estimate of 60000 USDT, the 1 BTC received and the rate
+// moved against the Guest, so the new Estimate is 58700 USDT. The answer is left out until the Guest gives one.
+export function awaitingApprovalBody(answer?: "APPROVED" | "DECLINED", overrides: Record<string, unknown> = {}) {
+  return exchangeBody({
+    status: "AWAITING_APPROVAL",
+    receive: "USDT",
+    sendAmount: { value: "1", asset: "BTC" },
+    receiveAmount: { value: "60000", asset: "USDT" },
+    deposit: depositBody({ amount: { value: "1", asset: "BTC" }, confirmations: 2, requiredConfirmations: 2 }),
+    approval: {
+      received: { value: "1", asset: "BTC" },
+      receive: { value: "58700", asset: "USDT" },
+      deadline: "2026-12-05T10:30:00Z",
+      ...(answer ? { answer } : {}),
+    },
+    ...overrides,
+  });
+}
+
 export function apiError(status: number, code: string, message: string, errors?: Record<string, string[]>): FakeAnswer {
   return {
     status,
@@ -101,6 +122,7 @@ export function fakeExchangeService() {
     ["/v1/guest/exchanges", () => ({ status: 201, body: exchangeBody() })],
     [EXCHANGES, () => apiError(404, "CSW-EXC-0019", "No Exchange has this Exchange ID")],
     [REFUND_ADDRESS, () => ({ status: 200, body: refundPendingBody("REFUNDING") })],
+    [APPROVAL, () => ({ status: 200, body: awaitingApprovalBody("APPROVED") })],
   ]);
   const calls: FakeCall[] = [];
 

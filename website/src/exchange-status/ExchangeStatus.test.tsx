@@ -7,6 +7,8 @@ import { supportMailto } from "@/support/support-mailto";
 import { STORAGE_KEY } from "@/exchange/exchange-store";
 import {
   apiError,
+  APPROVAL,
+  awaitingApprovalBody,
   depositBody,
   EXCHANGE_ID,
   exchangeBody,
@@ -369,6 +371,18 @@ describe("ExchangeStatus", () => {
       expect(screen.getByText(FEES_NOTE, { exact: false })).toBeVisible();
     });
 
+    it.each([
+      ["ESTIMATE_DECLINED", "You declined the new Estimate, so this Exchange cannot be completed."],
+      ["APPROVAL_TIMED_OUT", "No answer to the new Estimate came in time, so this Exchange cannot be completed."],
+    ])("says why the Exchange cannot complete when its reason is %s", async (failedReason, text) => {
+      answers(failed({ state: "LATER" }, { failedReason }));
+
+      open();
+
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.queryByText(CANNOT_COMPLETE)).not.toBeInTheDocument();
+    });
+
     it("says nothing can be refunded and shows no amount when the deposit is smaller than the fee", async () => {
       answers(failed({ state: "NOTHING_TO_REFUND" }));
 
@@ -487,6 +501,40 @@ describe("ExchangeStatus", () => {
       expect(screen.getByText(OUTSIDE_LIMITS, { exact: false })).toBeVisible();
       expect(screen.getByText(FEES_NOTE)).toBeVisible();
       expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
+    });
+
+    it("says the Guest declined the new Estimate and the refund is being sent, with no claim and no form", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers({
+        status: 200,
+        body: refundPendingBody("REFUNDING", {
+          failedReason: "ESTIMATE_DECLINED",
+          refund: { state: "REFUNDING", amount: { value: "0.4999", asset: "BTC" } },
+        }),
+      });
+
+      open();
+
+      expect(
+        await screen.findByText("You declined the new Estimate, so this Exchange cannot be completed."),
+      ).toBeVisible();
+      expect(screen.getByRole("heading", { level: 2, name: "Your refund" })).toBeVisible();
+      expect(screen.getByText("Your refund is being sent to your Refund Address.")).toBeVisible();
+      expect(screen.queryByText("Claim your refund")).not.toBeInTheDocument();
+      expect(screen.queryByText(RECEIVED)).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    it("says no answer to the new Estimate came in time and asks for a Refund Address", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers({ status: 200, body: refundPendingBody("NO_REFUND_ADDRESS", { failedReason: "APPROVAL_TIMED_OUT" }) });
+
+      open();
+
+      expect(await screen.findByLabelText(FIELD)).toBeVisible();
+      expect(
+        screen.getByText("No answer to the new Estimate came in time, so this Exchange cannot be completed."),
+      ).toBeVisible();
     });
 
     it("shows no form without the action secret and says the saved link or our email is needed", async () => {
@@ -713,6 +761,229 @@ describe("ExchangeStatus", () => {
 
       expect(markup).not.toContain("<form");
       expect(markup).not.toContain(SECRET);
+    });
+  });
+
+  describe("Awaiting Approval", () => {
+    const MOVED = "The rate moved against you since you saw the Estimate, so this Exchange waits for your answer.";
+    const NO_ANSWER = "Approve to go on at the new Estimate, or decline to have your deposit refunded.";
+    const DEADLINE = "If no answer arrives by then, your deposit is refunded.";
+    const APPROVED = "You approved the new Estimate, and the Exchange continues.";
+    const DECLINED = "You declined the new Estimate, so your deposit will be refunded.";
+    const NEEDS_LINK =
+      "To answer, open the private link you saved when you created this Exchange, or the link in our email.";
+    const TRY_AGAIN = "Your answer could not be sent just now. Try again.";
+    const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+    const awaiting = (answer?: "APPROVED" | "DECLINED") => answers({ status: 200, body: awaitingApprovalBody(answer) });
+    const button = (name: "Approve" | "Decline") => screen.getByRole("button", { name });
+    const section = () => screen.getByRole("region", { name: "A new Estimate needs your answer" });
+    const keys = () => service.callsTo(APPROVAL).map((call) => call.headers.get("Idempotency-Key"));
+    async function openWithSecret() {
+      openedAt(`#secret=${SECRET}`);
+      open();
+      await screen.findByRole("button", { name: "Approve" });
+    }
+
+    it("shows the original Estimate beside the new one and the deadline for the answer", async () => {
+      awaiting();
+
+      open();
+
+      await screen.findByText(MOVED);
+      expect(detail("Status")).toBe("Awaiting Approval");
+      expect(detail("Original Estimate")).toBe("1 BTC for 60000 USDT");
+      expect(detail("New Estimate")).toBe("1 BTC for 58700 USDT");
+      expect(detail("Answer by")).toBe("5 December 2026, 10:30 UTC");
+      expect(screen.getByText("5 December 2026, 10:30 UTC")).toHaveAttribute("dateTime", "2026-12-05T10:30:00Z");
+      expect(screen.getByText(DEADLINE)).toBeVisible();
+    });
+
+    it("states no percentage and no number of hours", async () => {
+      openedAt(`#secret=${SECRET}`);
+      awaiting();
+
+      open();
+
+      await screen.findByText(MOVED);
+      expect(section().textContent).not.toMatch(/%|percent|\d+\s*(h|hrs?|hours?)\b/i);
+    });
+
+    it("shows no Estimates side by side and no button while Exchanging", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers(exchange({ status: "EXCHANGING" }));
+
+      open();
+
+      await screen.findByText("Exchanging");
+      expect(screen.queryByText("New Estimate")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("shows an approve and a decline button with the action secret while no answer is given", async () => {
+      openedAt(`#secret=${SECRET}`);
+      awaiting();
+
+      open();
+
+      expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled();
+      expect(button("Decline")).toBeEnabled();
+      expect(screen.getByText(NO_ANSWER)).toBeVisible();
+    });
+
+    it("shows both Estimates and no button without the action secret and says the saved link or our email is needed", async () => {
+      awaiting();
+
+      open();
+
+      expect(await screen.findByText(NEEDS_LINK)).toBeVisible();
+      expect(detail("Original Estimate")).toBe("1 BTC for 60000 USDT");
+      expect(detail("New Estimate")).toBe("1 BTC for 58700 USDT");
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["APPROVED", APPROVED],
+      ["DECLINED", DECLINED],
+    ] as const)("says which answer was given and shows no button once it is %s", async (answer, text) => {
+      openedAt(`#secret=${SECRET}`);
+      awaiting(answer);
+
+      open();
+
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.queryByText(NO_ANSWER)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["Approve", "APPROVE", "APPROVED", APPROVED],
+      ["Decline", "DECLINE", "DECLINED", DECLINED],
+    ] as const)(
+      "sends %s with the action secret and a random Idempotency-Key and shows the Exchange answered",
+      async (name, answer, onFile, text) => {
+        awaiting();
+        service.on(APPROVAL, () => ({ status: 200, body: awaitingApprovalBody(onFile) }));
+        await openWithSecret();
+
+        fireEvent.click(button(name));
+
+        expect(await screen.findByText(text)).toBeVisible();
+        expect(service.callsTo(APPROVAL).map((call) => [call.method, call.body])).toEqual([
+          ["POST", { answer, actionSecret: SECRET }],
+        ]);
+        expect(keys()[0]).toMatch(UUID_V4);
+        expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      },
+    );
+
+    it("sends the same Idempotency-Key again for the same answer and a new one for the other", async () => {
+      awaiting();
+      service.on(APPROVAL, () => apiError(503, "CSW-EXC-0020", "Service Unavailable"));
+      await openWithSecret();
+
+      fireEvent.click(button("Approve"));
+      await waitFor(() => expect(service.callsTo(APPROVAL)).toHaveLength(1));
+      await waitFor(() => expect(button("Approve")).toBeEnabled());
+      fireEvent.click(button("Approve"));
+      await waitFor(() => expect(service.callsTo(APPROVAL)).toHaveLength(2));
+      await waitFor(() => expect(button("Decline")).toBeEnabled());
+      fireEvent.click(button("Decline"));
+      await waitFor(() => expect(service.callsTo(APPROVAL)).toHaveLength(3));
+
+      const [first, retry, other] = keys();
+      expect(first).toMatch(UUID_V4);
+      expect(retry).toBe(first);
+      expect(other).toMatch(UUID_V4);
+      expect(other).not.toBe(first);
+    });
+
+    it("disables both buttons while the answer is on its way", async () => {
+      awaiting();
+      service.on(APPROVAL, () => new Promise(() => {}));
+      await openWithSecret();
+
+      fireEvent.click(button("Decline"));
+
+      await waitFor(() => expect(button("Approve")).toBeDisabled());
+      expect(button("Decline")).toBeDisabled();
+    });
+
+    it("keeps showing the answer when a read asked before it answers after it", async () => {
+      openedAt(`#secret=${SECRET}`);
+      let answerTheSecondRead: (answer: FakeAnswer) => void = () => {};
+      let reads = 0;
+      service.on(EXCHANGES, () => {
+        reads += 1;
+        if (reads === 1) {
+          return { status: 200, body: awaitingApprovalBody() };
+        }
+        // The second read answers when the test says; later ones never do, so only the second can change the page.
+        return new Promise<FakeAnswer>((resolve) => {
+          if (reads === 2) {
+            answerTheSecondRead = resolve;
+          }
+        });
+      });
+      open(EXCHANGE_ID, 0);
+      await screen.findByRole("button", { name: "Approve" });
+      await waitFor(() => expect(reads).toBe(2));
+      fireEvent.click(button("Approve"));
+      await screen.findByText(APPROVED);
+
+      await act(async () => {
+        answerTheSecondRead({ status: 200, body: awaitingApprovalBody() });
+        await settle();
+      });
+
+      expect(screen.getByText(APPROVED)).toBeVisible();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("says this link cannot act on the Exchange when exchange-service refuses the secret", async () => {
+      awaiting();
+      service.on(APPROVAL, () => apiError(403, "CSW-EXC-0030", "The action secret does not allow acting"));
+      await openWithSecret();
+
+      fireEvent.click(button("Approve"));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "This link cannot act on this Exchange. Open the private link you saved when you created it, or the link " +
+          "in our email.",
+      );
+    });
+
+    it("reads the Exchange again and shows it when it waits for no answer any more", async () => {
+      answers(
+        { status: 200, body: awaitingApprovalBody() },
+        { status: 200, body: refundPendingBody("REFUNDING", { failedReason: "APPROVAL_TIMED_OUT" }) },
+      );
+      service.on(APPROVAL, () => apiError(409, "CSW-EXC-0032", "This Exchange waits for no answer"));
+      await openWithSecret();
+
+      fireEvent.click(button("Approve"));
+
+      expect(
+        await screen.findByText("No answer to the new Estimate came in time, so this Exchange cannot be completed."),
+      ).toBeVisible();
+      expect(detail("Status")).toBe("Refund Pending");
+      expect(service.exchangeReads()).toHaveLength(2);
+    });
+
+    it.each([
+      ["exchange-service is unavailable", apiError(503, "CSW-EXC-0020", "Service Unavailable")],
+      ["exchange-service refuses the request", apiError(422, "CSW-EXC-0018", "The key was used with another answer")],
+      ["no answer arrives", "no answer" as const],
+    ])("asks to try again and lets the Guest press again when %s", async (_case, answer) => {
+      awaiting();
+      service.on(APPROVAL, () => answer);
+      await openWithSecret();
+
+      fireEvent.click(button("Approve"));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(TRY_AGAIN);
+      expect(button("Approve")).toBeEnabled();
+      expect(button("Decline")).toBeEnabled();
     });
   });
 

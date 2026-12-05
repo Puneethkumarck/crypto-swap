@@ -14,6 +14,7 @@ import com.cryptoswap.exchange.domain.exchange.AmountReceivedChecker;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.SweepRequester;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
@@ -46,13 +47,14 @@ class SweepActivitiesImplTest {
   @Test
   void shouldGiveTheCheckOfTheAmountReceived() {
     // given
-    given(amountReceivedChecker.check(SOME_EXCHANGE_ID)).willReturn(AmountCheck.OUTSIDE_LIMITS);
+    given(amountReceivedChecker.check(SOME_EXCHANGE_ID))
+      .willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
 
     // when
     var actual = activities.checkAmountReceived(SOME_EXCHANGE_ID);
 
     // then
-    assertThat(actual).isEqualTo(AmountCheck.OUTSIDE_LIMITS);
+    assertThat(actual).isEqualTo(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
   }
 
   @Test

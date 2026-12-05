@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.AboveMaximumException;
 import com.cryptoswap.exchange.domain.exceptions.ActionSecretRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
@@ -213,6 +214,14 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleRefundAddressNotWanted(RefundAddressNotWantedException exception) {
     return conflict(ErrorCodes.REFUND_ADDRESS_NOT_WANTED, exception);
+  }
+
+  // Architecture standard: not eligible now. The Exchange is not in Awaiting Approval, its answer is on file, or the
+  // deadline for it has passed (#32).
+  @ExceptionHandler(ApprovalNotWantedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleApprovalNotWanted(ApprovalNotWantedException exception) {
+    return conflict(ErrorCodes.APPROVAL_NOT_WANTED, exception);
   }
 
   // ADR-0019, #80, #36: a crypto-swap service the request needs is unavailable, or creation ran past its budget.

@@ -7,6 +7,7 @@ import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
+import com.cryptoswap.exchange.domain.exchange.model.core.Approval;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
@@ -16,6 +17,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ApprovalJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
@@ -154,6 +156,29 @@ public interface ExchangeEntityMapper {
     return new RefundTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.destinationAddress(), json.state(),
       json.transactionHash(), fee);
+  }
+
+  // An Exchange waits on no approval until a fresh Estimate drifted (#32).
+  default @Nullable ApprovalJson toJson(@Nullable Approval approval) {
+    if (approval == null) {
+      return null;
+    }
+    var key = approval.answerKey();
+    var answeredAt = approval.answeredAt();
+    return new ApprovalJson(approval.freshReceive().toPlainString(), approval.freshReceive().asset(),
+      approval.deadline().toString(), approval.answer(), key == null ? null : key.value(),
+      answeredAt == null ? null : answeredAt.toString());
+  }
+
+  default @Nullable Approval toApproval(@Nullable ApprovalJson json) {
+    if (json == null) {
+      return null;
+    }
+    var key = json.answerKey();
+    var answeredAt = json.answeredAt();
+    return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()),
+      Instant.parse(json.deadline()), json.answer(), key == null ? null : new IdempotencyKey(key),
+      answeredAt == null ? null : Instant.parse(answeredAt));
   }
 
   default List<VenueOrderJson> toJson(List<VenueOrder> orders) {

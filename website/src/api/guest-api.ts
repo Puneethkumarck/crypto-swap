@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  answerApproval as postApproval,
   assets,
   createExchange as postExchange,
   estimate,
@@ -8,6 +9,8 @@ import {
   giveRefundAddress as postRefundAddress,
   limits,
   pairs,
+  type ApprovalRequest,
+  type ApprovalResponse,
   type AssetResponse,
   type CryptoAmountResponse,
   type DepositResponse,
@@ -20,7 +23,8 @@ import {
 // The website's only door to exchange-service: the generated client (ADR-0010), with every optional field
 // of the OpenAPI document narrowed to what the pages need. An answer missing a field is a failed answer.
 // It names the action secret, which it sends straight to exchange-service, so it is browser code (ADR-0012): with a
-// creation, and with the Refund Address an Exchange in Refund Pending waits for (#31).
+// creation, with the Refund Address an Exchange in Refund Pending waits for (#31), and with the Guest's answer to the
+// new Estimate an Exchange in Awaiting Approval waits for (#32).
 
 export type AssetCode = NonNullable<AssetResponse["asset"]>;
 export type Network = NonNullable<AssetResponse["network"]>;
@@ -45,6 +49,16 @@ export type Payout = { transactionHash: string; amount: CryptoAmount };
 // names it: REFUNDING, REFUNDED, NOTHING_TO_REFUND, or NO_REFUND_ADDRESS while Refund Pending waits for one (#31). The amount sent is there once the refund is
 // requested, and the transaction hash once custody-service confirmed it.
 export type Refund = { state: string; amount?: CryptoAmount; transactionHash?: string };
+// The new Estimate an Exchange in Awaiting Approval asks the Guest to answer (#32): the amount received, the new receive
+// amount and the deadline for the answer, with the answer once one is on file. The original Estimate is the Exchange's
+// own send and receive amounts.
+export type ApprovalAnswer = ApprovalRequest["answer"];
+export type Approval = {
+  received: CryptoAmount;
+  receive: CryptoAmount;
+  deadline: string;
+  answer?: NonNullable<ApprovalResponse["answer"]>;
+};
 export type KnownStatus = NonNullable<ExchangeResponse["status"]>;
 // The Status is not checked against the document's enum, so a Status added to exchange-service first is
 // shown by its own name rather than failing the read.
@@ -69,6 +83,8 @@ export type Exchange = Pair & {
   failedReason?: string;
   // Left out until a refund is due.
   refund?: Refund;
+  // Present only while the Exchange is in Awaiting Approval.
+  approval?: Approval;
 };
 // What the Guest asks for. An empty Refund Address or email was not given and is left out.
 export type CreationRequest = EstimateQuery & { recipientAddress: string; refundAddress?: string; email?: string };
@@ -163,6 +179,24 @@ export async function giveRefundAddress(
     body: { refundAddress, actionSecret },
   });
   return read(answer, undefined, (data) => toExchange(data as ExchangeResponse));
+}
+
+// Gives the Guest's answer to the new Estimate an Exchange in Awaiting Approval waits for, with the action secret that
+// proves the Guest may act on it (#32, ADR-0009). Answers the Exchange as exchange-service then reads it, the answer on
+// file. The key is made once for this answer and sent again unchanged on every retry of it.
+export async function answerApproval(
+  exchangeId: string,
+  answer: ApprovalAnswer,
+  actionSecret: string,
+  idempotencyKey: string,
+): Promise<Result<Exchange>> {
+  const response = await postApproval({
+    baseUrl: baseUrl(),
+    headers: { "Idempotency-Key": idempotencyKey },
+    path: { exchangeId },
+    body: { answer, actionSecret },
+  });
+  return read(response, undefined, (data) => toExchange(data as ExchangeResponse));
 }
 
 function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data: unknown) => T | undefined): Result<T> {
@@ -270,6 +304,14 @@ function toRefund(data: RefundResponse): Refund | undefined {
   };
 }
 
+function toApproval(data: ApprovalResponse): Approval | undefined {
+  const received = toAmount(data.received);
+  const receive = toAmount(data.receive);
+  return received && receive && data.deadline
+    ? { received, receive, deadline: data.deadline, ...(data.answer ? { answer: data.answer } : {}) }
+    : undefined;
+}
+
 function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   const pair = toPair(data);
   const sendAmount = toAmount(data?.sendAmount);
@@ -290,6 +332,10 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   if (data.refund && !refund) {
     return undefined;
   }
+  const approval = data.approval ? toApproval(data.approval) : undefined;
+  if (data.approval && !approval) {
+    return undefined;
+  }
   return pair && sendAmount && receiveAmount
     ? {
         exchangeId: data.exchangeId,
@@ -306,6 +352,7 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
         ...(payout ? { payout } : {}),
         ...(data.failedReason ? { failedReason: data.failedReason } : {}),
         ...(refund ? { refund } : {}),
+        ...(approval ? { approval } : {}),
       }
     : undefined;
 }

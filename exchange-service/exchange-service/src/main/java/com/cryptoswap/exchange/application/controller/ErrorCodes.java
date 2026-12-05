@@ -77,6 +77,9 @@ public final class ErrorCodes {
   public static final String ACTION_SECRET_REFUSED = code(30);
   // A Refund Address was given to an Exchange that wants none: no refund is due, or one is on file (#31).
   public static final String REFUND_ADDRESS_NOT_WANTED = code(31);
+  // An answer to a new Estimate was given to an Exchange that waits for none: it is not in Awaiting Approval, an answer
+  // is on file, or the deadline for it has passed (#32).
+  public static final String APPROVAL_NOT_WANTED = code(32);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

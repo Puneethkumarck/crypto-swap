@@ -48,4 +48,9 @@ public interface ExchangeWorkflow {
   // Exchange, not carried here; a second signal changes nothing.
   @SignalMethod
   void refundAddressGiven();
+
+  // The Guest answered the new Estimate this Exchange waits on in Awaiting Approval (#32). The answer is read from the
+  // Exchange, not carried here; a second signal changes nothing.
+  @SignalMethod
+  void approvalAnswered();
 }

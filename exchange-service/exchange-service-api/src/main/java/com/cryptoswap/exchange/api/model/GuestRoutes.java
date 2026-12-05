@@ -16,8 +16,10 @@ public final class GuestRoutes {
   public static final String EXCHANGE = "/v1/guest/exchanges/{exchangeId}";
   // Where a Guest gives the Refund Address an Exchange in Refund Pending waits for (#31).
   public static final String REFUND_ADDRESS = "/v1/guest/exchanges/{exchangeId}/refund-address";
+  // Where a Guest answers the new Estimate an Exchange in Awaiting Approval waits on (#32).
+  public static final String APPROVAL = "/v1/guest/exchanges/{exchangeId}/approval";
 
-  // The header that makes a creation, or a Refund Address given (#31), safe to retry: a random (version 4) UUID the
+  // The header that makes a creation, a Refund Address given (#31), or an answer to a new Estimate (#32), safe to retry: a random (version 4) UUID the
   // browser makes.
   public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 

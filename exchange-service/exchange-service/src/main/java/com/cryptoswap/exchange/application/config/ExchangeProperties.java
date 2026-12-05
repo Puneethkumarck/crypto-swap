@@ -1,6 +1,9 @@
 package com.cryptoswap.exchange.application.config;
 
+import java.math.BigDecimal;
 import java.time.Duration;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
@@ -16,7 +19,10 @@ import org.springframework.validation.annotation.Validated;
 // places before it stops for an operator (#26); VenueOrderTimeout and VenueOrderCap refuse a value out of range.
 // payout-timeout: how long it waits for venue-service's result for the payout's withdrawal (#28); PayoutTimeout
 // refuses one that is not positive. refund-timeout: how long it waits for custody-service's result for the refund
-// (#30); RefundTimeout refuses one that is not positive.
+// (#30); RefundTimeout refuses one that is not positive. approval-threshold: how much worse than the original Estimate
+// a fresh Estimate before the sweep may be, as a fraction above 0 and below 1, before the Exchange waits in Awaiting
+// Approval (0.02 by default; ADR-0003, #32); approval-timeout: how long it waits there for the Guest's answer before
+// the deposit is refunded (24 hours by default); ApprovalTimeout refuses one that is not positive.
 @Validated
 @ConfigurationProperties("application.exchange")
 public record ExchangeProperties(
@@ -30,5 +36,7 @@ public record ExchangeProperties(
   @NotNull Duration venueOrderTimeout,
   @NotNull Integer maxVenueOrders,
   @NotNull Duration payoutTimeout,
-  @NotNull Duration refundTimeout) {
+  @NotNull Duration refundTimeout,
+  @NotNull @DecimalMin(value = "0", inclusive = false) @DecimalMax(value = "1", inclusive = false) BigDecimal approvalThreshold,
+  @NotNull Duration approvalTimeout) {
 }

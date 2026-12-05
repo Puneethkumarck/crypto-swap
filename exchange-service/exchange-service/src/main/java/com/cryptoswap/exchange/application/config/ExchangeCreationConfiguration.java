@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.application.config;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalThreshold;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
@@ -70,6 +72,18 @@ public class ExchangeCreationConfiguration {
   @Bean
   RefundTimeout refundTimeout(ExchangeProperties properties) {
     return new RefundTimeout(properties.refundTimeout());
+  }
+
+  // Refuses to start when the threshold is not above 0 and below 1.
+  @Bean
+  ApprovalThreshold approvalThreshold(ExchangeProperties properties) {
+    return new ApprovalThreshold(properties.approvalThreshold());
+  }
+
+  // Refuses to start when the timeout is not positive.
+  @Bean
+  ApprovalTimeout approvalTimeout(ExchangeProperties properties) {
+    return new ApprovalTimeout(properties.approvalTimeout());
   }
 
   // Refuses to start when the cap is not between 1 and 99.

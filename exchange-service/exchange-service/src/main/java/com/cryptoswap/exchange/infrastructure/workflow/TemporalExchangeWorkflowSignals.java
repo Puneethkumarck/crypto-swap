@@ -105,6 +105,14 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
       "an operator must send the refund");
   }
 
+  // A Workflow that closed before the answer arrived never acts on it: the drop is an ERROR telling an operator to act
+  // on the answer (#32).
+  @Override
+  public void approvalAnswered(UUID exchangeId) {
+    signal(exchangeId, ExchangeWorkflow::approvalAnswered, "Approval answered",
+      "an operator must act on the answer");
+  }
+
   private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what) {
     signal(exchangeId, signal, what, null);
   }

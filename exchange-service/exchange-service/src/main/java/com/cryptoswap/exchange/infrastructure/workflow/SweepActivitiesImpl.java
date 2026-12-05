@@ -3,7 +3,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import com.cryptoswap.exchange.domain.exchange.AmountReceivedChecker;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.SweepRequester;
-import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
+import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +23,7 @@ class SweepActivitiesImpl implements SweepActivities {
   private final TransferSignalMapper mapper;
 
   @Override
-  public AmountCheck checkAmountReceived(UUID exchangeId) {
+  public AmountCheckResult checkAmountReceived(UUID exchangeId) {
     return amountReceivedChecker.check(exchangeId);
   }
 

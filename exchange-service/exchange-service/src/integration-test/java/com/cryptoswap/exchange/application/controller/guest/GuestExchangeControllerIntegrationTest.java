@@ -1,11 +1,14 @@
 package com.cryptoswap.exchange.application.controller.guest;
 
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.APPROVAL_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.REFUND_ADDRESS_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_ACTION_SECRET;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.approvalRequestBuilder;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.awaitingApprovalExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.delayedExchangeResponse;
@@ -15,6 +18,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundAddr
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.uniqueAwaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY_HASHER;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.CreationPauseFixtures.BTC_ETH_SCOPE;
@@ -47,6 +51,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundi
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.uniqueScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.uniqueSweepingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -57,6 +62,10 @@ import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.exchange.api.model.ApiError;
+import com.cryptoswap.exchange.api.model.ApprovalAnswer;
+import com.cryptoswap.exchange.api.model.ApprovalDecision;
+import com.cryptoswap.exchange.api.model.ApprovalRequest;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
@@ -73,13 +82,17 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
+import com.cryptoswap.exchange.test.fixtures.InvalidApprovalRequestProvider;
 import com.cryptoswap.exchange.test.fixtures.InvalidCreateExchangeRequestProvider;
 import com.cryptoswap.exchange.test.fixtures.InvalidRefundAddressRequestProvider;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -88,6 +101,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -1224,6 +1238,273 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         builder.header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, idempotencyKey);
       }
       return mockMvc.perform(builder).andReturn();
+    }
+  }
+
+  // An Exchange in Awaiting Approval, made with SOME_ACTION_SECRET, whose fresh Estimate drifted just now, so its
+  // deadline is 24 hours on (#32). Each request carries the test's own Idempotency-Key.
+  @Nested
+  class ApprovalTests {
+
+    private static final String WRONG_SECRET = "x".repeat(43);
+    // The time now, to the microsecond MySQL keeps, so an Exchange saved reads back as it was.
+    private static final Clock NOW_IN_MICROS = Clock.tick(Clock.systemUTC(), Duration.of(1, ChronoUnit.MICROS));
+
+    @ParameterizedTest
+    @CsvSource({"APPROVE, APPROVED", "DECLINE, DECLINED"})
+    void shouldTakeTheAnswerAndAnswerTheExchangeWithIt(ApprovalDecision decision, ApprovalAnswer answer)
+      throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key, approvalRequestBuilder().answer(decision).build());
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(awaitingApprovalExchangeResponse(
+        awaiting.publicId(), awaiting.depositDeadline(), SOME_TRANSACTION_HASH, deadlineOf(awaiting), answer));
+    }
+
+    @Test
+    void shouldRecordTheAnswerAndItsKey() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+
+      // when
+      answerApproval(awaiting.publicId(), key, APPROVAL_REQUEST);
+
+      // then
+      assertThat(exchanges.findByPublicId(awaiting.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version", "approval.answeredAt")
+        .isEqualTo(awaiting.answerApproval(com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer.APPROVED,
+          IdempotencyKey.parse(key), Clock.systemUTC()).exchange());
+    }
+
+    @Test
+    void shouldAnswerARetryWithTheSameKeyAsTheFirst() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+      var first = responseReader.read(answerApproval(awaiting.publicId(), key, APPROVAL_REQUEST),
+        ExchangeResponse.class);
+
+      // when
+      var retry = answerApproval(awaiting.publicId(), key, APPROVAL_REQUEST);
+
+      // then
+      assertThat(retry.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(retry, ExchangeResponse.class)).isEqualTo(first);
+    }
+
+    @Test
+    void shouldRefuseTheSameKeyWithTheOtherAnswerAndChangeNothing() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+      answerApproval(awaiting.publicId(), key, APPROVAL_REQUEST);
+      var answered = exchanges.findByPublicId(awaiting.publicId()).orElseThrow();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key,
+        approvalRequestBuilder().answer(ApprovalDecision.DECLINE).build());
+
+      // then
+      assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
+        "The Idempotency-Key %s was already used for a different request".formatted(key));
+      assertThat(exchanges.findByPublicId(awaiting.publicId())).get().usingRecursiveComparison().isEqualTo(answered);
+    }
+
+    @Test
+    void shouldRefuseAnAnswerWithNoKey() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), null, APPROVAL_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Required header 'Idempotency-Key' is not present.");
+      assertUnchanged(awaiting);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "c232ab00-9414-11ec-b3c8-9f6bdeced846"})
+    void shouldRefuseAKeyThatIsNotARandomUuid(String badKey) throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), badKey, APPROVAL_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "The Idempotency-Key header must be a random (version 4) UUID");
+      assertUnchanged(awaiting);
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(InvalidApprovalRequestProvider.class)
+    void shouldRefuseAMalformedRequestNamingTheField(ApprovalRequest request, Map<String, List<String>> errors)
+      throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key, request);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid", errors);
+      assertUnchanged(awaiting);
+    }
+
+    @Test
+    void shouldRefuseAnAnswerThatIsNeitherApproveNorDecline() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+      var body = "{\"answer\":\"MAYBE\",\"actionSecret\":\"%s\"}".formatted(SOME_ACTION_SECRET);
+
+      // when
+      var result = mockMvc.perform(post(GuestRoutes.APPROVAL, awaiting.publicId())
+        .contentType(MediaType.APPLICATION_JSON).header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, key).content(body))
+        .andReturn();
+
+      // then
+      assertThat(new StatusAndCode(result.getResponse().getStatus(),
+        responseReader.read(result, ApiError.class).code()))
+        .isEqualTo(new StatusAndCode(HttpStatus.BAD_REQUEST.value(), ErrorCodes.INVALID_REQUEST));
+      assertUnchanged(awaiting);
+    }
+
+    @Test
+    void shouldRefuseAnAnswerForAnExchangeThatWaitsForNone() throws Exception {
+      // given
+      var sweeping = uniqueSweepingExchange();
+      exchanges.save(sweeping);
+
+      // when
+      var result = answerApproval(sweeping.publicId(), key, APPROVAL_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.APPROVAL_NOT_WANTED,
+        "Exchange %s waits for no answer to a new Estimate".formatted(sweeping.publicId()));
+      assertUnchanged(sweeping);
+    }
+
+    @Test
+    void shouldRefuseASecondAnswerWithAnotherKey() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+      answerApproval(awaiting.publicId(), UUID.randomUUID().toString(), APPROVAL_REQUEST);
+      var answered = exchanges.findByPublicId(awaiting.publicId()).orElseThrow();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key,
+        approvalRequestBuilder().answer(ApprovalDecision.DECLINE).build());
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.APPROVAL_NOT_WANTED,
+        "Exchange %s waits for no answer to a new Estimate".formatted(awaiting.publicId()));
+      assertThat(exchanges.findByPublicId(awaiting.publicId())).get().usingRecursiveComparison().isEqualTo(answered);
+    }
+
+    @Test
+    void shouldRefuseAnAnswerOnceTheDeadlineHasPassed() throws Exception {
+      // given
+      var lapsed = uniqueAwaitingApprovalExchange(Clock.offset(NOW_IN_MICROS, Duration.ofHours(-25)));
+      exchanges.save(lapsed);
+
+      // when
+      var result = answerApproval(lapsed.publicId(), key, APPROVAL_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.APPROVAL_NOT_WANTED,
+        "Exchange %s waits for no answer to a new Estimate".formatted(lapsed.publicId()));
+      assertUnchanged(lapsed);
+    }
+
+    @Test
+    void shouldRefuseAWrongSecretAndRecordNothing() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key,
+        approvalRequestBuilder().actionSecret(WRONG_SECRET).build());
+
+      // then
+      assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
+        "The action secret does not allow acting on Exchange %s".formatted(awaiting.publicId()));
+      assertUnchanged(awaiting);
+    }
+
+    @Test
+    void shouldRefuseAWrongSecretTheSameWayForAnExchangeThatWaitsForNoAnswer() throws Exception {
+      // given
+      var sweeping = uniqueSweepingExchange();
+      exchanges.save(sweeping);
+
+      // when
+      var result = answerApproval(sweeping.publicId(), key,
+        approvalRequestBuilder().actionSecret(WRONG_SECRET).build());
+
+      // then
+      assertApiError(result, HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED,
+        "The action secret does not allow acting on Exchange %s".formatted(sweeping.publicId()));
+    }
+
+    @Test
+    void shouldAnswerNotFoundForAnUnknownExchangeId() throws Exception {
+      // given
+      var unknown = UUID.randomUUID();
+
+      // when
+      var result = answerApproval(unknown, key, APPROVAL_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.EXCHANGE_NOT_FOUND,
+        "No Exchange has the Exchange ID %s".formatted(unknown));
+    }
+
+    @Test
+    void shouldNeverAnswerTheSecretOrItsHash() throws Exception {
+      // given
+      var awaiting = savedAwaitingApprovalExchange();
+
+      // when
+      var result = answerApproval(awaiting.publicId(), key, APPROVAL_REQUEST);
+
+      // then
+      assertThat(result.getResponse().getContentAsString())
+        .doesNotContain(SOME_ACTION_SECRET)
+        .doesNotContain(Sha256.hex(SOME_ACTION_SECRET));
+    }
+
+    private Exchange savedAwaitingApprovalExchange() {
+      var awaiting = uniqueAwaitingApprovalExchange(NOW_IN_MICROS);
+      exchanges.save(awaiting);
+      return awaiting;
+    }
+
+    private Instant deadlineOf(Exchange exchange) {
+      return Objects.requireNonNull(exchange.approval()).deadline();
+    }
+
+    private void assertUnchanged(Exchange exchange) {
+      assertThat(exchanges.findByPublicId(exchange.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(exchange);
+    }
+
+    private MvcResult answerApproval(UUID exchangeId, @Nullable String idempotencyKey, ApprovalRequest request)
+      throws Exception {
+      var builder = post(GuestRoutes.APPROVAL, exchangeId).contentType(MediaType.APPLICATION_JSON)
+        .content(objectMapper.writeValueAsString(request));
+      if (idempotencyKey != null) {
+        builder.header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, idempotencyKey);
+      }
+      return mockMvc.perform(builder).andReturn();
+    }
+
+    private record StatusAndCode(int status, String code) {
     }
   }
 

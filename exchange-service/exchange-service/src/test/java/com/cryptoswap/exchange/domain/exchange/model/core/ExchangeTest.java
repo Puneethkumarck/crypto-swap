@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
@@ -404,6 +406,8 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.REFUND_FAILED, Exchange.Status.FAILED),
         Map.entry(Exchange.Stage.REFUND_UNAVAILABLE, Exchange.Status.FAILED),
         Map.entry(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.AWAITING_APPROVAL, Exchange.Status.AWAITING_APPROVAL),
         Map.entry(Exchange.Stage.REFUND_COMPLETED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_COMPLETED, Exchange.Status.REFUNDED),
@@ -497,6 +501,16 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.REFUND_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.REFUND_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.AWAITING_APPROVAL),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_APPROVAL, Exchange.Stage.SWEEP_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_APPROVAL, Exchange.Stage.SWEEP_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_APPROVAL, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_APPROVAL, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_APPROVAL, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_APPROVAL, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange.Stage.REFUND_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange.Stage.REFUND_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_TRIGGERED, Exchange.Stage.REFUND_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_TRIGGERED, Exchange.Stage.REFUND_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_COMPLETED),
@@ -642,6 +656,8 @@ class ExchangeTest {
         case REFUND_POSTING_FAILED -> refundPostingFailedExchange();
         case REFUND_UNAVAILABLE -> refundUnavailableExchange();
         case REFUND_ADDRESS_MISSING -> refundAddressMissingExchange();
+        case AWAITING_APPROVAL -> awaitingApprovalExchange();
+        case UNAPPROVED_REFUND_TRIGGERED -> unapprovedRefundingExchange();
         case EXPIRED -> expiredExchange();
       };
     }

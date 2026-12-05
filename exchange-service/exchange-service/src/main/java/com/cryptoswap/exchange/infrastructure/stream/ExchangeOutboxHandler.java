@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.stream;
 
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
@@ -50,6 +51,10 @@ class ExchangeOutboxHandler {
     }
     if (payload instanceof RefundAddressSignalEntry given) {
       workflowSignals.refundAddressGiven(given.exchangeId());
+      return;
+    }
+    if (payload instanceof ApprovalSignalEntry answered) {
+      workflowSignals.approvalAnswered(answered.exchangeId());
       return;
     }
     send(payload, metadata.getKey());
