@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXC
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.confirmingExchangeResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.expiredExchangeResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -105,6 +106,7 @@ class ExchangeExpiryBusinessTest extends BusinessTest {
   // timer may fire as soon as it starts.
   private ExchangeResponse created() {
     givenEveryCheckPasses();
-    return exchangeServiceClient.createExchange(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+    return exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
+      CREATE_EXCHANGE_REQUEST);
   }
 }

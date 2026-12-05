@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransferCommandBuilder;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
@@ -161,7 +162,7 @@ public final class RefundFixtures {
   public static Exchange screenedExchangeWithoutRefundAddress() {
     var request = createExchangeBuilder().refundAddress(null).build();
     var created = Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, BTC_ETH_SEND_ESTIMATE,
-      SOME_DEPOSIT_ADDRESS), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+      SOME_DEPOSIT_ADDRESS, SOME_IP_KEY), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
     var confirming = depositSeen(created, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
     var confirmed = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
     var posted = posted(confirmed.requestPosting(SOME_POSTING_CLOCK).exchange(), PostingOutcome.POSTED).getLast()

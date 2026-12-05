@@ -3,12 +3,14 @@ package com.cryptoswap.exchange.infrastructure.client.custody;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.AssignDepositAddressRequest;
+import com.cryptoswap.custody.api.model.DepositAddressResponse;
 import com.cryptoswap.custody.api.model.ValidateAddressRequest;
 import com.cryptoswap.custody.client.CustodyServiceClient;
 import com.cryptoswap.custody.client.CustodyServiceUnavailableException;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.exchange.domain.exchange.AddressValidator;
 import com.cryptoswap.exchange.domain.exchange.DepositAddressProvider;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
@@ -43,10 +45,17 @@ class CustodyServiceAddressAdapter implements AddressValidator, DepositAddressPr
     return verdictOf(answer.reason());
   }
 
+  // custody-service's empty pool (409 CSW-CUS-0002) is the one refusal the Guest is told about (#46); any other
+  // stays ours, a sanitised 500.
   @Override
   public String assign(UUID exchangeId, Asset asset) {
-    var answer = call(() -> custodyServiceClient.assignDepositAddress(exchangeId,
-      new AssignDepositAddressRequest(codeOf(asset))));
+    DepositAddressResponse answer;
+    try {
+      answer = call(() -> custodyServiceClient.assignDepositAddress(exchangeId,
+        new AssignDepositAddressRequest(codeOf(asset))));
+    } catch (com.cryptoswap.custody.client.DepositAddressPoolEmptyException e) {
+      throw DepositAddressPoolEmptyException.forAsset(asset, e);
+    }
     if (!exchangeId.equals(answer.exchangeId()) || answer.asset() != codeOf(asset) || answer.address() == null
       || answer.address().isBlank()) {
       throw DependencyRefusedException.unusableAnswer(SERVICE,

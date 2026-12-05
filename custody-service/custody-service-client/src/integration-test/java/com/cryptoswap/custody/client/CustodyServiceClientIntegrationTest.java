@@ -1,5 +1,6 @@
 package com.cryptoswap.custody.client;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -28,6 +29,8 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -139,12 +142,46 @@ class CustodyServiceClientIntegrationTest {
   void shouldSurfaceARefusalWithItsStatus() {
     // given
     CUSTODY_SERVICE.stubFor(put(urlEqualTo("/internal/v1/exchanges/%s/deposit-address".formatted(EXCHANGE_ID)))
-      .willReturn(jsonResponse("{\"code\": \"CSW-CUS-0002\"}", 409)));
+      .willReturn(jsonResponse("{\"code\": \"CSW-CUS-0003\"}", 422)));
 
     // when / then
     assertThatThrownBy(() -> client.assignDepositAddress(EXCHANGE_ID, new AssignDepositAddressRequest(AssetCode.BTC)))
-      .isInstanceOf(FeignException.Conflict.class)
-      .satisfies(e -> assertThat(((FeignException) e).contentUTF8()).contains("CSW-CUS-0002"));
+      .isInstanceOf(FeignException.UnprocessableEntity.class)
+      .satisfies(e -> assertThat(((FeignException) e).contentUTF8()).contains("CSW-CUS-0003"));
+  }
+
+  // #46: an empty pool is the one assignment refusal a caller tells its Guest about.
+  @Test
+  void shouldTurnAnEmptyPoolIntoItsOwnException() {
+    // given
+    var body = """
+      {"code": "CSW-CUS-0002", "status": "Conflict", "message": "No free Deposit Address for BTC"}
+      """;
+    CUSTODY_SERVICE.stubFor(put(urlEqualTo("/internal/v1/exchanges/%s/deposit-address".formatted(EXCHANGE_ID)))
+      .willReturn(jsonResponse(body, 409)));
+
+    // when / then
+    assertThatThrownBy(() -> client.assignDepositAddress(EXCHANGE_ID, new AssignDepositAddressRequest(AssetCode.BTC)))
+      .isInstanceOf(DepositAddressPoolEmptyException.class)
+      .hasCauseInstanceOf(FeignException.Conflict.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{\"code\": \"CSW-CUS-0009\"}", "", "not json"})
+  void shouldSurfaceAnotherConflictAsAFeignException(String body) {
+    // given
+    CUSTODY_SERVICE.stubFor(put(urlEqualTo("/internal/v1/exchanges/%s/deposit-address".formatted(EXCHANGE_ID)))
+      .willReturn(aResponse().withStatus(409).withBody(body)));
+
+    // when / then
+    assertThatThrownBy(() -> client.assignDepositAddress(EXCHANGE_ID, new AssignDepositAddressRequest(AssetCode.BTC)))
+      .isInstanceOf(FeignException.Conflict.class);
+  }
+
+  @Test
+  void shouldKeepThePoolEmptyCodeAsItsOwnConstant() {
+    // when / then
+    assertThat(CustodyServiceErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY).isEqualTo("CSW-CUS-0002");
   }
 
   // ADR-0019: an unavailable custody vendor surfaces as its own exception, which callers may retry.

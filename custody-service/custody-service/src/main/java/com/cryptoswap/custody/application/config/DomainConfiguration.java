@@ -2,6 +2,7 @@ package com.cryptoswap.custody.application.config;
 
 import com.cryptoswap.custody.domain.depositaddress.Pause;
 import com.cryptoswap.custody.domain.depositaddress.model.core.PoolCapacities;
+import com.cryptoswap.custody.domain.depositaddress.model.core.PoolLowLevels;
 import com.cryptoswap.custody.domain.depositaddress.model.core.ReservationTimings;
 import com.cryptoswap.custody.domain.exceptions.DepositAddressWaitException;
 import com.cryptoswap.custody.domain.transfer.model.core.ConfirmationDeadline;
@@ -26,6 +27,11 @@ public class DomainConfiguration {
   @Bean
   PoolCapacities poolCapacities(DepositAddressPoolProperties properties) {
     return new PoolCapacities(properties.capacity());
+  }
+
+  @Bean
+  PoolLowLevels poolLowLevels(DepositAddressPoolProperties properties, PoolCapacities capacities) {
+    return PoolLowLevels.within(properties.lowLevel() == null ? Map.of() : properties.lowLevel(), capacities);
   }
 
   @Bean

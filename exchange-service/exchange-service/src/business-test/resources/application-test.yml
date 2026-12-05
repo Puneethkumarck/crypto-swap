@@ -24,6 +24,18 @@ application:
     error-docs-url: https://errors.test/exchange
   estimate:
     margin: 0.005
+  # CreationLimitFixtures' secret and limits small enough for a test to reach (ADR-0027); every other test sends its
+  # own address, so it never meets them.
+  creation-limits:
+    ip-key-secret: test-ip-key-secret-0123456789abcdef
+    rate:
+      max-attempts: 3
+      window: PT1H
+    max-open-unfunded: 2
+  # The clean-up job runs only in its own test.
+  schedule:
+    creation-attempt-cleanup:
+      enabled: false
   # The operators of OperatorFixtures, whose keys the tests send (ADR-0025).
   ops:
     operators: ops-alice:d037e50fb13ba462f32a11acfd64d9f847af5c2bc0e86d416709bde3e6240819,ops-bob:9435bea561925170fa9f076d2f032bab140f88b0a055d1c401ed418316509831

@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
+import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
@@ -39,6 +40,11 @@ public class ExchangeRepositoryAdapter implements ExchangeRepository {
   @Override
   public boolean existsByPublicId(UUID publicId) {
     return exchanges.existsByPublicId(publicId);
+  }
+
+  @Override
+  public long countByCreationIpKey(IpKey ipKey) {
+    return exchanges.countByCreationIpKey(ipKey.value());
   }
 
   @Override

@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
@@ -518,8 +519,10 @@ class ExchangePayoutTest {
     var request = createExchangeBuilder().pair(pair).build();
     var estimate = new Estimate(pair, Side.SEND, cryptoAmount("0.5", Asset.BTC), cryptoAmount("1490", Asset.USDT),
       BTC_ETH_LIMITS);
-    var created = Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, estimate, SOME_DEPOSIT_ADDRESS),
-      SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+    var created = Exchange
+      .createNew(new NewExchange(SOME_EXCHANGE_ID, request, estimate, SOME_DEPOSIT_ADDRESS, SOME_IP_KEY),
+        SOME_DEPOSIT_WINDOW, SOME_CLOCK)
+      .exchange();
     var updater = new ExchangeStateUpdater();
     var confirmed = depositSeen(created, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
     var postedDeposit = DepositPostingFixtures.posted(confirmed.requestPosting(SOME_POSTING_CLOCK).exchange(),

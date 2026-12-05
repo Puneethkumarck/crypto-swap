@@ -67,6 +67,19 @@ public class AssignDepositAddressStubDefinition
       .withHeader("Content-Type", "application/json").withBody("{}")));
   }
 
+  // Answers every assignment for the Asset as custody-service does when the pool is empty: 409 CSW-CUS-0002 (#46).
+  public void poolEmptyForAnyExchange(AssetCode asset) {
+    server.stubFor(anyExchange(asset).willReturn(poolEmpty(asset)));
+  }
+
+  // Answers the first assignment for the Asset with an empty pool, then assigns the address.
+  public void poolEmptyForAnyExchangeOnTheFirstTry(AssetCode asset, String address) {
+    server.stubFor(anyExchange(asset).inScenario(RETRY_SCENARIO).whenScenarioStateIs(Scenario.STARTED)
+      .willSetStateTo(FAILED_ONCE).willReturn(poolEmpty(asset)));
+    server.stubFor(anyExchange(asset).inScenario(RETRY_SCENARIO).whenScenarioStateIs(FAILED_ONCE)
+      .willReturn(echoingTheExchangeId(asset, address)));
+  }
+
   // Answers 500 to the first assignment for the Asset, then assigns the address.
   public void respondsForAnyExchangeOnTheSecondTry(AssetCode asset, String address) {
     server.stubFor(anyExchange(asset).inScenario(RETRY_SCENARIO).whenScenarioStateIs(Scenario.STARTED)
@@ -74,6 +87,12 @@ public class AssignDepositAddressStubDefinition
       .willReturn(aResponse().withStatus(500).withHeader("Content-Type", "application/json").withBody("{}")));
     server.stubFor(anyExchange(asset).inScenario(RETRY_SCENARIO).whenScenarioStateIs(FAILED_ONCE)
       .willReturn(echoingTheExchangeId(asset, address)));
+  }
+
+  private static ResponseDefinitionBuilder poolEmpty(AssetCode asset) {
+    return aResponse().withStatus(409).withHeader("Content-Type", "application/json")
+      .withBody(("{\"code\": \"CSW-CUS-0002\", \"status\": \"Conflict\", "
+        + "\"message\": \"No free Deposit Address for %s\"}").formatted(asset));
   }
 
   // The Exchange IDs assignments were asked for, in the order they were asked.

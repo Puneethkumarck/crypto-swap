@@ -20,6 +20,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_VENU
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
@@ -245,6 +246,12 @@ class ExchangeWorkflowExpiryRaceTest {
     @Override
     public boolean existsByPublicId(UUID publicId) {
       return byPublicId.containsKey(publicId);
+    }
+
+    // Only creation counts Exchanges by IP key.
+    @Override
+    public long countByCreationIpKey(IpKey ipKey) {
+      throw new UnsupportedOperationException("The Workflow never counts Exchanges by IP key");
     }
 
     // The Workflow never searches.

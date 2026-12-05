@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -192,6 +193,7 @@ class ExchangeTest {
         .deposit(null)
         .sweep(null)
         .venueOrders(List.of())
+        .creationIpKey(SOME_IP_KEY)
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
         .id(UUID.randomUUID())
@@ -209,7 +211,8 @@ class ExchangeTest {
     @Test
     void shouldTakeTheAmountsFromTheEstimateOnTheSideEntered() {
       // given
-      var created = new NewExchange(SOME_EXCHANGE_ID, CREATE_EXCHANGE, BTC_ETH_RECEIVE_ESTIMATE, SOME_DEPOSIT_ADDRESS);
+      var created = new NewExchange(SOME_EXCHANGE_ID, CREATE_EXCHANGE, BTC_ETH_RECEIVE_ESTIMATE, SOME_DEPOSIT_ADDRESS,
+        SOME_IP_KEY);
       var expected = new Amounts(Side.RECEIVE, cryptoAmount("0.50306588", Asset.BTC), cryptoAmount("10", Asset.ETH));
 
       // when
@@ -258,6 +261,70 @@ class ExchangeTest {
 
       // then
       assertThat(actual).isEqualTo(SOME_EXCHANGE_ID);
+    }
+  }
+
+  // ADR-0027: an Exchange carries its creator's IP key while it waits for its first deposit, and only then.
+  @Nested
+  class CreationIpKeyTests {
+
+    @Test
+    void shouldCarryTheIpKeyOfItsCreation() {
+      // when
+      var actual = createdExchange().creationIpKey();
+
+      // then
+      assertThat(actual).isEqualTo(SOME_IP_KEY);
+    }
+
+    @Test
+    void shouldClearTheIpKeyWhenItsFirstDepositIsRecorded() {
+      // when
+      var actual = confirmingExchange().creationIpKey();
+
+      // then
+      assertThat(actual).isNull();
+    }
+
+    @Test
+    void shouldClearTheIpKeyWhenItExpires() {
+      // when
+      var actual = expiredExchange().creationIpKey();
+
+      // then
+      assertThat(actual).isNull();
+    }
+
+    @Test
+    void shouldCarryNoIpKeyAfterALateDeposit() {
+      // given
+      var expired = expiredExchange();
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(expired,
+        expired.depositSteps(seenDeposit(0), REQUIRED_CONFIRMATIONS, SOME_EXPIRY_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual.creationIpKey()).isNull();
+    }
+
+    @Test
+    void shouldNotCarryTheIpKeyAgainWhenADroppedDepositReturnsItToWaiting() {
+      // when
+      var actual = droppedExchange();
+
+      // then
+      assertThat(actual).extracting(Exchange::getCurrentState, Exchange::creationIpKey)
+        .containsExactly(Exchange.Stage.AWAITING_DEPOSIT, null);
+    }
+
+    @Test
+    void shouldNeverShowTheIpKeyInItsText() {
+      // when
+      var actual = createdExchange().toString();
+
+      // then
+      assertThat(actual).doesNotContain(SOME_IP_KEY.value()).contains("IpKey[hidden]");
     }
   }
 
@@ -595,6 +662,7 @@ class ExchangeTest {
       var created = createdExchange();
       var confirming = created.toBuilder()
         .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 0, 2))
+        .creationIpKey(null)
         .stageHistory(List.of(created.stageHistory().getFirst(),
           StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME)))
         .build();
@@ -614,6 +682,7 @@ class ExchangeTest {
       var created = createdExchange();
       var confirming = created.toBuilder()
         .deposit(new Deposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 3, 2))
+        .creationIpKey(null)
         .stageHistory(List.of(created.stageHistory().getFirst(),
           StageHistory.newStage(Exchange.Stage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME)))
         .build();
@@ -1441,6 +1510,7 @@ class ExchangeTest {
       // given
       var created = createdExchange();
       var expired = created.toBuilder()
+        .creationIpKey(null)
         .stageHistory(List.of(created.stageHistory().getFirst(),
           StageHistory.newStage(Exchange.Stage.EXPIRED, SOME_EXPIRY_TIME)))
         .build();

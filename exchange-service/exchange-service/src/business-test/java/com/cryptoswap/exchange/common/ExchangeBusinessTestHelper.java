@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.common;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.failed;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositDroppedNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
@@ -71,7 +72,8 @@ public class ExchangeBusinessTestHelper {
 
   // Creates an Exchange, its checks stubbed to pass by the caller, and waits for its Workflow to run.
   public ExchangeResponse createdWithRunningWorkflow() {
-    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), CREATE_EXCHANGE_REQUEST);
+    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
+      CREATE_EXCHANGE_REQUEST);
     await().atMost(PATIENCE).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
       .ignoreExceptionsInstanceOf(WorkflowNotFoundException.class)
       .untilAsserted(() -> assertThat(workflowStatus(created.exchangeId()))

@@ -148,6 +148,12 @@ application:
       ETH: ${DEPOSIT_ADDRESS_POOL_CAPACITY_ETH:100}
       USDT_ERC20: ${DEPOSIT_ADDRESS_POOL_CAPACITY_USDT_ERC20:100}
       USDC_ERC20: ${DEPOSIT_ADDRESS_POOL_CAPACITY_USDC_ERC20:100}
+    # #46: below this many remaining addresses an Asset's pool alerts; 0 never alerts. At most the capacity.
+    low-level:
+      BTC: ${DEPOSIT_ADDRESS_POOL_LOW_LEVEL_BTC:10}
+      ETH: ${DEPOSIT_ADDRESS_POOL_LOW_LEVEL_ETH:10}
+      USDT_ERC20: ${DEPOSIT_ADDRESS_POOL_LOW_LEVEL_USDT_ERC20:10}
+      USDC_ERC20: ${DEPOSIT_ADDRESS_POOL_LOW_LEVEL_USDC_ERC20:10}
     # ADR-0004: a slot is reserved before the vendor is asked. The claim outlasts the BitGo
     # client's 2 s connect and 5 s read timeouts, so it ends only when its request died.
     claim: ${DEPOSIT_ADDRESS_CLAIM:15s}
