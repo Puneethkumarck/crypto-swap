@@ -44,9 +44,9 @@ import java.util.UUID;
 // The fixtures' Exchange paying out its converted ETH to the Recipient Address (#28), at the fixtures' sweep time.
 // Its one Venue Order filled in full (FILLED_ORDER): 8.1234 ETH of proceeds less a 0.0081234 ETH Venue fee is
 // 8.1152766 ETH, times one less SOME_MARGIN is 8.074700217, which rounds down to 8.07470021 ETH, the 8 decimals
-// the Venue withdraws. The Venue takes a 0.0004 ETH fee from it, so the Guest receives 8.07430021 ETH, and the Margin
-// entry is 8.1234 less that: 0.04909979 ETH. Each Exchange walks the real state machine, as ExchangeCommandHandler
-// does.
+// the Venue withdraws. The Venue takes a 0.0004 ETH fee from it, so the Guest receives 8.07430021 ETH. The payout
+// Posting withholds that fee and the Venue fee from the Guest (#126), so the Margin entry is 8.1234 less 8.07430021,
+// 0.0004 and 0.0081234: 0.04057639 ETH. Each Exchange walks the real state machine, as ExchangeCommandHandler does.
 @NoArgsConstructor(access = PRIVATE)
 public final class PayoutFixtures {
 
@@ -57,7 +57,8 @@ public final class PayoutFixtures {
   public static final CryptoAmount SOME_PAYOUT_AMOUNT = eth("8.07470021");
   public static final CryptoAmount SOME_PAYOUT_FEE = eth("0.0004");
   public static final CryptoAmount SOME_PAID_OUT = eth("8.07430021");
-  public static final CryptoAmount SOME_PAYOUT_MARGIN = eth("0.04909979");
+  public static final CryptoAmount SOME_PAYOUT_VENUE_FEES = eth("0.0081234");
+  public static final CryptoAmount SOME_PAYOUT_MARGIN = eth("0.04057639");
   public static final String SOME_PAYOUT_REFERENCE = payoutReference(SOME_EXCHANGE_ID);
   public static final String SOME_PAYOUT_POSTING_REFERENCE = payoutPostingReference(SOME_EXCHANGE_ID);
   public static final PayoutResult COMPLETED_PAYOUT = PayoutResult.completed(SOME_PAYOUT_AMOUNT,
@@ -99,8 +100,10 @@ public final class PayoutFixtures {
     return new CryptoAmountResponse(value, com.cryptoswap.venue.api.model.Asset.ETH);
   }
 
-  // The Posting request ledger-service receives for an Exchange's payout, in ETH: paid out, fee and Margin.
-  public static PostingRequestedEvent payoutPosting(UUID exchangeId, String paidOut, String fee, String margin) {
+  // The Posting request ledger-service receives for an Exchange's payout, in ETH: paid out, the network fee paid,
+  // the network fee and the Venue fees withheld from the Guest, and the Margin.
+  public static PostingRequestedEvent payoutPosting(UUID exchangeId, String paidOut, String fee, String venueFees,
+    String margin) {
     return postingRequestedEventBuilder()
       .exchangeId(exchangeId)
       .reference(payoutPostingReference(exchangeId))
@@ -108,6 +111,8 @@ public final class PayoutFixtures {
       .entries(List.of(
         ethEntry(Account.OWED_TO_GUESTS, Side.DEBIT, paidOut), ethEntry(Account.VENUE, Side.CREDIT, paidOut),
         ethEntry(Account.NETWORK_FEES, Side.DEBIT, fee), ethEntry(Account.VENUE, Side.CREDIT, fee),
+        ethEntry(Account.OWED_TO_GUESTS, Side.DEBIT, fee), ethEntry(Account.NETWORK_FEES, Side.CREDIT, fee),
+        ethEntry(Account.OWED_TO_GUESTS, Side.DEBIT, venueFees), ethEntry(Account.VENUE_FEES, Side.CREDIT, venueFees),
         ethEntry(Account.OWED_TO_GUESTS, Side.DEBIT, margin), ethEntry(Account.MARGIN, Side.CREDIT, margin)))
       .build();
   }

@@ -56,7 +56,9 @@ import org.springframework.core.env.Environment;
 // the net proceeds less the Margin, shows the Guest the hash and the amount received once the Venue confirmed it, and
 // records the payout in the Ledger. The deposit's 0.5 BTC sells in full for 8.1234 ETH with a Venue fee of 0.0081234
 // ETH: 8.1152766 ETH, times one less the Margin of 0.005, rounded down to 8 decimals, is 8.07470021 ETH. The Venue
-// takes a fee of 0.0004 ETH from it. The test plays venue-service and ledger-service on their topics.
+// takes a fee of 0.0004 ETH from it. The payout Posting withholds that fee and the Venue fee from the Guest, so the
+// Margin is 8.1234 less 8.07430021, 0.0004 and 0.0081234: 0.04057639 ETH (#126). The test plays venue-service and
+// ledger-service on their topics.
 class ExchangePayoutBusinessTest extends BusinessTest {
 
   // Long enough for a record published after the last one awaited to reach its topic.
@@ -122,7 +124,7 @@ class ExchangePayoutBusinessTest extends BusinessTest {
     // then
     var posting = postingWith(created, payoutPostingReference(created.exchangeId()));
     assertThat(posting).usingRecursiveComparison().isEqualTo(payoutPosting(created.exchangeId(), "8.07430021",
-      "0.0004", "0.04909979"));
+      "0.0004", "0.0081234", "0.04057639"));
     helper.publishPosted(posting);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));

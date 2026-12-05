@@ -798,8 +798,8 @@ public record Exchange(
       && (stage == Stage.PAYOUT_TRIGGERED || stage == Stage.PAYOUT_FAILED);
   }
 
-  // Asks ledger-service to record the confirmed payout, its network fee and the Margin, under the reference of this
-  // Stage.
+  // Asks ledger-service to record the confirmed payout, its network fee, the fees withheld from the Guest and the
+  // Margin, under the reference of this Stage.
   public ExchangeChangeResult requestPayoutPosting(Clock clock) {
     return changeStage(Stage.PAYOUT_POSTING_TRIGGERED, clock.instant());
   }
@@ -836,6 +836,15 @@ public record Exchange(
       .map(order -> Objects.requireNonNull(order.proceeds()).value())
       .reduce(BigDecimal.ZERO, BigDecimal::add);
     return new CryptoAmount(gross, pair.receive());
+  }
+
+  // The Venue fees of every completed Venue Order, in the receive Asset: what the fill Postings recorded as paid to
+  // the Venue, and what the payout withholds from the Guest (#126).
+  public CryptoAmount venueFees() {
+    var fees = completedVenueOrders().stream()
+      .map(order -> Objects.requireNonNull(order.venueFee()).value())
+      .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new CryptoAmount(fees, pair.receive());
   }
 
   private List<VenueOrder> completedVenueOrders() {
@@ -962,13 +971,18 @@ public record Exchange(
       Objects.requireNonNull(order.venueFee()), order.leftover());
   }
 
-  // The action of the payout Posting's trigger: what the Guest received, the network fee, and the Margin, everything
-  // the Exchange owed the Guest and did not pay out, for the Ledger.
+  // The action of the payout Posting's trigger, for the Ledger: what the Guest received, the network fee, the Venue
+  // fees, and the Margin, what the Exchange owed the Guest and neither paid out nor withheld for the fees the Guest
+  // bears (#126). The Margin keeps the rounding of the payout amount.
   private static StateChangedEvent payoutPostingRequested(Exchange changed) {
     var payout = changed.completedPayout();
     var paidOut = Objects.requireNonNull(payout.paidOut());
+    var networkFee = Objects.requireNonNull(payout.networkFee());
+    var venueFees = changed.venueFees();
+    var margin = CryptoAmount.difference(CryptoAmount.difference(CryptoAmount.difference(changed.grossProceeds(),
+      paidOut), networkFee), venueFees);
     return new PayoutPostingRequested(changed.publicId(), changed.referenceOf(Stage.PAYOUT_POSTING_TRIGGERED),
-      paidOut, Objects.requireNonNull(payout.networkFee()), CryptoAmount.difference(changed.grossProceeds(), paidOut));
+      paidOut, networkFee, venueFees, margin);
   }
 
   // The payout once the Venue confirmed it.

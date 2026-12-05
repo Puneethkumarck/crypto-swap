@@ -332,7 +332,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
       assertThat(published).singleElement()
         .extracting(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class))
         .usingRecursiveComparison()
-        .isEqualTo(payoutPosting(created, "8.07430021", "0.0004", "0.04909979"));
+        .isEqualTo(payoutPosting(created, "8.07430021", "0.0004", "0.0081234", "0.04057639"));
     }
   }
 

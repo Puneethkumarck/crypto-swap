@@ -15,12 +15,15 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.convertedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
@@ -162,6 +165,28 @@ class ExchangePayoutTest {
 
       // then
       assertThat(actual).isEqualTo(eth("8.1234"));
+    }
+
+    @Test
+    void shouldGiveTheVenueFeesOfTheCompletedOrder() {
+      // when
+      var actual = convertedExchange().venueFees();
+
+      // then
+      assertThat(actual).isEqualTo(eth("0.0081234"));
+    }
+
+    // 0.0048 + 0.00304 ETH.
+    @Test
+    void shouldAddUpTheVenueFeesOfEveryCompletedOrder() {
+      // given
+      var converted = posted(posting(settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER), 2), 2);
+
+      // when
+      var actual = converted.venueFees();
+
+      // then
+      assertThat(actual).isEqualTo(eth("0.00784"));
     }
   }
 
@@ -362,12 +387,32 @@ class ExchangePayoutTest {
 
     // Within Finished: no Status change, only the request to ledger-service.
     @Test
-    void shouldRequestThePostingOfWhatTheGuestReceivedTheFeeAndTheMargin() {
+    void shouldRequestThePostingOfWhatTheGuestReceivedTheFeesAndTheMargin() {
       // given
       var paid = paidOutExchange();
       var expected = new ExchangeChangeResult(withStages(paid, Exchange.Stage.PAYOUT_POSTING_TRIGGERED),
         new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, SOME_PAID_OUT, SOME_PAYOUT_FEE,
-          SOME_PAYOUT_MARGIN));
+          SOME_PAYOUT_VENUE_FEES, SOME_PAYOUT_MARGIN));
+
+      // when
+      var actual = paid.requestPayoutPosting(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    // Two orders: 7.84 ETH of proceeds and 0.00784 ETH of Venue fees. The payout of 7.7929992 ETH less its 0.0004 ETH
+    // fee is 7.7925992 ETH paid out, so the Margin is 7.84 - 7.7925992 - 0.0004 - 0.00784 = 0.0391608 ETH.
+    @Test
+    void shouldWithholdTheVenueFeesOfEveryCompletedOrderAndKeepOnlyTheMargin() {
+      // given
+      var converted = posted(posting(settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER), 2), 2);
+      var payingOut = payoutEntered(converted).getLast().exchange();
+      var paid = paidOut(payingOut, PayoutResult.completed(eth("7.7929992"), SOME_BINANCE_WITHDRAWAL_ID,
+        SOME_PAYOUT_HASH, SOME_PAYOUT_FEE)).getLast().exchange();
+      var expected = new ExchangeChangeResult(withStages(paid, Exchange.Stage.PAYOUT_POSTING_TRIGGERED),
+        new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, eth("7.7925992"), SOME_PAYOUT_FEE,
+          eth("0.00784"), eth("0.0391608")));
 
       // when
       var actual = paid.requestPayoutPosting(SOME_SWEEP_CLOCK);
