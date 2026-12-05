@@ -51,5 +51,5 @@
 
 ## 7. Docs and checks
 
-- [ ] 7.1 Rewrite the exchange-service and website rows of `docs/agents/harness.md`'s Layout table for Refund Pending, the route, the signal and the form, and grep the repo for leftover `TODO(#31)`, "#31's" and `REFUND_ADDRESS_MISSING` comments that say "waits for an operator". Verify with `grep -rn "TODO(#31)" exchange-service website/src` returning nothing.
+- [x] 7.1 Rewrite the exchange-service and website rows of `docs/agents/harness.md`'s Layout table for Refund Pending, the route, the signal and the form, and grep the repo for leftover `TODO(#31)`, "#31's" and `REFUND_ADDRESS_MISSING` comments that say "waits for an operator". Verify with `grep -rn "TODO(#31)" exchange-service website/src` returning nothing.
 - [ ] 7.2 Run `make fast`, then `make check-changed`, the full check since an `-api` module and the OpenAPI document changed, and fix what fails. Verify that `make check-changed` exits 0.
