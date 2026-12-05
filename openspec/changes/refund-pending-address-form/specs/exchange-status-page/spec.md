@@ -18,11 +18,23 @@ When exchange-service answers Refund Pending, the page SHALL show a Refund Pendi
 - **THEN** the page says the Refund Address was received and the refund is being sent, and shows no form
 
 ### Requirement: The Refund Address form sends the address with the action secret
-Submitting the form SHALL send the Refund Address the Guest typed, trimmed, with the action secret the page holds, straight to exchange-service's guest route, and SHALL show the Exchange it answers. While the request is in flight the button SHALL be disabled. An empty field SHALL send nothing. Every refusal SHALL keep what the Guest typed and say what to do; the field SHALL carry no `name`, so nothing is submitted natively.
+Submitting the form SHALL send the Refund Address the Guest typed, trimmed, with the action secret the page holds and an `Idempotency-Key` the browser makes for that address and sends again unchanged on every retry of it, straight to exchange-service's guest route, and SHALL show the Exchange it answers. A read of the Exchange sent before the address SHALL NOT replace that answer when it arrives after it. While the request is in flight the button SHALL be disabled. An empty field SHALL send nothing, and the field SHALL take no more than 128 characters. Every refusal SHALL keep what the Guest typed and say what to do; the field SHALL carry no `name`, so nothing is submitted natively.
 
 #### Scenario: Address given
 - **WHEN** the Guest types a Refund Address and submits, and exchange-service answers 200 with Refund Pending and a refund `REFUNDING`
-- **THEN** the request carries the address and the action secret, and the page says the address was received and the refund is being sent
+- **THEN** the request carries the address, the action secret and a random `Idempotency-Key`, and the page says the address was received and the refund is being sent
+
+#### Scenario: Retry of the same address
+- **WHEN** the Guest sends the same address again after an answer that asked to try again
+- **THEN** the request carries the same `Idempotency-Key` as before; another address carries a new one
+
+#### Scenario: Older read answers late
+- **WHEN** a read of the Exchange sent before the address answers Refund Pending with `NO_REFUND_ADDRESS` after exchange-service answered the address with `REFUNDING`
+- **THEN** the page keeps saying the address was received and shows no form
+
+#### Scenario: Request refused
+- **WHEN** exchange-service answers 400 or 422 with any other code, such as `CSW-EXC-0001`
+- **THEN** the page asks the Guest to check the Refund Address and send it again, and keeps the address typed
 
 #### Scenario: Address not valid
 - **WHEN** exchange-service answers 400 with `CSW-EXC-0016`
@@ -33,7 +45,7 @@ Submitting the form SHALL send the Refund Address the Guest typed, trimmed, with
 - **THEN** the page says this link cannot act on the Exchange and that the saved private link or the link in our email is needed
 
 #### Scenario: No address wanted any more
-- **WHEN** exchange-service answers 409 with `CSW-EXC-0028`, as for a retry whose first answer was lost
+- **WHEN** exchange-service answers 409 with `CSW-EXC-0028` or `CSW-EXC-0022`, as when another tab gave an address first
 - **THEN** the page reads the Exchange again and shows what it answers
 
 #### Scenario: Unavailable

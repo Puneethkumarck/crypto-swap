@@ -14,7 +14,7 @@ When the amount received is outside the pair's limits and no Refund Address is o
 - **THEN** the Exchange and the outbox are as after its first run and custody-service is not asked for a fee estimate
 
 ### Requirement: The Guest gives a Refund Address with the action secret
-exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-address`, a public route, with a body of the Refund Address and the action secret. It SHALL check, in this order: the action secret against the stored hash; that a Refund Address is wanted (Stage `REFUND_ADDRESS_MISSING`, none on file); the address for the Asset sent, through custody-service, as at creation. It SHALL then save the address and answer 200 with the Exchange as the guest read does.
+exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-address`, a public route, with a body of the Refund Address and the action secret and a required `Idempotency-Key` header, a random (version 4) UUID as at creation, since the address starts the refund (Architecture standard, Idempotency keys). It SHALL check, in this order: the action secret against the stored hash; whether this key already gave a Refund Address; that a Refund Address is wanted (Stage `REFUND_ADDRESS_MISSING`, none on file); the address for the Asset sent, through custody-service, as at creation. It SHALL then save the address with the key and answer 200 with the Exchange as the guest read does. A repeat with the same key and address SHALL answer 200 with the Exchange as it is, ask custody-service nothing and publish nothing; the same key with another address SHALL answer 422 with `CSW-EXC-0018`.
 
 #### Scenario: Refund Address given
 - **WHEN** a Guest posts a valid BTC address and the Exchange's action secret for a BTC Exchange in Refund Pending
@@ -28,8 +28,20 @@ exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-addr
 - **WHEN** custody-service cannot answer the address check
 - **THEN** the answer is 503 with `CSW-EXC-0020`, and the Exchange is unchanged
 
+#### Scenario: Retry with the same key
+- **WHEN** the Guest's first request saved the address but its answer was lost, and the Guest sends the same address with the same `Idempotency-Key`
+- **THEN** the answer is 200 with the Exchange as it is, custody-service is asked once in all, and one refund transfer is requested
+
+#### Scenario: Same key, another address
+- **WHEN** a request carries the `Idempotency-Key` of the address on file with another address
+- **THEN** the answer is 422 with `CSW-EXC-0018` and the Exchange is unchanged
+
+#### Scenario: No key
+- **WHEN** the request carries no `Idempotency-Key`, or one that is not a random UUID
+- **THEN** the answer is 400 with `CSW-EXC-0001`, custody-service is not asked, and the Exchange is unchanged
+
 #### Scenario: No Refund Address wanted
-- **WHEN** the action secret is right and the Exchange is not in `REFUND_ADDRESS_MISSING`, or a Refund Address is already on file there, as for a retried request
+- **WHEN** the action secret is right and the Exchange is not in `REFUND_ADDRESS_MISSING`, or a Refund Address is already on file there given with another key
 - **THEN** the answer is 409 with `CSW-EXC-0028`, custody-service is not asked, and the Exchange is unchanged
 
 #### Scenario: Unknown Exchange
@@ -68,7 +80,7 @@ The Refund Address SHALL be saved in one transaction with an outbox entry keyed 
 
 #### Scenario: Workflow already closed
 - **WHEN** the Refund Address signal is relayed for an Exchange whose Workflow has closed
-- **THEN** the signal is dropped and an ERROR line names the Exchange ID and says an operator must send the refund
+- **THEN** the signal is dropped and an ERROR line names the Exchange ID and says an operator must send the refund (`Signal dropped: the Exchange Workflow has closed, so an operator must send the refund exchangeId=...`)
 
 ### Requirement: The Workflow waits for the Refund Address, then refunds
 In `REFUND_ADDRESS_MISSING` the Workflow SHALL wait for the Refund Address signal with no timeout, as the Guest's claim does not expire (ADR-0004); the move to the holding wallet is #34's. On the signal it SHALL request the refund again, now reading the fee estimate: the refund is sent, or the Exchange moves to `REFUND_UNAVAILABLE` or `REFUND_FAILED`, as for an Exchange with a Refund Address at creation, each publishing the Status change to Failed. A second signal SHALL change nothing.

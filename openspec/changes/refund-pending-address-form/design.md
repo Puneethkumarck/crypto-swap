@@ -27,7 +27,7 @@ The guest routes are public under `/v1/guest/**` (ADR-0012). The action secret's
 - #42: an operator setting the address.
 - #40: an operator's retry.
 - Screening the Refund Address. Creation screens only the Recipient Address. "Validated like a Recipient Address" (story 55) means custody-service's address check for the Asset, the same check creation makes of a Refund Address.
-- An idempotent replay of the route. Once an address is on file, any request answers 409 and the website reads the Exchange again (D6).
+- A replay without the key. Once an address is on file, a request with another `Idempotency-Key` answers 409 and the website reads the Exchange again (D8).
 
 ## Decisions
 
@@ -49,9 +49,12 @@ New transitions from it go to `REFUND_TRIGGERED`, `REFUND_UNAVAILABLE` and `REFU
 
 1. Find the Exchange, or answer 404.
 2. `ActionSecretHash.matches(secret)`, using `MessageDigest.isEqual` on the two hashes, as `OperatorKeys` does. A mismatch throws `ActionSecretRefusedException` (403, `CSW-EXC-0027`).
-3. `awaitsRefundAddress()`, or 409.
-4. `AddressValidator.validate(send Asset, address)`, outside any transaction, as creation does. `InvalidAddressException` has role `REFUND` (400, `CSW-EXC-0016`). custody-service unavailable answers 503, as at creation.
-5. `ExchangeCommandHandler.giveRefundAddress`, `@Transactional`. It reads the Exchange again, applies `giveRefundAddress`, saves, and publishes the event.
+3. `refundAddressGivenWith(address, key)`: the same `Idempotency-Key` and address answer the Exchange as it is, with no call and no write; the same key with another address throws `IdempotencyException` (422, `CSW-EXC-0018`).
+4. `awaitsRefundAddress()`, or 409.
+5. `AddressValidator.validate(send Asset, address)`, outside any transaction, as creation does. `InvalidAddressException` has role `REFUND` (400, `CSW-EXC-0016`). custody-service unavailable answers 503, as at creation.
+6. `ExchangeCommandHandler.giveRefundAddress`, `@Transactional`. It reads the Exchange again, answers a replay as step 3 does, applies `giveRefundAddress(address, key)`, saves, and publishes the event.
+
+The address starts the refund, which cannot be undone once custody-service sends it, so the route takes an `Idempotency-Key` (Architecture standard, Idempotency keys; review of #31). It is the creation's: a random (version 4) UUID read by `IdempotencyKeyArgumentResolver`. The key is stored with the address on the Exchange's own row (`refund_address_idempotency_key`, V10), one per Exchange, so the row and its `@Version` settle a race; no separate unique key is needed.
 
 Checking the secret first means a caller without it learns nothing about the Stage and reaches no other service. Two racing requests both pass step 3. The save of the second fails on the `@Version` column, and `ExchangeRepositoryAdapter` now translates `OptimisticLockingFailureException` to `ConcurrentChangeException` (409, `CSW-EXC-0022`), as the unassigned-deposit adapter already does. Activities and consumers still retry it, since it is a `RetryableException`.
 
@@ -65,7 +68,7 @@ The request body is `RefundAddressRequest(refundAddress @NotBlank @Size(max=128)
 
 **D5. A closed Workflow drops the signal at ERROR.**
 
-`TemporalExchangeWorkflowSignals` drops a signal to a closed Workflow at INFO. For `refundAddressGiven` it logs at ERROR instead, naming the Exchange ID, because a saved address with no refund needs an operator.
+`TemporalExchangeWorkflowSignals` drops a signal to a closed Workflow at INFO. For `refundAddressGiven` it logs at ERROR instead, naming the Exchange ID and saying an operator must send the refund, because a saved address with no refund needs one.
 
 Only Exchanges stopped under #30's code before this change can be in that state. The service is not in production, so none exists outside tests.
 
@@ -92,7 +95,7 @@ A second null after the signal ends the Workflow (`REFUND_UNAVAILABLE` or `REFUN
 
 **D8. Website.**
 
-`guest-api.ts` gains `giveRefundAddress(exchangeId, refundAddress, actionSecret): Result<Exchange>`, built from the regenerated client.
+`guest-api.ts` gains `giveRefundAddress(exchangeId, refundAddress, actionSecret, idempotencyKey): Result<Exchange>`, built from the regenerated client.
 
 `ExchangeStatus.tsx` gains a `RefundPending` section. It shows the reason (shared with `FailedDetails` through `FAILED_REASONS`) and the fees and no-Margin note. Then, by refund state:
 
@@ -100,12 +103,13 @@ A second null after the signal ends the Workflow (`REFUND_UNAVAILABLE` or `REFUN
 - `NO_REFUND_ADDRESS` without a secret: a sentence pointing to the saved link or the email.
 - `REFUNDING`: "received, being sent".
 
-The form keeps the typed address in state, trims it, and disables its button in flight. It reads the action secret only in its submit handler, through the prop from `useActionSecret`, which the server snapshot holds as null, so a server render never shows the form. Answers:
+The form keeps the typed address in state, trims it, caps it at 128 characters, and disables its button in flight. It makes one `Idempotency-Key` per address (`newIdempotencyKey`, from `crypto.getRandomValues` as the creation's) and sends it again with every retry of that address. Every request about the Exchange, the poll's reads and the form's, is numbered when sent, and an answer is shown only when no answer to a later request was shown, so a poll read sent before the address cannot put the empty form back. It reads the action secret only in its submit handler, through the prop from `useActionSecret`, which the server snapshot holds as null, so a server render never shows the form. Answers:
 
 - ok: shows the answered Exchange through a callback that updates the view.
 - `refused` with `CSW-EXC-0016`: shows the message.
 - `CSW-EXC-0027`: the cannot-act sentence.
 - `CSW-EXC-0028` or `CSW-EXC-0022`: re-reads the Exchange through the same callback.
+- any other refusal, such as `CSW-EXC-0001`: asks the Guest to check the address and send it again.
 - unavailable or failed: try again.
 
 The input has no `name`. The `NO_REFUND_ADDRESS` branch leaves `FailedDetails`.

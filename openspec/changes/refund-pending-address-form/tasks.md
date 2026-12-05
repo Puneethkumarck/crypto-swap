@@ -53,3 +53,11 @@
 
 - [x] 7.1 Rewrite the exchange-service and website rows of `docs/agents/harness.md`'s Layout table for Refund Pending, the route, the signal and the form, and grep the repo for leftover `TODO(#31)`, "#31's" and `REFUND_ADDRESS_MISSING` comments that say "waits for an operator". Verify with `grep -rn "TODO(#31)" exchange-service website/src` returning nothing.
 - [x] 7.2 Run `make fast`, then `make check-changed`, the full check since an `-api` module and the OpenAPI document changed, and fix what fails. Verify that `make check-changed` exits 0.
+
+## 8. Review fixes
+
+- [x] 8.1 The route takes an `Idempotency-Key`, stored on the Exchange (V10): a replay with the same key and address answers the Exchange as it is, the same key with another address 422. Test first in `ExchangeRefundTest`, `RefundAddressServiceTest`, `ExchangeCommandHandlerTest`, `ExchangeEntityMapperTest`, `ExchangeRepositoryAdapterIntegrationTest` and `GuestExchangeControllerIntegrationTest`; regenerate `guest-api.json` and the website client.
+- [x] 8.2 `ExchangeServiceClient.giveRefundAddress`, tested in `ExchangeServiceClientTest`; `ExchangeRefundBusinessTest` gives the address through it, and sends it twice to see one refund.
+- [x] 8.3 The closed-Workflow ERROR says an operator must send the refund (`TemporalExchangeWorkflowSignalsTest`).
+- [x] 8.4 `InvalidRefundAddressRequestProvider` in testFixtures, shared by `RefundAddressRequestTest` and the controller test; the controller tests compare the saved Exchange whole.
+- [x] 8.5 The website form sends one key per address, caps the field at 128, asks to check the address on any other refusal, and keeps an action's answer over an older read (`ExchangeStatus.test.tsx`, `guest-api.test.ts`, `creation-secrets.test.ts`).
