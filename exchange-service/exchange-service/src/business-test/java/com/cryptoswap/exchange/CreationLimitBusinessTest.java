@@ -9,23 +9,34 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.api.model.ApiError;
+import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
 import tools.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 
 // A Guest creates Exchanges through exchange-service-client, with the address the ingress gives in X-Client-IP
 // (#46, ADR-0027). The test profile allows 3 attempts an hour and 2 Exchanges waiting for a deposit per address.
 class CreationLimitBusinessTest extends BusinessTest {
 
+  private final ObjectMapper objectMapper;
+  private final HttpClient http = HttpClient.newHttpClient();
+
   @Autowired
   CreationLimitBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper) {
     super(port, objectMapper);
+    this.objectMapper = objectMapper;
   }
 
   // What a refused call carries.
@@ -88,6 +99,26 @@ class CreationLimitBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual).isEqualTo(exchangeResponse(actual.exchangeId(), actual.depositDeadline()));
+  }
+
+  // exchange-service-client always sends the header, so the request is made as a caller that forgot it would make it.
+  @Test
+  void shouldRefuseACreationWithoutTheClientAddress() throws Exception {
+    // given
+    givenEveryCheckPasses();
+
+    // when
+    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + GuestRoutes.EXCHANGES))
+      .header(GuestRoutes.IDEMPOTENCY_KEY_HEADER, UUID.randomUUID().toString())
+      .header("X-Forwarded-For", uniqueClientIp())
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(CREATE_EXCHANGE_REQUEST)))
+      .build(), HttpResponse.BodyHandlers.ofString());
+
+    // then
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(objectMapper.readValue(response.body(), ApiError.class).code()).isEqualTo(ErrorCodes.INVALID_REQUEST);
+    assertThat(venueService.quoteQueries()).isZero();
   }
 
   @Test

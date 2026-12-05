@@ -12,6 +12,9 @@ import com.cryptoswap.exchange.domain.exceptions.CreationRateLimitedException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -29,12 +32,31 @@ class CreationLimiterIntegrationTest extends FullContextIntegrationTest {
 
   private final CreationLimiter limiter;
   private final ExchangeRepository exchanges;
+  private final CreationAttemptRepository attempts;
 
   @Autowired
-  CreationLimiterIntegrationTest(ObjectMapper objectMapper, CreationLimiter limiter, ExchangeRepository exchanges) {
+  CreationLimiterIntegrationTest(ObjectMapper objectMapper, CreationLimiter limiter, ExchangeRepository exchanges,
+    CreationAttemptRepository attempts) {
     super(objectMapper);
     this.limiter = limiter;
     this.exchanges = exchanges;
+    this.attempts = attempts;
+  }
+
+  // What CreationAttemptCleanupJob runs: the attempts older than the window go, the recent stay.
+  @Test
+  void shouldDeleteOnlyTheAttemptsPastTheWindow() {
+    // given
+    var key = uniqueIpKey();
+    var now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    attempts.record(key, now.minus(Duration.ofHours(2)));
+    attempts.record(key, now.minus(Duration.ofMinutes(5)));
+
+    // when
+    limiter.deleteAttemptsPastTheWindow();
+
+    // then
+    assertThat(attempts.countAfter(key, Instant.EPOCH)).isEqualTo(1);
   }
 
   @Test
