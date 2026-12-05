@@ -10,6 +10,7 @@ import {
   type Deposit,
   type Exchange,
   type Payout,
+  type Refund,
   type Result,
 } from "@/api/guest-api";
 import { assetLabel } from "@/exchange/asset-label";
@@ -159,6 +160,14 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       <EstimateNotice className="exchange-status__note" />
       {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
       {exchange.status === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
+      {exchange.refund && (
+        <RefundDetails
+          exchangeId={exchange.exchangeId}
+          reason={exchange.failedReason}
+          refund={exchange.refund}
+          network={assets?.find((asset) => asset.code === exchange.refund?.amount?.asset)?.network}
+        />
+      )}
       {exchange.payout && (
         <PayoutDetails
           payout={exchange.payout}
@@ -310,6 +319,74 @@ function PayoutDetails({ payout, network }: { payout: Payout; network: string | 
           )}
         </Detail>
       </dl>
+    </section>
+  );
+}
+
+// Why an Exchange is Failed, by the reason exchange-service answers.
+const FAILED_REASONS: Record<string, string> = {
+  AMOUNT_OUTSIDE_LIMITS: "The amount you sent was outside this pair's limits, so it cannot be exchanged.",
+};
+const CANNOT_EXCHANGE = "This Exchange cannot be completed.";
+
+// The refund of a deposit that cannot be exchanged (#30): why, where it stands, and once custody-service confirmed it,
+// the amount sent back to the Refund Address and its transaction, linked once the network is known. A refund that
+// cannot be sent points the Guest to support.
+function RefundDetails({
+  exchangeId,
+  reason,
+  refund,
+  network,
+}: {
+  exchangeId: string;
+  reason: string | undefined;
+  refund: Refund;
+  network: string | undefined;
+}) {
+  const hash = refund.transactionHash;
+  const link = network && hash && explorerLink(network, hash);
+  const mailto = supportMailto(SUPPORT_EMAIL, { message: "My Exchange could not be refunded.", exchangeId });
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-refund">
+      <h2 id="exchange-status-refund">Your refund</h2>
+      <p className="exchange-status__note">{(reason && FAILED_REASONS[reason]) ?? CANNOT_EXCHANGE}</p>
+      {refund.state === "REFUNDING" && (
+        <p className="exchange-status__note">
+          Your deposit is being sent back to your Refund Address, less the network fee to send it.
+        </p>
+      )}
+      {refund.state === "NOTHING_TO_REFUND" && (
+        <p className="exchange-status__note">
+          Your deposit is no larger than the network fee to send it back, so nothing can be refunded. Write to support
+          at <a href={mailto}>{SUPPORT_EMAIL}</a>, quoting your Exchange ID {exchangeId}.
+        </p>
+      )}
+      {refund.state === "NO_REFUND_ADDRESS" && (
+        <p className="exchange-status__note">
+          No Refund Address was given, so your deposit cannot be sent back yet. Write to support at{" "}
+          <a href={mailto}>{SUPPORT_EMAIL}</a>, quoting your Exchange ID {exchangeId}.
+        </p>
+      )}
+      {(refund.amount || hash) && (
+        <dl className="exchange-status__details">
+          {refund.amount && (
+            <Detail term={refund.state === "REFUNDED" ? "Refunded" : "To be refunded"}>
+              {`${refund.amount.value} ${refund.amount.asset}`}
+            </Detail>
+          )}
+          {hash && (
+            <Detail term="Refund transaction">
+              {link ? (
+                <a href={link} target="_blank" rel="noopener noreferrer">
+                  <code>{hash}</code>
+                </a>
+              ) : (
+                <code>{hash}</code>
+              )}
+            </Detail>
+          )}
+        </dl>
+      )}
     </section>
   );
 }

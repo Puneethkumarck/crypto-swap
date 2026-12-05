@@ -246,6 +246,43 @@ describe("guest API", () => {
     expect(result.ok && "delayed" in result.value).toBe(false);
   });
 
+  it("reads a refunded Exchange with its reason, the amount sent and the refund's hash", async () => {
+    service.on(EXCHANGES, () => ({
+      status: 200,
+      body: exchangeBody({
+        status: "REFUNDED",
+        failedReason: "AMOUNT_OUTSIDE_LIMITS",
+        refund: { state: "REFUNDED", amount: { value: "0.4999", asset: "BTC" }, transactionHash: "0xrefund" },
+      }),
+    }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && [result.value.failedReason, result.value.refund]).toEqual([
+      "AMOUNT_OUTSIDE_LIMITS",
+      { state: "REFUNDED", amount: { value: "0.4999", asset: "BTC" }, transactionHash: "0xrefund" },
+    ]);
+  });
+
+  it("reads a refund with nothing to send as its state alone", async () => {
+    service.on(EXCHANGES, () => ({
+      status: 200,
+      body: exchangeBody({ status: "FAILED", refund: { state: "NOTHING_TO_REFUND" } }),
+    }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && result.value.refund).toEqual({ state: "NOTHING_TO_REFUND" });
+  });
+
+  it("reports a refund with no state as failed", async () => {
+    service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ status: "FAILED", refund: {} }) }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result).toEqual({ ok: false, failure: { kind: "failed" } });
+  });
+
   it("reads an Exchange with no deposit as having none", async () => {
     service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody() }));
 

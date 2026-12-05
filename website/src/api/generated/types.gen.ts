@@ -63,9 +63,11 @@ export type ExchangeResponse = {
     depositAddress?: string;
     depositDeadline?: string;
     exchangeId?: string;
+    failedReason?: 'AMOUNT_OUTSIDE_LIMITS';
     payout?: PayoutResponse;
     receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     receiveAmount?: CryptoAmountResponse;
+    refund?: RefundResponse;
     send?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     sendAmount?: CryptoAmountResponse;
     side?: 'SEND' | 'RECEIVE';
@@ -87,6 +89,12 @@ export type PairResponse = {
 
 export type PayoutResponse = {
     amount?: CryptoAmountResponse;
+    transactionHash?: string;
+};
+
+export type RefundResponse = {
+    amount?: CryptoAmountResponse;
+    state?: 'REFUNDING' | 'REFUNDED' | 'NOTHING_TO_REFUND' | 'NO_REFUND_ADDRESS';
     transactionHash?: string;
 };
 

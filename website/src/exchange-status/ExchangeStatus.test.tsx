@@ -336,6 +336,83 @@ describe("ExchangeStatus", () => {
     });
   });
 
+  describe("Failed and Refunded", () => {
+    const OUTSIDE_LIMITS = "The amount you sent was outside this pair's limits, so it cannot be exchanged.";
+    const failed = (refund: Record<string, unknown>, overrides: Record<string, unknown> = {}) =>
+      exchange({
+        status: "FAILED",
+        deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }),
+        failedReason: "AMOUNT_OUTSIDE_LIMITS",
+        refund,
+        ...overrides,
+      });
+
+    it("says why the deposit is being refunded and the amount to be refunded", async () => {
+      answers(failed({ state: "REFUNDING", amount: { value: "0.4999", asset: "BTC" } }));
+
+      open();
+
+      await screen.findByText("Your refund");
+      expect(detail("Status")).toBe("Failed");
+      expect(screen.getByText(OUTSIDE_LIMITS)).toBeInTheDocument();
+      expect(
+        screen.getByText("Your deposit is being sent back to your Refund Address", { exact: false }),
+      ).toBeVisible();
+      expect(detail("To be refunded")).toBe("0.4999 BTC");
+    });
+
+    it("shows the amount refunded and the refund linked to its explorer once Refunded", async () => {
+      answers(
+        failed(
+          { state: "REFUNDED", amount: { value: "0.4999", asset: "BTC" }, transactionHash: "7d1e" },
+          { status: "REFUNDED" },
+        ),
+      );
+
+      open();
+
+      expect(await screen.findByRole("link", { name: "7d1e" })).toHaveAttribute(
+        "href",
+        "https://mempool.space/tx/7d1e",
+      );
+      expect(detail("Status")).toBe("Refunded");
+      expect(detail("Refunded")).toBe("0.4999 BTC");
+    });
+
+    it.each([
+      ["NOTHING_TO_REFUND", "nothing can be refunded"],
+      ["NO_REFUND_ADDRESS", "No Refund Address was given"],
+    ])("says the refund cannot be sent in %s and links an email to support", async (state, text) => {
+      answers(failed({ state }));
+
+      open();
+
+      await screen.findByText("Your refund");
+      expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: SUPPORT_EMAIL }).getAttribute("href")).toBe(
+        supportMailto(SUPPORT_EMAIL, { message: "My Exchange could not be refunded.", exchangeId: EXCHANGE_ID }),
+      );
+      expect(screen.queryByText("To be refunded")).not.toBeInTheDocument();
+    });
+
+    it("says the Exchange cannot be completed for a reason it does not know", async () => {
+      answers(failed({ state: "REFUNDING" }, { failedReason: "SOMETHING_ELSE" }));
+
+      open();
+
+      expect(await screen.findByText("This Exchange cannot be completed.")).toBeInTheDocument();
+    });
+
+    it("shows no refund when none is due", async () => {
+      answers(exchange({ status: "SENDING", deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }) }));
+
+      open();
+
+      await screen.findByRole("link", { name: "9f2c" });
+      expect(screen.queryByText("Your refund")).not.toBeInTheDocument();
+    });
+  });
+
   describe("Verifying", () => {
     const SCREENING_REASON = "Your deposit is held for a compliance review before anything moves.";
     const REVIEW_REASON = "Your Exchange is held for a review before anything moves.";
