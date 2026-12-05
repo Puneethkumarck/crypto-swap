@@ -1,0 +1,133 @@
+package com.cryptoswap.exchange.domain.exchange;
+
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_ACTION_SECRET;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exceptions.ActionSecretRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
+import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+// The fixtures' BTC Exchange in Refund Pending: its Refund Address is checked for BTC, the Asset sent.
+@ExtendWith(MockitoExtension.class)
+class RefundAddressServiceTest {
+
+  private static final String WRONG_SECRET = "x".repeat(43);
+
+  @Mock
+  private ExchangeRepository exchanges;
+  @Mock
+  private AddressValidator addressValidator;
+  @Mock
+  private ExchangeCommandHandler commandHandler;
+
+  @InjectMocks
+  private RefundAddressService service;
+
+  @Test
+  void shouldGiveACheckedRefundAddressWithTheExchangesSecret() {
+    // given
+    var given = refundAddressGivenExchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+    given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(commandHandler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS)).willReturn(given);
+
+    // when
+    var actual = service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET);
+
+    // then
+    assertThat(actual).isEqualTo(given);
+  }
+
+  @Test
+  void shouldRefuseAWrongSecretBeforeAnythingElse() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+
+    // when / then
+    assertThatThrownBy(() -> service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, WRONG_SECRET))
+      .isInstanceOf(ActionSecretRefusedException.class)
+      .hasMessage("The action secret does not allow acting on Exchange %s".formatted(SOME_EXCHANGE_ID));
+    then(addressValidator).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRefuseAWrongSecretEvenWhenNoRefundAddressIsWanted() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundingExchange()));
+
+    // when / then
+    assertThatThrownBy(() -> service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, WRONG_SECRET))
+      .isInstanceOf(ActionSecretRefusedException.class);
+    then(addressValidator).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRefuseWhenNoRefundAddressIsWantedWithoutAskingCustodyService() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+
+    // when / then
+    assertThatThrownBy(() -> service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET))
+      .isInstanceOf(RefundAddressNotWantedException.class)
+      .hasMessage("Exchange %s wants no Refund Address".formatted(SOME_EXCHANGE_ID));
+    then(addressValidator).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRefuseAnAddressCustodyServiceJudgesNotValidForTheAssetSent() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+    given(addressValidator.validate(Asset.BTC, "not-an-address")).willReturn(AddressVerdict.WRONG_FORMAT);
+
+    // when / then
+    assertThatThrownBy(() -> service.give(SOME_EXCHANGE_ID, "not-an-address", SOME_ACTION_SECRET))
+      .isInstanceOf(InvalidAddressException.class)
+      .hasMessage("The Refund Address is not a valid BTC address: it does not have the format of an address on the "
+        + "Bitcoin network");
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldChangeNothingWhenCustodyServiceCannotAnswer() {
+    // given
+    var unavailable = DependencyUnavailableException.of("custody-service", 503, new IllegalStateException("down"));
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+    given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willThrow(unavailable);
+
+    // when / then
+    assertThatThrownBy(() -> service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET))
+      .isSameAs(unavailable);
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldSayWhenNoExchangeHasTheId() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+    // when / then
+    assertThatThrownBy(() -> service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET))
+      .isInstanceOf(ExchangeNotFoundException.class);
+    then(addressValidator).shouldHaveNoInteractions();
+  }
+}

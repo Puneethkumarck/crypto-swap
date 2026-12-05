@@ -5,6 +5,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_F
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
@@ -62,6 +64,36 @@ class RefundRequesterTest {
       screenedExchangeWithoutRefundAddress()));
     given(commandHandler.stopWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_REASON)).willReturn(
       Optional.empty());
+
+    // when
+    var actual = requester.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON);
+
+    // then
+    assertThat(actual).isEmpty();
+    then(refundFees).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRequestTheRefundLessTheFeeEstimateOnceARefundAddressIsGiven() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_REFUND_FEE_ESTIMATE);
+    given(commandHandler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE))
+      .willReturn(REFUND_WAIT);
+
+    // when
+    var actual = requester.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON);
+
+    // then
+    assertThat(actual).isEqualTo(REFUND_WAIT);
+  }
+
+  @Test
+  void shouldReadNothingWhileARefundAddressIsWanted() {
+    // given
+    var pending = refundAddressMissingExchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
+    given(commandHandler.refundWait(pending)).willReturn(Optional.empty());
 
     // when
     var actual = requester.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON);

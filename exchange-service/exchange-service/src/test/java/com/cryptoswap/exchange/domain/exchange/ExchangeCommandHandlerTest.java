@@ -28,6 +28,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXPIRY_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
@@ -51,6 +52,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_P
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
@@ -62,6 +64,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnreque
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
@@ -121,6 +124,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
@@ -2552,9 +2556,9 @@ class ExchangeCommandHandlerTest {
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    void shouldStopForAnOperatorWithoutARefundAddress(CapturedOutput output) {
+    void shouldMoveToRefundPendingWithoutARefundAddress(CapturedOutput output) {
       // given
-      var screened = screenedExchange();
+      var screened = screenedExchangeWithoutRefundAddress();
       var change = screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
@@ -2565,8 +2569,123 @@ class ExchangeCommandHandlerTest {
       // then
       assertThat(actual).isEmpty();
       then(eventPublisher).should().publish(change.event());
-      assertThat(output.getAll()).containsPattern(
-        "ERROR .*No Refund Address on file, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+      assertThat(output.getAll())
+        .containsPattern("INFO .*No Refund Address on file, the Exchange waits for the Guest's Refund Address "
+          + "exchangeId=" + SOME_EXCHANGE_ID)
+        .doesNotContain("ERROR");
+    }
+
+    @Test
+    void shouldWriteNothingAndGiveNoWaitWhileARefundAddressIsWanted() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+
+      // when
+      var actual = handler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRequestTheRefundToTheAddressGivenInRefundPending() {
+      // given
+      var given = refundAddressGivenExchange();
+      var changes = refundEntered(given);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(given));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).contains(REFUND_WAIT);
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(changes.getLast().exchange());
+      then(eventPublisher).should(inOrder).publish(changes.getFirst().event());
+      then(eventPublisher).should(inOrder).publish(changes.getLast().event());
+    }
+
+    @Test
+    void shouldStopWithNothingToRefundOnceTheAddressIsGiven() {
+      // given
+      var given = refundAddressGivenExchange();
+      var change = given.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(given));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, cryptoAmount("0.5", Asset.BTC));
+
+      // then
+      assertThat(actual).isEmpty();
+      then(eventPublisher).should().publish(change.event());
+      then(eventPublisher).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
+    void shouldSaveTheRefundAddressGivenAndPublishThatItWasGiven() {
+      // given
+      var pending = refundAddressMissingExchange();
+      var change = pending.giveRefundAddress(SOME_REFUND_ADDRESS);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @Test
+    void shouldAnswerTheExchangeWithTheRefundAddressGiven() {
+      // given
+      var pending = refundAddressMissingExchange();
+      var change = pending.giveRefundAddress(SOME_REFUND_ADDRESS);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS);
+
+      // then
+      assertThat(actual).isEqualTo(change.exchange());
+    }
+
+    @Test
+    void shouldWriteNothingWhenARefundAddressIsGivenAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+
+      // when / then
+      assertThatThrownBy(() -> handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS))
+        .isInstanceOf(RefundAddressNotWantedException.class)
+        .hasMessage("Exchange %s wants no Refund Address".formatted(SOME_EXCHANGE_ID));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopInTheRefundsFailedStageWhenTheRefundCannotBeRequestedOnceTheAddressIsGiven() {
+      // given
+      var given = refundAddressGivenExchange();
+      var change = given.failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(given));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, CAUSE);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(eventPublisher).should().publish(change.event());
     }
 
     @Test

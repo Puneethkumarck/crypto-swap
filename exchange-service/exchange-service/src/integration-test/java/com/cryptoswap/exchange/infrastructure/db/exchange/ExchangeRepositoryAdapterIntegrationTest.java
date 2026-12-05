@@ -10,11 +10,13 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmoun
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
@@ -24,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.CreationRequestRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
@@ -55,6 +58,7 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
   private static final UUID OTHER_EXCHANGE_ID = UUID.fromString("0f1e2d3c-4b5a-4968-8776-655443322110");
   private static final IdempotencyKey OTHER_KEY = IdempotencyKey.parse("1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+  private static final String OTHER_REFUND_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
 
   private final ExchangeRepository exchanges;
   private final CreationRequestRepository creationRequests;
@@ -177,6 +181,21 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(paid);
+    }
+
+    @Test
+    void shouldRefuseAChangeToAVersionGoneStale() {
+      // given
+      exchanges.save(refundAddressMissingExchange());
+      var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+      exchanges.save(recorded.giveRefundAddress(SOME_REFUND_ADDRESS).exchange());
+      var stale = recorded.giveRefundAddress(OTHER_REFUND_ADDRESS).exchange();
+
+      // when / then
+      assertThatThrownBy(() -> exchanges.save(stale))
+        .isInstanceOf(ConcurrentChangeException.class)
+        .hasMessage("The Exchange %s was changed at the same moment; send the change again"
+          .formatted(SOME_EXCHANGE_ID));
     }
 
     @Test

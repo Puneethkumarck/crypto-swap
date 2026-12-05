@@ -111,8 +111,8 @@ public final class GuestExchangeFixtures {
   }
 
   // The same Exchange once its confirmed 0.5 BTC deposit was found outside the pair's limits and a refund is due
-  // (#30): Failed while the refund is in flight or cannot be made, Refunded once confirmed. delayed while it waits for
-  // an operator.
+  // (#30): Refund Pending while no Refund Address is on file (#31), Failed while the refund is in flight or cannot be
+  // made, Refunded once confirmed. delayed while it waits for an operator.
   public static ExchangeResponse refundExchangeResponse(UUID exchangeId, Instant depositDeadline,
     String transactionHash, ExchangeStatus status, RefundResponse refund, boolean delayed) {
     return new ExchangeResponse(exchangeId, status, Asset.BTC, Asset.ETH, Side.SEND,

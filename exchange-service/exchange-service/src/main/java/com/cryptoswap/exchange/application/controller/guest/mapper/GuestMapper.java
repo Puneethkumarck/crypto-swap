@@ -84,15 +84,16 @@ public interface GuestMapper {
 
   // Where the refund of an Exchange that cannot complete stands (#30), none before a refund is due: no Refund Address
   // and nothing to refund send nothing; a refund transfer shows its amount once requested and its hash once confirmed.
-  // The Refund Address is not shown.
+  // An Exchange in Refund Pending asks for a Refund Address only while none is on file; once the Guest gave one, the
+  // refund is under way with no amount yet (#31). The Refund Address is not shown.
   default @Nullable RefundResponse toRefundResponse(Exchange exchange) {
     if (exchange.refundReason() == null) {
       return null;
     }
-    var stage = exchange.getCurrentState();
-    if (stage == Exchange.Stage.REFUND_ADDRESS_MISSING) {
+    if (exchange.awaitsRefundAddress()) {
       return new RefundResponse(RefundState.NO_REFUND_ADDRESS, null, null);
     }
+    var stage = exchange.getCurrentState();
     if (stage == Exchange.Stage.REFUND_UNAVAILABLE) {
       return new RefundResponse(RefundState.NOTHING_TO_REFUND, null, null);
     }
