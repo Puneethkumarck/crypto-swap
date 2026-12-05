@@ -25,6 +25,11 @@ public class NoticeComposer {
     .withZone(ZoneOffset.UTC);
   private static final String ONLY_NOTICES = "We use this email address only for notices about this Exchange.";
   private static final String KEEP_PRIVATE = "Keep this link private: anyone who has it can act on your Exchange.";
+  private static final String REISSUED = """
+    Support sent you this link at your request. If you did not ask for it, you can ignore this email.
+
+    """;
+  private static final String ONLY_THIS_LINK = "We used this email address only to send you this link.";
 
   private final NoticeLinks links;
 
@@ -35,19 +40,35 @@ public class NoticeComposer {
       throw new IllegalStateException("Exchange %s has no email".formatted(exchange.publicId()));
     }
     return switch (kind) {
-      case APPROVAL_NEEDED -> new Email(to, "Your Exchange needs your answer", approvalNeeded(exchange, token));
-      case REFUND_ADDRESS_NEEDED ->
-        new Email(to, "Your Exchange needs a Refund Address", refundAddressNeeded(exchange, token));
+      case APPROVAL_NEEDED ->
+        new Email(to, "Your Exchange needs your answer", approvalNeeded(exchange, token, "", ONLY_NOTICES));
+      case REFUND_ADDRESS_NEEDED -> new Email(to, "Your Exchange needs a Refund Address",
+        refundAddressNeeded(exchange, token, "", ONLY_NOTICES));
       case FINISHED -> new Email(to, "Your Exchange is finished", finished(exchange));
     };
   }
 
-  private String approvalNeeded(Exchange exchange, @Nullable ActionToken token) {
+  // The email an operator sends a Guest with a new action link (#43), to the address the operator entered: the text of
+  // the notice for what the Exchange waits for, opening with why it came and closing with what the address was used
+  // for, since it is not the Exchange's email. Throws IllegalStateException when the Exchange waits for no answer.
+  public Email composeReissue(Exchange exchange, String recipient, ActionToken token) {
+    if (exchange.getCurrentState() == Exchange.Stage.AWAITING_APPROVAL && exchange.approval() != null) {
+      return new Email(recipient, "A new link to answer for your Exchange",
+        approvalNeeded(exchange, token, REISSUED, ONLY_THIS_LINK));
+    }
+    if (exchange.awaitsRefundAddress()) {
+      return new Email(recipient, "A new link to give a Refund Address",
+        refundAddressNeeded(exchange, token, REISSUED, ONLY_THIS_LINK));
+    }
+    throw new IllegalStateException("Exchange %s waits for no answer".formatted(exchange.publicId()));
+  }
+
+  private String approvalNeeded(Exchange exchange, @Nullable ActionToken token, String opening, String closing) {
     var approval = Objects.requireNonNull(exchange.approval(), "approval");
     return """
       Hello,
 
-      The rate for your Exchange %s has moved since you created it, so we need your answer before we go on.
+      %sThe rate for your Exchange %s has moved since you created it, so we need your answer before we go on.
 
       Amount received: %s
       New estimate: %s
@@ -61,16 +82,16 @@ public class NoticeComposer {
       %s
 
       %s
-      """.formatted(exchange.publicId(), exchange.amountReceived(), approval.freshReceive(),
-      DEADLINE.format(approval.deadline()), actionLink(exchange, token), KEEP_PRIVATE, ONLY_NOTICES);
+      """.formatted(opening, exchange.publicId(), exchange.amountReceived(), approval.freshReceive(),
+      DEADLINE.format(approval.deadline()), actionLink(exchange, token), KEEP_PRIVATE, closing);
   }
 
-  private String refundAddressNeeded(Exchange exchange, @Nullable ActionToken token) {
+  private String refundAddressNeeded(Exchange exchange, @Nullable ActionToken token, String opening, String closing) {
     var reason = Objects.requireNonNull(exchange.refundReason(), "refundReason");
     return """
       Hello,
 
-      Your Exchange %s cannot go ahead. %s
+      %sYour Exchange %s cannot go ahead. %s
 
       We need an address to send it to. Give a Refund Address for %s here:
       %s
@@ -80,8 +101,8 @@ public class NoticeComposer {
       %s
 
       %s
-      """.formatted(exchange.publicId(), why(reason), exchange.pair().send(), actionLink(exchange, token),
-      KEEP_PRIVATE, ONLY_NOTICES);
+      """.formatted(opening, exchange.publicId(), why(reason), exchange.pair().send(), actionLink(exchange, token),
+      KEEP_PRIVATE, closing);
   }
 
   private String finished(Exchange exchange) {

@@ -21,6 +21,11 @@ public class IdempotencyException extends RuntimeException {
       "The Idempotency-Key %s was already used for a different Refund Address".formatted(key));
   }
 
+  public static IdempotencyException actionLinkKeyReused(String key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used to send a link elsewhere or for another reason".formatted(key));
+  }
+
   public static IdempotencyException keyReused(IdempotencyKey key) {
     return new IdempotencyException(
       "The Idempotency-Key %s was already used for a different request".formatted(key));

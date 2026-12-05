@@ -1,8 +1,8 @@
 ## 1. Domain
 
-- [ ] 1.1 `ActionLinkReissue` record (ordered, `settle` once), `ActionTokenPurpose.OPERATOR_REISSUE`, `OperatorActionType.REISSUE_ACTION_LINK` (domain and api), `ActionLinkNotWantedException`, `IdempotencyException.actionLinkKeyReused`; unit tests
-- [ ] 1.2 `NoticeComposer.composeReissue` for an open approval and for a Refund Address wanted; unit tests of both texts
-- [ ] 1.3 `ActionLinkReissueRepository` port; `ExchangeOperatorCommandHandler.orderActionLink` and `settleActionLink`; `ActionLinkReissueService` (read, replay, 422, 409, order, token, send, settle; 503 leaves it unsettled); unit tests
+- [x] 1.1 `ActionLinkReissue` record (ordered, `settle` once), `ActionTokenPurpose.OPERATOR_REISSUE`, `OperatorActionType.REISSUE_ACTION_LINK` (domain and api), `ActionLinkNotWantedException`, `IdempotencyException.actionLinkKeyReused`; unit tests
+- [x] 1.2 `NoticeComposer.composeReissue` for an open approval and for a Refund Address wanted; unit tests of both texts
+- [x] 1.3 `ActionLinkReissueRepository` port; `ActionLinkReissueCommandHandler.order` and `settle`; `ActionLinkReissueService` (read, replay, 422, 409, order, token, send, settle; 503 leaves it unsettled); unit tests
 
 ## 2. Persistence
 

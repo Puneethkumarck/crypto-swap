@@ -18,9 +18,9 @@
 1. reads the Exchange (404) and the order with this key, if any;
 2. an order with another address or reason: 422 `CSW-EXC-0018`; with an outcome: answers it, sends nothing;
 3. refuses an Exchange that waits for nothing from the Guest (`awaitsApproval(clock) || awaitsRefundAddress()`), 409 `CSW-EXC-0034`;
-4. a new order: `ExchangeOperatorCommandHandler.orderActionLink` saves it and `OperatorAction.record(operator, REISSUE_ACTION_LINK, EXCHANGE/{exchangeId}, reason, clock)` in one `@Transactional`;
+4. a new order: `ActionLinkReissueCommandHandler.order` (a handler of its own, beside #42's) saves it and `OperatorAction.record(operator, REISSUE_ACTION_LINK, EXCHANGE/{exchangeId}, reason, clock)` in one `@Transactional`;
 5. makes a token, saves its hash through `ActionTokenRepository.save` (`REQUIRES_NEW`, as the Notifier does; the Architecture standard allows it for a step that must commit before an outbound side effect), composes the email and sends it;
-6. `ExchangeOperatorCommandHandler.settleActionLink` records the outcome (`SENT` and Postmark's message ID, or `UNDELIVERABLE`).
+6. `ActionLinkReissueCommandHandler.settle` records the outcome (`SENT` and Postmark's message ID, or `UNDELIVERABLE`).
 
 `EmailUnavailableException` answers 503 `CSW-EXC-0035` and leaves the order unsettled; the operator's retry with the same key passes step 2, makes another token and sends again (step 5), with no second action. `EmailRefusedException` answers a sanitised 500 (ADR-0019, learning on vendor exceptions).
 - *Alternative*: the outbox, with the token made by its handler at send time. Rejected: the operator would get no outcome without a new read, the address would sit in an outbox payload that can reach dead-letter headers, and nothing moves funds that would call for the broker's retries.
