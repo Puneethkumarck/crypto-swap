@@ -170,6 +170,7 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
   void shouldDeadLetterAStatusChangeWithNoStatusAtOnce() {
     // given
     var exchangeId = Exchange.newExchangeId();
+    var before = deadLettersCounted();
 
     // when
     producer.send(topic, exchangeId.toString(), objectMapper.writeValueAsString(
@@ -177,6 +178,7 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
 
     // then
     assertThat(deadLetters.await(record -> exchangeId.toString().equals(record.key()), 1, PATIENCE)).hasSize(1);
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
     assertThat(postmark.sentAbout(exchangeId)).isEmpty();
   }
 

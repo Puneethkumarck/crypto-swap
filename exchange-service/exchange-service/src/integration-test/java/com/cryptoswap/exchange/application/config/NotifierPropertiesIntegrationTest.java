@@ -9,7 +9,7 @@ import java.net.URI;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -50,10 +50,11 @@ class NotifierPropertiesIntegrationTest {
       .isEqualTo(new NoticeLinks(URI.create(SOME_WEBSITE_URL))));
   }
 
+  // The binding's validation names the record's field, not the property.
   @ParameterizedTest
-  @ValueSource(strings = {"application.notifier.website-url", "application.notifier.from",
-    "application.clients.postmark.server-token"})
-  void shouldNotStartWithoutARequiredProperty(String missing) {
+  @CsvSource({"application.notifier.website-url, websiteUrl", "application.notifier.from, from",
+    "application.clients.postmark.server-token, serverToken"})
+  void shouldNotStartWithoutARequiredProperty(String missing, String field) {
     // given
     var all = Map.of("application.notifier.website-url", WEBSITE_URL + SOME_WEBSITE_URL,
       "application.notifier.from", FROM, "application.clients.postmark.server-token", SERVER_TOKEN);
@@ -63,8 +64,8 @@ class NotifierPropertiesIntegrationTest {
       .toArray(String[]::new));
 
     // when / then
-    configured.run(context -> assertThat(context).hasFailed().getFailure().hasMessageContaining(
-      missing.substring(missing.lastIndexOf('.') + 1)));
+    configured.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+      .hasMessageContaining("on field '%s'".formatted(field)));
   }
 
   @Test

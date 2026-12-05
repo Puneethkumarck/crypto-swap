@@ -9,12 +9,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import jakarta.persistence.EntityManager;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 // A notice is inserted, never merged, so a second notice of one kind for one Exchange breaks the primary key and is
-// refused rather than written over the first (#41).
-@Component
+// refused rather than written over the first (#41). @Repository has Spring translate the refusal to a
+// DataIntegrityViolationException, as a Spring Data repository's would be.
+@Repository
 @RequiredArgsConstructor
 public class NoticeRepositoryAdapter implements NoticeRepository {
 
