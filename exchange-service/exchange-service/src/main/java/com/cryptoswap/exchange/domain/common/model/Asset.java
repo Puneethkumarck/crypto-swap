@@ -21,4 +21,10 @@ public enum Asset {
   public Network network() {
     return network;
   }
+
+  // BTC and ETH pay their network fee in their own Asset, so a return of one is sent less the fee; USDT and USDC
+  // pay it in ETH and are returned whole.
+  public boolean paysItsOwnNetworkFee() {
+    return this == BTC || this == ETH;
+  }
 }

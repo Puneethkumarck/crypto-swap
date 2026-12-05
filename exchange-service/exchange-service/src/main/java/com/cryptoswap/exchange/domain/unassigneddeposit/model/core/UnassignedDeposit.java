@@ -318,7 +318,7 @@ public record UnassignedDeposit(
 
   // BTC and ETH pay their network fee in their own Asset; USDT and USDC pay it in ETH.
   public static boolean paysItsOwnFee(Asset asset) {
-    return asset == Asset.BTC || asset == Asset.ETH;
+    return asset.paysItsOwnNetworkFee();
   }
 
   private DepositReturn requireReturn() {

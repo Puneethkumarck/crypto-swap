@@ -24,4 +24,13 @@ class AssetTest {
     // then
     assertThat(actual).isEqualTo(expected);
   }
+
+  @Test
+  void shouldPayItsOwnNetworkFeeOnlyForBtcAndEth() {
+    // when
+    var actual = Arrays.stream(Asset.values()).filter(Asset::paysItsOwnNetworkFee).toList();
+
+    // then
+    assertThat(actual).containsExactly(Asset.BTC, Asset.ETH);
+  }
 }

@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -103,6 +104,14 @@ public class ExchangeEntity {
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "payout")
   private @Nullable PayoutJson payout;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "refund_reason", length = 32)
+  private @Nullable RefundReason refundReason;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "refund")
+  private @Nullable RefundJson refund;
 
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;

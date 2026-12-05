@@ -14,6 +14,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -62,6 +64,8 @@ public record Exchange(
   @Nullable SweepTransfer sweep,
   List<VenueOrder> venueOrders,
   @Nullable PayoutTransfer payout,
+  @Nullable RefundReason refundReason,
+  @Nullable RefundTransfer refund,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
 
@@ -77,16 +81,21 @@ public record Exchange(
   // reached its cap of Venue Orders is VENUE_ORDER_FAILED with no order requested. Once the conversion ends the
   // proceeds are paid out (#28): the withdrawal to the Recipient Address (PAYOUT), in Sending, then its Posting in the
   // Ledger (PAYOUT_POSTING), in Finished, each a triplet; a payout whose amount would not be positive is PAYOUT_FAILED
-  // with no payout transfer. An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first
-  // deposit within the late-deposit window.
+  // with no payout transfer. A clear deposit whose amount is outside the pair's limits is refunded to the Refund Address
+  // instead of swept (#30): the refund (REFUND), in Failed until confirmed and in Refunded from then on, then its
+  // Posting in the Ledger (REFUND_POSTING), each a triplet; a refund that could not be requested is REFUND_FAILED with
+  // no refund transfer, a deposit no larger than the network fee is REFUND_UNAVAILABLE, and an Exchange with no Refund
+  // Address is REFUND_ADDRESS_MISSING, each with no transfer. An Exchange whose deadline passed with no deposit is
+  // EXPIRED, and still takes a first deposit within the late-deposit window.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, EXPIRED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011). The Posting and the screening keep the
     // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
     // recorded and converted on the Venue, and while a failed step waits for an operator (#3). The payout is Sending
-    // until the Venue confirms it, and Finished from then on, while its Posting is recorded (#28).
+    // until the Venue confirms it, and Finished from then on, while its Posting is recorded (#28). A refund is Failed
+    // until custody-service confirms it, and Refunded from then on, while its Posting is recorded (#30).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
@@ -100,6 +109,9 @@ public record Exchange(
         case PAYOUT_TRIGGERED, PAYOUT_FAILED -> Status.SENDING;
         case PAYOUT_COMPLETED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
           Status.FINISHED;
+        case REFUND_TRIGGERED, REFUND_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING -> Status.FAILED;
+        case REFUND_COMPLETED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED ->
+          Status.REFUNDED;
         case DEPOSIT_HELD -> Status.VERIFYING;
         case EXPIRED -> Status.EXPIRED;
       };
@@ -136,9 +148,12 @@ public record Exchange(
   // Posting, or straight by the next order when it has nothing to record, and the cap stops the Exchange where the
   // next order would follow. The end of the conversion is followed by the payout, which moves the Exchange to Sending,
   // or to its failed Stage when there is nothing to pay out; its confirmation moves it to Finished, and a triggered
-  // payout Posting asks ledger-service to record the payout, its network fee and the Margin (#28). A late deposit takes an Expired Exchange to Confirming, and a
-  // deposit dropped while it gains confirmations takes the Exchange back to Waiting (#76). Every other change
-  // publishes nothing.
+  // payout Posting asks ledger-service to record the payout, its network fee and the Margin (#28). A screened deposit
+  // outside the pair's limits moves the Exchange to Failed, into the refund or one of the Stages that stop it with no
+  // refund transfer; the refund's request to custody-service is published by recordRefund, the step after it, its
+  // confirmation moves the Exchange to Refunded, and a triggered refund Posting asks ledger-service to record the
+  // refund and its network fee (#30). A late deposit takes an Expired Exchange to Confirming, and a deposit dropped
+  // while it gains confirmations takes the Exchange back to Waiting (#76). Every other change publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
@@ -190,6 +205,17 @@ public record Exchange(
     .withTransition(Stage.PAYOUT_POSTING_TRIGGERED, Stage.PAYOUT_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.PAYOUT_POSTING_TRIGGERED, Stage.PAYOUT_POSTING_FAILED, StateMachine.noAction())
     .withTransition(Stage.PAYOUT_POSTING_FAILED, Stage.PAYOUT_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_TRIGGERED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_TRIGGERED, Stage.REFUND_FAILED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_COMPLETED, Stage.REFUND_POSTING_TRIGGERED, Exchange::refundPostingRequested)
+    .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_FAILED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_POSTING_FAILED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
     .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
@@ -245,6 +271,8 @@ public record Exchange(
       .sweep(null)
       .venueOrders(List.of())
       .payout(null)
+      .refundReason(null)
+      .refund(null)
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
       .build();
@@ -337,8 +365,9 @@ public record Exchange(
         VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
         VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
-        PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
-        DepositFit.ALREADY_CONFIRMED;
+        PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED,
+        REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE,
+        REFUND_ADDRESS_MISSING -> DepositFit.ALREADY_CONFIRMED;
     };
   }
 
@@ -378,8 +407,9 @@ public record Exchange(
         VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
         VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
-        PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
-        DepositProgress.CONFIRMED;
+        PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED,
+        REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE,
+        REFUND_ADDRESS_MISSING -> DepositProgress.CONFIRMED;
     };
   }
 
@@ -829,6 +859,148 @@ public record Exchange(
     return stage == Stage.PAYOUT_POSTING_TRIGGERED || stage == Stage.PAYOUT_POSTING_FAILED;
   }
 
+  // The amount received, once its confirmations are reached: what the check against the pair's limits reads and what
+  // a refund returns (#30).
+  public CryptoAmount amountReceived() {
+    return confirmedDeposit().amount();
+  }
+
+  // What a refund of the amount received would withhold for its network fee (#30): the fee estimate for BTC and ETH,
+  // which pay their fee in their own Asset, and nothing for a token, whose fee is paid in ETH.
+  public CryptoAmount refundWithheld(@Nullable CryptoAmount feeEstimate) {
+    var asset = pair.send();
+    if (!asset.paysItsOwnNetworkFee()) {
+      return new CryptoAmount(BigDecimal.ZERO, asset);
+    }
+    var fee = Objects.requireNonNull(feeEstimate, "A BTC or ETH refund needs a fee estimate");
+    if (fee.asset() != asset) {
+      throw new IllegalArgumentException("A %s refund's fee is in %s, got %s".formatted(asset, asset, fee));
+    }
+    return fee;
+  }
+
+  // Whether a refund would send anything: the amount received is greater than what it withholds (#30).
+  public boolean canRefund(@Nullable CryptoAmount feeEstimate) {
+    return amountReceived().isGreaterThan(refundWithheld(feeEstimate));
+  }
+
+  // The steps that refund the amount received to the Refund Address, for the ExchangeStateUpdater: the move to Failed
+  // with the reason, which publishes the Status change, then the refund transfer recorded with its request to
+  // custody-service (#30, ADR-0024).
+  public List<Function<Exchange, ExchangeChangeResult>> refundSteps(RefundReason reason,
+    @Nullable CryptoAmount feeEstimate, Clock clock) {
+    return List.of(exchange -> exchange.withRefundReason(reason).changeStage(Stage.REFUND_TRIGGERED, clock.instant()),
+      exchange -> exchange.recordRefund(feeEstimate));
+  }
+
+  // Records the refund transfer of the amount received less what it withholds, to the Refund Address, under the
+  // reference of the refund's Stage, and asks custody-service to send it. Only once, and only once the refund is
+  // triggered.
+  public ExchangeChangeResult recordRefund(@Nullable CryptoAmount feeEstimate) {
+    if (getCurrentState() != Stage.REFUND_TRIGGERED || refund != null) {
+      throw new IllegalStateException("Exchange %s is not waiting for its refund to be recorded".formatted(publicId));
+    }
+    var destination = Objects.requireNonNull(refundAddress, "A refund needs a Refund Address");
+    var received = amountReceived();
+    var withheld = refundWithheld(feeEstimate);
+    var sent = CryptoAmount.difference(received, withheld);
+    var reference = referenceOf(Stage.REFUND_TRIGGERED);
+    var recorded = toBuilder().refund(RefundTransfer.requested(reference, sent, withheld, destination)).build();
+    return new ExchangeChangeResult(recorded, new RefundRequested(publicId, reference, sent, destination));
+  }
+
+  // The amount received is no larger than the network fee for returning it, so nothing can be refunded (#30): the
+  // Exchange moves to Failed in a Stage nobody moves it from, with no refund transfer and no Posting.
+  public ExchangeChangeResult stopRefundUnavailable(RefundReason reason, Clock clock) {
+    return withRefundReason(reason).changeStage(Stage.REFUND_UNAVAILABLE, clock.instant());
+  }
+
+  // No Refund Address is on file, so nothing can be sent (#30): the Exchange moves to Failed with no refund transfer
+  // and waits for an operator (#31 asks the Guest for one).
+  public ExchangeChangeResult stopWithoutRefundAddress(RefundReason reason, Clock clock) {
+    return withRefundReason(reason).changeStage(Stage.REFUND_ADDRESS_MISSING, clock.instant());
+  }
+
+  // The refund could not be requested, as the network fee could not be read (ADR-0024): the Exchange moves to Failed
+  // in the refund's failed Stage, with no refund transfer, and waits for an operator (#40).
+  public ExchangeChangeResult failRefundRequest(RefundReason reason, Clock clock) {
+    return withRefundReason(reason).changeStage(Stage.REFUND_FAILED, clock.instant());
+  }
+
+  // The steps custody-service's result for the refund takes this Exchange through, for the ExchangeStateUpdater, as
+  // sweepResultSteps does for the sweep's: a completed refund records its hash and fee and moves the Exchange to
+  // Refunded, from the request or after a timeout; a failed one fails the step, or after a timeout only records the
+  // transfer as failed. None once the refund has been reported.
+  public List<Function<Exchange, ExchangeChangeResult>> refundResultSteps(TransferResult result, Clock clock) {
+    if (!awaitsRefund()) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.settleRefund(result, clock));
+  }
+
+  // Records custody-service's result on the refund transfer and moves the Stage as refundResultSteps describes.
+  public ExchangeChangeResult settleRefund(TransferResult result, Clock clock) {
+    if (refund == null) {
+      throw new IllegalStateException("Exchange %s has no refund".formatted(publicId));
+    }
+    var settled = toBuilder().refund(refund.settled(result)).build();
+    if (result.outcome() == TransferOutcome.COMPLETED) {
+      return settled.changeStage(Stage.REFUND_COMPLETED, clock.instant());
+    }
+    if (getCurrentState() == Stage.REFUND_TRIGGERED) {
+      return settled.changeStage(Stage.REFUND_FAILED, clock.instant());
+    }
+    return new ExchangeChangeResult(settled, null);
+  }
+
+  // No refund result came in time: the step failed and the Exchange waits for an operator (ADR-0024). The transfer
+  // stays requested, since nothing is known of it.
+  public ExchangeChangeResult failRefund(Clock clock) {
+    return changeStage(Stage.REFUND_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for custody-service's result for the refund: requested, or timed out with nothing
+  // reported yet.
+  public boolean awaitsRefund() {
+    var stage = getCurrentState();
+    return refund != null && refund.state() == TransferState.REQUESTED
+      && (stage == Stage.REFUND_TRIGGERED || stage == Stage.REFUND_FAILED);
+  }
+
+  // Asks ledger-service to record the confirmed refund and its network fee, under the reference of this Stage.
+  public ExchangeChangeResult requestRefundPosting(Clock clock) {
+    return changeStage(Stage.REFUND_POSTING_TRIGGERED, clock.instant());
+  }
+
+  // The steps ledger-service's result for the refund Posting takes this Exchange through, as postingSteps does for
+  // the deposit's: recorded completes the step, from the request or after a timeout; refused fails it. None once
+  // completed, or for a refusal once failed.
+  public List<Function<Exchange, ExchangeChangeResult>> refundPostingSteps(PostingOutcome outcome, Clock clock) {
+    if (outcome == PostingOutcome.POSTED && awaitsRefundPosting()) {
+      return List.of(exchange -> exchange.changeStage(Stage.REFUND_POSTING_COMPLETED, clock.instant()));
+    }
+    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.REFUND_POSTING_TRIGGERED) {
+      return List.of(exchange -> exchange.failRefundPosting(clock));
+    }
+    return List.of();
+  }
+
+  // ledger-service refused the refund Posting, or no result came in time: the step failed and an operator is alerted
+  // (ADR-0024). The Guest has the coins, so the Exchange stays Refunded.
+  public ExchangeChangeResult failRefundPosting(Clock clock) {
+    return changeStage(Stage.REFUND_POSTING_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for ledger-service's result for the refund Posting, requested or timed out.
+  public boolean awaitsRefundPosting() {
+    var stage = getCurrentState();
+    return stage == Stage.REFUND_POSTING_TRIGGERED || stage == Stage.REFUND_POSTING_FAILED;
+  }
+
+  private Exchange withRefundReason(RefundReason reason) {
+    return toBuilder().refundReason(Objects.requireNonNull(reason, "reason")).build();
+  }
+
   // The gross proceeds of every completed Venue Order, in the receive Asset: what the fill Postings recorded as owed
   // to the Guest.
   public CryptoAmount grossProceeds() {
@@ -871,11 +1043,14 @@ public record Exchange(
   }
 
   // Whether the Exchange waits for an operator because a step took longer than it should; the Guest is told
-  // (ADR-0024). Not once Finished: a payout Posting that failed alerts an operator, but the Guest has the coins.
+  // (ADR-0024). Not once Finished or Refunded: a payout or refund Posting that failed alerts an operator, but the Guest
+  // has the coins. A refund that failed and an Exchange with no Refund Address wait for an operator; one with nothing
+  // to refund waits for nobody (#30).
   public boolean isDelayed() {
     return switch (getCurrentState()) {
       case DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_FAILED, SWEEP_FAILED, VENUE_CREDIT_FAILED,
-        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED, PAYOUT_FAILED -> true;
+        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED, PAYOUT_FAILED, REFUND_FAILED,
+        REFUND_ADDRESS_MISSING -> true;
       default -> false;
     };
   }
@@ -969,6 +1144,22 @@ public record Exchange(
     var paidOut = Objects.requireNonNull(payout.paidOut());
     return new PayoutPostingRequested(changed.publicId(), changed.referenceOf(Stage.PAYOUT_POSTING_TRIGGERED),
       paidOut, Objects.requireNonNull(payout.networkFee()), CryptoAmount.difference(changed.grossProceeds(), paidOut));
+  }
+
+  // The action of the refund Posting's trigger: the deposit, the amount sent, the amount withheld and the fee
+  // custody-service reported, for the Ledger.
+  private static StateChangedEvent refundPostingRequested(Exchange changed) {
+    var refund = changed.completedRefund();
+    return new RefundPostingRequested(changed.publicId(), changed.referenceOf(Stage.REFUND_POSTING_TRIGGERED),
+      changed.amountReceived(), refund.amount(), refund.withheld(), refund.networkFee());
+  }
+
+  // The refund once custody-service confirmed it.
+  public RefundTransfer completedRefund() {
+    if (refund == null || refund.state() != TransferState.COMPLETED) {
+      throw new IllegalStateException("Exchange %s has no completed refund".formatted(publicId));
+    }
+    return refund;
   }
 
   // The payout once the Venue confirmed it.
