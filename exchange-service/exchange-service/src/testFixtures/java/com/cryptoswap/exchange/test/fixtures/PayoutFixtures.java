@@ -10,11 +10,13 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLO
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.ordering;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posted;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posting;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
 import static lombok.AccessLevel.PRIVATE;
@@ -62,6 +64,11 @@ public final class PayoutFixtures {
   public static final String SOME_PAYOUT_REFERENCE = payoutReference(SOME_EXCHANGE_ID);
   public static final String SOME_PAYOUT_POSTING_REFERENCE = payoutPostingReference(SOME_EXCHANGE_ID);
   public static final PayoutResult COMPLETED_PAYOUT = PayoutResult.completed(SOME_PAYOUT_AMOUNT,
+    SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, SOME_PAYOUT_FEE);
+  // The payout of the fixtures' Exchange sold in two Venue Orders (PART_FILLED_ORDER, then FILLED_SECOND_ORDER):
+  // 7.84 ETH of proceeds less 0.00784 ETH of Venue fees, times one less SOME_MARGIN, rounded down to 8 decimals.
+  public static final CryptoAmount TWO_ORDERS_PAYOUT_AMOUNT = eth("7.7929992");
+  public static final PayoutResult COMPLETED_TWO_ORDERS_PAYOUT = PayoutResult.completed(TWO_ORDERS_PAYOUT_AMOUNT,
     SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, SOME_PAYOUT_FEE);
   public static final PayoutResult FAILED_PAYOUT = PayoutResult.failed(SOME_PAYOUT_AMOUNT, null,
     SOME_PAYOUT_FAILURE);
@@ -160,6 +167,17 @@ public final class PayoutFixtures {
   // The fixtures' Exchange once venue-service confirmed its payout: Finished.
   public static Exchange paidOutExchange() {
     return paidOut(payingOutExchange(), COMPLETED_PAYOUT).getLast().exchange();
+  }
+
+  // The fixtures' Exchange sold in two Venue Orders, each posted: converted.
+  public static Exchange twoOrdersConvertedExchange() {
+    return posted(posting(settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER), 2), 2);
+  }
+
+  // The fixtures' Exchange sold in two Venue Orders once venue-service confirmed its payout: Finished.
+  public static Exchange twoOrdersPaidOutExchange() {
+    return paidOut(payoutEntered(twoOrdersConvertedExchange()).getLast().exchange(), COMPLETED_TWO_ORDERS_PAYOUT)
+      .getLast().exchange();
   }
 
   // The fixtures' Exchange once no payout result came in time.

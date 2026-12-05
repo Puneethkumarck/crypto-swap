@@ -11,18 +11,15 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutEntered;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.twoOrdersPaidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
@@ -53,8 +50,6 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.placeOrderCommand;
-import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posted;
-import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posting;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPosting;
@@ -71,7 +66,6 @@ import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
-import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
@@ -392,9 +386,7 @@ class ExchangeEventMapperTest {
     var secondSettled = settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER);
     var secondFill = MAPPER.toPostingRequest((VenueOrderPostingRequested) Objects.requireNonNull(
       secondSettled.requestVenueOrderPosting(2, SOME_SWEEP_CLOCK).event()));
-    var payingOut = payoutEntered(posted(posting(secondSettled, 2), 2)).getLast().exchange();
-    var paid = paidOut(payingOut, PayoutResult.completed(eth("7.7929992"), SOME_BINANCE_WITHDRAWAL_ID,
-      SOME_PAYOUT_HASH, SOME_PAYOUT_FEE)).getLast().exchange();
+    var paid = twoOrdersPaidOutExchange();
     var event = (PayoutPostingRequested) Objects.requireNonNull(paid.requestPayoutPosting(SOME_SWEEP_CLOCK).event());
 
     // when

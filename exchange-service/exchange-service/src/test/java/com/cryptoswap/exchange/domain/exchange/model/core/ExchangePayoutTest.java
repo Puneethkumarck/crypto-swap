@@ -15,11 +15,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
@@ -34,6 +32,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.twoOrdersPaidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
@@ -406,10 +405,7 @@ class ExchangePayoutTest {
     @Test
     void shouldWithholdTheVenueFeesOfEveryCompletedOrderAndKeepOnlyTheMargin() {
       // given
-      var converted = posted(posting(settled(secondOrderingExchange(), 2, FILLED_SECOND_ORDER), 2), 2);
-      var payingOut = payoutEntered(converted).getLast().exchange();
-      var paid = paidOut(payingOut, PayoutResult.completed(eth("7.7929992"), SOME_BINANCE_WITHDRAWAL_ID,
-        SOME_PAYOUT_HASH, SOME_PAYOUT_FEE)).getLast().exchange();
+      var paid = twoOrdersPaidOutExchange();
       var expected = new ExchangeChangeResult(withStages(paid, Exchange.Stage.PAYOUT_POSTING_TRIGGERED),
         new PayoutPostingRequested(SOME_EXCHANGE_ID, SOME_PAYOUT_POSTING_REFERENCE, eth("7.7925992"), SOME_PAYOUT_FEE,
           eth("0.00784"), eth("0.0391608")));
