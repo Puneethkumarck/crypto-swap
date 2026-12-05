@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.infrastructure.db.exchange.mapper;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
@@ -52,6 +53,7 @@ public interface ExchangeEntityMapper {
   @Mapping(target = "sendAmount", source = "sendAmount.value")
   @Mapping(target = "receiveAmount", source = "receiveAmount.value")
   @Mapping(target = "actionSecretHash", source = "actionSecretHash.value")
+  @Mapping(target = "creationIpKey", source = "creationIpKey.value")
   @Mapping(target = "stage", expression = "java(exchange.getCurrentState())")
   ExchangeEntity toEntity(Exchange exchange);
 
@@ -191,6 +193,10 @@ public interface ExchangeEntityMapper {
 
   default ActionSecretHash toActionSecretHash(String value) {
     return new ActionSecretHash(value);
+  }
+
+  default @Nullable IpKey toIpKey(@Nullable String value) {
+    return value == null ? null : new IpKey(value);
   }
 
   default Instant toInstant(ZonedDateTime changedAt) {

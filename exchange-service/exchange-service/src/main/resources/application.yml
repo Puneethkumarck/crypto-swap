@@ -275,6 +275,22 @@ application:
     # Exchange stops for an operator (ADR-0024, #30). custody-service reports a refund only once it is confirmed on
     # chain, as it does a sweep, and a late result is still applied.
     refund-timeout: ${EXCHANGE_REFUND_TIMEOUT:PT2H}
+  # The limits on creating Exchanges per IP address (#46, ADR-0027), keyed by an HMAC of the address the ingress
+  # sets in X-Client-IP. The secret is at least 32 characters and has no default; changing it starts every limit
+  # afresh. At most rate.max-attempts creation attempts per address within rate.window, refused ones included, and at
+  # most max-open-unfunded Exchanges per address waiting for their first deposit.
+  creation-limits:
+    ip-key-secret: ${CREATION_IP_KEY_SECRET}
+    rate:
+      max-attempts: ${CREATION_RATE_MAX_ATTEMPTS:10}
+      window: ${CREATION_RATE_WINDOW:PT1H}
+    max-open-unfunded: ${CREATION_MAX_OPEN_UNFUNDED:3}
+  schedule:
+    # Deletes the creation attempts older than application.creation-limits.rate.window, on one replica at a time.
+    # Always on; only the test profiles set enabled: false.
+    creation-attempt-cleanup:
+      initial-delay: PT1M
+      fixed-delay: PT10M
   # The confirmations each Asset's deposit needs before the Exchange moves on: the variables and defaults
   # custody-service reads (#18), so both services agree.
   deposit-confirmations:

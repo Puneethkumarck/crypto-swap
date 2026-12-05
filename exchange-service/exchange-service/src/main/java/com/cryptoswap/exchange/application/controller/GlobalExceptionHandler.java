@@ -6,7 +6,9 @@ import com.cryptoswap.exchange.domain.exceptions.AboveMaximumException;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
+import com.cryptoswap.exchange.domain.exceptions.CreationRateLimitedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
 import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
@@ -14,9 +16,11 @@ import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InternalException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
+import com.cryptoswap.exchange.domain.exceptions.InvalidClientAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
+import com.cryptoswap.exchange.domain.exceptions.TooManyOpenExchangesException;
 import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.UnsupportedPairException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
@@ -82,6 +86,13 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleAboveMaximum(AboveMaximumException exception) {
     return refused(ErrorCodes.ABOVE_MAXIMUM, exception);
+  }
+
+  // ADR-0027: the X-Client-IP header the ingress sets is not one IP address. The message never repeats the value.
+  @ExceptionHandler(InvalidClientAddressException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleInvalidClientAddress(InvalidClientAddressException exception) {
+    return refused(ErrorCodes.INVALID_REQUEST, exception);
   }
 
   @ExceptionHandler(InvalidIdempotencyKeyException.class)
@@ -150,6 +161,30 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleCreationPaused(CreationPausedException exception) {
     return conflict(ErrorCodes.CREATION_PAUSED, exception);
+  }
+
+  // Architecture standard: not eligible now. Too many creation attempts came from the Guest's address recently
+  // (#46, ADR-0027); the Guest may try again once the window has passed.
+  @ExceptionHandler(CreationRateLimitedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleCreationRateLimited(CreationRateLimitedException exception) {
+    return conflict(ErrorCodes.CREATION_RATE_LIMITED, exception);
+  }
+
+  // Architecture standard: not eligible now. Too many Exchanges created from the Guest's address wait for a deposit
+  // (#46, ADR-0027).
+  @ExceptionHandler(TooManyOpenExchangesException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleTooManyOpenExchanges(TooManyOpenExchangesException exception) {
+    return conflict(ErrorCodes.TOO_MANY_OPEN_EXCHANGES, exception);
+  }
+
+  // Architecture standard: not eligible now. No Deposit Address is free for the send Asset (#46); custody-service's
+  // 409 CSW-CUS-0002, the one refusal of custody-service a Guest is told about.
+  @ExceptionHandler(DepositAddressPoolEmptyException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleDepositAddressPoolEmpty(DepositAddressPoolEmptyException exception) {
+    return conflict(ErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY, exception);
   }
 
   // Architecture standard: a conflicting concurrent change is a 409. Only operators change what it guards.

@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.test.fixtures;
 
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
@@ -59,7 +60,7 @@ public final class ExchangeFixtures {
     CREATE_EXCHANGE.payloadHash(), SOME_EXCHANGE_ID);
 
   public static final NewExchange NEW_EXCHANGE = new NewExchange(SOME_EXCHANGE_ID, CREATE_EXCHANGE,
-    BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS);
+    BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS, SOME_IP_KEY);
 
   public static CreateExchange.CreateExchangeBuilder createExchangeBuilder() {
     return CreateExchange.builder()
@@ -92,13 +93,15 @@ public final class ExchangeFixtures {
   // meet.
   public static NewExchange uniqueNewExchange() {
     var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).build();
-    return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS);
+    return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS, SOME_IP_KEY);
   }
 
   // The same Exchange under another Exchange ID and idempotency key.
   public static Exchange createdExchange(UUID exchangeId, IdempotencyKey key) {
     var request = createExchangeBuilder().idempotencyKey(key).build();
-    return Exchange.createNew(new NewExchange(exchangeId, request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS),
-      SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+    return Exchange
+      .createNew(new NewExchange(exchangeId, request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS, SOME_IP_KEY),
+        SOME_DEPOSIT_WINDOW, SOME_CLOCK)
+      .exchange();
   }
 }

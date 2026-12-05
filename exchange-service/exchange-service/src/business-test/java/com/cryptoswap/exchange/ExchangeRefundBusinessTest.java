@@ -9,6 +9,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExch
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
@@ -200,7 +201,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
   void shouldAnswerNoRefundAddressAndRequestNoTransferWhenNoneIsOnFile() {
     // given
     givenEveryCheckPasses();
-    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(),
+    var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
       createExchangeRequestBuilder().refundAddress(null).build());
     await().atMost(PATIENCE).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
       .ignoreExceptionsInstanceOf(WorkflowNotFoundException.class)

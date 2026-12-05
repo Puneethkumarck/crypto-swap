@@ -36,5 +36,8 @@ application:
   # One operator for local development (ADR-0025), unless OPS_OPERATORS lists others. Its key, for the
   # Authorization header (Bearer <key>), is g-vuuAWDeSEEF-Djtv9wiwQoOvRyWE6hwwBkbn31DMM. Never use it
   # anywhere but a laptop.
+  # An IP key secret for a laptop only (ADR-0027); never use it anywhere else.
+  creation-limits:
+    ip-key-secret: ${CREATION_IP_KEY_SECRET:local-only-ip-key-secret-never-deploy}
   ops:
     operators: ${OPS_OPERATORS:ops-local:0388948e8fc15ad77f45f9518d3c7030a72507b55de1362a44aa8f62cbad42e9}

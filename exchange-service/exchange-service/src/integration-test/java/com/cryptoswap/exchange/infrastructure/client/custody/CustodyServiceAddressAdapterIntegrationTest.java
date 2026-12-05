@@ -15,6 +15,7 @@ import com.cryptoswap.custody.api.model.DepositAddressResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.DepositAddressPoolEmptyException;
 import com.cryptoswap.exchange.domain.exchange.AddressValidator;
 import com.cryptoswap.exchange.domain.exchange.DepositAddressProvider;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
@@ -203,9 +204,32 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
     }
 
     @Test
-    void shouldFailWhenThePoolIsEmpty() {
+    void shouldRefuseForAnEmptyPoolNamingTheAsset() {
       // given
       custodyService.stubAssignmentError(ASSIGN_BTC, 409, custodyApiError("CSW-CUS-0002", "Conflict"));
+
+      // when / then
+      assertThatThrownBy(() -> depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC))
+        .isInstanceOf(DepositAddressPoolEmptyException.class)
+        .hasMessage("No Deposit Address for BTC is free right now; try again later");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"409, CSW-CUS-0009", "422, CSW-CUS-0003", "409, CSW-CUS-0006"})
+    void shouldFailForAnyOtherRefusalOfTheAssignment(int status, String code) {
+      // given
+      custodyService.stubAssignmentError(ASSIGN_BTC, status, custodyApiError(code, "Refused"));
+
+      // when / then
+      assertThatThrownBy(() -> depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC))
+        .isInstanceOf(DependencyRefusedException.class)
+        .hasMessage("custody-service refused the call with " + status);
+    }
+
+    @Test
+    void shouldFailForAConflictWithNoReadableBody() {
+      // given
+      custodyService.stubAssignmentBody(ASSIGN_BTC, 409, "not json");
 
       // when / then
       assertThatThrownBy(() -> depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC))

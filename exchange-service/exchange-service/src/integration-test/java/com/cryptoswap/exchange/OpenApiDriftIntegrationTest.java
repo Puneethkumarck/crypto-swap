@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.cryptoswap.exchange.api.model.GuestRoutes;
+import com.cryptoswap.exchange.application.controller.guest.argumentresolver.ClientAddressHeader;
 import com.cryptoswap.exchange.application.controller.guest.argumentresolver.IdempotencyKeyHeader;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -63,12 +64,13 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
     }
 
     // What springdoc cannot read from the code. The Idempotency-Key is read by IdempotencyKeyArgumentResolver,
-    // not @RequestHeader, so it is described here as the required header it is. The creation sets its status
+    // not @RequestHeader, so it is described here as the required header it is. X-Client-IP, read by
+    // ClientAddressArgumentResolver, is left out: the ingress sets it and the browser never sends it (ADR-0027). The creation sets its status
     // at run time: 201 for a new Exchange and 200 for a replay (GuestExchangeController), both with the
     // Exchange.
     @Bean
     OperationCustomizer guestRouteDetails() {
-      SpringDocUtils.getConfig().addAnnotationsToIgnore(IdempotencyKeyHeader.class);
+      SpringDocUtils.getConfig().addAnnotationsToIgnore(IdempotencyKeyHeader.class, ClientAddressHeader.class);
       return (operation, handlerMethod) -> {
         for (var parameter : handlerMethod.getMethodParameters()) {
           if (parameter.hasParameterAnnotation(IdempotencyKeyHeader.class)) {
@@ -136,6 +138,15 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
       creation.at("/responses/201/content/application~1json/schema/$ref").asString()))
       .isEqualTo(new CreationDescription("header", GuestRoutes.IDEMPOTENCY_KEY_HEADER, true,
         "#/components/schemas/ExchangeResponse", "#/components/schemas/ExchangeResponse"));
+  }
+
+  @Test
+  void shouldLeaveTheClientAddressHeaderOut() throws Exception {
+    // when
+    var document = generate();
+
+    // then
+    assertThat(document).doesNotContain(GuestRoutes.CLIENT_IP_HEADER).doesNotContain("ClientAddress");
   }
 
   private record CreationDescription(String keyIn, String keyName, boolean keyRequired, String replayed,

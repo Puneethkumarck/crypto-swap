@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange.model.core;
 import static lombok.AccessLevel.PACKAGE;
 
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
@@ -66,6 +67,7 @@ public record Exchange(
   @Nullable PayoutTransfer payout,
   @Nullable RefundReason refundReason,
   @Nullable RefundTransfer refund,
+  @Nullable IpKey creationIpKey,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
 
@@ -273,6 +275,7 @@ public record Exchange(
       .payout(null)
       .refundReason(null)
       .refund(null)
+      .creationIpKey(created.creationIpKey())
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
       .build();
@@ -310,9 +313,10 @@ public record Exchange(
     return List.of(exchange -> exchange.expire(clock));
   }
 
-  // Moves to Expired: no deposit arrived by the deadline.
+  // Moves to Expired: no deposit arrived by the deadline. The creator's IP key is cleared: an expired Exchange no
+  // longer counts against the cap on Exchanges waiting for a deposit (ADR-0027).
   public ExchangeChangeResult expire(Clock clock) {
-    return changeStage(Stage.EXPIRED, clock.instant());
+    return toBuilder().creationIpKey(null).build().changeStage(Stage.EXPIRED, clock.instant());
   }
 
   // When the late-deposit window ends. It is measured from the deposit deadline, so it does not move however late
@@ -321,9 +325,11 @@ public record Exchange(
     return depositDeadline.plus(window.duration());
   }
 
-  // Records the first deposit seen, with the confirmations its Asset needs now, and moves to Confirming.
+  // Records the first deposit seen, with the confirmations its Asset needs now, and moves to Confirming. The
+  // creator's IP key is cleared for good: a funded Exchange no longer counts against the cap on Exchanges waiting for
+  // a deposit, even if the deposit is later dropped (ADR-0027).
   public ExchangeChangeResult recordDeposit(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
-    var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build();
+    var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).creationIpKey(null).build();
     return recorded.changeStage(Stage.DEPOSIT_CONFIRMING, clock.instant());
   }
 
