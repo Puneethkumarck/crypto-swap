@@ -301,9 +301,10 @@ public class ExchangeCommandHandler {
 
   // The Activity that requests the sweep failed for good, its cause given (ADR-0024). When the sweep was requested
   // after all, by an attempt that committed before a later one failed, nothing changes and the sweep's wait is
-  // returned, so the Workflow waits for its result. Otherwise a screened Exchange stops for an operator in the sweep's
-  // failed Stage, with no sweep transfer, which the ERROR line reports, and nothing is returned; once stopped it
-  // changes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  // returned, so the Workflow waits for its result. Otherwise a screened Exchange, or one the Guest approved in
+  // Awaiting Approval (#32), stops for an operator in the sweep's failed Stage, with no sweep transfer, which the ERROR
+  // line reports, and nothing is returned; once stopped it changes nothing. Throws ExchangeNotFoundException when no
+  // Exchange has the ID.
   @Transactional
   public Optional<ResultWait> sweepUnrequested(UUID exchangeId, String cause) {
     var exchange = find(exchangeId);
@@ -312,7 +313,8 @@ public class ExchangeCommandHandler {
         exchange.getCurrentState());
       return Optional.of(sweepWait(exchange));
     }
-    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED) {
+    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
+      && exchange.getCurrentState() != Exchange.Stage.AWAITING_APPROVAL) {
       log.info("Unrequested sweep changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
     }
@@ -934,9 +936,10 @@ public class ExchangeCommandHandler {
 
   // The Activity that requests the refund failed for good, its cause given (ADR-0024). When a refund Stage was entered
   // after all, by an attempt that committed before a later one failed, nothing changes and the refund's wait, if a
-  // transfer was requested, is returned. Otherwise a screened Exchange, or one in Refund Pending whose Refund Address
-  // was given (#31), stops for an operator in the refund's failed Stage, with no refund transfer, which the ERROR line
-  // reports, and nothing is returned. Throws ExchangeNotFoundException when no Exchange has the ID.
+  // transfer was requested, is returned. Otherwise a screened Exchange, one in Refund Pending whose Refund Address was
+  // given (#31), or one whose new Estimate the Guest declined or did not answer in Awaiting Approval (#32), stops for
+  // an operator in the refund's failed Stage, with no refund transfer, which the ERROR line reports, and nothing is
+  // returned. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public Optional<ResultWait> refundUnrequested(UUID exchangeId, RefundReason reason, String cause) {
     var exchange = find(exchangeId);
@@ -945,7 +948,8 @@ public class ExchangeCommandHandler {
       return refundWait(exchange);
     }
     if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
-      && exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING) {
+      && exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING
+      && exchange.getCurrentState() != Exchange.Stage.AWAITING_APPROVAL) {
       log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
     }

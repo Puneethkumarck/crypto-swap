@@ -149,6 +149,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -3013,6 +3014,9 @@ class ExchangeCommandHandlerTest {
   @Nested
   class ApprovalTests {
 
+    private static final String SWEEP_CAUSE = "venue-service refused the funding address query with 400";
+    private static final String REFUND_CAUSE = "custody-service refused the call with 400";
+
     @Test
     void shouldSaveOnceThenPublishTheStatusChangeToAwaitingApproval() {
       // given
@@ -3218,6 +3222,54 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopAnApprovedExchangeInTheSweepsFailedStageWhenTheSweepCannotBeRequested(CapturedOutput output) {
+      // given
+      var approved = approvedExchange();
+      var change = approved.failSweepRequest(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(approved));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).sweepUnrequested(SOME_EXCHANGE_ID, SWEEP_CAUSE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep could not be requested, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID
+          + " cause=" + SWEEP_CAUSE);
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusedApprovals")
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopARefusedExchangeInTheRefundsFailedStageWhenTheRefundCannotBeRequested(Exchange refused,
+      RefundReason reason, CapturedOutput output) {
+      // given
+      var change = refused.failRefundRequest(reason, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refused));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(SOME_REFUND_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, reason, REFUND_CAUSE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund could not be requested, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID
+          + " cause=" + REFUND_CAUSE);
+    }
+
+    static Stream<Arguments> refusedApprovals() {
+      return Stream.of(Arguments.of(declinedExchange(), RefundReason.ESTIMATE_DECLINED),
+        Arguments.of(timedOutApprovalExchange(), RefundReason.APPROVAL_TIMED_OUT));
     }
 
     static Stream<Arguments> closedApprovals() {
