@@ -10,6 +10,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
@@ -801,14 +802,14 @@ public class ExchangeCommandHandler {
   // Requests the refund of a screened Exchange's deposit to its Refund Address, less the fee estimate for BTC and ETH
   // (#30): the move to Failed with its Status change, the refund transfer and the transfer request commit together
   // through the outbox. A deposit no larger than the fee estimate is not refunded: the Exchange moves to Failed in the
-  // Stage that says nothing can be refunded, with no transfer and no Posting. Once a refund Stage is entered it
-  // changes nothing, so the Activity can run again. Returns what the Workflow waits for, or none. Throws
-  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException when its screening has
-  // not completed.
+  // Stage that says nothing can be refunded, with no transfer and no Posting. The same holds for an Exchange in Refund
+  // Pending once the Guest gave a Refund Address (#31). Once the refund is decided it changes nothing, so the Activity
+  // can run again. Returns what the Workflow waits for, or none. Throws ExchangeNotFoundException when no Exchange has
+  // the ID, and ExchangeStateMachineException when its screening has not completed.
   @Transactional
   public Optional<ResultWait> requestRefund(UUID exchangeId, RefundReason reason, @Nullable CryptoAmount feeEstimate) {
     var exchange = find(exchangeId);
-    if (exchange.refundReason() != null) {
+    if (exchange.isRefundDecided()) {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
@@ -828,13 +829,13 @@ public class ExchangeCommandHandler {
     return refundWait(saved);
   }
 
-  // A screened Exchange that must be refunded has no Refund Address (#30): it moves to Failed with no refund transfer
-  // and waits for an operator, which the ERROR line reports. Once a refund Stage is entered it changes nothing. Throws
+  // A screened Exchange that must be refunded has no Refund Address (#30): it moves to Refund Pending with no refund
+  // transfer and waits for the Guest to give one (#31). Once the refund is decided it changes nothing. Throws
   // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public Optional<ResultWait> stopWithoutRefundAddress(UUID exchangeId, RefundReason reason) {
     var exchange = find(exchangeId);
-    if (exchange.refundReason() != null) {
+    if (exchange.isRefundDecided()) {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
@@ -842,25 +843,45 @@ public class ExchangeCommandHandler {
     exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
-    // TODO(#31): ask the Guest for a Refund Address and move the Exchange to Refund Pending.
-    log.error("No Refund Address on file, the Exchange waits for an operator exchangeId={} reason={}", exchangeId,
-      reason);
+    log.info("No Refund Address on file, the Exchange waits for the Guest's Refund Address exchangeId={} reason={}",
+      exchangeId, reason);
     return Optional.empty();
+  }
+
+  // Records the Refund Address the Guest gave an Exchange in Refund Pending (#31): the address and the entry that tells
+  // the Workflow commit together through the outbox, so the refund is requested once it commits (ADR-0024). Returns
+  // the Exchange saved; a retry with the same Idempotency-Key and address returns the Exchange as it is and writes
+  // nothing. Throws ExchangeNotFoundException when no Exchange has the ID, IdempotencyException when the key came with
+  // another address, RefundAddressNotWantedException when it waits for no Refund Address, as when one was given
+  // already, and ConcurrentChangeException when another request changed it at the same moment.
+  @Transactional
+  public Exchange giveRefundAddress(UUID exchangeId, String address, IdempotencyKey key) {
+    var exchange = find(exchangeId);
+    if (exchange.refundAddressGivenWith(address, key)) {
+      log.info("Refund Address already given with this key exchangeId={}", exchangeId);
+      return exchange;
+    }
+    var change = exchange.giveRefundAddress(address, key);
+    var saved = exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    log.info("Refund Address given exchangeId={}", exchangeId);
+    return saved;
   }
 
   // The Activity that requests the refund failed for good, its cause given (ADR-0024). When a refund Stage was entered
   // after all, by an attempt that committed before a later one failed, nothing changes and the refund's wait, if a
-  // transfer was requested, is returned. Otherwise a screened Exchange stops for an operator in the refund's failed
-  // Stage, with no refund transfer, which the ERROR line reports, and nothing is returned. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
+  // transfer was requested, is returned. Otherwise a screened Exchange, or one in Refund Pending whose Refund Address
+  // was given (#31), stops for an operator in the refund's failed Stage, with no refund transfer, which the ERROR line
+  // reports, and nothing is returned. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public Optional<ResultWait> refundUnrequested(UUID exchangeId, RefundReason reason, String cause) {
     var exchange = find(exchangeId);
-    if (exchange.refundReason() != null) {
+    if (exchange.isRefundDecided()) {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
-    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED) {
+    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
+      && exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING) {
       log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
     }

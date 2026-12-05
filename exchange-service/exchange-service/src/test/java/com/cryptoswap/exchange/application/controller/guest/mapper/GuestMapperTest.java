@@ -29,6 +29,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExch
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
@@ -268,13 +269,23 @@ class GuestMapperTest {
   }
 
   @Test
-  void shouldMapNoRefundAddressAsDelayed() {
+  void shouldMapAnExchangeWaitingForItsRefundAddressAsRefundPending() {
     // when
     var actual = mapper.toResponse(refundAddressMissingExchange());
 
     // then
     assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
-      SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.NO_REFUND_ADDRESS), true));
+      SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.NO_REFUND_ADDRESS), false));
+  }
+
+  @Test
+  void shouldMapARefundAddressGivenAsRefundingWithNoAmountYet() {
+    // when
+    var actual = mapper.toResponse(refundAddressGivenExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.REFUNDING), false));
   }
 
   @ParameterizedTest

@@ -7,14 +7,20 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingEx
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
@@ -24,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.CreationRequestRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
@@ -177,6 +184,35 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(paid);
+    }
+
+    @Test
+    void shouldRefuseAChangeToAVersionGoneStale() {
+      // given
+      exchanges.save(refundAddressMissingExchange());
+      var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+      exchanges.save(recorded.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange());
+      var stale = recorded.giveRefundAddress(OTHER_REFUND_ADDRESS, OTHER_REFUND_ADDRESS_KEY).exchange();
+
+      // when / then
+      assertThatThrownBy(() -> exchanges.save(stale))
+        .isInstanceOf(ConcurrentChangeException.class)
+        .hasMessage("The Exchange %s was changed at the same moment; send the change again"
+          .formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldReadBackTheRefundAddressGivenInRefundPendingAndItsKey() {
+      // given
+      var given = refundAddressGivenExchange();
+      exchanges.save(given);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(given);
     }
 
     @Test

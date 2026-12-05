@@ -1,6 +1,8 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
 import com.cryptoswap.exchange.domain.common.model.Sha256;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -19,6 +21,13 @@ public record ActionSecretHash(String value) {
 
   public static ActionSecretHash of(String secret) {
     return new ActionSecretHash(Sha256.hex(secret));
+  }
+
+  // Whether the secret is the one this hash was made from. The two hashes are compared in constant time, so the time
+  // an answer takes says nothing of how close a guess came.
+  public boolean matches(String secret) {
+    return MessageDigest.isEqual(Sha256.hex(secret).getBytes(StandardCharsets.US_ASCII),
+      value.getBytes(StandardCharsets.US_ASCII));
   }
 
   // Never the hash itself, so a log line or an exception message cannot carry it.

@@ -37,6 +37,12 @@ public final class ExchangeFixtures {
   // The values a Guest sends, the same as exchange-service-api's fixtures.
   public static final IdempotencyKey SOME_IDEMPOTENCY_KEY = IdempotencyKey.parse(
     GuestExchangeFixtures.SOME_IDEMPOTENCY_KEY);
+  public static final IdempotencyKey SOME_REFUND_ADDRESS_KEY = IdempotencyKey.parse(
+    GuestExchangeFixtures.SOME_REFUND_ADDRESS_KEY);
+  // Another key and another Bitcoin address, for a second request of a Refund Address (#31).
+  public static final IdempotencyKey OTHER_REFUND_ADDRESS_KEY = IdempotencyKey.parse(
+    "6b1e0c2d-7a3f-4e9b-a5c4-1d2e3f4a5b6c");
+  public static final String OTHER_REFUND_ADDRESS = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
   public static final String SOME_ACTION_SECRET = GuestExchangeFixtures.SOME_ACTION_SECRET;
   public static final ActionSecretHash SOME_ACTION_SECRET_HASH = ActionSecretHash.of(SOME_ACTION_SECRET);
   public static final String SOME_RECIPIENT_ADDRESS = GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
@@ -102,6 +108,14 @@ public final class ExchangeFixtures {
     var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).build();
     return Exchange.createNew(new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE,
       SOME_DEPOSIT_ADDRESS, ipKey), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+  }
+
+  // As uniqueNewExchange, with no Refund Address, so a refund due leaves it in Refund Pending (#31).
+  public static NewExchange uniqueNewExchangeWithoutRefundAddress() {
+    var request = createExchangeBuilder().idempotencyKey(new IdempotencyKey(UUID.randomUUID())).refundAddress(null)
+      .build();
+    return new NewExchange(Exchange.newExchangeId(), request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS,
+      SOME_IP_KEY);
   }
 
   // The same Exchange under another Exchange ID and idempotency key.

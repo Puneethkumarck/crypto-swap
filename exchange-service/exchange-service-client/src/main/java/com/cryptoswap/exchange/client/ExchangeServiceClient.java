@@ -7,6 +7,7 @@ import com.cryptoswap.exchange.api.model.EstimateResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
+import com.cryptoswap.exchange.api.model.RefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import java.util.List;
 import java.util.UUID;
@@ -34,4 +35,10 @@ public interface ExchangeServiceClient {
   ExchangeResponse createExchange(String idempotencyKey, String clientIp, CreateExchangeRequest request);
 
   ExchangeResponse exchange(UUID exchangeId);
+
+  // Gives the Refund Address an Exchange in Refund Pending waits for, with the action secret its creator holds
+  // (ADR-0009), and returns the Exchange with its refund under way. The key is a random (version 4) UUID the caller
+  // makes for this address and keeps for its retries: a retry with the same key and address returns the Exchange as it
+  // is, and the same key with another address is refused with 422.
+  ExchangeResponse giveRefundAddress(UUID exchangeId, String idempotencyKey, RefundAddressRequest request);
 }

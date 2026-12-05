@@ -50,7 +50,8 @@ import org.jspecify.annotations.Nullable;
 // requested because the Venue's funding address could not be read. Before the sweep, the amount received is checked
 // against the pair's limits, read fresh (#30); a deposit outside them is refunded to the Refund Address instead, the
 // refund waited for and recorded in the Ledger, and a refund that could not be requested, failed, or was not made
-// (no Refund Address, or nothing to refund) leaves the Exchange where it stopped. A limits read that failed for good
+// (nothing to refund) leaves the Exchange where it stopped; with no Refund Address the Workflow waits in Refund
+// Pending until the Guest gives one (#31). A limits read that failed for good
 // stops the Exchange as an unrequested sweep does. Workflow code is deterministic and takes its time from Temporal
 // (ADR-0011, ADR-0024).
 //
@@ -123,6 +124,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final List<CreditSignal> credits = new ArrayList<>();
   private final List<VenueOrderSignal> venueOrderResults = new ArrayList<>();
   private final List<PayoutSignal> payoutResults = new ArrayList<>();
+  private boolean refundAddressGiven;
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -300,6 +302,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   @Override
+  public void refundAddressGiven() {
+    refundAddressGiven = true;
+  }
+
+  @Override
   public void payoutSettled(PayoutSignal result) {
     payoutResults.add(result);
   }
@@ -381,15 +388,22 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   // Refunds the deposit to the Refund Address (#30): requests the refund within its bound, waits for custody-service's
-  // result, past the timeout if need be, applies it, and once confirmed records it in the Ledger. A refund that could
-  // not be requested, or that sent nothing, or that failed, leaves the Exchange for an operator, or where it ends.
+  // result, past the timeout if need be, applies it, and once confirmed records it in the Ledger. With no Refund
+  // Address on file the Exchange is in Refund Pending: the Workflow waits, with no deadline (ADR-0004), for the signal
+  // that the Guest gave one, then requests the refund again (#31). A refund that could not be requested, or that sent
+  // nothing, or that failed, leaves the Exchange for an operator, or where it ends.
   private void refund(UUID exchangeId, RefundReason reason) {
     var wait = requestRefund(exchangeId, reason);
+    if (wait == null && refunds.isRefundPending(exchangeId)) {
+      Workflow.await(() -> refundAddressGiven);
+      wait = requestRefund(exchangeId, reason);
+    }
     if (wait == null) {
-      // TODO(#31): wait for a Refund Address; the operator's retry of an unrequested refund is #40's.
+      // The operator's retry of an unrequested refund is #40's.
       return;
     }
-    var result = await(wait, transferResults, signal -> signal.answers(wait.reference()),
+    var refundWait = wait;
+    var result = await(refundWait, transferResults, signal -> signal.answers(refundWait.reference()),
       () -> refunds.refundTimedOut(exchangeId));
     refunds.applyRefund(exchangeId, result);
     if (result.outcome() != TransferOutcome.COMPLETED) {

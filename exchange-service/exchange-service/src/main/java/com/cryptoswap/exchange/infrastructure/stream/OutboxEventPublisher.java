@@ -7,6 +7,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
@@ -19,6 +20,7 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedD
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import io.namastack.outbox.Outbox;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -33,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 // requested Posting asks ledger-service to record the deposit, the sweep or a Venue Order, a requested screening asks
 // compliance-service for it, a requested sweep asks custody-service to send it to the Venue, a requested Venue
 // credit asks venue-service to report it, and a requested Venue Order asks venue-service to place it, each as the
-// contract the acting service owns.
+// contract the acting service owns. A Refund Address the Guest gave asks for its Workflow to be signalled (#31).
 @Component
 @RequiredArgsConstructor
 class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
@@ -74,6 +76,8 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
         requested.publicId().toString());
       case RefundPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.publicId().toString());
+      case RefundAddressGiven given -> outbox.schedule(new RefundAddressSignalEntry(given.publicId()),
+        given.publicId().toString());
       case UnassignedDepositPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.depositAddress());
       case UnassignedDepositReturnRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),

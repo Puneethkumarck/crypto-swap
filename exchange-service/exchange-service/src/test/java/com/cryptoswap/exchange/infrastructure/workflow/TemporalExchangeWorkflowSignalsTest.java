@@ -22,6 +22,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORD
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.PART_FILLED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_BINANCE_ORDER_ID;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_ORDER_FAILURE;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -60,6 +61,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 // What Temporal answers decides whether a deposit is dropped or tried again (ADR-0024). The race in which a
 // Workflow starts between the refused signal and its description, and a Temporal frontend that cannot be reached,
@@ -379,6 +382,74 @@ class TemporalExchangeWorkflowSignalsTest {
     // when / then
     assertThatThrownBy(() -> signals.depositDropped(SOME_EXCHANGE_ID, SOME_TRANSFER_ID))
       .isInstanceOf(ExchangeWorkflowNotStartedException.class);
+  }
+
+  @Test
+  void shouldSignalThatTheRefundAddressWasGiven() {
+    // when
+    signals.refundAddressGiven(SOME_EXCHANGE_ID);
+
+    // then
+    then(workflow).should().refundAddressGiven();
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForARefundAddress() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).refundAddressGiven();
+
+    // when / then
+    assertThatThrownBy(() -> signals.refundAddressGiven(SOME_EXCHANGE_ID))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasMessage("The Workflow of Exchange %s could not be reached".formatted(SOME_EXCHANGE_ID))
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  void shouldTryAgainWhenTheWorkflowOfARefundAddressHasNotStarted() {
+    // given
+    willThrow(NOT_FOUND).given(workflow).refundAddressGiven();
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willThrow(NOT_FOUND);
+
+    // when / then
+    assertThatThrownBy(() -> signals.refundAddressGiven(SOME_EXCHANGE_ID))
+      .isInstanceOf(ExchangeWorkflowNotStartedException.class);
+  }
+
+  // A Workflow in Refund Pending waits for the address with no deadline, so a closed one means the refund is not made:
+  // an operator is told.
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldReportARefundAddressAClosedWorkflowCannotTake(CapturedOutput output) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).refundAddressGiven();
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED));
+
+    // when
+    signals.refundAddressGiven(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*Signal dropped: the Exchange Workflow has closed, so an "
+      + "operator must send the refund exchangeId=" + SOME_EXCHANGE_ID
+      + " status=WORKFLOW_EXECUTION_STATUS_TERMINATED signal=\\[Refund Address given]");
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldDropOtherSignalsOfAClosedWorkflowAtInfo(CapturedOutput output) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).depositDropped(new DepositDroppedSignal(SOME_TRANSFER_ID));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+
+    // when
+    signals.depositDropped(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+
+    // then
+    assertThat(output.getAll()).containsPattern("INFO .*Signal dropped: the Exchange Workflow has closed")
+      .doesNotContain("ERROR");
   }
 
   private static WorkflowExecutionDescription described(WorkflowExecutionStatus status) {

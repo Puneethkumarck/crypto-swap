@@ -8,6 +8,7 @@ import com.cryptoswap.exchange.api.model.EstimateResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
+import com.cryptoswap.exchange.api.model.RefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import feign.Feign;
 import feign.FeignException;
@@ -93,6 +94,11 @@ class DefaultExchangeServiceClient implements ExchangeServiceClient {
   @Override
   public ExchangeResponse exchange(UUID exchangeId) {
     return call(() -> feignClient.exchange(exchangeId));
+  }
+
+  @Override
+  public ExchangeResponse giveRefundAddress(UUID exchangeId, String idempotencyKey, RefundAddressRequest request) {
+    return call(() -> feignClient.giveRefundAddress(exchangeId, idempotencyKey, request));
   }
 
   // A FeignException without an HTTP status is a timeout or a refused connection, and one whose body

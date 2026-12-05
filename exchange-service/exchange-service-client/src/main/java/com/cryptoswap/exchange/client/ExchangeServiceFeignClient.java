@@ -8,6 +8,7 @@ import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
+import com.cryptoswap.exchange.api.model.RefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import java.util.List;
 import java.util.UUID;
@@ -39,4 +40,9 @@ interface ExchangeServiceFeignClient {
 
   @GetMapping(GuestRoutes.EXCHANGE)
   ExchangeResponse exchange(@PathVariable("exchangeId") UUID exchangeId);
+
+  @PostMapping(path = GuestRoutes.REFUND_ADDRESS, consumes = "application/json")
+  ExchangeResponse giveRefundAddress(@PathVariable("exchangeId") UUID exchangeId,
+    @RequestHeader(GuestRoutes.IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+    @RequestBody RefundAddressRequest request);
 }

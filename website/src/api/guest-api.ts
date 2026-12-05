@@ -5,6 +5,7 @@ import {
   createExchange as postExchange,
   estimate,
   exchange,
+  giveRefundAddress as postRefundAddress,
   limits,
   pairs,
   type AssetResponse,
@@ -18,7 +19,8 @@ import {
 
 // The website's only door to exchange-service: the generated client (ADR-0010), with every optional field
 // of the OpenAPI document narrowed to what the pages need. An answer missing a field is a failed answer.
-// It names the action secret, which it sends straight to exchange-service, so it is browser code (ADR-0012).
+// It names the action secret, which it sends straight to exchange-service, so it is browser code (ADR-0012): with a
+// creation, and with the Refund Address an Exchange in Refund Pending waits for (#31).
 
 export type AssetCode = NonNullable<AssetResponse["asset"]>;
 export type Network = NonNullable<AssetResponse["network"]>;
@@ -40,7 +42,7 @@ export type Deposit = {
 // The payout once the Venue confirmed it: its transaction hash and the amount the Guest received.
 export type Payout = { transactionHash: string; amount: CryptoAmount };
 // The refund of a deposit outside the pair's limits to the Refund Address (#30), its state kept as exchange-service
-// names it: REFUNDING, REFUNDED, NOTHING_TO_REFUND or NO_REFUND_ADDRESS. The amount sent is there once the refund is
+// names it: REFUNDING, REFUNDED, NOTHING_TO_REFUND, or NO_REFUND_ADDRESS while Refund Pending waits for one (#31). The amount sent is there once the refund is
 // requested, and the transaction hash once custody-service confirmed it.
 export type Refund = { state: string; amount?: CryptoAmount; transactionHash?: string };
 export type KnownStatus = NonNullable<ExchangeResponse["status"]>;
@@ -142,6 +144,25 @@ export async function createExchange(request: CreationRequest, attempt: Creation
 export async function getExchange(exchangeId: string, signal?: AbortSignal): Promise<Result<Exchange>> {
   const answer = await exchange({ baseUrl: baseUrl(), signal, path: { exchangeId } });
   return read(answer, signal, (data) => toExchange(data as ExchangeResponse | undefined));
+}
+
+// Gives the Refund Address an Exchange in Refund Pending waits for, with the action secret that proves the Guest may
+// act on it (#31, ADR-0009). Answers the Exchange as exchange-service then reads it, its refund under way. The key is
+// made once for this address and sent again unchanged on every retry of it, so a retry whose first answer was lost is
+// answered as the first was.
+export async function giveRefundAddress(
+  exchangeId: string,
+  refundAddress: string,
+  actionSecret: string,
+  idempotencyKey: string,
+): Promise<Result<Exchange>> {
+  const answer = await postRefundAddress({
+    baseUrl: baseUrl(),
+    headers: { "Idempotency-Key": idempotencyKey },
+    path: { exchangeId },
+    body: { refundAddress, actionSecret },
+  });
+  return read(answer, undefined, (data) => toExchange(data as ExchangeResponse));
 }
 
 function read<T>(answer: Answer, signal: AbortSignal | undefined, narrow: (data: unknown) => T | undefined): Result<T> {

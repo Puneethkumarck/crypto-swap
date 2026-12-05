@@ -7,19 +7,30 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_N
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.RefundRequester;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -33,12 +44,14 @@ class RefundActivitiesImplTest {
   private RefundRequester refundRequester;
   @Mock
   private ExchangeCommandHandler commandHandler;
+  @Mock
+  private ExchangeQueryHandler queryHandler;
 
   private RefundActivitiesImpl activities;
 
   @BeforeEach
   void setUp() {
-    activities = new RefundActivitiesImpl(refundRequester, commandHandler,
+    activities = new RefundActivitiesImpl(refundRequester, commandHandler, queryHandler,
       Mappers.getMapper(TransferSignalMapper.class));
   }
 
@@ -52,6 +65,28 @@ class RefundActivitiesImplTest {
 
     // then
     assertThat(actual).isEqualTo(REFUND_WAIT);
+  }
+
+  @ParameterizedTest
+  @MethodSource("refundPendingCases")
+  void shouldSayWhetherTheExchangeIsInRefundPending(Exchange exchange, boolean expected) {
+    // given
+    given(queryHandler.get(SOME_EXCHANGE_ID)).willReturn(exchange);
+
+    // when
+    var actual = activities.isRefundPending(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  static Stream<Arguments> refundPendingCases() {
+    return Stream.of(
+      Arguments.of(refundAddressMissingExchange(), true),
+      Arguments.of(refundAddressGivenExchange(), true),
+      Arguments.of(refundUnavailableExchange(), false),
+      Arguments.of(refundUnrequestedExchange(), false),
+      Arguments.of(refundingExchange(), false));
   }
 
   @Test

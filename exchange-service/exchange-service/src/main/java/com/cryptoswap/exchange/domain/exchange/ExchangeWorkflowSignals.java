@@ -40,4 +40,8 @@ public interface ExchangeWorkflowSignals {
   // Hands the Workflow venue-service's result for the Exchange's payout withdrawal under its reference, on the same
   // terms as depositSeen.
   void payoutSettled(UUID exchangeId, String reference, PayoutResult result);
+
+  // Tells the Workflow the Guest gave the Refund Address it waits for in Refund Pending (#31), on the same terms as
+  // depositSeen, except that a closed Workflow is reported for an operator: the refund it waited for is not made.
+  void refundAddressGiven(UUID exchangeId);
 }

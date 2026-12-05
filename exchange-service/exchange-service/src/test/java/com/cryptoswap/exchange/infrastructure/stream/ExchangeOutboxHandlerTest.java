@@ -14,7 +14,9 @@ import static org.mockito.BDDMockito.willThrow;
 
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
+import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.namastack.outbox.handler.OutboxFailureContext;
@@ -52,6 +54,8 @@ class ExchangeOutboxHandlerTest {
   @Mock
   private TemporalWorkflowStarter workflowStarter;
   @Mock
+  private ExchangeWorkflowSignals workflowSignals;
+  @Mock
   private StreamBridge streamBridge;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -71,8 +75,8 @@ class ExchangeOutboxHandlerTest {
   void setUp() {
     var routing = new EventRouting(Map.of(), Map.of(ExchangeStatusChangedEvent.class.getSimpleName(),
       new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC)));
-    handler = new ExchangeOutboxHandler(workflowStarter, streamBridge, routing, JsonMapper.builder().build(),
-      meterRegistry);
+    handler = new ExchangeOutboxHandler(workflowStarter, workflowSignals, streamBridge, routing,
+      JsonMapper.builder().build(), meterRegistry);
   }
 
   @Test
@@ -93,6 +97,27 @@ class ExchangeOutboxHandlerTest {
 
     // when / then
     assertThatThrownBy(() -> handler.handle(START, METADATA))
+      .isSameAs(failure);
+  }
+
+  @Test
+  void shouldSignalTheWorkflowThatTheRefundAddressWasGiven() {
+    // when
+    handler.handle(new RefundAddressSignalEntry(SOME_EXCHANGE_ID), METADATA);
+
+    // then
+    then(workflowSignals).should().refundAddressGiven(SOME_EXCHANGE_ID);
+    then(streamBridge).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldThrowWhenTheSignalFailsSoTheEntryIsTriedAgain() {
+    // given
+    var failure = new IllegalStateException("Temporal unreachable");
+    willThrow(failure).given(workflowSignals).refundAddressGiven(SOME_EXCHANGE_ID);
+
+    // when / then
+    assertThatThrownBy(() -> handler.handle(new RefundAddressSignalEntry(SOME_EXCHANGE_ID), METADATA))
       .isSameAs(failure);
   }
 

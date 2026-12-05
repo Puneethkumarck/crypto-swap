@@ -43,4 +43,9 @@ public interface ExchangeWorkflow {
   // venue-service's result for this Exchange's payout withdrawal, told apart by its reference.
   @SignalMethod
   void payoutSettled(PayoutSignal result);
+
+  // The Guest gave the Refund Address this Exchange waits for in Refund Pending (#31). The address is read from the
+  // Exchange, not carried here; a second signal changes nothing.
+  @SignalMethod
+  void refundAddressGiven();
 }

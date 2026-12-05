@@ -1,8 +1,11 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
@@ -11,9 +14,13 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_F
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
@@ -23,9 +30,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import java.util.ArrayList;
 import java.util.List;
@@ -99,13 +109,12 @@ class ExchangeRefundTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Exchange.Stage.class, names = {"REFUND_UNAVAILABLE", "REFUND_ADDRESS_MISSING",
-      "REFUND_FAILED"})
-    void shouldMoveToFailedWithTheReasonAndNoTransferWhenNothingIsSent(Exchange.Stage stage) {
+    @CsvSource({"REFUND_UNAVAILABLE, FAILED", "REFUND_ADDRESS_MISSING, REFUND_PENDING", "REFUND_FAILED, FAILED"})
+    void shouldMoveWithTheReasonAndNoTransferWhenNothingIsSent(Exchange.Stage stage, Exchange.Status status) {
       // given
       var screened = screenedExchange();
       var expected = new ExchangeChangeResult(withStages(screened.toBuilder().refundReason(SOME_REFUND_REASON)
-        .build(), stage), new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED, SOME_REFUND_TIME));
+        .build(), stage), new ExchangeStatusChanged(SOME_EXCHANGE_ID, status, SOME_REFUND_TIME));
 
       // when
       var actual = stopWithNoTransfer(screened, stage);
@@ -115,8 +124,8 @@ class ExchangeRefundTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"REFUND_UNAVAILABLE, false", "REFUND_ADDRESS_MISSING, true", "REFUND_FAILED, true"})
-    void shouldWaitForAnOperatorOnlyWhenTheDepositCanStillBeReturned(Exchange.Stage stage, boolean expected) {
+    @CsvSource({"REFUND_UNAVAILABLE, false", "REFUND_ADDRESS_MISSING, false", "REFUND_FAILED, true"})
+    void shouldWaitForAnOperatorOnlyWhenTheRefundCouldNotBeRequested(Exchange.Stage stage, boolean expected) {
       // when
       var actual = stopWithNoTransfer(screenedExchange(), stage).exchange().isDelayed();
 
@@ -129,6 +138,194 @@ class ExchangeRefundTest {
         case REFUND_UNAVAILABLE -> screened.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
         case REFUND_ADDRESS_MISSING -> screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
         default -> screened.failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+      };
+    }
+  }
+
+  @Nested
+  class WhenRefundPending {
+
+    @Test
+    void shouldAwaitARefundAddressWithNoneOnFile() {
+      // when
+      var actual = refundAddressMissingExchange().awaitsRefundAddress();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldAwaitNoRefundAddressOnceOneIsGiven() {
+      // when
+      var actual = refundAddressGivenExchange().awaitsRefundAddress();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"DEPOSIT_SCREENING_COMPLETED", "REFUND_TRIGGERED",
+      "REFUND_UNAVAILABLE", "REFUND_FAILED", "REFUND_COMPLETED"})
+    void shouldAwaitNoRefundAddressInAnyOtherStage(Exchange.Stage stage) {
+      // when
+      var actual = inRefundStage(stage).awaitsRefundAddress();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldHaveDecidedTheRefundWhileARefundAddressIsWanted() {
+      // when
+      var actual = refundAddressMissingExchange().isRefundDecided();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldHaveTheRefundStillToRequestOnceARefundAddressIsGiven() {
+      // when
+      var actual = refundAddressGivenExchange().isRefundDecided();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DEPOSIT_SCREENING_COMPLETED, false", "REFUND_TRIGGERED, true", "REFUND_UNAVAILABLE, true",
+      "REFUND_FAILED, true", "REFUND_COMPLETED, true"})
+    void shouldHaveDecidedTheRefundOnceARefundStageIsEntered(Exchange.Stage stage, boolean expected) {
+      // when
+      var actual = inRefundStage(stage).isRefundDecided();
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRecordTheRefundAddressGivenAndItsKeyWithNoStageChange() {
+      // given
+      var pending = refundAddressMissingExchange();
+      var expected = new ExchangeChangeResult(pending.toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build(), new RefundAddressGiven(SOME_EXCHANGE_ID));
+
+      // when
+      var actual = pending.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseARefundAddressOnceOneIsOnFile() {
+      // when / then
+      assertThatThrownBy(
+        () -> refundAddressGivenExchange().giveRefundAddress(SOME_REFUND_ADDRESS, OTHER_REFUND_ADDRESS_KEY))
+        .isInstanceOf(RefundAddressNotWantedException.class)
+        .hasMessage("Exchange %s wants no Refund Address".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldRefuseARefundAddressOutsideRefundPending() {
+      // when / then
+      assertThatThrownBy(() -> refundingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
+        .isInstanceOf(RefundAddressNotWantedException.class)
+        .hasMessage("Exchange %s wants no Refund Address".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldKnowARetryOfTheRefundAddressGivenWithTheSameKey() {
+      // when
+      var actual = refundAddressGivenExchange().refundAddressGivenWith(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNotTakeAnotherKeyForARetry() {
+      // when
+      var actual = refundAddressGivenExchange().refundAddressGivenWith(SOME_REFUND_ADDRESS, OTHER_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldNotTakeAnyKeyForARetryWhileNoRefundAddressWasGiven() {
+      // when
+      var actual = refundAddressMissingExchange().refundAddressGivenWith(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfTheRefundAddressGivenWithAnotherAddress() {
+      // when / then
+      assertThatThrownBy(() -> refundAddressGivenExchange().refundAddressGivenWith(OTHER_REFUND_ADDRESS,
+        SOME_REFUND_ADDRESS_KEY))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key %s was already used for a different request".formatted(
+          SOME_REFUND_ADDRESS_KEY));
+    }
+
+    @Test
+    void shouldMoveToFailedThenRequestTheRefundToTheAddressGiven() {
+      // given
+      var given = refundAddressGivenExchange();
+      var failed = withStages(given, Exchange.Stage.REFUND_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(failed, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
+          SOME_REFUND_TIME)),
+        new ExchangeChangeResult(failed.toBuilder().refund(RefundTransfer.requested(SOME_REFUND_REFERENCE,
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS)).build(),
+          new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS)));
+
+      // when
+      var actual = refundEntered(given);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMoveToFailedWithNothingToRefundOnceTheAddressIsGiven() {
+      // given
+      var given = refundAddressGivenExchange();
+      var expected = new ExchangeChangeResult(withStages(given, Exchange.Stage.REFUND_UNAVAILABLE),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED, SOME_REFUND_TIME));
+
+      // when
+      var actual = given.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldStopForAnOperatorWhenTheRefundCannotBeRequestedOnceTheAddressIsGiven() {
+      // given
+      var given = refundAddressGivenExchange();
+      var expected = new ExchangeChangeResult(withStages(given, Exchange.Stage.REFUND_FAILED),
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED, SOME_REFUND_TIME));
+
+      // when
+      var actual = given.failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    private static Exchange inRefundStage(Exchange.Stage stage) {
+      return switch (stage) {
+        case DEPOSIT_SCREENING_COMPLETED -> screenedExchange();
+        case REFUND_TRIGGERED -> refundingExchange();
+        case REFUND_UNAVAILABLE -> refundUnavailableExchange();
+        case REFUND_FAILED -> refundUnrequestedExchange();
+        case REFUND_COMPLETED -> refundedExchange();
+        default -> throw new IllegalArgumentException("No fixture for " + stage);
       };
     }
   }

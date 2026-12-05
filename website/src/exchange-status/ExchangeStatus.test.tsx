@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { SUPPORT_EMAIL } from "@/support/support-email";
 import { supportMailto } from "@/support/support-mailto";
@@ -12,6 +13,8 @@ import {
   EXCHANGES,
   fakeExchangeService,
   type FakeAnswer,
+  REFUND_ADDRESS,
+  refundPendingBody,
 } from "@/test/fake-exchange-service";
 
 import { ExchangeStatus } from "./ExchangeStatus";
@@ -376,15 +379,14 @@ describe("ExchangeStatus", () => {
       expect(screen.queryByText(FEES_NOTE, { exact: false })).not.toBeInTheDocument();
     });
 
-    it("says no Refund Address is on file and links an email to support with the Exchange ID", async () => {
-      answers(failed({ state: "NO_REFUND_ADDRESS" }));
+    it("shows the Refund Pending section and not the Failed one for an Exchange with no Refund Address", async () => {
+      answers({ status: 200, body: refundPendingBody("NO_REFUND_ADDRESS") });
 
       open();
 
-      expect(await screen.findByText("No Refund Address is on file", { exact: false })).toBeVisible();
-      expect(screen.getByRole("link", { name: SUPPORT_EMAIL }).getAttribute("href")).toBe(
-        supportMailto(SUPPORT_EMAIL, { message: "My Exchange could not be refunded.", exchangeId: EXCHANGE_ID }),
-      );
+      expect(await screen.findByText("Claim your refund")).toBeVisible();
+      expect(screen.queryByText("This Exchange cannot complete")).not.toBeInTheDocument();
+      expect(screen.queryByText("No Refund Address is on file", { exact: false })).not.toBeInTheDocument();
     });
 
     it.each([
@@ -454,6 +456,263 @@ describe("ExchangeStatus", () => {
 
       expect(await screen.findByText("abc")).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "abc" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Refund Pending", () => {
+    const OUTSIDE_LIMITS = "The amount received was outside this pair's minimum and maximum";
+    const FEES_NOTE = "Network fees are deducted from a refund, and no Margin is taken.";
+    const RECEIVED = "Your Refund Address was received, and your refund is being sent.";
+    const NEEDS_LINK =
+      "To give a Refund Address, open the private link you saved when you created this Exchange, or the link in our " +
+      "email.";
+    const FIELD = "Your Refund Address (BTC on Bitcoin)";
+    const BUTTON = "Send Refund Address";
+
+    const pending = (state = "NO_REFUND_ADDRESS") => answers({ status: 200, body: refundPendingBody(state) });
+    const field = () => screen.getByLabelText<HTMLInputElement>(FIELD);
+    const submit = (address: string) => {
+      fireEvent.change(field(), { target: { value: address } });
+      fireEvent.click(screen.getByRole("button", { name: BUTTON }));
+    };
+
+    it("says why, notes the fees and asks for a Refund Address on the network of the Asset sent", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+
+      open();
+
+      expect(await screen.findByLabelText(FIELD)).toBeVisible();
+      expect(detail("Status")).toBe("Refund Pending");
+      expect(screen.getByText(OUTSIDE_LIMITS, { exact: false })).toBeVisible();
+      expect(screen.getByText(FEES_NOTE)).toBeVisible();
+      expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
+    });
+
+    it("shows no form without the action secret and says the saved link or our email is needed", async () => {
+      pending();
+
+      open();
+
+      expect(await screen.findByText(NEEDS_LINK)).toBeVisible();
+      expect(screen.getByText(OUTSIDE_LIMITS, { exact: false })).toBeVisible();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("says the address was received and shows no form once the refund is under way", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending("REFUNDING");
+
+      open();
+
+      expect(await screen.findByText(RECEIVED)).toBeVisible();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    it("sends the trimmed address with the action secret and shows the Exchange answered", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("  bc1qrefund  ");
+
+      expect(await screen.findByText(RECEIVED)).toBeVisible();
+      expect(service.callsTo(REFUND_ADDRESS).map((call) => [call.method, call.body])).toEqual([
+        ["POST", { refundAddress: "bc1qrefund", actionSecret: SECRET }],
+      ]);
+    });
+
+    it("sends the same Idempotency-Key again for the same address and a new one for another", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () => apiError(503, "CSW-EXC-0020", "Service Unavailable"));
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+      await waitFor(() => expect(service.callsTo(REFUND_ADDRESS)).toHaveLength(1));
+      await waitFor(() => expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled());
+      submit(" bc1qrefund ");
+      await waitFor(() => expect(service.callsTo(REFUND_ADDRESS)).toHaveLength(2));
+      await waitFor(() => expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled());
+      submit("bc1qother");
+      await waitFor(() => expect(service.callsTo(REFUND_ADDRESS)).toHaveLength(3));
+
+      const [first, retry, other] = service.callsTo(REFUND_ADDRESS).map((call) => call.headers.get("Idempotency-Key"));
+      expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(retry).toBe(first);
+      expect(other).not.toBe(first);
+    });
+
+    it("takes no more than the 128 characters exchange-service takes", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+
+      open();
+
+      expect(await screen.findByLabelText(FIELD)).toHaveAttribute("maxLength", "128");
+    });
+
+    it("asks the Guest to check the address and keeps it when exchange-service refuses the request", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () =>
+        apiError(400, "CSW-EXC-0001", "The request is invalid", { refundAddress: ["size must be between 0 and 128"] }),
+      );
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Your Refund Address was not taken. Check it and send it again.",
+      );
+      expect(field().value).toBe("bc1qrefund");
+    });
+
+    it("keeps showing the answer to the address when a read asked before it answers after it", async () => {
+      openedAt(`#secret=${SECRET}`);
+      let answerTheSecondRead: (answer: FakeAnswer) => void = () => {};
+      let reads = 0;
+      service.on(EXCHANGES, () => {
+        reads += 1;
+        if (reads === 1) {
+          return { status: 200, body: refundPendingBody("NO_REFUND_ADDRESS") };
+        }
+        // The second read answers when the test says; later ones never do, so only the second can change the page.
+        return new Promise<FakeAnswer>((resolve) => {
+          if (reads === 2) {
+            answerTheSecondRead = resolve;
+          }
+        });
+      });
+      service.on(REFUND_ADDRESS, () => ({ status: 200, body: refundPendingBody("REFUNDING") }));
+      open(EXCHANGE_ID, 0);
+      await screen.findByLabelText(FIELD);
+      await waitFor(() => expect(reads).toBe(2));
+      submit("bc1qrefund");
+      await screen.findByText(RECEIVED);
+
+      await act(async () => {
+        answerTheSecondRead({ status: 200, body: refundPendingBody("NO_REFUND_ADDRESS") });
+        await settle();
+      });
+
+      expect(screen.getByText(RECEIVED)).toBeVisible();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    it("shows exchange-service's message and keeps the address when the address is not valid", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () =>
+        apiError(400, "CSW-EXC-0016", "The Refund Address is not a valid BTC address: it fails the Bitcoin check"),
+      );
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qtypo");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "The Refund Address is not a valid BTC address: it fails the Bitcoin check",
+      );
+      expect(field().value).toBe("bc1qtypo");
+      expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
+    });
+
+    it("says this link cannot act on the Exchange when exchange-service refuses the secret", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () => apiError(403, "CSW-EXC-0030", "The action secret does not allow acting"));
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "This link cannot act on this Exchange. Open the private link you saved when you created it, or the link " +
+          "in our email.",
+      );
+    });
+
+    it("reads the Exchange again when it wants no Refund Address any more", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers(
+        { status: 200, body: refundPendingBody("NO_REFUND_ADDRESS") },
+        {
+          status: 200,
+          body: refundPendingBody("REFUNDING"),
+        },
+      );
+      service.on(REFUND_ADDRESS, () => apiError(409, "CSW-EXC-0031", "Exchange wants no Refund Address"));
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+
+      expect(await screen.findByText(RECEIVED)).toBeVisible();
+      expect(service.exchangeReads()).toHaveLength(2);
+    });
+
+    it.each([
+      ["exchange-service is unavailable", apiError(503, "CSW-EXC-0020", "Service Unavailable")],
+      ["no answer arrives", "no answer" as const],
+    ])("asks to try again and keeps the address when %s", async (_case, answer) => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () => answer);
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Your Refund Address could not be sent just now. Try again.",
+      );
+      expect(field().value).toBe("bc1qrefund");
+    });
+
+    it("sends nothing and asks for a Refund Address when the field is blank", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("   ");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Enter your Refund Address.");
+      expect(service.callsTo(REFUND_ADDRESS)).toEqual([]);
+    });
+
+    it("disables the button while the address is on its way", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () => new Promise(() => {}));
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qrefund");
+
+      await waitFor(() => expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled());
+    });
+
+    it("gives the field no name, so nothing is submitted without the script", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      open();
+
+      expect(await screen.findByLabelText(FIELD)).not.toHaveAttribute("name");
+    });
+
+    it("renders no form on the server, where no secret is held", () => {
+      keep(EXCHANGE_ID, SECRET);
+
+      const markup = renderToStaticMarkup(<ExchangeStatus exchangeId={EXCHANGE_ID} />);
+
+      expect(markup).not.toContain("<form");
+      expect(markup).not.toContain(SECRET);
     });
   });
 

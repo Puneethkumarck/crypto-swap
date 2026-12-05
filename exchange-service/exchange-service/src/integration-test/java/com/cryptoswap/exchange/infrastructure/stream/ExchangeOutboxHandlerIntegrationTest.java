@@ -7,7 +7,9 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
@@ -44,6 +46,7 @@ import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
@@ -59,6 +62,7 @@ import com.cryptoswap.venue.api.model.WithdrawCommand;
 import io.grpc.StatusRuntimeException;
 import io.namastack.outbox.retry.OutboxRetryPolicy;
 import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
 import io.temporal.client.WorkflowClient;
@@ -385,6 +389,22 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     }
   }
 
+  // The Guest gave the Refund Address of an Exchange in Refund Pending: its Workflow is signalled once the address
+  // commits (#31).
+  @Test
+  void shouldSignalTheWorkflowThatTheRefundAddressWasGiven() {
+    // given
+    var created = screenedClear(uniqueNewExchangeWithoutRefundAddress());
+    commandHandler.stopWithoutRefundAddress(created, SOME_REFUND_REASON);
+
+    // when
+    commandHandler.giveRefundAddress(created, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+    // then
+    await().atMost(RELAYED_WITHIN).ignoreExceptionsInstanceOf(StatusRuntimeException.class)
+      .untilAsserted(() -> assertThat(signalsTo(created)).contains("refundAddressGiven"));
+  }
+
   // An Exchange whose swept 0.5 BTC sold in full in one Venue Order, recorded in the Ledger.
   private UUID converted() {
     var created = sweepPosted();
@@ -416,7 +436,10 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   // A created Exchange whose 0.5 BTC deposit is confirmed, recorded and screened clear, as the Workflow's Activities
   // leave it.
   private UUID screenedClear() {
-    var created = uniqueNewExchange();
+    return screenedClear(uniqueNewExchange());
+  }
+
+  private UUID screenedClear(NewExchange created) {
     commandHandler.create(created);
     commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
     commandHandler.requestPosting(created.exchangeId());
@@ -437,6 +460,13 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   }
 
   private record Retries(int maxRetries, long longestWaitSeconds) {
+  }
+
+  private List<String> signalsTo(UUID exchangeId) {
+    return workflowClient.fetchHistory(exchangeId.toString()).getEvents().stream()
+      .filter(event -> event.getEventType() == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED)
+      .map(event -> event.getWorkflowExecutionSignaledEventAttributes().getSignalName())
+      .toList();
   }
 
   private WorkflowExecutionStatus status(UUID exchangeId) {

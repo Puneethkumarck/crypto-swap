@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 public final class GuestExchangeFixtures {
 
   public static final String SOME_IDEMPOTENCY_KEY = "8d6e4b2a-1f3c-4e5d-8b7a-9c0d1e2f3a4b";
+  // The key the Guest's browser sends with the Refund Address it gives in Refund Pending (#31).
+  public static final String SOME_REFUND_ADDRESS_KEY = "3f2a7c1e-5b4d-4a6e-9c8b-0d1e2f3a4b5c";
   // The X-Client-IP the ingress sets on a creation (ADR-0027).
   public static final String SOME_CLIENT_IP = "198.51.100.4";
   // 32 random bytes in base64url, as the website makes it.
@@ -25,6 +27,12 @@ public final class GuestExchangeFixtures {
   public static final String SOME_DEPOSIT_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
 
   public static final CreateExchangeRequest CREATE_EXCHANGE_REQUEST = createExchangeRequestBuilder().build();
+  // The Refund Address the Guest gives in Refund Pending, with the action secret the Exchange was created with (#31).
+  public static final RefundAddressRequest REFUND_ADDRESS_REQUEST = refundAddressRequestBuilder().build();
+
+  public static RefundAddressRequest.RefundAddressRequestBuilder refundAddressRequestBuilder() {
+    return RefundAddressRequest.builder().refundAddress(SOME_REFUND_ADDRESS).actionSecret(SOME_ACTION_SECRET);
+  }
 
   public static CreateExchangeRequest.CreateExchangeRequestBuilder createExchangeRequestBuilder() {
     return CreateExchangeRequest.builder()
@@ -113,8 +121,8 @@ public final class GuestExchangeFixtures {
   }
 
   // The same Exchange once its confirmed 0.5 BTC deposit was found outside the pair's limits and a refund is due
-  // (#30): Failed while the refund is in flight or cannot be made, Refunded once confirmed. delayed while it waits for
-  // an operator.
+  // (#30): Refund Pending while no Refund Address is on file (#31), Failed while the refund is in flight or cannot be
+  // made, Refunded once confirmed. delayed while it waits for an operator.
   public static ExchangeResponse refundExchangeResponse(UUID exchangeId, Instant depositDeadline,
     String transactionHash, ExchangeStatus status, RefundResponse refund, boolean delayed) {
     return new ExchangeResponse(exchangeId, status, Asset.BTC, Asset.ETH, Side.SEND,

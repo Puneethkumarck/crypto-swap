@@ -77,6 +77,10 @@ public class ExchangeEntity {
   @Column(name = "refund_address", length = 128)
   private @Nullable String refundAddress;
 
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(name = "refund_address_idempotency_key", length = 36)
+  private @Nullable UUID refundAddressKey;
+
   @Column(name = "email", length = 254)
   private @Nullable String email;
 

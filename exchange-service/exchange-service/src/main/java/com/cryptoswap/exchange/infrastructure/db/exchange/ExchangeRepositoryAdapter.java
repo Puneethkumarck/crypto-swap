@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
 import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
@@ -56,11 +58,14 @@ public class ExchangeRepositoryAdapter implements ExchangeRepository {
   }
 
   // Only the Exchange ID's and the key's constraints are translated: a concurrent creation with the
-  // same key recorded the Exchange first.
+  // same key recorded the Exchange first. A change to a version another change already replaced is refused as a
+  // concurrent change (#31), which is retryable.
   @Override
   public Exchange save(Exchange exchange) {
     try {
       return mapper.toDomain(exchanges.saveAndFlush(mapper.toEntity(exchange)));
+    } catch (OptimisticLockingFailureException e) {
+      throw ConcurrentChangeException.ofExchange(exchange.publicId(), e);
     } catch (DataIntegrityViolationException e) {
       if (UniqueKeys.violates(e, PUBLIC_ID_CONSTRAINT) || UniqueKeys.violates(e, IDEMPOTENCY_KEY_CONSTRAINT)) {
         throw ExchangeAlreadyExistsException.of(exchange.publicId(), e);

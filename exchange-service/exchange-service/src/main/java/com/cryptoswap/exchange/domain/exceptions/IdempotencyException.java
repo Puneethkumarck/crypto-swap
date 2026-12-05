@@ -2,8 +2,8 @@ package com.cryptoswap.exchange.domain.exceptions;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 
-// An idempotency key already names a creation with a different payload; a key never means two
-// requests (Architecture standard, idempotency keys).
+// An idempotency key already names a request with a different payload (a creation, a Refund Address, a return); a
+// key never means two requests (Architecture standard, idempotency keys).
 public class IdempotencyException extends RuntimeException {
 
   private IdempotencyException(String message) {

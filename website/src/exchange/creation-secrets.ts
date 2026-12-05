@@ -3,8 +3,8 @@
 import type { CreationAttempt } from "@/api/guest-api";
 
 // The browser makes the action secret and the idempotency key of a creation (ADR-0012): 32 random bytes in
-// base64url, which exchange-service stores only as a hash, and a random version 4 UUID. Call it only from an
-// event handler, so that the server's render never makes one. Both come from crypto.getRandomValues, which every
+// base64url, which exchange-service stores only as a hash, and a random version 4 UUID; and the idempotency key of a
+// Refund Address it gives (#31). Call them only from an event handler, so that the server's render never makes one. Both come from crypto.getRandomValues, which every
 // page has, and not crypto.randomUUID, which a page served over plain HTTP from a host other than localhost lacks.
 
 const SECRET_BYTES = 32;
@@ -13,6 +13,10 @@ const UUID_BYTES = 16;
 export function newAttempt(): CreationAttempt {
   const bytes = crypto.getRandomValues(new Uint8Array(SECRET_BYTES));
   return { idempotencyKey: uuidV4(), actionSecret: base64url(bytes) };
+}
+
+export function newIdempotencyKey(): string {
+  return uuidV4();
 }
 
 // RFC 9562 version 4: 122 random bits, the version nibble set to 4 and the variant bits to 10.

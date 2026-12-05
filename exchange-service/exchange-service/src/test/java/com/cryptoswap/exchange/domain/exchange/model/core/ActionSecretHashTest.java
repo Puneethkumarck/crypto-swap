@@ -31,6 +31,31 @@ class ActionSecretHashTest {
     assertThat(actual).isEqualTo("ActionSecretHash[hidden]");
   }
 
+  @Test
+  void shouldMatchTheSecretThatMadeIt() {
+    // given
+    var hash = ActionSecretHash.of("abc");
+
+    // when
+    var actual = hash.matches("abc");
+
+    // then
+    assertThat(actual).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"abd", "ABC", "", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})
+  void shouldMatchNoOtherSecret(String secret) {
+    // given
+    var hash = ActionSecretHash.of("abc");
+
+    // when
+    var actual = hash.matches(secret);
+
+    // then
+    assertThat(actual).isFalse();
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"abc", "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad0"})

@@ -8,6 +8,8 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
@@ -15,6 +17,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
@@ -57,6 +60,7 @@ public record Exchange(
   CryptoAmount receiveAmount,
   String recipientAddress,
   @Nullable String refundAddress,
+  @Nullable IdempotencyKey refundAddressKey,
   @Nullable String email,
   ActionSecretHash actionSecretHash,
   String depositAddress,
@@ -87,8 +91,9 @@ public record Exchange(
   // instead of swept (#30): the refund (REFUND), in Failed until confirmed and in Refunded from then on, then its
   // Posting in the Ledger (REFUND_POSTING), each a triplet; a refund that could not be requested is REFUND_FAILED with
   // no refund transfer, a deposit no larger than the network fee is REFUND_UNAVAILABLE, and an Exchange with no Refund
-  // Address is REFUND_ADDRESS_MISSING, each with no transfer. An Exchange whose deadline passed with no deposit is
-  // EXPIRED, and still takes a first deposit within the late-deposit window.
+  // Address is REFUND_ADDRESS_MISSING, in Refund Pending until the Guest gives one (#31), each with no transfer. An
+  // Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the late-deposit
+  // window.
   public enum Stage {
 
     AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, EXPIRED;
@@ -97,7 +102,8 @@ public record Exchange(
     // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
     // recorded and converted on the Venue, and while a failed step waits for an operator (#3). The payout is Sending
     // until the Venue confirms it, and Finished from then on, while its Posting is recorded (#28). A refund is Failed
-    // until custody-service confirms it, and Refunded from then on, while its Posting is recorded (#30).
+    // until custody-service confirms it, and Refunded from then on, while its Posting is recorded (#30). A refund due
+    // with no Refund Address on file is Refund Pending until the Guest gives one (#31).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
@@ -111,7 +117,8 @@ public record Exchange(
         case PAYOUT_TRIGGERED, PAYOUT_FAILED -> Status.SENDING;
         case PAYOUT_COMPLETED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
           Status.FINISHED;
-        case REFUND_TRIGGERED, REFUND_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING -> Status.FAILED;
+        case REFUND_TRIGGERED, REFUND_FAILED, REFUND_UNAVAILABLE -> Status.FAILED;
+        case REFUND_ADDRESS_MISSING -> Status.REFUND_PENDING;
         case REFUND_COMPLETED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED ->
           Status.REFUNDED;
         case DEPOSIT_HELD -> Status.VERIFYING;
@@ -154,7 +161,8 @@ public record Exchange(
   // outside the pair's limits moves the Exchange to Failed, into the refund or one of the Stages that stop it with no
   // refund transfer; the refund's request to custody-service is published by recordRefund, the step after it, its
   // confirmation moves the Exchange to Refunded, and a triggered refund Posting asks ledger-service to record the
-  // refund and its network fee (#30). A late deposit takes an Expired Exchange to Confirming, and a deposit dropped
+  // refund and its network fee (#30). One with no Refund Address moves to Refund Pending, and once the Guest gives one
+  // (#31) its refund is requested from there as from the screening, each way out moving it to Failed. A late deposit takes an Expired Exchange to Confirming, and a deposit dropped
   // while it gains confirmations takes the Exchange back to Waiting (#76). Every other change publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
@@ -211,6 +219,9 @@ public record Exchange(
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.REFUND_FAILED, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
     .withTransition(Stage.REFUND_TRIGGERED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_TRIGGERED, Stage.REFUND_FAILED, StateMachine.noAction())
     .withTransition(Stage.REFUND_FAILED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
@@ -921,10 +932,48 @@ public record Exchange(
     return withRefundReason(reason).changeStage(Stage.REFUND_UNAVAILABLE, clock.instant());
   }
 
-  // No Refund Address is on file, so nothing can be sent (#30): the Exchange moves to Failed with no refund transfer
-  // and waits for an operator (#31 asks the Guest for one).
+  // No Refund Address is on file, so nothing can be sent (#30): the Exchange moves to Refund Pending with no refund
+  // transfer and waits for the Guest to give one (#31).
   public ExchangeChangeResult stopWithoutRefundAddress(RefundReason reason, Clock clock) {
     return withRefundReason(reason).changeStage(Stage.REFUND_ADDRESS_MISSING, clock.instant());
+  }
+
+  // Whether the Exchange waits in Refund Pending for the Guest's Refund Address: none is on file yet (#31).
+  public boolean awaitsRefundAddress() {
+    return getCurrentState() == Stage.REFUND_ADDRESS_MISSING && refundAddress == null;
+  }
+
+  // Whether the refund was decided once and for all, so asking for it again changes nothing: a reason is recorded,
+  // unless the Exchange is in Refund Pending and the Guest has since given a Refund Address, whose refund is still to
+  // be requested (#31).
+  public boolean isRefundDecided() {
+    return refundReason != null && !(getCurrentState() == Stage.REFUND_ADDRESS_MISSING && refundAddress != null);
+  }
+
+  // Whether the Guest already gave this Refund Address with this Idempotency-Key, so a retry is answered as it was
+  // and changes nothing (Architecture standard, Idempotency keys). Throws IdempotencyException when the key was given
+  // with another address: a key never names two requests.
+  public boolean refundAddressGivenWith(String address, IdempotencyKey key) {
+    if (!key.equals(refundAddressKey)) {
+      return false;
+    }
+    if (!address.equals(refundAddress)) {
+      throw IdempotencyException.keyReused(key);
+    }
+    return true;
+  }
+
+  // Records the Refund Address the Guest gave in Refund Pending, with the Idempotency-Key it came with and no Stage
+  // change, and tells the Workflow, which then requests the refund (#31). Throws RefundAddressNotWantedException
+  // unless the Exchange waits for one.
+  public ExchangeChangeResult giveRefundAddress(String address, IdempotencyKey key) {
+    Objects.requireNonNull(address, "address");
+    Objects.requireNonNull(key, "key");
+    if (!awaitsRefundAddress()) {
+      throw RefundAddressNotWantedException.of(publicId);
+    }
+    return new ExchangeChangeResult(toBuilder().refundAddress(address).refundAddressKey(key).build(),
+      new RefundAddressGiven(publicId));
   }
 
   // The refund could not be requested, as the network fee could not be read (ADR-0024): the Exchange moves to Failed
@@ -1059,13 +1108,12 @@ public record Exchange(
 
   // Whether the Exchange waits for an operator because a step took longer than it should; the Guest is told
   // (ADR-0024). Not once Finished or Refunded: a payout or refund Posting that failed alerts an operator, but the Guest
-  // has the coins. A refund that failed and an Exchange with no Refund Address wait for an operator; one with nothing
-  // to refund waits for nobody (#30).
+  // has the coins. A refund that failed waits for an operator; one with nothing to refund waits for nobody (#30), and
+  // one with no Refund Address waits for the Guest (#31).
   public boolean isDelayed() {
     return switch (getCurrentState()) {
       case DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_FAILED, SWEEP_FAILED, VENUE_CREDIT_FAILED,
-        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED, PAYOUT_FAILED, REFUND_FAILED,
-        REFUND_ADDRESS_MISSING -> true;
+        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED, PAYOUT_FAILED, REFUND_FAILED -> true;
       default -> false;
     };
   }

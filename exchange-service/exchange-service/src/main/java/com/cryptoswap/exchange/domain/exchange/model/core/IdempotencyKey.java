@@ -4,8 +4,8 @@ import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import java.util.Objects;
 import java.util.UUID;
 
-// The key a Guest's browser sends with a creation, so a retry finds the Exchange it made: a random
-// (version 4) UUID (ADR-0012).
+// The key a Guest's browser sends with a creation, so a retry finds the Exchange it made, and with a Refund Address it
+// gives in Refund Pending, so a retry is answered as the first was (#31): a random (version 4) UUID (ADR-0012).
 public record IdempotencyKey(UUID value) {
 
   private static final int RANDOM_VERSION = 4;
