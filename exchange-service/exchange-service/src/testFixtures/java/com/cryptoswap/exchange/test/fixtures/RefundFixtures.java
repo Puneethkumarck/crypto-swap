@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posted;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_SEND_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
@@ -37,6 +38,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
@@ -69,6 +71,13 @@ public final class RefundFixtures {
   public static final CryptoAmount SOME_REFUNDED_AMOUNT = new CryptoAmount(new BigDecimal("0.4999"), Asset.BTC);
   public static final CryptoAmount SOME_REFUND_NETWORK_FEE = new CryptoAmount(new BigDecimal("0.00009"), Asset.BTC);
   public static final String SOME_REFUND_REFERENCE = refundReference(SOME_EXCHANGE_ID);
+  // An operator's Refund Address orders (#42): the first puts OTHER_REFUND_ADDRESS on file, the second
+  // SOME_REFUND_ADDRESS, each under its own Idempotency-Key.
+  public static final String SOME_OPERATOR_REFUND_REASON = "Guest lost the link";
+  public static final RefundAddressOrder SOME_REFUND_ADDRESS_ORDER = new RefundAddressOrder("ops-refund-1",
+    OTHER_REFUND_ADDRESS, SOME_OPERATOR_REFUND_REASON);
+  public static final RefundAddressOrder OTHER_REFUND_ADDRESS_ORDER = new RefundAddressOrder("ops-refund-2",
+    SOME_REFUND_ADDRESS, SOME_OPERATOR_REFUND_REASON);
   public static final String SOME_REFUND_POSTING_REFERENCE = refundPostingReference(SOME_EXCHANGE_ID);
 
   // custody-service's results for the fixtures' refund: confirmed with its hash and fee, or failed with nothing sent.
@@ -172,6 +181,12 @@ public final class RefundFixtures {
   // before its refund is requested.
   public static Exchange refundAddressGivenExchange() {
     return refundAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+  }
+
+  // The fixtures' Exchange in Refund Pending once an operator gave SOME_REFUND_ADDRESS_ORDER for it (#42), before its
+  // refund is requested.
+  public static Exchange operatorRefundAddressGivenExchange() {
+    return refundAddressMissingExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
   }
 
   // The fixtures' Exchange screened clear with no Refund Address on file (it is optional, #3): created without one and

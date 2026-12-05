@@ -13,6 +13,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
@@ -23,6 +24,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.RefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
@@ -179,6 +181,23 @@ public interface ExchangeEntityMapper {
     return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()),
       Instant.parse(json.deadline()), json.answer(), key == null ? null : new IdempotencyKey(key),
       answeredAt == null ? null : Instant.parse(answeredAt));
+  }
+
+  // An Exchange no operator gave a Refund Address keeps an empty list, stored as null (#42).
+  default @Nullable List<RefundAddressOrderJson> toRefundAddressOrderJson(List<RefundAddressOrder> orders) {
+    return orders.isEmpty()
+      ? null
+      : orders.stream()
+        .map(order -> new RefundAddressOrderJson(order.idempotencyKey(), order.refundAddress(), order.reason()))
+        .toList();
+  }
+
+  default List<RefundAddressOrder> toRefundAddressOrders(@Nullable List<RefundAddressOrderJson> json) {
+    return json == null
+      ? List.of()
+      : json.stream()
+        .map(order -> new RefundAddressOrder(order.idempotencyKey(), order.refundAddress(), order.reason()))
+        .toList();
   }
 
   default List<VenueOrderJson> toJson(List<VenueOrder> orders) {

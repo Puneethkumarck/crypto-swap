@@ -77,3 +77,10 @@ The subject types SHALL include `UNASSIGNED_DEPOSIT`, whose subject is the unass
 #### Scenario: Deposit no operator acted on
 - **WHEN** an operator reads `subjectType=UNASSIGNED_DEPOSIT&subject=<an ID>` for a deposit nobody returned
 - **THEN** the answer is 200 with no entries and a total of 0
+
+### Requirement: An operator's Refund Address is read under its Exchange
+The actions SHALL include `SET_REFUND_ADDRESS`, recorded against subject type `EXCHANGE` and the Exchange ID. `GET /ops/v1/operator-actions?subjectType=EXCHANGE&subject=<exchangeId>` SHALL read it with the operator and reason. The address itself SHALL not be part of the action.
+
+#### Scenario: Refund Address read back
+- **WHEN** operator `ops-alice` set a Refund Address on an Exchange with reason `Guest lost the link`, and an operator reads `subjectType=EXCHANGE&subject=<its Exchange ID>`
+- **THEN** the answer lists one action `SET_REFUND_ADDRESS` by `ops-alice` with that reason, subject type `EXCHANGE` and the Exchange ID as its subject

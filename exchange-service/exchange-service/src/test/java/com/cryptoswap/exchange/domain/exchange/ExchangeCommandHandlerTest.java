@@ -60,6 +60,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
@@ -136,6 +137,7 @@ import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
@@ -2747,6 +2749,23 @@ class ExchangeCommandHandlerTest {
       // then
       assertThat(actual).isEmpty();
       then(eventPublisher).should().publish(change.event());
+    }
+
+    // An operator set the address after the Activity read the Exchange without one (#42).
+    @Test
+    void shouldTryTheRefundAgainWhenARefundAddressArrivedSinceItWasRead() {
+      // given
+      var screened = screenedExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+
+      // when / then
+      assertThatThrownBy(() -> handler.stopWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_REASON))
+        .isInstanceOf(ConcurrentChangeException.class)
+        .hasMessage("The Exchange %s got a Refund Address at the same moment; send the change again"
+          .formatted(SOME_EXCHANGE_ID));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
     }
 
     @Test

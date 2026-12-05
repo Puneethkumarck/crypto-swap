@@ -10,6 +10,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
@@ -75,6 +76,7 @@ public record Exchange(
   @Nullable RefundReason refundReason,
   @Nullable RefundTransfer refund,
   @Nullable Approval approval,
+  List<RefundAddressOrder> refundAddressOrders,
   @Nullable IpKey creationIpKey,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
@@ -272,6 +274,7 @@ public record Exchange(
     Objects.requireNonNull(depositDeadline, "depositDeadline");
     Objects.requireNonNull(createdAt, "createdAt");
     venueOrders = List.copyOf(Objects.requireNonNull(venueOrders, "venueOrders"));
+    refundAddressOrders = List.copyOf(Objects.requireNonNull(refundAddressOrders, "refundAddressOrders"));
     stageHistory = List.copyOf(Objects.requireNonNull(stageHistory, "stageHistory"));
     if (stageHistory.isEmpty()) {
       throw new IllegalArgumentException("An Exchange has at least one Stage");
@@ -307,6 +310,7 @@ public record Exchange(
       .refundReason(null)
       .refund(null)
       .approval(null)
+      .refundAddressOrders(List.of())
       .creationIpKey(created.creationIpKey())
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
@@ -995,6 +999,51 @@ public record Exchange(
     }
     return new ExchangeChangeResult(toBuilder().refundAddress(address).refundAddressKey(key).build(),
       new RefundAddressGiven(publicId));
+  }
+
+  // Whether an operator may put a Refund Address on file (#42): until the refund is requested, so not once a refund
+  // transfer is recorded or its Stage entered, nor in Refund Pending once an address is on file (its refund is being
+  // requested), nor when nothing will be refunded (Finished, Expired, or a deposit no larger than the fee).
+  public boolean refundAddressSettable() {
+    var stage = getCurrentState();
+    var status = stage.status();
+    return refund == null
+      && status != Status.FINISHED && status != Status.EXPIRED && status != Status.REFUNDED
+      && stage != Stage.REFUND_TRIGGERED && stage != Stage.UNAPPROVED_REFUND_TRIGGERED
+      && stage != Stage.REFUND_UNAVAILABLE
+      && !(stage == Stage.REFUND_ADDRESS_MISSING && refundAddress != null);
+  }
+
+  // Whether an operator already posted this order, under its Idempotency-Key, so a retry is answered as it was and
+  // changes nothing. Throws IdempotencyException when the key came with another address or reason.
+  public boolean refundAddressSetWith(RefundAddressOrder order) {
+    var earlier = refundAddressOrders.stream()
+      .filter(posted -> posted.idempotencyKey().equals(order.idempotencyKey()))
+      .findFirst();
+    if (earlier.isEmpty()) {
+      return false;
+    }
+    if (!earlier.get().equals(order)) {
+      throw IdempotencyException.refundAddressKeyReused(order.idempotencyKey());
+    }
+    return true;
+  }
+
+  // Puts an operator's Refund Address on file in place of any there, keeping the order (#42). The Guest's key goes
+  // with the Guest's address it named, so a Guest's retry is answered as a new request, not as a replay. An Exchange waiting in
+  // Refund Pending for one tells the Workflow, which then requests the refund, as for a Guest's address (#31); in any
+  // other Stage nothing moves, and a later refund goes to this address. Throws RefundAddressNotSettableException
+  // unless refundAddressSettable.
+  public ExchangeChangeResult setRefundAddress(RefundAddressOrder order) {
+    Objects.requireNonNull(order, "order");
+    if (!refundAddressSettable()) {
+      throw RefundAddressNotSettableException.of(publicId);
+    }
+    var orders = new ArrayList<>(refundAddressOrders);
+    orders.add(order);
+    var updated = toBuilder().refundAddress(order.refundAddress()).refundAddressKey(null).refundAddressOrders(orders)
+      .build();
+    return new ExchangeChangeResult(updated, awaitsRefundAddress() ? new RefundAddressGiven(publicId) : null);
   }
 
   // The refund could not be requested, as the network fee could not be read (ADR-0024): the Exchange moves to Failed
