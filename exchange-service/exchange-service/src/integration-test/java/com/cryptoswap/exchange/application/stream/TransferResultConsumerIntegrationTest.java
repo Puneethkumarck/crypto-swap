@@ -4,6 +4,7 @@ import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.failed;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
@@ -180,6 +181,8 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   // An Exchange whose clear deposit's Workflow waits for custody-service's result for its sweep.
   private UUID sweepingWithRunningWorkflow() {
+    // The pair's limits, read again before the sweep (#30), admit the 0.5 BTC deposit.
+    venueService.stubQuote(BTC_ETH_QUOTE);
     venueService.stubFundingAddress(new FundingAddressResponse(Asset.BTC, SOME_FUNDING_ADDRESS));
     var created = uniqueNewExchange();
     commandHandler.create(created);

@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.stream;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.completedWithdrawal;
@@ -230,6 +231,8 @@ class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest
 
   // An Exchange whose deposit is converted in one Venue Order and whose Workflow waits for its payout's result.
   private UUID payingOutWithRunningWorkflow() {
+    // The pair's limits, read again before the sweep (#30), admit the 0.5 BTC deposit.
+    venueService.stubQuote(BTC_ETH_QUOTE);
     venueService.stubFundingAddress(new FundingAddressResponse(Asset.BTC, SOME_FUNDING_ADDRESS));
     var created = uniqueNewExchange();
     commandHandler.create(created);
