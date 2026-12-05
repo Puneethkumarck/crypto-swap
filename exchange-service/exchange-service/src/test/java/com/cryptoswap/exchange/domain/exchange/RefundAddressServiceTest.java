@@ -3,11 +3,13 @@ package com.cryptoswap.exchange.domain.exchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_ACTION_SECRET;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.OTHER_ACTION_TOKEN;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN;
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN_LIFETIME;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
@@ -51,7 +53,8 @@ class RefundAddressServiceTest {
 
   @BeforeEach
   void createService() {
-    service = new RefundAddressService(exchanges, new ActionCredentials(tokens), addressValidator, commandHandler);
+    service = new RefundAddressService(exchanges, new ActionCredentials(tokens, SOME_ACTION_TOKEN_LIFETIME, SOME_CLOCK),
+      addressValidator, commandHandler);
   }
 
   @Test
@@ -77,7 +80,8 @@ class RefundAddressServiceTest {
     var missing = refundAddressMissingExchange();
     var given = refundAddressGivenExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(missing));
-    given(tokens.hashesFor(missing.id())).willReturn(List.of(OTHER_ACTION_TOKEN.hash(), SOME_ACTION_TOKEN.hash()));
+    given(tokens.hashesIssuedAfter(missing.id(), SOME_CLOCK.instant().minus(SOME_ACTION_TOKEN_LIFETIME.duration())))
+      .willReturn(List.of(OTHER_ACTION_TOKEN.hash(), SOME_ACTION_TOKEN.hash()));
     given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
     given(commandHandler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
       .willReturn(given);
