@@ -36,6 +36,7 @@ import com.cryptoswap.exchange.domain.exceptions.VenueServiceResponseException;
 import com.cryptoswap.exchange.domain.exceptions.VenueServiceServerException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
@@ -109,6 +110,7 @@ class ExchangeWorkflowImplTest {
   private PayoutPostingActivities payoutPosting;
   private RefundActivities refunds;
   private RefundPostingActivities refundPosting;
+  private ApprovalActivities approvals;
 
   @BeforeEach
   void startEnvironment() {
@@ -129,6 +131,7 @@ class ExchangeWorkflowImplTest {
     payoutPosting = mock(PayoutPostingActivities.class, withSettings().withoutAnnotations());
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
     refundPosting = mock(RefundPostingActivities.class, withSettings().withoutAnnotations());
+    approvals = mock(ApprovalActivities.class, withSettings().withoutAnnotations());
     given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.WITHIN_LIMITS));
     given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
     given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
@@ -137,7 +140,7 @@ class ExchangeWorkflowImplTest {
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
-      venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting);
+      venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting, approvals);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -1745,6 +1748,182 @@ class ExchangeWorkflowImplTest {
 
     private void refundAddressGiven() {
       client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).refundAddressGiven();
+    }
+  }
+
+  // The fresh Estimate before the sweep drifted beyond the threshold, so the Exchange waits in Awaiting Approval for
+  // the Guest's answer until its deadline, 24 hours on (#32). The check answers the deadline; closing the wait answers
+  // the answer on file, or that the time ran out.
+  @Nested
+  class WhenTheEstimateDrifted {
+
+    private static final Duration APPROVAL_TIMEOUT = Duration.ofHours(24);
+    private static final String REFUND = refundReference(EXCHANGE_ID);
+    private static final String REFUND_POSTING = refundPostingReference(EXCHANGE_ID);
+    private static final ResultWait REFUND_WAIT = new ResultWait(REFUND, Duration.ofHours(2));
+    private static final TransferSignal REFUNDED = new TransferSignal(REFUND, TransferOutcome.COMPLETED,
+      SOME_REFUND_HASH, SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    private static final RuntimeException REFUSED = VenueServiceClientException.refused("funding address query", 400,
+      "CSW-VEN-0001", "Unsupported asset", new IllegalStateException("400 from venue-service"));
+
+    @BeforeEach
+    void checkADrift() {
+      given(sweep.checkAmountReceived(EXCHANGE_ID))
+        .willReturn(AmountCheckResult.drifted(now().plus(APPROVAL_TIMEOUT)));
+    }
+
+    @Test
+    void shouldSweepOnceTheGuestApproves() {
+      // given
+      given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.APPROVED);
+      screenTheDepositClear();
+      awaitTheCheck();
+      approvalAnswered();
+      InOrder inOrder = Mockito.inOrder(sweep, approvals);
+
+      // when
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
+
+      // then
+      then(sweep).should(inOrder).checkAmountReceived(EXCHANGE_ID);
+      then(approvals).should(inOrder).closeApproval(EXCHANGE_ID);
+      then(sweep).should(inOrder).requestSweep(EXCHANGE_ID);
+      then(refunds).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefundTheDepositOnceTheGuestDeclines() {
+      // given
+      given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.DECLINED);
+      screenTheDepositClear();
+      awaitTheCheck();
+      approvalAnswered();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().requestRefund(EXCHANGE_ID, RefundReason.ESTIMATE_DECLINED);
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRefundTheDepositWhenNoAnswerComesByTheDeadline() {
+      // given
+      given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.TIMED_OUT);
+      screenTheDepositClear();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(approvals).should().closeApproval(EXCHANGE_ID);
+      then(refunds).should().requestRefund(EXCHANGE_ID, RefundReason.APPROVAL_TIMED_OUT);
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRequestNothingAnHourBeforeTheDeadline() {
+      // given
+      screenTheDepositClear();
+      awaitTheCheck();
+
+      // when
+      environment.sleep(APPROVAL_TIMEOUT.minusHours(1));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(approvals).shouldHaveNoInteractions();
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+      then(refunds).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldFollowAnAnswerOnFileWhenTheDeadlineComesWithNoSignal() {
+      // given
+      given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.APPROVED);
+      screenTheDepositClear();
+      awaitTheCheck();
+
+      // when
+      environment.sleep(APPROVAL_TIMEOUT.plusMinutes(1));
+
+      // then
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
+      then(refunds).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldIgnoreAnAnswerSignalledOnceTheWaitIsClosed() {
+      // given
+      given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.TIMED_OUT);
+      given(refunds.requestRefund(EXCHANGE_ID, RefundReason.APPROVAL_TIMED_OUT)).willReturn(REFUND_WAIT);
+      screenTheDepositClear();
+      awaitTheCheck();
+      environment.sleep(APPROVAL_TIMEOUT.plusMinutes(1));
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().requestRefund(EXCHANGE_ID, RefundReason.APPROVAL_TIMED_OUT));
+      approvalAnswered();
+
+      // when
+      settled(REFUNDED);
+
+      // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED));
+      then(approvals).should(times(1)).closeApproval(EXCHANGE_ID);
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldStopForAnOperatorWhenTheFundingAddressCannotBeReadAfterTheApproval() {
+      // given
+      given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.APPROVED);
+      given(sweep.requestSweep(EXCHANGE_ID)).willThrow(REFUSED);
+      screenTheDepositClear();
+      awaitTheCheck();
+      approvalAnswered();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(REFUSED));
+      then(refunds).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWaitForTheRefundAddressAfterADeclineWithNoneOnFile() {
+      // given
+      given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.DECLINED);
+      given(refunds.requestRefund(EXCHANGE_ID, RefundReason.ESTIMATE_DECLINED)).willReturn(null, REFUND_WAIT);
+      given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(true);
+      given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
+        POSTING_TIMEOUT));
+      screenTheDepositClear();
+      awaitTheCheck();
+      approvalAnswered();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).refundAddressGiven();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(2);
+      then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
+    }
+
+    private void awaitTheCheck() {
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(sweep).should().checkAmountReceived(EXCHANGE_ID));
+    }
+
+    private void approvalAnswered() {
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).approvalAnswered();
     }
   }
 

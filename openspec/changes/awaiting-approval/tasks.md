@@ -16,7 +16,7 @@ Each task is test-first. Tests follow the Testing standard and `docs/agents/lear
 - [x] 2.1 `Estimator.quote(pair, received)`: limits and, within them, the Estimate from one terms read; `EstimatorTest` proves one `terms` call
 - [x] 2.2 `AmountReceivedChecker` answers `DRIFTED` (new `AmountCheck` value) and calls the handler's `awaitApproval`; re-runs answer from the record (`SWEEP_TRIGGERED`, `AWAITING_APPROVAL`, an `AMOUNT_OUTSIDE_LIMITS` reason) without a read; tests for each, and for a late deposit's Exchange checked against the creation Estimate
 - [x] 2.3 `ExchangeCommandHandler.awaitApproval`, `answerApproval`, `closeApproval` in a `@Nested` `ApprovalTests` group of `ExchangeCommandHandlerTest`, each with a `shouldWriteNothing...` test for a re-run
-- [ ] 2.4 `ApprovalService.answer` (secret first, then key, then wanted, including a deadline already passed per the clock) with `ApprovalNotWantedException`; `ApprovalServiceTest` covers wrong secret on a non-waiting Exchange (403 path), same key same answer, same key other answer, not wanted, past deadline
+- [x] 2.4 `ApprovalService.answer` (secret first, then key, then wanted, including a deadline already passed per the clock) with `ApprovalNotWantedException`; `ApprovalServiceTest` covers wrong secret on a non-waiting Exchange (403 path), same key same answer, same key other answer, not wanted, past deadline
 
 ## 3. Configuration
 
@@ -24,13 +24,13 @@ Each task is test-first. Tests follow the Testing standard and `docs/agents/lear
 
 ## 4. Persistence
 
-- [ ] 4.1 `V12__32_add_exchange_approval.sql` (nullable JSON column `approval`); `ExchangeEntity` `ApprovalJson` with amounts as decimal strings and instants to micros; mapper; repository integration test round-trips an Exchange in `AWAITING_APPROVAL` with and without an answer
+- [x] 4.1 `V12__32_add_exchange_approval.sql` (nullable JSON column `approval`); `ExchangeEntity` `ApprovalJson` with amounts as decimal strings and instants to micros; mapper; repository integration test round-trips an Exchange in `AWAITING_APPROVAL` with and without an answer
 
 ## 5. Workflow
 
-- [ ] 5.1 `ApprovalActivities` (`closeApproval`) and the check Activity's answer carrying the deadline; Activity implementation tests
-- [ ] 5.2 `ExchangeWorkflow.approvalAnswered()` signal and D6's wait in `ExchangeWorkflowImpl`; `ExchangeWorkflowImplTest` on the time-skipping environment: approved (sweep follows), declined (refund `ESTIMATE_DECLINED`), no answer for 24 h (refund `APPROVAL_TIMED_OUT`), an hour before the deadline (nothing requested), an answer on file when the timer fires with no signal (follows it), a signal after `closeApproval` (ignored), approved then funding address unreadable (`SWEEP_FAILED`), declined with no Refund Address (waits, then refunds on the address signal); the Workflow's header comment updated
-- [ ] 5.3 `ApprovalAnswered` to `ApprovalSignalEntry` in `OutboxEventPublisher`; `ExchangeOutboxHandler` signals `approvalAnswered`, drops it with an ERROR on a closed Workflow; tests as for `RefundAddressSignalEntry`
+- [x] 5.1 `ApprovalActivities` (`closeApproval`) and the check Activity's answer carrying the deadline; Activity implementation tests
+- [x] 5.2 `ExchangeWorkflow.approvalAnswered()` signal and D6's wait in `ExchangeWorkflowImpl`; `ExchangeWorkflowImplTest` on the time-skipping environment: approved (sweep follows), declined (refund `ESTIMATE_DECLINED`), no answer for 24 h (refund `APPROVAL_TIMED_OUT`), an hour before the deadline (nothing requested), an answer on file when the timer fires with no signal (follows it), a signal after `closeApproval` (ignored), approved then funding address unreadable (`SWEEP_FAILED`), declined with no Refund Address (waits, then refunds on the address signal); the Workflow's header comment updated
+- [x] 5.3 `ApprovalAnswered` to `ApprovalSignalEntry` in `OutboxEventPublisher`; `ExchangeOutboxHandler` signals `approvalAnswered`, drops it with an ERROR on a closed Workflow; tests as for `RefundAddressSignalEntry`
 
 ## 6. Guest API
 

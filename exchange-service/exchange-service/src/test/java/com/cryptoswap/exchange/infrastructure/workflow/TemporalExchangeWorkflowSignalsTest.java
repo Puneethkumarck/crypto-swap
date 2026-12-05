@@ -385,6 +385,44 @@ class TemporalExchangeWorkflowSignalsTest {
   }
 
   @Test
+  void shouldSignalThatTheGuestAnswered() {
+    // when
+    signals.approvalAnswered(SOME_EXCHANGE_ID);
+
+    // then
+    then(workflow).should().approvalAnswered();
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForAnAnswer() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).approvalAnswered();
+
+    // when / then
+    assertThatThrownBy(() -> signals.approvalAnswered(SOME_EXCHANGE_ID))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasCause(UNAVAILABLE);
+  }
+
+  // A Workflow that closed before the answer arrived never acts on it: an operator is told.
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldReportAnAnswerAClosedWorkflowCannotTake(CapturedOutput output) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).approvalAnswered();
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED));
+
+    // when
+    signals.approvalAnswered(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*Signal dropped: the Exchange Workflow has closed, so an "
+      + "operator must act on the answer exchangeId=" + SOME_EXCHANGE_ID
+      + " status=WORKFLOW_EXECUTION_STATUS_TERMINATED signal=\\[Approval answered]");
+  }
+
+  @Test
   void shouldSignalThatTheRefundAddressWasGiven() {
     // when
     signals.refundAddressGiven(SOME_EXCHANGE_ID);

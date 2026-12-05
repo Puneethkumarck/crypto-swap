@@ -15,6 +15,7 @@ import static org.mockito.BDDMockito.willThrow;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
@@ -97,6 +98,27 @@ class ExchangeOutboxHandlerTest {
 
     // when / then
     assertThatThrownBy(() -> handler.handle(START, METADATA))
+      .isSameAs(failure);
+  }
+
+  @Test
+  void shouldSignalTheWorkflowThatTheGuestAnswered() {
+    // when
+    handler.handle(new ApprovalSignalEntry(SOME_EXCHANGE_ID), METADATA);
+
+    // then
+    then(workflowSignals).should().approvalAnswered(SOME_EXCHANGE_ID);
+    then(streamBridge).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldThrowWhenTheAnswerSignalFailsSoTheEntryIsTriedAgain() {
+    // given
+    var failure = new IllegalStateException("Temporal unreachable");
+    willThrow(failure).given(workflowSignals).approvalAnswered(SOME_EXCHANGE_ID);
+
+    // when / then
+    assertThatThrownBy(() -> handler.handle(new ApprovalSignalEntry(SOME_EXCHANGE_ID), METADATA))
       .isSameAs(failure);
   }
 

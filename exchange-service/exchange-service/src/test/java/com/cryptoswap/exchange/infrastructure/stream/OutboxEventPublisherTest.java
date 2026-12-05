@@ -62,6 +62,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
@@ -80,6 +81,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
+import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.ledger.api.model.Account;
@@ -118,6 +120,15 @@ class OutboxEventPublisherTest {
     // then
     then(outbox).should().schedule(new ExchangeWorkflowStart(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE),
       SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskForTheWorkflowToBeToldOfTheGuestsAnswerKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new ApprovalAnswered(SOME_EXCHANGE_ID));
+
+    // then
+    then(outbox).should().schedule(new ApprovalSignalEntry(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID.toString());
   }
 
   @Test
