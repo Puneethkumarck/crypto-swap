@@ -15,6 +15,8 @@ All state is in GitHub and the change folder: the assignee, the pushed branch, t
 - One Gradle build at a time in a checkout. While one runs in the background, start no other; the stop hook skips its `make fast` for that time.
 - Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop. A unit test that waits forever (in a Workflow test, on an Activity nobody stubbed) fails after two minutes and is named in the output.
 
+**Run log.** When a step starts, run `.claude/skills/issue-to-pr/step-log.sh <n> <step>` with the step's name: `pick` (once the issue number is known), `propose`, `apply`, `review`, `learnings`, `archive`, `gate` (step 7) or `merge` (step 8). When work stops for any reason (the run ends, hands off, or leaves the pull request for a human), run it with `stop`, then record the run as **Record the run** says.
+
 ## Steps
 
 ### 1. Pick
@@ -90,8 +92,20 @@ CI runs only on pushes to `main`, so no check is reported on the pull request. T
 4. Otherwise `gh pr merge <pr> --squash --match-head-commit <sha> --delete-branch`, so the issue lands on `main` as one commit.
 5. `git switch main` and `git pull --ff-only`. The run ends here: it does not wait for the `check` run of the squash commit. `make check` passed on that tree on this machine, and step 1 of the next run reads the result. In a Workflow, the agent ends at the merge and returns the squash commit's SHA.
 
-Done when the pull request is merged, the issue is closed, and `main` is checked out and up to date with `origin/main` (in a Workflow: the squash commit's SHA is returned).
+Done when the pull request is merged, the issue is closed, the run is recorded, and `main` is checked out and up to date with `origin/main` (in a Workflow: the squash commit's SHA is returned).
+
+## Record the run
+
+`.claude/skills/issue-to-pr/step-log.sh <n> report` prints the minutes per step and in total. Add them as one row of the run log, the Claude artifact [issue-to-pr Run Log](https://claude.ai/artifact/PwgQNsbv2SZZeHUYXDSQLE): call the artifact server's `db_write` with slug `b9cb7f41-9347-4102-a096-8936cf84453f` and one `set` op at `runs/<n>-<yyyy-mm-dd>`, whose data is
+
+```json
+{"issue": 33, "title": "<issue title>", "date": "<yyyy-mm-dd>", "flow": "one check, no CI wait",
+ "outcome": "merged | awaiting-human | handed-off", "steps": {"pick": 0, "…": 0}, "total": 0,
+ "heavyBuilds": 1, "notes": "<what cost time, in a sentence, or empty>"}
+```
+
+`steps` and `total` are the report's; `heavyBuilds` counts the `make check` runs that did not come from the cache. A row that already exists for the issue and day is replaced (give its version as `ifVersion`). When the session has no `db_write` tool (a Workflow agent), put the report's JSON in the final message instead, and the session that started the Workflow adds the row. The row holds numbers and one sentence: no code, names of people or secrets.
 
 ## Hand off
 
-When a step says to hand off: add anything the run learned to `docs/agents/learnings.md` (step 5), comment on the issue with what blocks it and what a human must decide or do, `gh issue edit <n> --add-label ready-for-human --remove-label ready-for-agent --remove-assignee @me`, commit and push any work in progress to the branch, leave the branch and any pull request open, and `git switch main`. The run ends there; the next run picks another issue.
+When a step says to hand off: add anything the run learned to `docs/agents/learnings.md` (step 5), comment on the issue with what blocks it and what a human must decide or do, `gh issue edit <n> --add-label ready-for-human --remove-label ready-for-agent --remove-assignee @me`, commit and push any work in progress to the branch, leave the branch and any pull request open, `git switch main`, and record the run. The run ends there; the next run picks another issue.
