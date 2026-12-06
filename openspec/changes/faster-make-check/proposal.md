@@ -2,29 +2,26 @@
 
 ## Why
 
-`make check` is the one heavy build of each `/issue-to-pr` run, and on #33 it ran more than 12 minutes, most of it in exchange-service's PIT, integration and business tests (#143). The caches are already on, so the gain is in how the slow tasks run. A faster gate shortens every issue.
+`make check` is the one heavy build of each `/issue-to-pr` run, and on #33 it ran more than 12 minutes, most of it in exchange-service's PIT, integration and business tests (#143). The caches are already on, so the gain is in how the slow tasks run. Measured from scratch on `main` (`--rerun-tasks`), the build did not even pass on the 10-processor, 16 GB machine the agents use: every service's container suites and PIT ran at once, Docker ran short and containers failed to start (35.7 min, 8 failed test tasks).
 
 ## What Changes
 
-- Measure a baseline first: `make check GRADLE_ARGS="--rerun-tasks --profile"` on `main`, with the ten slowest tasks and the total.
-- Try each candidate in the build configuration, one at a time, measured the same way, and keep it only when the total drops beyond run-to-run noise:
-  - PIT on more than one thread, derived from the processors available, so the same files suit this machine and the 4-processor CI runner.
-  - PIT incremental analysis (`enableDefaultIncrementalAnalysis`), kept only if a stale history cannot make the gate pass wrongly and the build cache still works.
-  - Unit tests (`test` task only) in parallel forks; the container suites stay at one fork.
-  - A Gradle daemon heap set with `org.gradle.jvmargs`.
-- No test changes. Test-side gains (business-test timer waits, distinct Spring contexts) become follow-up issues with measured savings.
-- `docs/agents/harness.md` says what the build sets and why, where it differs from the defaults.
+- Measure a baseline on `main` with `make check GRADLE_ARGS="--rerun-tasks --profile"`, with the ten slowest tasks and the total.
+- `make check` and `make check-changed` run Gradle with at most `CHECK_WORKERS` workers: the processors, but no more than 4. The same tree then passed from scratch (24.6 min). `make fast` keeps Gradle's default. `CHECK_WORKERS` can be set to use more.
+- The issue's four candidates are judged and dropped, each with its evidence: PIT threads (PIT starts its own processes outside Gradle's worker limit, the opposite of the cap; PIT is off the critical path), PIT incremental analysis (the plugin hides the history file from Gradle's inputs and outputs, so a cached result can come from an undeclared history; CI starts without history), unit-test forks (Gradle bounds forks by the worker limit, so they add nothing under the cap), and the daemon heap (no heap exhaustion in the daemon log; memory is the scarce resource).
+- No test changes. Follow-up issues for the test-side gains, with measured times: exchange-service's business tests' fixed 5 s quiet waits, and the time spent outside test classes (context and container start-up).
+- `docs/agents/harness.md` says what the build sets, why, and the measured effect.
 
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
-- `build-harness`: adds a requirement that the build's speed settings never change what the gates decide (same mutations and score, container suites on one fork) and scale with the processors available.
+- `build-harness`: adds a requirement that the full check bounds its concurrency by the processors and a cap, and that speed settings never change what the gates decide.
 
 ## Impact
 
-- `gradle.properties` (daemon settings), each service's root `build.gradle` (unit test forks) and application `build.gradle` (`pitest { }`), for every kept change. A change under `ledger-service/` or `custody-service/` leaves the pull request for a human (step 8.3 of `/issue-to-pr`).
-- `docs/agents/harness.md`: Caches and "Where the service build differs from the standard".
-- CI (`check.yml`) runs the same files on a smaller runner; no workflow change.
-- No production code, test or contract changes.
+- `Makefile` (`CHECK_WORKERS`, `check`, `check-changed`).
+- `docs/agents/harness.md`: Commands and Caches.
+- CI (`check.yml`) runs `make check` on a 4-processor runner, so its worker count stays 4, Gradle's default there.
+- No build file, production code, test or contract changes.
