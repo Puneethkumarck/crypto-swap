@@ -35,7 +35,7 @@ Test-first throughout: each task's tests are written red, then the code. Tests f
 
 - [x] 7.1 Add `DepositAddressCooldownBusinessTest` with short windows and cooldown: an Expired Exchange's release is published on `custody.deposit-address-releases.v1` keyed by its Exchange ID; a Finished Exchange's release is published after its payout Posting is recorded, with no Status change after Finished (reuse or move the payout steps into `ExchangeBusinessTestHelper`); a deposit notification of a new transfer during the cooldown leaves no release within twice the cooldown and the public API unchanged; verify with `make check-changed`.
 - [x] 7.2 Rewrite the exchange-service row of `docs/agents/harness.md`'s Layout table for the cooldown, the release topic and `EXCHANGE_DEPOSIT_ADDRESS_COOLDOWN` (`grep -n "late-deposit" docs/agents/harness.md`), and check `CONTEXT.md` needs no new term; verify by reading the row.
-- [ ] 7.3 Before the review, check the diff against the learnings: `awk 'length > 120'` over the changed `.java` files, every new `testFixtures` method has a caller, each handler method has its run-twice test, each spec scenario has a test named in a task; then `make fast` in the foreground and `make check-changed`; verify both exit 0.
+- [x] 7.3 Before the review, check the diff against the learnings: `awk 'length > 120'` over the changed `.java` files, every new `testFixtures` method has a caller, each handler method has its run-twice test, each spec scenario has a test named in a task; then `make fast`; verify it exits 0 (the gate of step 7 runs `make check`).
 
 ## Workflow follow-up
 
