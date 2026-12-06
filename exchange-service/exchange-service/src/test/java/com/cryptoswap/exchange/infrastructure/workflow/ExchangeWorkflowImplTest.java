@@ -81,6 +81,7 @@ class ExchangeWorkflowImplTest {
   private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
   private static final Duration LATE_DEPOSIT_WINDOW = Duration.ofDays(7);
   private static final Duration PATIENCE = Duration.ofSeconds(30);
+  private static final Duration COOLDOWN = Duration.ofDays(7);
 
   private static final String POSTING_REFERENCE = postingReference(EXCHANGE_ID);
   private static final Duration POSTING_TIMEOUT = Duration.ofMinutes(20);
@@ -111,6 +112,7 @@ class ExchangeWorkflowImplTest {
   private RefundActivities refunds;
   private RefundPostingActivities refundPosting;
   private ApprovalActivities approvals;
+  private CooldownActivities cooldown;
 
   @BeforeEach
   void startEnvironment() {
@@ -132,6 +134,7 @@ class ExchangeWorkflowImplTest {
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
     refundPosting = mock(RefundPostingActivities.class, withSettings().withoutAnnotations());
     approvals = mock(ApprovalActivities.class, withSettings().withoutAnnotations());
+    cooldown = mock(CooldownActivities.class, withSettings().withoutAnnotations());
     given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.WITHIN_LIMITS));
     given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
     given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
@@ -140,7 +143,7 @@ class ExchangeWorkflowImplTest {
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
-      venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting, approvals);
+      venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting, approvals, cooldown);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -223,16 +226,51 @@ class ExchangeWorkflowImplTest {
     }
 
     @Test
-    void shouldCompleteWithTheExchangeExpiredWhenTheWindowEnds() {
+    void shouldStartTheCooldownWithTheExchangeExpiredWhenTheWindowEnds() {
       // given
-      start(now().plus(Duration.ofHours(24)));
+      var deadline = now().plus(Duration.ofHours(24));
+      given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(deadline.plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN));
+      start(deadline);
 
       // when
       environment.sleep(Duration.ofHours(24).plus(LATE_DEPOSIT_WINDOW).plusSeconds(1));
 
       // then
-      assertThat(new Ending(status(), expiries(), depositsRecorded()))
-        .isEqualTo(new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED, 1, 0));
+      assertThat(new Ending(status(), expiries(), depositsRecorded(), cooldownsStarted()))
+        .isEqualTo(new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 1, 0, 1));
+    }
+
+    @Test
+    void shouldReleaseTheAddressOfTheExpiredExchangeWhenTheCooldownEndsAndComplete() {
+      // given
+      var deadline = now().plus(Duration.ofHours(24));
+      given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(deadline.plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN));
+      start(deadline);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(cooldown).should().releaseAddress(EXCHANGE_ID);
+      then(cooldown).should(never()).holdAddress(EXCHANGE_ID, SOME_TRANSFER_ID);
+    }
+
+    @Test
+    void shouldKeepTheAddressForADepositAfterTheWindowEndedWithoutRecordingIt() {
+      // given
+      var deadline = now().plus(Duration.ofHours(24));
+      given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(deadline.plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN));
+      start(deadline);
+      environment.sleep(Duration.ofHours(24).plus(LATE_DEPOSIT_WINDOW).plusDays(1));
+      signal(seenDeposit(0));
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(cooldown).should().holdAddress(EXCHANGE_ID, SOME_TRANSFER_ID);
+      then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
+      assertThat(depositsRecorded()).isZero();
     }
   }
 
@@ -356,23 +394,26 @@ class ExchangeWorkflowImplTest {
 
     // A late deposit the Exchange does not take leaves it Expired, so the window still ends.
     @Test
-    void shouldStillCompleteWhenTheWindowEndsAfterALateDepositChangedNothing() {
+    void shouldStillStartTheCooldownWhenTheWindowEndsAfterALateDepositChangedNothing() {
       // given
       var other = new SeenDeposit(OTHER_TRANSFER_ID, "a1b2", seenDeposit(0).amount(), 0);
+      var deadline = now().plus(Duration.ofHours(24));
       given(activities.recordDeposit(EXCHANGE_ID, MAPPER.toSignal(other))).willReturn(DepositProgress.WAITING);
-      start(now().plus(Duration.ofHours(24)));
+      given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(deadline.plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN));
+      start(deadline);
       environment.sleep(Duration.ofHours(24).plus(Duration.ofDays(1)));
       signal(other);
       environment.sleep(Duration.ofDays(5).plusHours(23));
-      var beforeWindowEnds = status();
+      var beforeWindowEnds = new Ending(status(), expiries(), depositsRecorded(), cooldownsStarted());
 
       // when
       environment.sleep(Duration.ofHours(1).plusSeconds(1));
 
       // then
-      assertThat(new Statuses(beforeWindowEnds, status())).isEqualTo(new Statuses(
-        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING,
-        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+      assertThat(List.of(beforeWindowEnds, new Ending(status(), expiries(), depositsRecorded(), cooldownsStarted())))
+        .containsExactly(
+          new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 1, 1, 0),
+          new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 1, 1, 1));
     }
   }
 
@@ -419,9 +460,10 @@ class ExchangeWorkflowImplTest {
     }
 
     @Test
-    void shouldExpireTheExchangeAgainAndCompleteWhenTheWindowEndsAfterALateDepositIsDropped() {
+    void shouldExpireTheExchangeAgainAndStartTheCooldownWhenTheWindowEndsAfterALateDepositIsDropped() {
       // given
       var deadline = now().plus(Duration.ofHours(24));
+      given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(deadline.plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN));
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
       given(activities.dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID)).willReturn(DepositProgress.WAITING);
       start(deadline);
@@ -430,15 +472,16 @@ class ExchangeWorkflowImplTest {
       environment.sleep(Duration.ofDays(1));
       dropped(SOME_TRANSFER_ID);
       environment.sleep(Duration.ofDays(2).plusHours(23));
-      var beforeWindowEnds = new Ending(status(), expiries(), depositsRecorded());
+      var beforeWindowEnds = new Ending(status(), expiries(), depositsRecorded(), cooldownsStarted());
 
       // when
       environment.sleep(Duration.ofHours(1).plusSeconds(1));
 
       // then
-      assertThat(List.of(beforeWindowEnds, new Ending(status(), expiries(), depositsRecorded()))).containsExactly(
-        new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 2, 1),
-        new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED, 2, 1));
+      assertThat(List.of(beforeWindowEnds, new Ending(status(), expiries(), depositsRecorded(), cooldownsStarted())))
+        .containsExactly(
+          new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 2, 1, 0),
+          new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 2, 1, 1));
     }
 
     @Test
@@ -558,6 +601,7 @@ class ExchangeWorkflowImplTest {
       // then
       then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
       then(screening).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -646,6 +690,7 @@ class ExchangeWorkflowImplTest {
       then(screening).should().applyScreening(EXCHANGE_ID, decision);
       then(screening).should(never()).screeningTimedOut(EXCHANGE_ID);
       then(sweep).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -778,6 +823,7 @@ class ExchangeWorkflowImplTest {
       then(sweep).should().applySweep(EXCHANGE_ID, FAILED);
       then(venueCredit).shouldHaveNoInteractions();
       then(sweepPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -912,6 +958,7 @@ class ExchangeWorkflowImplTest {
       // then
       then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
       then(venueOrders).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1023,6 +1070,7 @@ class ExchangeWorkflowImplTest {
       // then
       then(venueOrderPosting).shouldHaveNoInteractions();
       then(venueOrders).should(never()).requestVenueOrder(EXCHANGE_ID, 2);
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1039,6 +1087,7 @@ class ExchangeWorkflowImplTest {
       // then
       then(venueOrderPosting).should().applyVenueOrderPosting(EXCHANGE_ID, 1, PostingOutcome.REFUSED);
       then(venueOrders).should(never()).requestVenueOrder(EXCHANGE_ID, 2);
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1054,6 +1103,7 @@ class ExchangeWorkflowImplTest {
       // then
       then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 2);
       then(venueOrders).should(never()).applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED);
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     // The payout's Activity stops the Exchange for an operator and answers no wait when the payout would not be
@@ -1073,6 +1123,7 @@ class ExchangeWorkflowImplTest {
       then(payouts).should().requestPayout(EXCHANGE_ID);
       then(payouts).shouldHaveNoMoreInteractions();
       then(payoutPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1175,6 +1226,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldPayOutThenPostThePayoutAndComplete() {
       // given
+      endTheCooldownAtOnce();
       given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
       paidOut(PAID_OUT);
       posted(PAYOUT_POSTING, PostingOutcome.POSTED);
@@ -1203,11 +1255,13 @@ class ExchangeWorkflowImplTest {
       // then
       then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT);
       then(payoutPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
     void shouldCompleteWhenThePayoutPostingIsRefused() {
       // given
+      endTheCooldownAtOnce();
       given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
       paidOut(PAID_OUT);
       posted(PAYOUT_POSTING, PostingOutcome.REFUSED);
@@ -1255,6 +1309,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldApplyARedeliveredPayoutResultOnce() {
       // given
+      endTheCooldownAtOnce();
       given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
       paidOut(PAID_OUT);
       paidOut(PAID_OUT);
@@ -1299,6 +1354,132 @@ class ExchangeWorkflowImplTest {
       then(payouts).should(never()).applyPayout(EXCHANGE_ID, other);
     }
 
+    // Once the payout's Posting result is applied, the Exchange keeps its Deposit Address through the cooldown, a
+    // durable timer, and then releases it, or keeps it for a transfer other than the deposit reported meanwhile (#33).
+    @Nested
+    class WhenCoolingDown {
+
+      private static final DepositSignal OTHER_DEPOSIT = depositSignal(OTHER_TRANSFER_ID, 0);
+
+      @BeforeEach
+      void payOut() {
+        given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
+        given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now().plus(COOLDOWN));
+        paidOut(PAID_OUT);
+      }
+
+      @Test
+      void shouldStartTheCooldownThenReleaseTheAddressWhenItEndsAndComplete() {
+        // given
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+        InOrder inOrder = Mockito.inOrder(payoutPosting, cooldown);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(payoutPosting).should(inOrder).applyPayoutPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+        then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+        then(cooldown).should(inOrder).releaseAddress(EXCHANGE_ID);
+        then(cooldown).should(never()).holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+      }
+
+      @Test
+      void shouldStartTheCooldownAfterARefusedPayoutPosting() {
+        // given
+        posted(PAYOUT_POSTING, PostingOutcome.REFUSED);
+        InOrder inOrder = Mockito.inOrder(payoutPosting, cooldown);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(payoutPosting).should(inOrder).applyPayoutPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+        then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+        then(cooldown).should(inOrder).releaseAddress(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldNotReleaseTheAddressAnHourBeforeTheCooldownEnds() {
+        // given
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+
+        // when
+        environment.sleep(COOLDOWN.minusHours(1));
+
+        // then
+        assertThat(new Cooling(status(), invocationsOf(cooldown, "releaseAddress")))
+          .isEqualTo(new Cooling(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 0));
+      }
+
+      @Test
+      void shouldKeepTheAddressForAnotherTransferReportedDuringTheCooldownAndComplete() {
+        // given
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+        environment.sleep(Duration.ofDays(1));
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+        then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
+        then(activities).should(never()).recordDeposit(EXCHANGE_ID, OTHER_DEPOSIT);
+      }
+
+      @Test
+      void shouldKeepTheAddressAsSoonAsTheCooldownStartsForAnotherTransferReportedDuringThePayout() {
+        // given
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+        var started = now();
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+        then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
+        assertThat(Duration.between(started, now())).isLessThan(COOLDOWN);
+      }
+
+      @Test
+      void shouldIgnoreAnotherReportOfTheExchangesOwnDeposit() {
+        // given
+        var ownDeposit = depositSignal(3);
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(ownDeposit);
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(cooldown).should().releaseAddress(EXCHANGE_ID);
+        then(cooldown).should(never()).holdAddress(EXCHANGE_ID, SOME_TRANSFER_ID);
+      }
+
+      @Test
+      void shouldReleaseTheAddressWhenTheOtherTransferIsDroppedBeforeTheCooldownStarts() {
+        // given
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
+        dropped(OTHER_TRANSFER_ID);
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(cooldown).should().releaseAddress(EXCHANGE_ID);
+        then(cooldown).should(never()).holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+      }
+    }
+
     private void paidOut(PayoutSignal result) {
       client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).payoutSettled(result);
     }
@@ -1329,6 +1510,7 @@ class ExchangeWorkflowImplTest {
       assertThat(sweepRequests()).isEqualTo(1);
       then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(REFUSED));
       then(venueCredit).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1450,11 +1632,12 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldRefundInsteadOfSweepingThenPostTheRefundAndComplete() {
       // given
+      endTheCooldownAtOnce();
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
       screenTheDepositClear();
       settled(REFUNDED);
       posted(REFUND_POSTING, PostingOutcome.POSTED);
-      InOrder inOrder = Mockito.inOrder(sweep, refunds, refundPosting);
+      InOrder inOrder = Mockito.inOrder(sweep, refunds, refundPosting, cooldown);
 
       // when
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
@@ -1465,6 +1648,8 @@ class ExchangeWorkflowImplTest {
       then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
       then(refundPosting).should(inOrder).requestRefundPosting(EXCHANGE_ID);
       then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+      then(cooldown).should(inOrder).releaseAddress(EXCHANGE_ID);
       then(sweep).should(never()).requestSweep(EXCHANGE_ID);
       then(refunds).should(never()).refundTimedOut(EXCHANGE_ID);
     }
@@ -1482,6 +1667,7 @@ class ExchangeWorkflowImplTest {
       // then
       then(refunds).should().applyRefund(EXCHANGE_ID, NOT_REFUNDED);
       then(refundPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1496,11 +1682,13 @@ class ExchangeWorkflowImplTest {
       then(refunds).should().requestRefund(EXCHANGE_ID, REASON);
       then(refunds).should(never()).refundUnrequested(EXCHANGE_ID, REASON, causeOf(REFUSED));
       then(refundPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
     void shouldStopForAnOperatorAndApplyARefundThatArrivesAfterTheTimeout() {
       // given
+      endTheCooldownAtOnce();
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
       screenTheDepositClear();
       await().atMost(Duration.ofSeconds(10))
@@ -1541,6 +1729,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldStopForAnOperatorAndKeepWaitingWhenNoRefundPostingResultComesInTime() {
       // given
+      endTheCooldownAtOnce();
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
       screenTheDepositClear();
       settled(REFUNDED);
@@ -1560,6 +1749,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldApplyARedeliveredRefundResultOnceAndIgnoreOneForAnotherReference() {
       // given
+      endTheCooldownAtOnce();
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
       screenTheDepositClear();
       settled(new TransferSignal(sweepReference(EXCHANGE_ID), TransferOutcome.FAILED, null, null, null));
@@ -1588,6 +1778,7 @@ class ExchangeWorkflowImplTest {
       assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
       then(refunds).should().refundUnrequested(EXCHANGE_ID, REASON, causeOf(REFUSED));
       then(refundPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1654,11 +1845,13 @@ class ExchangeWorkflowImplTest {
       // then
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
     void shouldRequestTheRefundOnceTheAddressIsGivenThenPostItAndComplete() {
       // given
+      endTheCooldownAtOnce();
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
       screenTheDepositClear();
       await().atMost(Duration.ofSeconds(10))
@@ -1682,6 +1875,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldRequestTheRefundWhenTheAddressWasGivenBeforeTheWorkflowAsked() {
       // given
+      endTheCooldownAtOnce();
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
       screenTheDepositClear();
       refundAddressGiven();
@@ -1710,11 +1904,13 @@ class ExchangeWorkflowImplTest {
       // then
       assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(2);
       then(refundPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
     void shouldRequestTheRefundOnceForAnAddressSignalledTwice() {
       // given
+      endTheCooldownAtOnce();
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
       screenTheDepositClear();
       await().atMost(Duration.ofSeconds(10))
@@ -1744,6 +1940,7 @@ class ExchangeWorkflowImplTest {
       // then
       assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
       then(refundPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     private void refundAddressGiven() {
@@ -1895,6 +2092,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldWaitForTheRefundAddressAfterADeclineWithNoneOnFile() {
       // given
+      endTheCooldownAtOnce();
       given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.DECLINED);
       given(refunds.requestRefund(EXCHANGE_ID, RefundReason.ESTIMATE_DECLINED)).willReturn(null, REFUND_WAIT);
       given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(true);
@@ -1915,6 +2113,7 @@ class ExchangeWorkflowImplTest {
       // then
       assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(2);
       then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
+      then(cooldown).should().releaseAddress(EXCHANGE_ID);
     }
 
     private void awaitTheCheck() {
@@ -1949,6 +2148,7 @@ class ExchangeWorkflowImplTest {
       then(sweep).should().sweepUnrequested(EXCHANGE_ID, causeOf(REFUSED));
       then(sweep).should(never()).requestSweep(EXCHANGE_ID);
       then(refunds).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -2035,6 +2235,11 @@ class ExchangeWorkflowImplTest {
     then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, orderFailed);
   }
 
+  // The cooldown ends as it starts, so a Workflow that reaches it releases the Deposit Address and completes (#33).
+  private void endTheCooldownAtOnce() {
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+  }
+
   private void posted(String reference, PostingOutcome outcome) {
     client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString())
       .depositPosted(new PostingSignal(reference, outcome));
@@ -2082,6 +2287,12 @@ class ExchangeWorkflowImplTest {
     return invocationsOf("recordDeposit");
   }
 
+  private long cooldownsStarted() {
+    return Mockito.mockingDetails(cooldown).getInvocations().stream()
+      .filter(invocation -> invocation.getMethod().getName().equals("startCooldown"))
+      .count();
+  }
+
   private long invocationsOf(String method) {
     return Mockito.mockingDetails(activities).getInvocations().stream()
       .filter(invocation -> invocation.getMethod().getName().equals(method))
@@ -2100,15 +2311,15 @@ class ExchangeWorkflowImplTest {
   private record Progress(WorkflowExecutionStatus status, long expiries) {
   }
 
-  private record Ending(WorkflowExecutionStatus status, long expiries, long depositsRecorded) {
+  private record Ending(WorkflowExecutionStatus status, long expiries, long depositsRecorded, long cooldownsStarted) {
+  }
+
+  private record Cooling(WorkflowExecutionStatus status, long releases) {
   }
 
   private record Expiries(long beforeDeadline, long atDeadline) {
   }
 
   private record Calls(long depositsRecorded, long dropsApplied) {
-  }
-
-  private record Statuses(WorkflowExecutionStatus before, WorkflowExecutionStatus after) {
   }
 }
