@@ -120,3 +120,10 @@ Business tests SHALL create an Exchange with an email, play the other services' 
 #### Scenario: Refund Address from the email
 - **WHEN** a business test drives an Exchange with no Refund Address to Refund Pending, reads the token from the email, and gives a Refund Address with it
 - **THEN** the answer is 200 and the refund is requested
+
+### Requirement: A notice with a token says its link works for a limited time
+An approval-needed or Refund-Address-needed notice SHALL say that its link works for a limited time, without naming the lifetime, and that after that the private link the Guest saved when creating the Exchange still works.
+
+#### Scenario: Token link's limited time
+- **WHEN** an approval-needed or Refund-Address-needed notice is sent
+- **THEN** its text says the link works for a limited time, names no lifetime, and points to the saved private link for after that
