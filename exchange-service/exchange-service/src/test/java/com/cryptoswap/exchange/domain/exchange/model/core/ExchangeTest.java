@@ -2,6 +2,15 @@ package com.cryptoswap.exchange.domain.exchange.model.core;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_KEEPING_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.addressKeptExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
@@ -132,6 +141,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
@@ -2264,6 +2274,202 @@ class ExchangeTest {
         history.add(StageHistory.newStage(stage, SOME_SWEEP_TIME));
       }
       return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
+    }
+  }
+
+  // The cooldown an Exchange keeps its Deposit Address through, then its release or a transfer that keeps it (#33).
+  @Nested
+  class CooldownTests {
+
+    static Stream<Arguments> finishedWithTheirAddress() {
+      return Stream.of(
+        Arguments.of(Exchange.Stage.PAYOUT_POSTING_COMPLETED,
+          (Supplier<Exchange>) () -> payoutPostedExchange()),
+        Arguments.of(Exchange.Stage.PAYOUT_POSTING_FAILED,
+          (Supplier<Exchange>) () -> payoutPostingFailedExchange()),
+        Arguments.of(Exchange.Stage.REFUND_POSTING_COMPLETED,
+          (Supplier<Exchange>) () -> refundPostedExchange()),
+        Arguments.of(Exchange.Stage.REFUND_POSTING_FAILED,
+          (Supplier<Exchange>) () -> refundPostingFailedExchange()),
+        Arguments.of(Exchange.Stage.EXPIRED,
+          (Supplier<Exchange>) () -> expiredExchange()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("finishedWithTheirAddress")
+    void shouldStartTheCooldownWithNoStageChangeAndNoEvent(Exchange.Stage stage, Supplier<Exchange> finished) {
+      // given
+      var exchange = finished.get();
+      var expected = new ExchangeChangeResult(exchange.toBuilder()
+        .depositAddressCooldown(DepositAddressCooldown.endingAt(SOME_COOLDOWN_END)).build(), null);
+
+      // when
+      var actual = exchange.startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW, SOME_COOLDOWN_START_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldStartTheCooldownOfAnExpiredExchangeAsItsLateDepositWindowEnds() {
+      // given
+      var expired = expiredExchange();
+      var atTheEnd = Clock.fixed(SOME_LATE_DEPOSIT_DEADLINE, ZoneOffset.UTC);
+      var expected = new ExchangeChangeResult(expired.toBuilder().depositAddressCooldown(
+        DepositAddressCooldown.endingAt(SOME_LATE_DEPOSIT_DEADLINE.plus(Duration.ofDays(7)))).build(), null);
+
+      // when
+      var actual = expired.startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW, atTheEnd);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseToStartTheCooldownWhileSweeping() {
+      // given
+      var sweeping = sweepingExchange();
+
+      // when / then
+      assertThatThrownBy(() -> sweeping.startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW,
+        SOME_COOLDOWN_START_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot start the Deposit Address cooldown in SWEEP_TRIGGERED");
+    }
+
+    @Test
+    void shouldRefuseToStartTheCooldownOfAnExpiredExchangeBeforeItsLateDepositWindowEnds() {
+      // given
+      var expired = expiredExchange();
+      var justBefore = Clock.fixed(SOME_LATE_DEPOSIT_DEADLINE.minusNanos(1000), ZoneOffset.UTC);
+
+      // when / then
+      assertThatThrownBy(() -> expired.startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW, justBefore))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot start the Deposit Address cooldown in EXPIRED");
+    }
+
+    @Test
+    void shouldRefuseToStartTheCooldownTwice() {
+      // given
+      var cooling = finishedCoolingExchange();
+
+      // when / then
+      assertThatThrownBy(() -> cooling.startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW,
+        SOME_COOLDOWN_END_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID
+          + " cannot start the Deposit Address cooldown in PAYOUT_POSTING_COMPLETED");
+    }
+
+    @Test
+    void shouldRecordAndRequestTheReleaseOnceTheCooldownEnds() {
+      // given
+      var cooling = finishedCoolingExchange();
+      var expected = new ExchangeChangeResult(cooling.toBuilder().depositAddressCooldown(
+        DepositAddressCooldown.endingAt(SOME_COOLDOWN_END).released(SOME_COOLDOWN_END)).build(),
+        new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+
+      // when
+      var actual = cooling.releaseAddress(SOME_COOLDOWN_END_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseTheReleaseBeforeTheCooldownEnds() {
+      // given
+      var cooling = finishedCoolingExchange();
+      var justBefore = Clock.fixed(SOME_COOLDOWN_END.minusNanos(1000), ZoneOffset.UTC);
+
+      // when / then
+      assertThatThrownBy(() -> cooling.releaseAddress(justBefore))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot release its Deposit Address in PAYOUT_POSTING_COMPLETED");
+    }
+
+    @Test
+    void shouldRefuseTheReleaseOfAnAddressAnotherTransferKeeps() {
+      // given
+      var held = addressKeptExchange();
+
+      // when / then
+      assertThatThrownBy(() -> held.releaseAddress(SOME_COOLDOWN_END_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot release its Deposit Address in PAYOUT_POSTING_COMPLETED");
+    }
+
+    @Test
+    void shouldRefuseTheReleaseWithNoCooldown() {
+      // given
+      var finished = payoutPostedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> finished.releaseAddress(SOME_COOLDOWN_END_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot release its Deposit Address in PAYOUT_POSTING_COMPLETED");
+    }
+
+    @Test
+    void shouldRefuseASecondRelease() {
+      // given
+      var released = releasedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> released.releaseAddress(SOME_COOLDOWN_END_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot release its Deposit Address in PAYOUT_POSTING_COMPLETED");
+    }
+
+    @Test
+    void shouldRecordTheTransferKeepingTheAddressWithNoEvent() {
+      // given
+      var cooling = finishedCoolingExchange();
+      var expected = new ExchangeChangeResult(cooling.toBuilder().depositAddressCooldown(
+        DepositAddressCooldown.endingAt(SOME_COOLDOWN_END).heldBy(SOME_KEEPING_TRANSFER_ID, SOME_COOLDOWN_START))
+        .build(), null);
+
+      // when
+      var actual = cooling.holdAddress(SOME_KEEPING_TRANSFER_ID, SOME_COOLDOWN_START_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldKeepTheFirstTransferKeepingTheAddress() {
+      // given
+      var held = addressKeptExchange();
+      var expected = new ExchangeChangeResult(held, null);
+
+      // when
+      var actual = held.holdAddress(SOME_TRANSFER_ID, SOME_COOLDOWN_END_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseToKeepTheAddressWithNoCooldown() {
+      // given
+      var finished = payoutPostedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> finished.holdAddress(SOME_KEEPING_TRANSFER_ID, SOME_COOLDOWN_START_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot keep its Deposit Address in PAYOUT_POSTING_COMPLETED");
+    }
+
+    @Test
+    void shouldRefuseToKeepAnAddressReleasedAlready() {
+      // given
+      var released = releasedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> released.holdAddress(SOME_KEEPING_TRANSFER_ID, SOME_COOLDOWN_END_CLOCK))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot keep its Deposit Address in PAYOUT_POSTING_COMPLETED");
     }
   }
 }

@@ -6,6 +6,10 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.approvedExc
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.addressKeptExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -18,6 +22,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
@@ -278,6 +283,27 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       return Stream.of(awaitingApprovalExchange(), approvedExchange(), timedOutApprovalExchange(),
         unapprovedRefundingExchange(),
         screenedExchange().awaitApproval(DRIFTED_RECEIVE, SOME_APPROVAL_TIMEOUT, microseconds).exchange());
+    }
+
+    @ParameterizedTest
+    @MethodSource("cooldowns")
+    void shouldReadBackTheDepositAddressCooldownAsItWasSettled(Exchange given) {
+      // given
+      exchanges.save(given);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(given);
+    }
+
+    static Stream<Exchange> cooldowns() {
+      // An end whose microseconds a double of seconds cannot hold.
+      var microseconds = Clock.fixed(Instant.parse("2026-12-04T10:28:07.946765Z"), ZoneOffset.UTC);
+      return Stream.of(finishedCoolingExchange(), releasedExchange(), addressKeptExchange(),
+        payoutPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW, microseconds).exchange());
     }
 
     @Test

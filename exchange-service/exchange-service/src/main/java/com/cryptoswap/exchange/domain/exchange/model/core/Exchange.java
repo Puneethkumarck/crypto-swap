@@ -14,6 +14,7 @@ import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableExcepti
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
@@ -76,6 +77,7 @@ public record Exchange(
   @Nullable RefundReason refundReason,
   @Nullable RefundTransfer refund,
   @Nullable Approval approval,
+  @Nullable DepositAddressCooldown depositAddressCooldown,
   List<RefundAddressOrder> refundAddressOrders,
   @Nullable IpKey creationIpKey,
   Instant createdAt,
@@ -310,6 +312,7 @@ public record Exchange(
       .refundReason(null)
       .refund(null)
       .approval(null)
+      .depositAddressCooldown(null)
       .refundAddressOrders(List.of())
       .creationIpKey(created.creationIpKey())
       .createdAt(now)
@@ -1287,6 +1290,55 @@ public record Exchange(
   @Override
   public Stage getCurrentState() {
     return stageHistory.getLast().stage();
+  }
+
+  // The Exchange is finished with its Deposit Address (#33): its payout's or its refund's Posting result is applied,
+  // or it is Expired and its late-deposit window has ended. The cooldown starts, ending the cooldown from now, with no
+  // Stage change and no event. Throws ExchangeStateMachineException, which is retried, in any other Stage, before the
+  // late-deposit window ends, or once a cooldown is recorded.
+  public ExchangeChangeResult startCooldown(AddressCooldown cooldown, LateDepositWindow window, Clock clock) {
+    var now = clock.instant();
+    if (depositAddressCooldown != null || !isFinishedWithAddress(window, now)) {
+      throw new ExchangeStateMachineException(this, "start the Deposit Address cooldown");
+    }
+    var started = DepositAddressCooldown.endingAt(now.plus(cooldown.duration()));
+    return new ExchangeChangeResult(toBuilder().depositAddressCooldown(started).build(), null);
+  }
+
+  // The cooldown ended with no other transfer on the address (#33): the release is recorded and custody-service is
+  // asked for it, with no Stage change (ADR-0029). Throws ExchangeStateMachineException, which is retried, with no
+  // cooldown, before it ends, or once it is settled.
+  public ExchangeChangeResult releaseAddress(Clock clock) {
+    var now = clock.instant();
+    if (depositAddressCooldown == null || now.isBefore(depositAddressCooldown.endsAt())
+      || depositAddressCooldown.isReleased() || depositAddressCooldown.isHeld()) {
+      throw new ExchangeStateMachineException(this, "release its Deposit Address");
+    }
+    return new ExchangeChangeResult(toBuilder().depositAddressCooldown(depositAddressCooldown.released(now)).build(),
+      new DepositAddressReleaseRequested(publicId));
+  }
+
+  // A transfer other than the Exchange's deposit was seen on the address (#33): it keeps the address for an operator,
+  // recorded with no Stage change and no event. A transfer recorded already keeps it, so a second one changes
+  // nothing. Throws ExchangeStateMachineException, which is retried, with no cooldown or once it was released.
+  public ExchangeChangeResult holdAddress(String transferId, Clock clock) {
+    Objects.requireNonNull(transferId, "transferId");
+    if (depositAddressCooldown == null || depositAddressCooldown.isReleased()) {
+      throw new ExchangeStateMachineException(this, "keep its Deposit Address");
+    }
+    if (depositAddressCooldown.isHeld()) {
+      return new ExchangeChangeResult(this, null);
+    }
+    var held = depositAddressCooldown.heldBy(transferId, clock.instant());
+    return new ExchangeChangeResult(toBuilder().depositAddressCooldown(held).build(), null);
+  }
+
+  private boolean isFinishedWithAddress(LateDepositWindow window, Instant now) {
+    return switch (getCurrentState()) {
+      case PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED -> true;
+      case EXPIRED -> !now.isBefore(lateDepositDeadline(window));
+      default -> false;
+    };
   }
 
   // Moves to the next Stage, as the table allows, at the given time; the table's action gives the event.

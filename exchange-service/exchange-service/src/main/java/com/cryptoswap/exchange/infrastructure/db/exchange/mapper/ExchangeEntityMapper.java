@@ -10,6 +10,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
 import com.cryptoswap.exchange.domain.exchange.model.core.Approval;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.DepositAddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
@@ -20,6 +21,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ApprovalJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
+import com.cryptoswap.exchange.infrastructure.db.exchange.DepositAddressCooldownJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
@@ -181,6 +183,28 @@ public interface ExchangeEntityMapper {
     return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()),
       Instant.parse(json.deadline()), json.answer(), key == null ? null : new IdempotencyKey(key),
       answeredAt == null ? null : Instant.parse(answeredAt));
+  }
+
+  // An Exchange has no cooldown until it is finished with its Deposit Address (#33).
+  default @Nullable DepositAddressCooldownJson toJson(@Nullable DepositAddressCooldown cooldown) {
+    if (cooldown == null) {
+      return null;
+    }
+    var releasedAt = cooldown.releasedAt();
+    var heldAt = cooldown.heldAt();
+    return new DepositAddressCooldownJson(cooldown.endsAt().toString(),
+      releasedAt == null ? null : releasedAt.toString(), cooldown.heldBy(), heldAt == null ? null : heldAt.toString());
+  }
+
+  default @Nullable DepositAddressCooldown toDepositAddressCooldown(@Nullable DepositAddressCooldownJson json) {
+    if (json == null) {
+      return null;
+    }
+    var releasedAt = json.releasedAt();
+    var heldAt = json.heldAt();
+    return new DepositAddressCooldown(Instant.parse(json.endsAt()),
+      releasedAt == null ? null : Instant.parse(releasedAt), json.heldBy(),
+      heldAt == null ? null : Instant.parse(heldAt));
   }
 
   // An Exchange no operator gave a Refund Address keeps an empty list, stored as null (#42).

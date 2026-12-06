@@ -13,12 +13,12 @@ Test-first throughout: each task's tests are written red, then the code. Tests f
 
 ## 3. Domain
 
-- [ ] 3.1 Add the `DepositAddressCooldown` value object (`endsAt`, nullable `releasedAt`, `heldBy`, `heldAt`; never both released and held) with `DepositAddressCooldownTest`, and the nullable `depositAddressCooldown` field on `Exchange`, with fixtures for a Finished, a Refunded and an Expired Exchange in its cooldown in `ExchangeFixtures` or the lifecycle fixtures (`PayoutFixtures`, `RefundFixtures`); verify the tests pass.
-- [ ] 3.2 Add `Exchange.startCooldown`, `releaseAddress` and `holdAddress` with their guards (design.md) and the `DepositAddressReleaseRequested` event; test each method in `ExchangeTest` (or a `@Nested` group of the class that tests the Exchange's other transitions): from `PAYOUT_POSTING_COMPLETED`, `PAYOUT_POSTING_FAILED`, `REFUND_POSTING_COMPLETED`, `REFUND_POSTING_FAILED`, `EXPIRED` past its late-deposit deadline, refused in `SWEEP_TRIGGERED` and in `EXPIRED` before that deadline; release refused before `endsAt`, when held and with no cooldown; hold refused with no cooldown and once released; whole `ExchangeChangeResult`s compared; verify the tests pass.
+- [x] 3.1 Add the `DepositAddressCooldown` value object (`endsAt`, nullable `releasedAt`, `heldBy`, `heldAt`; never both released and held) with `DepositAddressCooldownTest`, and the nullable `depositAddressCooldown` field on `Exchange`, with fixtures for a Finished, a Refunded and an Expired Exchange in its cooldown in `ExchangeFixtures` or the lifecycle fixtures (`PayoutFixtures`, `RefundFixtures`); verify the tests pass.
+- [x] 3.2 Add `Exchange.startCooldown`, `releaseAddress` and `holdAddress` with their guards (design.md) and the `DepositAddressReleaseRequested` event; test each method in `ExchangeTest` (or a `@Nested` group of the class that tests the Exchange's other transitions): from `PAYOUT_POSTING_COMPLETED`, `PAYOUT_POSTING_FAILED`, `REFUND_POSTING_COMPLETED`, `REFUND_POSTING_FAILED`, `EXPIRED` past its late-deposit deadline, refused in `SWEEP_TRIGGERED` and in `EXPIRED` before that deadline; release refused before `endsAt`, when held and with no cooldown; hold refused with no cooldown and once released; whole `ExchangeChangeResult`s compared; verify the tests pass.
 
 ## 4. Persistence
 
-- [ ] 4.1 Add Flyway migration `V16__33_add_exchange_deposit_address_cooldown.sql` (a nullable JSON column, with its comment), `DepositAddressCooldownJson` with times as ISO-8601 strings, the entity field and the mapper; round-trip a cooldown with odd microseconds, a released one and a held one in `ExchangeRepositoryAdapterIntegrationTest`; verify the integration test passes.
+- [x] 4.1 Add Flyway migration `V16__33_add_exchange_deposit_address_cooldown.sql` (a nullable JSON column, with its comment), `DepositAddressCooldownJson` with times as ISO-8601 strings, the entity field and the mapper; round-trip a cooldown with odd microseconds, a released one and a held one in `ExchangeRepositoryAdapterIntegrationTest`; verify the integration test passes.
 
 ## 5. Handler
 
