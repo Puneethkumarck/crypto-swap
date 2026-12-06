@@ -13,12 +13,13 @@ endif
 #   make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
 GRADLE_ARGS ?=
 
-# check and check-changed run at most this many Gradle workers: the processors, but no more than 4.
-# Every service's container suites and PIT run at once, each with its own containers and test JVM. With
-# Gradle's default of one worker per processor, a from-scratch check on a 10-processor, 16 GB machine
-# starved Docker and failed at container start-up; with 4 it passed (docs/agents/harness.md, Caches).
-# To use more: make check CHECK_WORKERS=8
-CHECK_WORKERS ?= $(shell n=$$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1); if [ "$$n" -lt 4 ]; then echo "$$n"; else echo 4; fi)
+# check and check-changed run at most this many Gradle workers: the processors, but no more than 4
+# (bin/check-workers.sh). Every service's container suites and PIT run at once, each with its own
+# containers and test JVM. With Gradle's default of one worker per processor, a from-scratch check on a
+# 10-processor, 16 GB machine starved Docker and failed at container start-up; with 4 it passed
+# (docs/agents/harness.md, Caches). To choose the count: make check CHECK_WORKERS=8
+CHECK_WORKERS ?=
+WORKERS = $(if $(strip $(CHECK_WORKERS)),$(strip $(CHECK_WORKERS)),$(shell bin/check-workers.sh))
 
 # Rewrites every backend and website source file to the project format.
 fmt:
@@ -30,12 +31,12 @@ fast:
 
 # fast, plus container tests and the coverage, mutation and compatibility gates. Needs Docker.
 check:
-	./gradlew check --max-workers=$(CHECK_WORKERS) $(GRADLE_ARGS)
+	./gradlew check --max-workers=$(WORKERS) $(GRADLE_ARGS)
 
 # check on the included builds this branch changes since origin/main, plus the repository-wide
 # checks; the full check when a shared build file or contract changed (bin/check-changed.sh).
 check-changed:
-	bin/check-changed.sh --max-workers=$(CHECK_WORKERS) $(GRADLE_ARGS)
+	bin/check-changed.sh --max-workers=$(WORKERS) $(GRADLE_ARGS)
 
 # A new Ops Console key for an operator (ADR-0025): 32 random bytes in base64url, and the entry to add to
 # exchange-service's OPS_OPERATORS, which holds only the key's SHA-256. Give the key to the operator

@@ -1,6 +1,6 @@
 # Measurements (#143)
 
-Every run: `make check GRADLE_ARGS="--rerun-tasks --profile"` on the tree of `main` at 8de89d08 (the cap's run 4 on this branch, whose only build change is the `Makefile`), from the repository root, Gradle 9.9.3, configuration cache reused. Times are the `--profile` report's.
+Every run is `make check GRADLE_ARGS="--rerun-tasks --profile"` from the repository root, Gradle 9.9.3, configuration cache reused, with the additions the table lists: `--continue` from run 2 on (so a failed task does not stop the others), and `--max-workers=4` by hand in run 3. Runs 1 to 3 are on `main`'s tree at 8de89d08; run 4 adds this branch's `Makefile` cap; run 5 adds PIT's threads (2 on this machine). Times are the `--profile` report's.
 
 ## Machine
 
@@ -13,7 +13,8 @@ Apple, 10 processors, 16 GB. Docker (OrbStack) may take 12.6 GB. During the runs
 | 1 | default (10 workers) | failed: `venue-service-client:test`, `VenueServiceClientTest.shouldRaiseAnyOtherErrorWithItsCode` (2 s read timeout, test took 5.5 s); Gradle started no new task after it, so venue-service's container suites did not run | 23m13s |
 | 2 | default, `--continue` | failed: 8 container test tasks in all five services; root causes Kafka and MySQL containers not starting in time (`ContainerLaunchException`, "Timed out waiting for log output"), then context failures | 35m41s |
 | 3 | `--continue --max-workers=4` | passed | 24m38s |
-| 4 | `make check` with `CHECK_WORKERS` (4), `--continue` | passed | 25m38s |
+| 4 | `make check` with the cap (4), `--continue` | passed | 25m38s |
+| 5 | run 4 plus PIT `threads = 2` in every service | passed | 22m51s |
 
 ### Ten slowest tasks
 
@@ -51,26 +52,32 @@ Run 3 (cap 4):
 
 Run 4 (`make check`, cap 4): `:exchange-service:businessTest` 17m15s, `:exchange-service:integrationTest` 12m51s, `:custody-service:businessTest` 11m03s, `:exchange-service:pitest` 8m15s, `:venue-service:businessTest` 7m25s, `:compliance-service:businessTest` 6m52s, `:compliance-service-api:test` 6m48s, `:custody-service:pitest` 5m24s, `:venue-service:integrationTest` 4m53s, `:ledger-service:businessTest` 4m49s.
 
+Run 5 (cap and PIT threads): `:exchange-service:integrationTest` 19m06s, `:exchange-service:businessTest` 18m03s, `:custody-service:businessTest` 9m10s, `:compliance-service:businessTest` 7m54s, `:venue-service:businessTest` 7m12s, `:venue-service:integrationTest` 4m43s, `:ledger-service:businessTest` 4m39s, `:custody-service:integrationTest` 4m26s, `:exchange-service:pitest` 3m09s, `:compliance-service:integrationTest` 2m47s. PIT in run 4 against run 5: exchange-service 8m15s to 3m09s.
+
+No run passed with Gradle's default worker count, so there is no passing baseline: runs 1 and 2 are the baseline, and their times are inflated by the failures. The spread between two runs with the same settings (3 and 4) was 1 min; run 5 is 1.8 min below the faster of them. A warm `make check` (the `/issue-to-pr` gate) is the gate run of the pull request.
+
+`make fast` passed on the branch after each change.
+
 ## Mutations
 
 Each service's `mutations.xml`, compared row by row (class, method, line, mutator, index, description, status):
 
-| Service | Mutations | Score (run 2) | Rows differing, run 2 (default) vs run 3 (cap) | Rows differing, run 3 vs run 4 (both cap) |
-| --- | --- | --- | --- | --- |
-| exchange-service | 1330 | 89.4% | 0 | 0 |
-| compliance-service | 66 | 93.9% | 0 | 0 |
-| venue-service | 385 | 88.3% | 0 | 0 |
-| custody-service | 630 | 95.7% | 0 | 1 |
-| ledger-service | 89 | 92.1% | 0 | 0 |
+| Service | Mutations | Score, runs 2 to 5 | Rows differing, run 2 (default) vs run 3 (cap) | Rows differing, run 3 vs run 4 (both cap) | Rows differing, run 3 vs run 5 (cap and threads) |
+| --- | --- | --- | --- | --- | --- |
+| exchange-service | 1330 | 89.4% | 0 | 0 | 0 |
+| compliance-service | 66 | 93.9% | 0 | 0 | 0 |
+| venue-service | 385 | 88.3% | 0 | 0 | 0 |
+| custody-service | 630 | 95.7% | 0 | 1 | 1 |
+| ledger-service | 89 | 92.1% | 0 | 0 | 0 |
 
-The one difference: custody-service, `DepositAddressService.assignOrWait`, line 70, `NegateConditionalsMutator`, `TIMED_OUT` in runs 2 and 3 and `KILLED` in run 4. Runs 2 (default) and 3 (cap) agree on it, and runs 3 and 4 have the same settings, so it is PIT's timeout under load, not the cap. Both statuses count as detected, so the score is the same in every run. The mutation threshold (70) is unchanged.
+The one difference: custody-service, `DepositAddressService.assignOrWait`, line 70, `NegateConditionalsMutator`, `TIMED_OUT` in runs 2 and 3 and `KILLED` in runs 4 and 5. Runs 2 (default) and 3 (cap) agree on it, and runs 3 and 4 have the same settings, so it is PIT's timeout under load, not the cap. Both statuses count as detected, so the score is the same in every run (PIT counts `TIMED_OUT` as killed). The mutation threshold (70) is unchanged.
 
 ## Candidates
 
 | Candidate | Decision | Evidence |
 | --- | --- | --- |
-| Worker cap for `check` (not in the issue's list) | Kept | Default failed twice from scratch (runs 1, 2); the cap passed twice (runs 3, 4). Not claimed as faster: the default's total varied by 12 min on one tree |
-| PIT `threads` | Dropped, not run | PIT's minion JVMs are not Gradle workers, so threads add processes outside the cap; exchange-service's `pitest` (7m05s to 12m35s) ends before its `businessTest` (18m45s), the critical path |
+| Worker cap for `check` (not in the issue's list) | Kept | Default failed twice from scratch (runs 1, 2); the cap passed three times (runs 3 to 5). Not claimed as faster on its own: the default's total varied by 12 min on one tree |
+| PIT `threads` | Kept: `max(1, min(2, processors / 2))` | Run 5: 22m51s against 24m38s and 25m38s; exchange-service's `pitest` 8m15s to 3m09s; same mutations and score. Four threads were not tried |
 | PIT incremental analysis | Dropped | gradle-pitest-plugin 1.19.0: `historyInputLocation` is `@Internal` and, with `enableDefaultIncrementalAnalysis`, no `historyOutputLocation` is set, so `build/pitHistory.txt` is neither an input nor an output; the build cache can store a result that depended on a history its key does not include. CI starts with no history |
 | Unit-test `maxParallelForks` | Dropped, not run | Gradle bounds forks by the worker count, so under the cap they take slots from the container suites; the slowest unit-test task (exchange-service `test`, 2m38s to 5m10s) is off the critical path |
 | Daemon heap (`org.gradle.jvmargs`) | Dropped, not run | No heap-exhaustion line in the daemon log over the four runs; memory (swap full) is what runs short |
@@ -80,6 +87,6 @@ The one difference: custody-service, `DepositAddressService.assignOrWait`, line 
 exchange-service's `businessTest` is the critical path in every run. In run 3 its 16 classes took 773 s together, of a task of 1125 s; `integrationTest`'s 84 classes took 534 s of 773 s.
 
 - Eight business test classes wait a fixed 5 s `QUIET` period, 37 times: 185 s of the critical path: #145.
-- 352 s of `businessTest` and 239 s of `integrationTest` are in no class's time (each class's time starts at its first test, so the start of a Spring context and its containers is in the class that loads it); what fills the rest needs a closer look.
+- 352 s of `businessTest` and 239 s of `integrationTest` are in no class's time. A class's time includes the start of the Spring context and containers it loads (below), so these seconds are the test JVM's start, JaCoCo and the gaps between classes; not followed up.
 - Each of exchange-service's 16 business test classes starts its own Spring context and its own MySQL, Kafka and Temporal containers: 412 s of starts in `businessTest` (custody-service: 12 contexts, 371 s). One shared context would save up to about 385 s: #144.
 - Tests that fail under load: venue-service-client's 2 s read timeout (run 1), Kafka and MySQL start-up timeouts (run 2): #146.
