@@ -190,7 +190,7 @@ A refund after a decline or timeout SHALL move the Exchange to `UNAPPROVED_REFUN
 
 #### Scenario: Refund confirmed
 - **WHEN** the refund after a decline is confirmed and its Posting recorded
-- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and the Workflow completes
+- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and its cooldown starts
 
 #### Scenario: Refund failed
 - **WHEN** custody-service reports the refund after a decline failed

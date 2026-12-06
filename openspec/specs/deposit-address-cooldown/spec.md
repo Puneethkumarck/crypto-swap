@@ -1,10 +1,10 @@
-# Spec Delta
+# deposit-address-cooldown Specification
 
 ## Purpose
 
 How an Exchange keeps its Deposit Address through a cooldown once it is finished with it, and then asks custody-service to return the address to the pool, so addresses are reused and their number stays bounded (ADR-0004, ADR-0008, ADR-0024).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The cooldown starts when the Exchange is finished with its address
 The Workflow SHALL start the cooldown once the payout's Posting result is applied (Finished), once the refund's Posting result is applied (Refunded), and when an Expired Exchange's late-deposit window ends with no deposit recorded. An Activity SHALL record when the cooldown ends, the time of its injected clock plus the configured cooldown, and SHALL answer that time. No Stage SHALL change and no Status change SHALL be published.
