@@ -13,7 +13,7 @@ All state is in GitHub and the change folder: the assignee, the pushed branch, t
 - Each `integrationTest` or `businessTest` call starts its containers and a Spring context before the first test. Write the integration tests of a task group first, then run them in one call with a `--tests` for each class; after a failure, rerun only the classes that failed.
 - Give `--tests` only the classes you wrote or changed. Do not run a whole `integrationTest` or `businessTest` suite before the gate, with filters or without: the gate runs it, and a filtered run's result is not reused.
 - One Gradle build at a time in a checkout. While one runs in the background, start no other; the stop hook skips its `make fast` for that time.
-- Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop. A unit-test run that passes 3 minutes is a hung test (in a Workflow test, an Activity nobody stubbed): stop it and find the test with `jstack`.
+- Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop. A unit test that waits forever (in a Workflow test, on an Activity nobody stubbed) fails after two minutes and is named in the output.
 
 ## Steps
 

@@ -146,6 +146,12 @@ tasks.register('architectureTest', Test) {
   shouldRunAfter 'test'
 }
 
+// A unit test that waits forever (in a Workflow test, on an Activity nobody stubbed) fails after
+// two minutes and is named in the output. Container tests keep their own waits.
+tasks.named('test') {
+  systemProperty 'junit.jupiter.execution.timeout.default', '2 m'
+}
+
 tasks.named('integrationTest') {
   filter {
     excludeTestsMatching '*ArchitectureTest'
