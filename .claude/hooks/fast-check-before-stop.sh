@@ -13,12 +13,23 @@ fi
 
 cd "$CLAUDE_PROJECT_DIR" || exit 0
 
-# A Gradle build is already running in this checkout (a background `make check`, a test run):
-# a second one races it for the same build directories and breaks both
-# (docs/agents/learnings.md). That build reports on this tree, so the hook does nothing.
-if pgrep -f "$(pwd -P)/gradle/wrapper/gradle-wrapper.jar" >/dev/null 2>&1; then
-  exit 0
-fi
+# A Gradle build is already running in this checkout, or in the worktree the session works in
+# (a background `make check`, a test run): a second one races it for the same build
+# directories and breaks both (docs/agents/learnings.md). The hook then runs nothing and says so.
+session_root=$(git -C "$(printf '%s' "$input" | jq -r '.cwd // "."')" rev-parse --show-toplevel 2>/dev/null || true)
+for pid in $(pgrep -f gradle-wrapper.jar 2>/dev/null); do
+  running=$(ps -o command= -p "$pid" 2>/dev/null || true)
+  for root in "$(pwd -P)" "$session_root"; do
+    [ -n "$root" ] || continue
+    case "$running" in
+      *"-jar $root/gradle/wrapper/gradle-wrapper.jar"*)
+        jq -n --arg pid "$pid" '{systemMessage: ("make fast skipped: Gradle build " + $pid + " is running in this checkout.")}'
+        exit 0
+        ;;
+    esac
+  done
+done
+
 if output=$(make fast 2>&1); then
   exit 0
 fi

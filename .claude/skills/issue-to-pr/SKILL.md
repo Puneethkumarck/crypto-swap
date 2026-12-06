@@ -15,7 +15,7 @@ All state is in GitHub and the change folder: the assignee, the pushed branch, t
 - One Gradle build at a time in a checkout. While one runs in the background, start no other; the stop hook skips its `make fast` while a Gradle build runs in the session's project directory.
 - Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop. In a Workflow a turn's end is the agent's return, so wait there in a blocking call, as the Workflow's rules say. A unit test that waits forever (in a Workflow test, on an Activity nobody stubbed) fails after two minutes and is named in the output.
 
-**Run log.** When a step starts, run `.claude/skills/issue-to-pr/step-log.sh <n> <step>` with the step's name: `pick` (once the issue number is known), `propose`, `apply`, `review`, `learnings`, `archive`, `gate` (step 7) or `merge` (once the gate has exited 0). `pick` starts a new run's marks. When work on an issue stops (the run ends, hands off, or leaves the pull request for a human), run it with `stop`, then record the run as **Record the run** says.
+**Run log.** When a step starts, run `.claude/skills/issue-to-pr/step-log.sh <n> <step>` with the step's name: `pick` (once the issue number is known), `propose`, `apply`, `review`, `learnings`, `archive`, `gate` (step 7) or `merge` (once the gate has exited 0). A run that resumes an issue marks `resume` first, then the step it resumes at. When work on an issue stops (the run ends, hands off, or leaves the pull request for a human), run it with `stop`, then record the run as **Record the run** says.
 
 ## Steps
 
