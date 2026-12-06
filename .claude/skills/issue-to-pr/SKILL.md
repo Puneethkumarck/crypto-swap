@@ -9,7 +9,8 @@ All state is in GitHub and the change folder: the assignee, the pushed branch, t
 
 **Checks.** One issue has **one** heavy run: `make check`, started in step 7 on the branch's last commit. It is the gate of step 8, and nothing before it runs `check` or `make check-changed`.
 
-- While you work, run the narrowest check that covers the change: the test class you are writing, or `./gradlew :<build>:fast` for one service. Steps 3 and 4 end on `make fast`.
+- While you work, run the narrowest check that covers the change: compile, and the unit test class you are writing. Run `fast` once, as `make fast`, when the step ends (steps 3 and 4); not `./gradlew :<build>:fast` after each task, which runs every unit test of the service again.
+- Each `integrationTest` or `businessTest` call starts its containers and a Spring context before the first test. Write the integration tests of a task group first, then run them in one call with a `--tests` for each class; after a failure, rerun only the classes that failed.
 - Give `--tests` only the classes you wrote or changed. Do not run a whole `integrationTest` or `businessTest` suite before the gate, with filters or without: the gate runs it, and a filtered run's result is not reused.
 - One Gradle build at a time in a checkout. While one runs in the background, start no other; the stop hook skips its `make fast` for that time.
 - Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop. A unit-test run that passes 3 minutes is a hung test (in a Workflow test, an Activity nobody stubbed): stop it and find the test with `jstack`.
