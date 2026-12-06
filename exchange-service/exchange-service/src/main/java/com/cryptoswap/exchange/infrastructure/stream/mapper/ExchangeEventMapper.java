@@ -2,11 +2,13 @@ package com.cryptoswap.exchange.infrastructure.stream.mapper;
 
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
@@ -153,6 +155,12 @@ public interface ExchangeEventMapper {
   default RequestTransferCommand toTransferRequest(RefundRequested event) {
     return new RequestTransferCommand(event.reference(), TransferPurpose.REFUND, event.publicId(),
       toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), null, null);
+  }
+
+  // custody-service's request to return the Deposit Address the Exchange held to the pool, once its cooldown ended
+  // (#33); it asks for no result (ADR-0029).
+  default ReleaseDepositAddressCommand toReleaseCommand(DepositAddressReleaseRequested event) {
+    return new ReleaseDepositAddressCommand(event.publicId());
   }
 
   // venue-service's request to withdraw the payout to the Recipient Address.

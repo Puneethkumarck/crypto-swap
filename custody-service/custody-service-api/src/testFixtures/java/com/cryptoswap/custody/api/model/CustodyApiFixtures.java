@@ -27,7 +27,12 @@ public final class CustodyApiFixtures {
   public static final String SOME_VENUE_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7";
 
   public static final RequestTransferCommand SWEEP_ETH_COMMAND = requestTransferCommandBuilder().build();
-  public static final ReleaseDepositAddressCommand RELEASE_COMMAND = new ReleaseDepositAddressCommand(SOME_EXCHANGE_ID);
+  public static final ReleaseDepositAddressCommand RELEASE_COMMAND = releaseDepositAddressCommand(SOME_EXCHANGE_ID);
+
+  // The release of the Deposit Address the given Exchange holds, as exchange-service publishes it (#33).
+  public static ReleaseDepositAddressCommand releaseDepositAddressCommand(UUID exchangeId) {
+    return new ReleaseDepositAddressCommand(exchangeId);
+  }
 
   @Builder(builderMethodName = "newRequestTransferCommand", builderClassName = "RequestTransferCommandBuilder")
   private static RequestTransferCommand requestTransferCommand(String idempotencyReference, TransferPurpose purpose,

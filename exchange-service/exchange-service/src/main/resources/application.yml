@@ -394,6 +394,11 @@ application:
       RequestTransferCommand:
         channel: KAFKA
         destination: custody.transfer-requests.v1
+      # custody-service's Deposit Address releases (CustodyTopics.DEPOSIT_ADDRESS_RELEASES), the name custody-service
+      # consumes: an Exchange's address once its cooldown ended (#33).
+      ReleaseDepositAddressCommand:
+        channel: KAFKA
+        destination: custody.deposit-address-releases.v1
       # venue-service's deposit watch requests: its prefix variable and topic name, so both services agree.
       WatchDepositCommand:
         channel: KAFKA
