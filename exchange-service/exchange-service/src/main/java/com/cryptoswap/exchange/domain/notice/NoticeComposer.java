@@ -24,7 +24,8 @@ public class NoticeComposer {
   private static final DateTimeFormatter DEADLINE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'")
     .withZone(ZoneOffset.UTC);
   private static final String ONLY_NOTICES = "We use this email address only for notices about this Exchange.";
-  private static final String KEEP_PRIVATE = "Keep this link private: anyone who has it can act on your Exchange.";
+  private static final String KEEP_PRIVATE = "Keep this link private: anyone who has it can act on your Exchange. It "
+    + "works for a limited time; after that, use the private link you saved when you created the Exchange.";
   private static final String REISSUED = """
     Support sent you this link at your request. If you did not ask for it, you can ignore this email.
 

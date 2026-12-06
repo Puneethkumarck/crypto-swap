@@ -98,7 +98,8 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
     });
     var matcher = SECRET.matcher(sent.getFirst().textBody());
     assertThat(matcher.find()).isTrue();
-    assertThat(tokens.hashesFor(exchange.id())).containsExactly(ActionSecretHash.of(matcher.group(1)));
+    assertThat(tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH))
+      .containsExactly(ActionSecretHash.of(matcher.group(1)));
   }
 
   @Test
@@ -115,7 +116,7 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
     assertThat(deadLetters.readFor(record -> exchange.publicId().toString().equals(record.key()), QUIET)).isEmpty();
     assertThat(postmark.sentAbout(exchange.publicId())).singleElement()
       .extracting(email -> email.subject()).isEqualTo("Your Exchange is finished");
-    assertThat(tokens.hashesFor(exchange.id())).isEmpty();
+    assertThat(tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH)).isEmpty();
   }
 
   // A failed send is retried with a new token; the old one stays valid, so two are stored and one notice recorded.
@@ -132,7 +133,7 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED))
       .get().extracting(notice -> notice.messageId()).isEqualTo("m-recovered"));
     assertThat(postmark.sentAbout(exchange.publicId())).hasSize(2);
-    assertThat(tokens.hashesFor(exchange.id())).hasSize(2);
+    assertThat(tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH)).hasSize(2);
   }
 
   @Test
@@ -189,7 +190,7 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
       .hasSize(1);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
     assertThat(postmark.sentAbout(exchange.publicId())).hasSize(5);
-    assertThat(tokens.hashesFor(exchange.id())).hasSize(5);
+    assertThat(tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH)).hasSize(5);
     assertThat(notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED)).isEmpty();
   }
 

@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
 import com.cryptoswap.exchange.domain.exchange.model.core.IssuedActionToken;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.RequiredArgsConstructor;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -32,7 +33,7 @@ public class ActionTokenRepositoryAdapter implements ActionTokenRepository {
 
   @Override
   @Transactional(readOnly = true)
-  public List<ActionSecretHash> hashesFor(UUID exchangeId) {
-    return tokens.findHashesByExchangeId(exchangeId).stream().map(ActionSecretHash::new).toList();
+  public List<ActionSecretHash> hashesIssuedAfter(UUID exchangeId, Instant after) {
+    return tokens.findHashesIssuedAfter(exchangeId, after).stream().map(ActionSecretHash::new).toList();
   }
 }

@@ -349,6 +349,9 @@ application:
   notifier:
     website-url: ${WEBSITE_URL}
     from: ${NOTIFIER_FROM_EMAIL}
+    # An emailed action token lets the Guest act for this long after it is issued (ADR-0009); the browser's action
+    # secret does not expire.
+    action-token-lifetime: ${ACTION_TOKEN_LIFETIME:P7D}
   # The topics exchange-service consumes (inbound, by consumer) and publishes to (outbound, by contract class). A
   # consumed topic's dead-letter topic is its name with -dlq (ADR-0014).
   event-routing:

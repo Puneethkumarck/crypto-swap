@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.OTHER_APPROVAL_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_ANSWER_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_ANSWER_TIME;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_DEADLINE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.approvedExchange;
@@ -9,6 +10,7 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApp
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_ACTION_SECRET;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN;
+import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN_LIFETIME;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,7 +67,8 @@ class ApprovalServiceTest {
     var awaiting = awaitingApprovalExchange();
     var answered = awaiting.answerApproval(ApprovalAnswer.APPROVED, SOME_APPROVAL_KEY, SOME_ANSWER_CLOCK).exchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(awaiting));
-    given(tokens.hashesFor(awaiting.id())).willReturn(List.of(SOME_ACTION_TOKEN.hash()));
+    given(tokens.hashesIssuedAfter(awaiting.id(), SOME_ANSWER_TIME.minus(SOME_ACTION_TOKEN_LIFETIME.duration())))
+      .willReturn(List.of(SOME_ACTION_TOKEN.hash()));
     given(commandHandler.answerApproval(SOME_EXCHANGE_ID, ApprovalAnswer.APPROVED, SOME_APPROVAL_KEY))
       .willReturn(answered);
 
@@ -210,6 +213,7 @@ class ApprovalServiceTest {
   }
 
   private ApprovalService serviceAt(Clock clock) {
-    return new ApprovalService(exchanges, new ActionCredentials(tokens), commandHandler, clock);
+    return new ApprovalService(exchanges, new ActionCredentials(tokens, SOME_ACTION_TOKEN_LIFETIME, clock),
+      commandHandler, clock);
   }
 }

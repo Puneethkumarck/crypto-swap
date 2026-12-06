@@ -8,11 +8,13 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingO
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionToken;
+import com.cryptoswap.exchange.domain.exchange.model.core.ActionTokenLifetime;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.notice.model.core.NoticeLinks;
 import lombok.NoArgsConstructor;
 import java.net.URI;
+import java.time.Duration;
 
 // The Notifier's links on the test profiles' website origin, and two action tokens of the shape the website's secret
 // has (#41).
@@ -22,6 +24,7 @@ public final class NoticeFixtures {
   public static final String SOME_WEBSITE_URL = "https://crypto-swap.test";
   public static final NoticeLinks SOME_NOTICE_LINKS = new NoticeLinks(URI.create(SOME_WEBSITE_URL));
   public static final ActionToken SOME_ACTION_TOKEN = new ActionToken("tokn-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  public static final ActionTokenLifetime SOME_ACTION_TOKEN_LIFETIME = new ActionTokenLifetime(Duration.ofDays(7));
   public static final ActionToken OTHER_ACTION_TOKEN = new ActionToken("tokn-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");
 
   // An Exchange of its own, paid out and Finished, for tests that write it.
