@@ -66,7 +66,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Run a single test task with `DOCKER_HOST` set, as the `Makefile` does
 
-#17, 2026-12-01. `./gradlew :custody-service:custody-service:integrationTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context. Prefix the command with `DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')`.
+#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first.
 
 ### `Clock.systemUTC()` gives nanoseconds on Linux and microseconds on macOS
 
@@ -232,10 +232,6 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #35, 2026-12-02. `GET /ops/v1/creation-pauses` answered a plain list of at most 13 scopes, loaded as whole aggregates, and the review reported both breaches; the Architecture standard's paging and database-view rules have no exception for a bounded set. Give every list route a `List{Aggregate}Query` with page bounds and a read-only `{Aggregate}ViewEntity` over a database view from the start (`CreationPauseViewEntity`, `exchange_creation_pause_view`), and let the view do the ordering.
 
-### Gradle run outside `make` finds no Docker: export `DOCKER_HOST` from the Docker context
-
-#35, 2026-12-02. `./gradlew ...integrationTest --tests ...` fails every container test with "Could not find a valid Docker environment" on OrbStack, because only the Makefile sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` first to run a few integration tests without the whole `make check`.
-
 ### A client component's form works as a plain HTML form until hydration
 
 #15, 2026-12-02. Next server-renders `'use client'` components, so a form whose only guard is a React `onSubmit` is submitted natively (a GET to the page with its named fields in the query string) when the Guest presses Enter before the script runs; the review caught a pasted private link's secret going to `/track?exchange=...`. Give a field that can hold a secret no `name`, and prove it from the server markup: `renderToStaticMarkup`, `new DOMParser().parseFromString(...)`, fill the input, and expect `new FormData(form)` to be empty (`website/src/app/track/page.test.tsx`).
@@ -349,3 +345,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### When the branch yours was stacked on is squash-merged, merge its last commit before `main`
 
 #43, 2026-12-06. A branch made from another issue's branch carries that issue's commits, and once that issue's PR is squash-merged, `git merge origin/main` re-conflicts every hunk it touched (#138 stopped on 17 files). First merge the stacked-on branch's last pushed commit (`git merge <sha>`), which conflicts only where your change meets what `main` gained meanwhile; then `git diff --quiet <sha> origin/main` shows whether that commit's tree is main's, and if so `git merge origin/main` may still conflict, but its result is your tree (`git checkout HEAD -- .`, then commit). Check `git status` after every merge before starting `make check`: a merge that stopped leaves conflict markers that the check only reports minutes later.
+
+### A Workflow decision must read what its `Async.procedure` has not yet taken
+
+#33, 2026-12-06. State an `Async.procedure` fills is only what it read since it started, and the root thread wakes before it, so a signal in the same Workflow task as a timer is still in the queue when the root thread decides. Before a decision on that state, seed it from what the main loop already saw (`latestSeen`), and `Workflow.await(queue::isEmpty)` so the procedure takes every queued signal; both reviewers of #33 found the gap.
