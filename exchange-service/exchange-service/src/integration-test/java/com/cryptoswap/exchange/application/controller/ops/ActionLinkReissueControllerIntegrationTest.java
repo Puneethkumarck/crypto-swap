@@ -125,7 +125,7 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
         "A new link to give a Refund Address",
         composer.composeReissue(pending, SOME_REISSUE_EMAIL, new ActionToken(token)).text()));
       assertThat(purposesOfTokens(pending)).containsExactly("OPERATOR_REISSUE");
-      assertThat(tokens.hashesFor(pending.id())).containsExactly(ActionSecretHash.of(token));
+      assertThat(tokens.hashesIssuedAfter(pending.id(), Instant.EPOCH)).containsExactly(ActionSecretHash.of(token));
       assertThat(reissuesOf(pending)).containsExactly(new Reissued(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON, "SENT"));
       assertThat(exchanges.findByPublicId(pending.publicId()).orElseThrow().email()).isEqualTo(SOME_EMAIL);
       assertThat(actionsOn(pending)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
@@ -321,7 +321,7 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
       assertThat(responseReader.read(second, ActionLinkReissueResponse.class))
         .isEqualTo(responseReader.read(first, ActionLinkReissueResponse.class));
       assertThat(postmark.sentAbout(pending.publicId())).hasSize(1);
-      assertThat(tokens.hashesFor(pending.id())).hasSize(1);
+      assertThat(tokens.hashesIssuedAfter(pending.id(), Instant.EPOCH)).hasSize(1);
       assertThat(actionsOn(pending)).hasSize(1);
     }
 
@@ -341,7 +341,7 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
         HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase());
       assertThat(responseReader.read(second, ActionLinkReissueResponse.class))
         .isEqualTo(new ActionLinkReissueResponse(pending.publicId(), ActionLinkOutcome.SENT));
-      assertThat(tokens.hashesFor(pending.id())).hasSize(2);
+      assertThat(tokens.hashesIssuedAfter(pending.id(), Instant.EPOCH)).hasSize(2);
       assertThat(actionsOn(pending)).hasSize(1);
       assertThat(reissuesOf(pending)).containsExactly(new Reissued(SOME_REISSUE_EMAIL, SOME_REISSUE_REASON, "SENT"));
       assertThat(first.getResponse().getContentAsString()).doesNotContain(SOME_REISSUE_EMAIL);
@@ -497,7 +497,7 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
   // No order, no token, no email and no operator action for the Exchange.
   private void assertNothingDone(Exchange exchange) throws Exception {
     assertThat(reissuesOf(exchange)).isEmpty();
-    assertThat(tokens.hashesFor(exchange.id())).isEmpty();
+    assertThat(tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH)).isEmpty();
     assertThat(postmark.sentAbout(exchange.publicId())).isEmpty();
     assertThat(actionsOn(exchange)).isEmpty();
   }
