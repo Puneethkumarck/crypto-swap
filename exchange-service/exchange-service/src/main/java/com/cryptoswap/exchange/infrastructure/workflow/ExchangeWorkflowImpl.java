@@ -39,36 +39,39 @@ import org.jspecify.annotations.Nullable;
 
 // The Exchange is created in Waiting. The Workflow waits for a deposit or the deposit deadline, whichever comes first.
 // At the deadline an Activity expires the Exchange and answers when its late-deposit window ends; the Workflow then
-// waits for a deposit until then, and completes, the Exchange still Expired, if none comes. Once a deposit is recorded
-// the deadlines no longer apply, and it waits until the deposit has its confirmations. Signals received while the
-// expiry runs stay queued and are applied after it. Deposit signals are applied one at a time, in the order received,
-// each through an Activity, and a redelivered or stale one is skipped. The confirmed deposit is then recorded in the
-// Ledger, and once recorded, screened. A deposit screening lets proceed is swept to the Venue, the Venue's credit of it
-// is waited for, and the sweep is recorded in the Ledger (ADR-0002); the amount swept is then converted with Venue
-// Orders, each recorded in the Ledger, until nothing is left that can sell (#26), and the proceeds are paid out to the
-// Recipient Address and the payout recorded in the Ledger (#28). Each is a request and a wait
-// (ADR-0024): an
-// Activity requests it, and the Workflow waits for the result under that request's reference, for at most the timeout
-// the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on, so a late result
-// is still applied. The first result for the reference is applied, once; any other is ignored. A refused Posting or a
-// failed sweep leaves the Exchange for an operator and the Workflow goes no further, as does a sweep that could not be
-// requested because the Venue's funding address could not be read. Before the sweep, the amount received is checked
-// against the pair's limits, read fresh (#30), and within them, the fresh Estimate against the original (#32): one
-// worse beyond the threshold waits in Awaiting Approval for the Guest's answer signal until its deadline, a durable
-// timer; an approval goes on to the sweep, and a decline or no answer by then refunds the deposit, which reads Refund
-// Pending while in flight. A deposit outside the limits is refunded to the Refund Address instead, the
-// refund waited for and recorded in the Ledger, and a refund that could not be requested, failed, or was not made
-// (nothing to refund) leaves the Exchange where it stopped; with no Refund Address the Workflow waits in Refund
-// Pending until the Guest gives one (#31). A limits read that failed for good
-// stops the Exchange as an unrequested sweep does. Workflow code is deterministic and takes its time from Temporal
-// (ADR-0011, ADR-0024).
+// waits for a deposit until then, and if none comes, the Exchange stays Expired and the cooldown below starts. Once a
+// deposit is recorded the deadlines no longer apply, and it waits until the deposit has its confirmations. Signals
+// received while the expiry runs stay queued and are applied after it. Deposit signals are applied one at a time, in
+// the order received, each through an Activity, and a redelivered or stale one is skipped. The confirmed deposit is
+// then recorded in the Ledger, and once recorded, screened. A deposit screening lets proceed is swept to the Venue, the
+// Venue's credit of it is waited for, and the sweep is recorded in the Ledger (ADR-0002); the amount swept is then
+// converted with Venue Orders, each recorded in the Ledger, until nothing is left that can sell (#26), and the proceeds
+// are paid out to the Recipient Address and the payout recorded in the Ledger (#28). Each is a request and a wait
+// (ADR-0024): an Activity requests it, and the Workflow waits for the result under that request's reference, for at
+// most the timeout the Activity returns. Past it, an Activity stops the Exchange for an operator and the wait goes on,
+// so a late result is still applied. The first result for the reference is applied, once; any other is ignored. A
+// refused Posting or a failed sweep leaves the Exchange for an operator and the Workflow goes no further, as does a
+// sweep that could not be requested because the Venue's funding address could not be read. Before the sweep, the amount
+// received is checked against the pair's limits, read fresh (#30), and within them, the fresh Estimate against the
+// original (#32): one worse beyond the threshold waits in Awaiting Approval for the Guest's answer signal until its
+// deadline, a durable timer; an approval goes on to the sweep, and a decline or no answer by then refunds the deposit,
+// which reads Refund Pending while in flight. A deposit outside the limits is refunded to the Refund Address instead,
+// the refund waited for and recorded in the Ledger, and a refund that could not be requested, failed, or was not made
+// (nothing to refund) leaves the Exchange where it stopped; with no Refund Address the Workflow waits in Refund Pending
+// until the Guest gives one (#31). A limits read that failed for good stops the Exchange as an unrequested sweep does.
+// Once the payout's or the refund's Posting result is applied, or an Expired Exchange's late-deposit window ends, the
+// Exchange is finished with its Deposit Address (#33): it keeps the address through a cooldown, a durable timer, and
+// then asks custody-service to release it with no result to wait for (ADR-0029), unless a transfer other than the
+// deposit, reported once the wait for a deposit ended, keeps it for an operator. Workflow code is deterministic and
+// takes its time from Temporal (ADR-0011, ADR-0024).
 //
 // custody-service can drop a deposit it reported (#76). Deposit and drop signals share one queue, in the order
 // received, and a dropped transfer is remembered, so a report of it that arrives after its drop (the two topics are
 // not ordered with each other) is never recorded. A drop of a recorded transfer runs an Activity: while the deposit
 // gains confirmations the Exchange returns to Waiting, its deadlines apply again from the start, and the latest
 // report of every other transfer seen meanwhile (a replacement) is applied again. Once the deposit is confirmed,
-// a drop received while the Workflow still runs goes to the same Activity, which alerts an operator.
+// a drop received while the Workflow still runs goes to the same Activity, which alerts an operator, and a report of
+// another transfer is remembered for the cooldown.
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
   // Every Activity is idempotent, so it is retried until it succeeds, at most a minute apart; all but the sweep's
@@ -385,12 +388,12 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     }
   }
 
-  // Runs beside every step once the wait for a deposit ended, the deposit confirmed or an Expired Exchange's late-deposit
-  // window over: each drop of a recorded transfer goes to the Activity, which changes nothing and alerts an operator. A
-  // report of a transfer other than the deposit, given here, and not dropped, is remembered so it keeps the Deposit
-  // Address (#33), and a later drop of it forgets it. With no deposit every report counts: every transfer an Expired
-  // Exchange recorded was dropped. It records no deposit and makes no Temporal command but the drop's Activity, as the
-  // procedure it replaced, so a Workflow that ran that one replays. Ends with the Workflow.
+  // Runs beside every step once the wait for a deposit ended, the deposit confirmed or an Expired Exchange's
+  // late-deposit window over: each drop of a recorded transfer goes to the Activity, which changes nothing and alerts
+  // an operator. A report of a transfer other than the deposit, given here, and not dropped, is remembered so it keeps
+  // the Deposit Address (#33), and a later drop of it forgets it. With no deposit every report counts: every transfer
+  // an Expired Exchange recorded was dropped. It records no deposit and makes no Temporal command but the drop's
+  // Activity, as the procedure it replaced, so a Workflow that ran that one replays. Ends with the Workflow.
   private void followReportsOnceTheDepositWaitEnded(UUID exchangeId, @Nullable String depositTransferId) {
     while (true) {
       Workflow.await(() -> !reports.isEmpty());
