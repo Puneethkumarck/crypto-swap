@@ -13,7 +13,7 @@ Apple, 10 processors, 16 GB. Docker (OrbStack) may take 12.6 GB. During the runs
 | 1 | default (10 workers) | failed: `venue-service-client:test`, `VenueServiceClientTest.shouldRaiseAnyOtherErrorWithItsCode` (2 s read timeout, test took 5.5 s); Gradle started no new task after it, so venue-service's container suites did not run | 23m13s |
 | 2 | default, `--continue` | failed: 8 container test tasks in all five services; root causes Kafka and MySQL containers not starting in time (`ContainerLaunchException`, "Timed out waiting for log output"), then context failures | 35m41s |
 | 3 | `--continue --max-workers=4` | passed | 24m38s |
-| 4 | `make check` with `CHECK_WORKERS` (4), `--continue` | RUN4 | RUN4TOTAL |
+| 4 | `make check` with `CHECK_WORKERS` (4), `--continue` | passed | 25m38s |
 
 ### Ten slowest tasks
 
@@ -49,21 +49,21 @@ Run 3 (cap 4):
 | `:compliance-service:jacocoTestCoverageVerification` | 4m54s |
 | `:ledger-service:integrationTest` | 4m11s |
 
-RUN4TOP
+Run 4 (`make check`, cap 4): `:exchange-service:businessTest` 17m15s, `:exchange-service:integrationTest` 12m51s, `:custody-service:businessTest` 11m03s, `:exchange-service:pitest` 8m15s, `:venue-service:businessTest` 7m25s, `:compliance-service:businessTest` 6m52s, `:compliance-service-api:test` 6m48s, `:custody-service:pitest` 5m24s, `:venue-service:integrationTest` 4m53s, `:ledger-service:businessTest` 4m49s.
 
 ## Mutations
 
 Each service's `mutations.xml`, compared row by row (class, method, line, mutator, index, description, status):
 
-| Service | Mutations | Score (run 2) | Rows differing, run 2 (default) vs run 3 (cap) | RUN4COL |
+| Service | Mutations | Score (run 2) | Rows differing, run 2 (default) vs run 3 (cap) | Rows differing, run 3 vs run 4 (both cap) |
 | --- | --- | --- | --- | --- |
-| exchange-service | 1330 | 89.4% | 0 | RUN4EX |
-| compliance-service | 66 | 93.9% | 0 | RUN4CO |
-| venue-service | 385 | 88.3% | 0 | RUN4VE |
-| custody-service | 630 | 95.7% | 0 | RUN4CU |
-| ledger-service | 89 | 92.1% | 0 | RUN4LE |
+| exchange-service | 1330 | 89.4% | 0 | 0 |
+| compliance-service | 66 | 93.9% | 0 | 0 |
+| venue-service | 385 | 88.3% | 0 | 0 |
+| custody-service | 630 | 95.7% | 0 | 1 |
+| ledger-service | 89 | 92.1% | 0 | 0 |
 
-The mutation threshold (70) is unchanged.
+The one difference: custody-service, `DepositAddressService.assignOrWait`, line 70, `NegateConditionalsMutator`, `TIMED_OUT` in runs 2 and 3 and `KILLED` in run 4. Runs 2 (default) and 3 (cap) agree on it, and runs 3 and 4 have the same settings, so it is PIT's timeout under load, not the cap. Both statuses count as detected, so the score is the same in every run. The mutation threshold (70) is unchanged.
 
 ## Candidates
 
