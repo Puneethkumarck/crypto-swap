@@ -29,6 +29,14 @@ public class ConcurrentChangeException extends RuntimeException implements Retry
       "The Exchange %s got a Refund Address at the same moment; send the change again".formatted(exchangeId), null);
   }
 
+  // Two reissues of an Exchange's action link came with one new Idempotency-Key at once (#43).
+  public static ConcurrentChangeException ofActionLinkReissue(String idempotencyKey, Throwable cause) {
+    return new ConcurrentChangeException(
+      "A link was reissued with the Idempotency-Key %s at the same moment; send the change again".formatted(
+        idempotencyKey),
+      cause);
+  }
+
   public static ConcurrentChangeException ofCreationPause(String scopeReference, Throwable cause) {
     return new ConcurrentChangeException(
       "The creation pause of %s was changed at the same moment; send the change again".formatted(scopeReference),

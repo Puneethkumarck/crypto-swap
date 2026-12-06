@@ -121,4 +121,70 @@ class NoticeComposerTest {
       .isInstanceOf(IllegalStateException.class)
       .hasMessage("Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 has no email");
   }
+
+  @Test
+  void shouldSendAReissuedLinkToAnswerToTheAddressTheOperatorEntered() {
+    // when
+    var actual = composer.composeReissue(awaitingApprovalExchange(), "other@example.com", SOME_ACTION_TOKEN);
+
+    // then
+    assertThat(actual).isEqualTo(new Email("other@example.com", "A new link to answer for your Exchange", """
+      Hello,
+
+      Support sent you this link at your request. If you did not ask for it, you can ignore this email.
+
+      The rate for your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 has moved since you created it, so we need your \
+      answer before we go on.
+
+      Amount received: 0.5 BTC
+      New estimate: 9.7 ETH
+      Answer before: 2026-12-03 11:26 UTC
+
+      Approve or decline the new estimate here:
+      https://crypto-swap.test/exchanges/5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90\
+      #secret=tokn-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+      If you do not answer in time, your deposit is refunded.
+
+      Keep this link private: anyone who has it can act on your Exchange. It works for a limited time; after that, \
+      use the private link you saved when you created the Exchange.
+
+      We used this email address only to send you this link.
+      """));
+  }
+
+  @Test
+  void shouldSendAReissuedLinkToGiveARefundAddress() {
+    // when
+    var actual = composer.composeReissue(refundAddressMissingExchange(), "other@example.com", SOME_ACTION_TOKEN);
+
+    // then
+    assertThat(actual).isEqualTo(new Email("other@example.com", "A new link to give a Refund Address", """
+      Hello,
+
+      Support sent you this link at your request. If you did not ask for it, you can ignore this email.
+
+      Your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 cannot go ahead. The amount you sent is outside this pair's \
+      limits, so it cannot be exchanged and will be refunded.
+
+      We need an address to send it to. Give a Refund Address for BTC here:
+      https://crypto-swap.test/exchanges/5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90\
+      #secret=tokn-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+      Network fees are deducted from the refund.
+
+      Keep this link private: anyone who has it can act on your Exchange. It works for a limited time; after that, \
+      use the private link you saved when you created the Exchange.
+
+      We used this email address only to send you this link.
+      """));
+  }
+
+  @Test
+  void shouldRefuseToReissueALinkForAnExchangeThatWaitsForNoAnswer() {
+    // when / then
+    assertThatThrownBy(() -> composer.composeReissue(paidOutExchange(), "other@example.com", SOME_ACTION_TOKEN))
+      .isInstanceOf(IllegalStateException.class)
+      .hasMessage("Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 waits for no answer");
+  }
 }

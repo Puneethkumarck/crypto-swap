@@ -84,3 +84,10 @@ The actions SHALL include `SET_REFUND_ADDRESS`, recorded against subject type `E
 #### Scenario: Refund Address read back
 - **WHEN** operator `ops-alice` set a Refund Address on an Exchange with reason `Guest lost the link`, and an operator reads `subjectType=EXCHANGE&subject=<its Exchange ID>`
 - **THEN** the answer lists one action `SET_REFUND_ADDRESS` by `ops-alice` with that reason, subject type `EXCHANGE` and the Exchange ID as its subject
+
+### Requirement: A reissued action link is read under its Exchange
+The actions SHALL include `REISSUE_ACTION_LINK`, recorded against subject type `EXCHANGE` and the Exchange ID. `GET /ops/v1/operator-actions?subjectType=EXCHANGE&subject=<exchangeId>` SHALL read it with the operator and reason. Neither the email address nor the token SHALL be part of the action.
+
+#### Scenario: Reissue read back
+- **WHEN** operator `ops-alice` reissued an Exchange's action link with reason `Deposit checked with the Guest`, and an operator reads `subjectType=EXCHANGE&subject=<its Exchange ID>`
+- **THEN** the answer lists one action `REISSUE_ACTION_LINK` by `ops-alice` with that reason, subject type `EXCHANGE` and the Exchange ID as its subject
