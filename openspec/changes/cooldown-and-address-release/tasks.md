@@ -4,12 +4,12 @@ Test-first throughout: each task's tests are written red, then the code. Tests f
 
 ## 1. Decision record
 
-- [ ] 1.1 Write `docs/adr/0029-the-deposit-address-release-asks-for-no-result.md` (context, what it means, the conditions of the exemption, considered options, consequences: `releasedAt` means requested), add a note under ADR-0024's Consequences pointing to it, and sharpen the learnings entry that says every request is a triplet (`grep -n "triplet" docs/agents/learnings.md`) to name ADR-0029; verify with `grep -rn "0029" docs/`.
+- [x] 1.1 Write `docs/adr/0029-the-deposit-address-release-asks-for-no-result.md` (context, what it means, the conditions of the exemption, considered options, consequences: `releasedAt` means requested), add a note under ADR-0024's Consequences pointing to it, and sharpen the learnings entry that says every request is a triplet (`grep -n "triplet" docs/agents/learnings.md`) to name ADR-0029; verify with `grep -rn "0029" docs/`.
 
 ## 2. Configuration
 
-- [ ] 2.1 Add the `AddressCooldown(Duration)` value object refusing a duration that is not positive, with its own `AddressCooldownTest` (positive, zero, negative); verify the test passes.
-- [ ] 2.2 Add `depositAddressCooldown` to `ExchangeProperties` (with its comment), `application.exchange.deposit-address-cooldown: ${EXCHANGE_DEPOSIT_ADDRESS_COOLDOWN:P7D}` to `application.yml`, the bean in the configuration that builds `LateDepositWindow`, and properties tests beside the late-deposit window's: 7 days by default, start-up refused for `PT0S`; set the property wherever a test builds `ExchangeProperties` (`grep -rln "lateDepositWindow\|late-deposit-window" exchange-service/exchange-service/src`); verify those tests pass.
+- [x] 2.1 Add the `AddressCooldown(Duration)` value object refusing a duration that is not positive, with its own `AddressCooldownTest` (positive, zero, negative); verify the test passes.
+- [x] 2.2 Add `depositAddressCooldown` to `ExchangeProperties` (with its comment), `application.exchange.deposit-address-cooldown: ${EXCHANGE_DEPOSIT_ADDRESS_COOLDOWN:P7D}` to `application.yml`, the bean in the configuration that builds `LateDepositWindow`, and properties tests beside the late-deposit window's: 7 days by default, start-up refused for `PT0S`; set the property wherever a test builds `ExchangeProperties` (`grep -rln "lateDepositWindow\|late-deposit-window" exchange-service/exchange-service/src`); verify those tests pass.
 
 ## 3. Domain
 

@@ -272,6 +272,9 @@ application:
     deposit-window: ${EXCHANGE_DEPOSIT_WINDOW:PT24H}
     # How long after that deadline an Expired Exchange still takes a first deposit (#3, story 49).
     late-deposit-window: ${EXCHANGE_LATE_DEPOSIT_WINDOW:P7D}
+    # How long an Exchange keeps its Deposit Address once it is Finished, Refunded, or Expired past its late-deposit
+    # window, before it asks custody-service to release the address (ADR-0004, #33).
+    deposit-address-cooldown: ${EXCHANGE_DEPOSIT_ADDRESS_COOLDOWN:P7D}
     # A creation answers within this budget, a 503 past it (Tomcat notices within a second);
     # exchange-service-client reads for 17 s, so change both together.
     creation-timeout: 15s

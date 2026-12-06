@@ -32,7 +32,9 @@ class DepositConfirmationsPropertiesIntegrationTest {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
     .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
     .withUserConfiguration(ConfirmationsConfiguration.class)
-    .withPropertyValues("application.exchange.deposit-window=PT24H", "application.exchange.late-deposit-window=P7D",
+    .withPropertyValues("application.exchange.deposit-window=PT24H",
+      "application.exchange.deposit-address-cooldown=P7D",
+      "application.exchange.late-deposit-window=P7D",
       "application.exchange.creation-timeout=15s", "application.exchange.posting-timeout=PT30M",
       "application.exchange.screening-timeout=PT30M", "application.exchange.sweep-timeout=PT2H",
       "application.exchange.venue-credit-timeout=PT2H",
