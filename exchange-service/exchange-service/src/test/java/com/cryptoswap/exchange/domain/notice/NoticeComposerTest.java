@@ -42,7 +42,8 @@ class NoticeComposerTest {
 
       If you do not answer in time, your deposit is refunded.
 
-      Keep this link private: anyone who has it can act on your Exchange.
+      Keep this link private: anyone who has it can act on your Exchange. It works for a limited time; after that, \
+      use the private link you saved when you created the Exchange.
 
       We use this email address only for notices about this Exchange.
       """));
@@ -67,7 +68,8 @@ class NoticeComposerTest {
 
       Network fees are deducted from the refund.
 
-      Keep this link private: anyone who has it can act on your Exchange.
+      Keep this link private: anyone who has it can act on your Exchange. It works for a limited time; after that, \
+      use the private link you saved when you created the Exchange.
 
       We use this email address only for notices about this Exchange.
       """));

@@ -49,10 +49,32 @@ class ActionTokenRepositoryAdapterIntegrationTest extends FullContextIntegration
       ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE, SOME_TIME));
 
     // when
-    var actual = tokens.hashesFor(exchange.id());
+    var actual = tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH);
 
     // then
     assertThat(actual).containsExactly(token.hash());
+  }
+
+  // A token issued exactly at the instant is not after it, so it has expired.
+  @Test
+  void shouldReadOnlyTheHashesOfTokensIssuedAfterTheInstant() {
+    // given
+    var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
+    var expired = generator.next();
+    var atTheInstant = generator.next();
+    var fresh = generator.next();
+    tokens.save(new IssuedActionToken(exchange.id(), expired.hash(), ActionTokenPurpose.APPROVAL_NEEDED_NOTICE,
+      SOME_TIME.minusSeconds(1)));
+    tokens.save(new IssuedActionToken(exchange.id(), atTheInstant.hash(), ActionTokenPurpose.APPROVAL_NEEDED_NOTICE,
+      SOME_TIME));
+    tokens.save(new IssuedActionToken(exchange.id(), fresh.hash(), ActionTokenPurpose.REFUND_ADDRESS_NEEDED_NOTICE,
+      SOME_TIME.plusNanos(1000)));
+
+    // when
+    var actual = tokens.hashesIssuedAfter(exchange.id(), SOME_TIME);
+
+    // then
+    assertThat(actual).containsExactly(fresh.hash());
   }
 
   @Test
@@ -61,7 +83,7 @@ class ActionTokenRepositoryAdapterIntegrationTest extends FullContextIntegration
     var exchange = exchanges.save(uniqueExchangeCreatedFrom(uniqueIpKey()));
 
     // when
-    var actual = tokens.hashesFor(exchange.id());
+    var actual = tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH);
 
     // then
     assertThat(actual).isEmpty();
