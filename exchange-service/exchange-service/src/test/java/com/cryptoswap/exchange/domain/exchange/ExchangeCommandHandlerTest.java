@@ -13,6 +13,14 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.approvedExc
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_KEEPING_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.addressKeptExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -36,6 +44,7 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmoun
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXPIRY_CLOCK;
@@ -161,10 +170,12 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -175,6 +186,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -202,7 +214,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_CLOCK);
     }
@@ -246,7 +258,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DEPOSIT_CLOCK);
     }
@@ -392,7 +404,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -479,7 +491,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -560,7 +572,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -622,7 +634,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -708,7 +720,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -787,7 +799,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -1452,7 +1464,7 @@ class ExchangeCommandHandlerTest {
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
       new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-      new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT,
+      new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
       SOME_MARGIN, new ExchangeStateUpdater(),
       SOME_SWEEP_CLOCK);
   }
@@ -1467,7 +1479,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DROP_CLOCK);
     }
@@ -1573,7 +1585,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_EXPIRY_CLOCK);
     }
@@ -2184,7 +2196,7 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_MARGIN,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
         new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
@@ -2514,7 +2526,7 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         margin, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
@@ -2531,7 +2543,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_MARGIN, new ExchangeStateUpdater(),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
+        new ExchangeStateUpdater(),
         SOME_REFUND_CLOCK);
     }
 
@@ -3343,7 +3356,183 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_MARGIN, new ExchangeStateUpdater(), clock);
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
+        new ExchangeStateUpdater(), clock);
+    }
+  }
+
+  // The Deposit Address cooldown, its release, and a transfer that keeps the address (#33).
+  @Nested
+  class CooldownTests {
+
+    private static final Clock A_DAY_LATER = Clock.offset(SOME_COOLDOWN_START_CLOCK, Duration.ofDays(1));
+
+    @Test
+    void shouldSaveTheStartedCooldownAndPublishNothing() {
+      // given
+      var finished = payoutPostedExchange();
+      var change = finished.startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW, SOME_COOLDOWN_START_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finished));
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).startCooldown(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerWhenTheCooldownEnds() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostedExchange()));
+
+      // when
+      var actual = handlerAt(SOME_COOLDOWN_START_CLOCK).startCooldown(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_COOLDOWN_END);
+    }
+
+    @Test
+    void shouldWriteNothingForACooldownStartedAgainADayLater() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finishedCoolingExchange()));
+
+      // when
+      handlerAt(A_DAY_LATER).startCooldown(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerTheRecordedEndForACooldownStartedAgainADayLater() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finishedCoolingExchange()));
+
+      // when
+      var actual = handlerAt(A_DAY_LATER).startCooldown(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_COOLDOWN_END);
+    }
+
+    @Test
+    void shouldFailAndWriteNothingForACooldownStartedWhileSweeping() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepingExchange()));
+      var cooldownHandler = handlerAt(SOME_COOLDOWN_START_CLOCK);
+
+      // when / then
+      assertThatThrownBy(() -> cooldownHandler.startCooldown(SOME_EXCHANGE_ID))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot start the Deposit Address cooldown in SWEEP_TRIGGERED");
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldSaveTheReleaseAndPublishItsRequest() {
+      // given
+      var cooling = finishedCoolingExchange();
+      var change = cooling.releaseAddress(SOME_COOLDOWN_END_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(cooling));
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
+
+      // then
+      inOrder.verify(exchanges).save(change.exchange());
+      inOrder.verify(eventPublisher).publish(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldWriteNothingForAReleaseRequestedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(releasedExchange()));
+
+      // when
+      handlerAt(A_DAY_LATER).releaseAddress(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldFailAndWriteNothingForAReleaseBeforeTheCooldownEnds() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finishedCoolingExchange()));
+      var cooldownHandler = handlerAt(SOME_COOLDOWN_START_CLOCK);
+
+      // when / then
+      assertThatThrownBy(() -> cooldownHandler.releaseAddress(SOME_EXCHANGE_ID))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot release its Deposit Address in PAYOUT_POSTING_COMPLETED");
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldSaveTheTransferKeepingTheAddressAndPublishNothing() {
+      // given
+      var cooling = finishedCoolingExchange();
+      var change = cooling.holdAddress(SOME_KEEPING_TRANSFER_ID, SOME_COOLDOWN_START_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(cooling));
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).holdAddress(SOME_EXCHANGE_ID, SOME_KEEPING_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldReportThatAnOperatorMustReturnTheDepositWithoutTheAddress(CapturedOutput output) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finishedCoolingExchange()));
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).holdAddress(SOME_EXCHANGE_ID, SOME_KEEPING_TRANSFER_ID);
+
+      // then
+      assertThat(output.getAll())
+        .containsPattern("ERROR .*an operator must return the deposit exchangeId=" + SOME_EXCHANGE_ID
+          + " transferId=" + SOME_KEEPING_TRANSFER_ID)
+        .doesNotContain(SOME_DEPOSIT_ADDRESS);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {SOME_KEEPING_TRANSFER_ID, SOME_TRANSFER_ID})
+    void shouldWriteNothingForATransferKeepingTheAddressAfterTheFirst(String transferId) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(addressKeptExchange()));
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).holdAddress(SOME_EXCHANGE_ID, transferId);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
+        new ExchangeStateUpdater(), clock);
     }
   }
 }

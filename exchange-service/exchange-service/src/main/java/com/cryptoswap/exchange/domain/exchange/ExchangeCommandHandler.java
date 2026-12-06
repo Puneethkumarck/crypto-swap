@@ -6,6 +6,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.AddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
@@ -72,6 +73,7 @@ public class ExchangeCommandHandler {
   private final PayoutTimeout payoutTimeout;
   private final RefundTimeout refundTimeout;
   private final ApprovalTimeout approvalTimeout;
+  private final AddressCooldown addressCooldown;
   private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
@@ -1078,6 +1080,67 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Refund Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
+  }
+
+  // The Exchange is finished with its Deposit Address (#33): its payout's or its refund's Posting result is applied, or
+  // its late-deposit window ended with no deposit. The cooldown starts, ending the configured cooldown from the clock's
+  // time, and is saved with no Stage change and nothing published. Once started it changes nothing. Returns when the
+  // cooldown ends. Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException,
+  // which is retried, when the Exchange is not finished with its address.
+  @Transactional
+  public Instant startCooldown(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var recorded = exchange.depositAddressCooldown();
+    if (recorded != null) {
+      log.info("Deposit Address cooldown already started exchangeId={} endsAt={}", exchangeId, recorded.endsAt());
+      return recorded.endsAt();
+    }
+    var change = exchange.startCooldown(addressCooldown, lateDepositWindow, clock);
+    exchanges.save(change.exchange());
+    var endsAt = Objects.requireNonNull(change.exchange().depositAddressCooldown()).endsAt();
+    log.info("Deposit Address cooldown started exchangeId={} stage={} endsAt={}", exchangeId,
+      exchange.getCurrentState(), endsAt);
+    return endsAt;
+  }
+
+  // The cooldown ended with no other transfer on the address (#33): the release is recorded on the Exchange and
+  // custody-service's release request commits with it through the outbox, keyed by the Exchange ID; it asks for no
+  // result (ADR-0029). Once released it changes nothing and publishes nothing, so each address is released once. Throws
+  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried, before
+  // the cooldown ends, or when another transfer keeps the address.
+  @Transactional
+  public void releaseAddress(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var recorded = exchange.depositAddressCooldown();
+    if (recorded != null && recorded.isReleased()) {
+      log.info("Deposit Address release already requested exchangeId={} releasedAt={}", exchangeId,
+        recorded.releasedAt());
+      return;
+    }
+    var change = exchange.releaseAddress(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    log.info("Deposit Address release requested exchangeId={}", exchangeId);
+  }
+
+  // A transfer other than the Exchange's deposit was reported on its Deposit Address after the deposit was confirmed,
+  // or after its late-deposit window ended (#33): the transfer keeps the address, recorded on the cooldown with nothing
+  // published, so no release is requested, and an ERROR line tells an operator to return the deposit (#140 refunds
+  // it). Once a transfer keeps the address it changes nothing. Throws ExchangeNotFoundException when no Exchange has
+  // the ID, and ExchangeStateMachineException, which is retried, with no cooldown or once the address was released.
+  @Transactional
+  public void holdAddress(UUID exchangeId, String transferId) {
+    var exchange = find(exchangeId);
+    var recorded = exchange.depositAddressCooldown();
+    if (recorded != null && recorded.isHeld()) {
+      log.info("Deposit Address already kept exchangeId={} transferId={} keptBy={}", exchangeId, transferId,
+        recorded.heldBy());
+      return;
+    }
+    var change = exchange.holdAddress(transferId, clock);
+    exchanges.save(change.exchange());
+    log.error("Another transfer was sent to the Deposit Address, which is kept; an operator must return the deposit "
+      + "exchangeId={} transferId={}", exchangeId, transferId);
   }
 
   private Exchange find(UUID exchangeId) {
