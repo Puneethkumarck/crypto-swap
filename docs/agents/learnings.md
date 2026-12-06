@@ -342,9 +342,9 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #42, 2026-12-05. Activities such as `RefundRequester.requestRefund` read the Exchange outside a transaction, choose a path from a field (`refundAddress() == null`), then call a `@Transactional` handler method that re-reads it but trusts the choice; that was safe only while nothing else could write the field at that Stage. When a change adds a writer (an operator route, a new signal), grep the Activities and handlers for reads of the field and re-check it inside the handler's transaction, throwing the retryable `ConcurrentChangeException` when it changed; a version check does not help, because the handler's read already sees the new value. The code review of #42 found this; the spec review did not.
 
-### Never run Gradle while a background `make check` runs, and run `make fast` before starting one
+### Never run Gradle while a background `make check` runs
 
-#43, 2026-12-05. Two Gradle builds in one project break each other without saying so. A test run started beside a background `make check-changed` rebuilds jars under its business tests (`ZipFile invalid LOC header`, an `ApplicationContext` that fails to load), and the stop hook's `make fast` at the end of a turn races the same `test` task for `build/test-results/test/binary` (`NoSuchFileException` or `EOFException` on `in-progress-results-generic.bin`). Run `make fast` in the foreground first, so its tasks are up to date, then start the background check and run no Gradle task until it ends.
+#43, 2026-12-05. Two Gradle builds in one project break each other without saying so. A test run started beside a background `make check-changed` rebuilds jars under its business tests (`ZipFile invalid LOC header`, an `ApplicationContext` that fails to load), and the stop hook's `make fast` at the end of a turn races the same `test` task for `build/test-results/test/binary` (`NoSuchFileException` or `EOFException` on `in-progress-results-generic.bin`). Start the background check and run no Gradle task until it ends; since 2026-12-06 the stop hook skips its `make fast` while a Gradle build runs in the checkout, so no `make fast` is needed before the check, which runs `fast` itself.
 
 ### When the branch yours was stacked on is squash-merged, merge its last commit before `main`
 

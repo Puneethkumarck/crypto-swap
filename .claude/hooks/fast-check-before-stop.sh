@@ -12,6 +12,13 @@ if [ "$(printf '%s' "$input" | jq -r '.stop_hook_active // false')" = "true" ]; 
 fi
 
 cd "$CLAUDE_PROJECT_DIR" || exit 0
+
+# A Gradle build is already running in this checkout (a background `make check`, a test run):
+# a second one races it for the same build directories and breaks both
+# (docs/agents/learnings.md). That build reports on this tree, so the hook does nothing.
+if pgrep -f "$(pwd -P)/gradle/wrapper/gradle-wrapper.jar" >/dev/null 2>&1; then
+  exit 0
+fi
 if output=$(make fast 2>&1); then
   exit 0
 fi

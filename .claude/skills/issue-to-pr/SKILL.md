@@ -7,7 +7,12 @@ One run takes **one issue** from pick to merge, then ends. The session itself do
 
 All state is in GitHub and the change folder: the assignee, the pushed branch, the pull request, the ticks in `tasks.md`. Every commit is pushed (`git push -u origin <branch>`), so the work is visible to whoever picks it up. A run that finds work in progress **resumes** at the first step whose completion criterion is not yet met.
 
-**Checks.** While you work, run the narrowest check that covers the change: the test class you are writing, or `./gradlew :<build>:fast` for one service. Steps 3 and 4 end on `make check-changed`, which runs `check` on the builds the branch changes (and the full `check` when a shared build file or a contract changed). The full `make check` runs only as step 8's gate. Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop.
+**Checks.** One issue has **one** heavy run: `make check`, started in step 7 on the branch's last commit. It is the gate of step 8, and nothing before it runs `check` or `make check-changed`.
+
+- While you work, run the narrowest check that covers the change: the test class you are writing, or `./gradlew :<build>:fast` for one service. Steps 3 and 4 end on `make fast`.
+- Give `--tests` only the classes you wrote or changed. Do not run a whole `integrationTest` or `businessTest` suite before the gate, with filters or without: the gate runs it, and a filtered run's result is not reused.
+- One Gradle build at a time in a checkout. While one runs in the background, start no other; the stop hook skips its `make fast` for that time.
+- Run any command that may take more than a few minutes as a background command and wait for its completion notice; never poll with a `sleep` or `until` loop. A unit-test run that passes 3 minutes is a hung test (in a Workflow test, an Activity nobody stubbed): stop it and find the test with `jstack`.
 
 ## Steps
 
@@ -33,7 +38,7 @@ Done when `openspec validate <change-name>` passes, every acceptance criterion i
 
 Run the `openspec-apply-change` skill, each task test-first.
 
-Done when every task in `tasks.md` is ticked, `make check-changed` exits 0, and the work is committed.
+Done when every task in `tasks.md` is ticked, the tests you wrote pass, `make fast` exits 0, and the work is committed. Go straight to step 4: the reviewers do not wait for a check.
 
 ### 4. Review with fresh agents
 
@@ -42,9 +47,9 @@ Spawn two agents in one message, each on Fable 5.1 (`claude-fable-5-1`). In a Wo
 - **Spec review**: the diff command `git diff origin/main...HEAD`, the issue number, and the change folder `openspec/changes/<change-name>`. Report requirements that are missing or partial, behaviour nobody asked for, and requirements implemented wrongly, each with the spec line and `file:line`.
 - **Code review**: the same diff command, `docs/agents/harness.md`, `docs/adr/`, `CONTEXT.md` and the standards listed in `harness.md`. Report correctness bugs, each with the input that triggers it, and breaches of a standard or ADR, each citing the rule and `file:line`. Leave out what `make check` already enforces.
 
-There is one review round. Fix every finding, test-first where it is behaviour, or record under `## Review findings not fixed` (for the pull request body) why it is wrong. When a finding you accept as real cannot be fixed, **hand off**. Re-run `make check-changed` and commit; the fixes are not reviewed again.
+There is one review round. Fix every finding, test-first where it is behaviour, or record under `## Review findings not fixed` (for the pull request body) why it is wrong. When a finding you accept as real cannot be fixed, **hand off**. Run the tests of each fix, then `make fast`, and commit; the fixes are not reviewed again.
 
-Done when every finding of the round is fixed or recorded as wrong, and `make check-changed` exits 0 on the committed tree.
+Done when every finding of the round is fixed or recorded as wrong, and `make fast` exits 0 on the committed tree.
 
 ### 5. Record learnings
 
@@ -58,17 +63,19 @@ Run the `openspec-archive-change` skill so `openspec/specs/` carries the change'
 
 Done when the change folder is under `openspec/changes/archive/` and `openspec validate --all` passes.
 
-### 7. Open the pull request
+### 7. Start the gate and open the pull request
+
+Steps 5 and 6 added the branch's last commits, so start the gate now: with nothing uncommitted, run `make check` as a background command and note the commit it runs on. While it runs, do the rest of this step, which needs no Gradle.
 
 `gh pr create` against `main`. The body starts with `Closes #<n>`, since the issues it blocks are released only when it closes. It then lists each acceptance criterion with the test that proves it, and any `## Review findings not fixed`. Then post the illustrated summary by following `.claude/skills/illustrated-pr-summary/SKILL.md`; when a later commit changes behaviour, run it again so the summary is updated in place.
 
-Done when the pull request is open, its body starts with `Closes #<n>`, its head is the branch's last commit, and it carries one `<!-- illustrated-summary -->` comment.
+Done when the gate is running or has ended, the pull request is open, its body starts with `Closes #<n>`, its head is the branch's last commit, and it carries one `<!-- illustrated-summary -->` comment.
 
 ### 8. Merge, then watch `main`
 
 CI runs only on pushes to `main`, so no check is reported on the pull request. The gate before the merge is `make check` on this machine; the run on `main` confirms it afterwards.
 
-1. **The gate**: `make check` exited 0 on the pull request's head commit, with nothing uncommitted. When a commit was added since the last run, run it again.
+1. **The gate**: the `make check` started in step 7 exited 0 on the pull request's head commit, with nothing uncommitted. When it fails, fix the cause, run the failing test alone, commit, and run `make check` again; unchanged builds come from the cache. A failure in a build the branch does not change is rerun once before it is treated as real. When a commit was added since the last run, run it again.
 2. On a conflict with `main`, merge `origin/main` into the branch, run `make check`, and push.
 3. A pull request stays open for a human when `git diff --name-only origin/main...HEAD` lists a path under `ledger-service/` or `custody-service/`, or when the change sends funds out (a payout, refund, sweep or withdrawal; judge this from the change's specs). Comment that `make check` passes locally, and **hand off** without merging.
 4. Otherwise `gh pr merge <pr> --squash --match-head-commit <sha> --delete-branch`, so the issue lands on `main` as one commit.
