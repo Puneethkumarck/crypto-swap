@@ -8,7 +8,9 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApp
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.addressKeptExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.refundedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
@@ -302,7 +304,8 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     static Stream<Exchange> cooldowns() {
       // An end whose microseconds a double of seconds cannot hold.
       var microseconds = Clock.fixed(Instant.parse("2026-12-04T10:28:07.946765Z"), ZoneOffset.UTC);
-      return Stream.of(finishedCoolingExchange(), releasedExchange(), addressKeptExchange(),
+      return Stream.of(finishedCoolingExchange(), refundedCoolingExchange(), expiredCoolingExchange(),
+        releasedExchange(), addressKeptExchange(),
         payoutPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW, microseconds).exchange());
     }
 
