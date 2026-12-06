@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_UNAPPROVED_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.declinedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundEntered;
@@ -11,18 +12,25 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.OTHER_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.operatorRefundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
@@ -36,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
@@ -45,11 +54,14 @@ import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 // The fixtures' screened Exchange received 0.5 BTC; the fee estimate is 0.0001 BTC.
 class ExchangeRefundTest {
@@ -601,5 +613,141 @@ class ExchangeRefundTest {
       .deposit(new Deposit(deposit.transferId(), deposit.transactionHash(), cryptoAmount("50", Asset.USDT),
         deposit.confirmations(), deposit.requiredConfirmations()))
       .build();
+  }
+
+  // An operator's Refund Address (#42): taken until the refund is requested, then refused.
+  @Nested
+  class WhenAnOperatorGivesARefundAddress {
+
+    @Test
+    void shouldReplaceTheAddressOnFileWithNoStageChangeAndNoEvent() {
+      // given
+      var created = createdExchange();
+      var expected = new ExchangeChangeResult(created.toBuilder().refundAddress(OTHER_REFUND_ADDRESS)
+        .refundAddressOrders(List.of(SOME_REFUND_ADDRESS_ORDER)).build(), null);
+
+      // when
+      var actual = created.setRefundAddress(SOME_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldTellTheWorkflowWhenTheExchangeWaitsForARefundAddress() {
+      // given
+      var pending = refundAddressMissingExchange();
+      var expected = new ExchangeChangeResult(pending.toBuilder().refundAddress(OTHER_REFUND_ADDRESS)
+        .refundAddressOrders(List.of(SOME_REFUND_ADDRESS_ORDER)).build(), new RefundAddressGiven(SOME_EXCHANGE_ID));
+
+      // when
+      var actual = pending.setRefundAddress(SOME_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    // The Guest gave an address, then the refund could not be requested (REFUND_FAILED, no transfer).
+    @Test
+    void shouldDropTheGuestsKeyWithTheGuestsAddress() {
+      // given
+      var unrequested = refundAddressGivenExchange().failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK)
+        .exchange();
+
+      // when
+      var actual = unrequested.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+
+      // then
+      assertThat(actual.refundAddressKey()).isNull();
+    }
+
+    @Test
+    void shouldKeepEveryOrder() {
+      // given
+      var first = createdExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+
+      // when
+      var actual = first.setRefundAddress(OTHER_REFUND_ADDRESS_ORDER).exchange();
+
+      // then
+      assertThat(actual.refundAddressOrders()).containsExactly(SOME_REFUND_ADDRESS_ORDER, OTHER_REFUND_ADDRESS_ORDER);
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.cryptoswap.exchange.domain.exchange.model.core.ExchangeRefundTest#settableExchanges")
+    void shouldTakeARefundAddressUntilTheRefundIsRequested(String name, Exchange exchange) {
+      // when
+      var actual = exchange.refundAddressSettable();
+
+      // then
+      assertThat(actual).as(name).isTrue();
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.cryptoswap.exchange.domain.exchange.model.core.ExchangeRefundTest#unsettableExchanges")
+    void shouldRefuseARefundAddressOnceTheRefundIsRequestedOrNothingIsRefunded(String name, Exchange exchange) {
+      // when / then
+      assertThatThrownBy(() -> exchange.setRefundAddress(SOME_REFUND_ADDRESS_ORDER))
+        .as(name)
+        .isInstanceOf(RefundAddressNotSettableException.class)
+        .hasMessage("Exchange %s takes no Refund Address now".formatted(exchange.publicId()));
+    }
+
+    @Test
+    void shouldKnowARetryOfAnyOrder() {
+      // given
+      var twice = createdExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange()
+        .setRefundAddress(OTHER_REFUND_ADDRESS_ORDER).exchange();
+
+      // when
+      var actual = twice.refundAddressSetWith(SOME_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNotTakeANewKeyForARetry() {
+      // when
+      var actual = operatorRefundAddressGivenExchange().refundAddressSetWith(OTHER_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq, Guest lost the link",
+      "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4, Another reason"})
+    void shouldRefuseTheKeyOfAnOrderWithAnotherAddressOrReason(String address, String reason) {
+      // given
+      var reused = new RefundAddressOrder(SOME_REFUND_ADDRESS_ORDER.idempotencyKey(), address, reason);
+
+      // when / then
+      assertThatThrownBy(() -> operatorRefundAddressGivenExchange().refundAddressSetWith(reused))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key ops-refund-1 was already used for a different Refund Address");
+    }
+  }
+
+  static Stream<Arguments> settableExchanges() {
+    return Stream.of(
+      Arguments.of("Waiting", createdExchange()),
+      Arguments.of("Awaiting Approval", awaitingApprovalExchange()),
+      Arguments.of("Refund Pending, none on file", refundAddressMissingExchange()),
+      Arguments.of("screened", screenedExchange()),
+      Arguments.of("refund unrequested", refundUnrequestedExchange()));
+  }
+
+  static Stream<Arguments> unsettableExchanges() {
+    return Stream.of(
+      Arguments.of("Refund Pending, Guest's address on file", refundAddressGivenExchange()),
+      Arguments.of("Refund Pending, operator's address on file", operatorRefundAddressGivenExchange()),
+      Arguments.of("REFUND_TRIGGERED", refundingExchange()),
+      Arguments.of("REFUND_FAILED with a transfer recorded", refundRefusedExchange()),
+      Arguments.of("UNAPPROVED_REFUND_TRIGGERED", unapprovedRefundingExchange()),
+      Arguments.of("Refunded", refundedExchange()),
+      Arguments.of("REFUND_UNAVAILABLE", refundUnavailableExchange()),
+      Arguments.of("Finished", paidOutExchange()),
+      Arguments.of("Expired", expiredExchange()));
   }
 }

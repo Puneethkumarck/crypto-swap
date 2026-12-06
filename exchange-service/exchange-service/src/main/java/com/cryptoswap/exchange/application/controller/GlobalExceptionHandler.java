@@ -21,6 +21,7 @@ import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidClientAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyOpenExchangesException;
@@ -214,6 +215,14 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleRefundAddressNotWanted(RefundAddressNotWantedException exception) {
     return conflict(ErrorCodes.REFUND_ADDRESS_NOT_WANTED, exception);
+  }
+
+  // Architecture standard: not eligible now. An operator's Refund Address came too late: the refund is requested or
+  // being requested, or nothing will be refunded (#42).
+  @ExceptionHandler(RefundAddressNotSettableException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleRefundAddressNotSettable(RefundAddressNotSettableException exception) {
+    return conflict(ErrorCodes.REFUND_ADDRESS_NOT_SETTABLE, exception);
   }
 
   // Architecture standard: not eligible now. The Exchange is not in Awaiting Approval, its answer is on file, or the

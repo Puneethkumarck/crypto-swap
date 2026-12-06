@@ -80,6 +80,9 @@ public final class ErrorCodes {
   // An answer to a new Estimate was given to an Exchange that waits for none: it is not in Awaiting Approval, an answer
   // is on file, or the deadline for it has passed (#32).
   public static final String APPROVAL_NOT_WANTED = code(32);
+  // An operator's Refund Address came once the refund is requested or being requested, or for an Exchange with nothing
+  // to refund (#42).
+  public static final String REFUND_ADDRESS_NOT_SETTABLE = code(33);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

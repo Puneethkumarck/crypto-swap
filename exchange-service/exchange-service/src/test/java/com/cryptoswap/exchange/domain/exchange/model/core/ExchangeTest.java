@@ -195,6 +195,7 @@ class ExchangeTest {
         .deposit(null)
         .sweep(null)
         .venueOrders(List.of())
+        .refundAddressOrders(List.of())
         .creationIpKey(SOME_IP_KEY)
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
