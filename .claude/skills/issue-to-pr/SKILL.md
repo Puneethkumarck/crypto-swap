@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, one review round by fresh agents, fixes, pull request, merge after a passing `make check`, and a watch on the CI run on main. Use when the user says "work the next issue", "work loop", or runs `/loop /issue-to-pr`.
+description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, one review round by fresh agents, fixes, pull request, merge after a passing `make check`. It does not wait for CI on main; the next run fixes a red main first. Use when the user says "work the next issue", "work loop", or runs `/loop /issue-to-pr`.
 ---
 
 One run takes **one issue** from pick to merge, then ends. The session itself does the proposal, implementation and fixes, and runs on Opus 5.5 (`claude-opus-5-5`); when it runs on another model, report that and end the run. Reviews run on Fable 5.1, `claude-fable-5-1` (step 4). `/loop /issue-to-pr` repeats it until no issue is eligible.
@@ -18,13 +18,21 @@ All state is in GitHub and the change folder: the assignee, the pushed branch, t
 
 ### 1. Pick
 
-Require `git status --porcelain --untracked-files=no` to print nothing; on a dirty tree, report what is uncommitted and end the run. Then run `.claude/skills/issue-to-pr/next-issue.sh`.
+Require `git status --porcelain --untracked-files=no` to print nothing; on a dirty tree, report what is uncommitted and end the run.
+
+Then read the last finished CI run on `main`: `gh run list --workflow check --branch main --status completed --limit 1 --json databaseId,conclusion,headSha`. A run still in progress is not waited for. When the conclusion is `failure`, `main` is red and this run fixes it instead of picking an issue:
+
+- Read `gh run view <id> --log-failed`. When the failure is not in what the commit changed (a container that did not start, a test `learnings.md` names as flaky), `gh run rerun <id> --failed` once and go on to pick; the next run reads the result.
+- Otherwise reopen the issue of the failed squash commit and fix it on a new `fix/<n>-<what>` branch from `origin/main` through steps 3, 4, 5, 7 and 8. That is this run's pull request, and nothing else is pushed before it merges.
+- When the last two finished runs on `main` both failed after a fix, **hand off**, saying in the comment that `main` is red.
+
+Otherwise run `.claude/skills/issue-to-pr/next-issue.sh`.
 
 - `none`: report that nothing is eligible and end. In a loop, stop the loop.
 - `pick <n>`: `gh issue edit <n> --add-assignee @me`, `git fetch origin` and `git switch -c feat/<n>-<change-name> origin/main`. `<change-name>` is the kebab-case name the OpenSpec change will carry.
 - `resume <n>`: `git fetch origin`, switch to its `feat/<n>-*` branch and resume. When no such branch exists, create it as for `pick`.
 
-Done when the issue is assigned to this account and its branch is checked out with a clean tree.
+Done when the last finished run on `main` did not fail (or its fix is this run's work), the issue is assigned to this account, and its branch is checked out with a clean tree.
 
 ### 2. Propose
 
@@ -71,18 +79,17 @@ Steps 5 and 6 added the branch's last commits, so start the gate now: with nothi
 
 Done when the gate is running or has ended, the pull request is open, its body starts with `Closes #<n>`, its head is the branch's last commit, and it carries one `<!-- illustrated-summary -->` comment.
 
-### 8. Merge, then watch `main`
+### 8. Merge
 
-CI runs only on pushes to `main`, so no check is reported on the pull request. The gate before the merge is `make check` on this machine; the run on `main` confirms it afterwards.
+CI runs only on pushes to `main`, so no check is reported on the pull request. The gate before the merge is `make check` on this machine. The run on `main` confirms it afterwards, and nobody waits for it: a failed run is fixed by the next run, in its own pull request, before any other work is pushed (step 1).
 
 1. **The gate**: the `make check` started in step 7 exited 0 on the pull request's head commit, with nothing uncommitted. When it fails, fix the cause, run the failing test alone, commit, and run `make check` again; unchanged builds come from the cache. A failure in a build the branch does not change is rerun once before it is treated as real. When a commit was added since the last run, run it again.
 2. On a conflict with `main`, merge `origin/main` into the branch, run `make check`, and push.
 3. A pull request stays open for a human when `git diff --name-only origin/main...HEAD` lists a path under `ledger-service/` or `custody-service/`, or when the change sends funds out (a payout, refund, sweep or withdrawal; judge this from the change's specs). Comment that `make check` passes locally, and **hand off** without merging.
 4. Otherwise `gh pr merge <pr> --squash --match-head-commit <sha> --delete-branch`, so the issue lands on `main` as one commit.
-5. `git switch main`, `git pull --ff-only`, and wait for the `check` run of the squash commit with `gh run watch <run-id> --exit-status` as a background command (`gh run list --commit <squash-sha> --workflow check` gives the id; when no run has started 5 minutes after the merge, say so, since `main` is then unchecked). In a Workflow, the agent ends at the merge and returns the squash commit's SHA instead; the session that started the Workflow watches the run and follows step 6.
-6. On a failed run, `main` is broken: read `gh run view <run-id> --log-failed`, reopen the issue, and fix it on a new `fix/<n>-<what>` branch through steps 3, 4, 5, 7 and 8. Two failed runs on `main` at most, then **hand off**, saying in the comment that `main` is red.
+5. `git switch main` and `git pull --ff-only`. The run ends here: it does not wait for the `check` run of the squash commit. `make check` passed on that tree on this machine, and step 1 of the next run reads the result. In a Workflow, the agent ends at the merge and returns the squash commit's SHA.
 
-Done when the pull request is merged, the `check` run of its squash commit on `main` passed (in a Workflow: the squash commit's SHA is returned), the issue is closed, and `main` is checked out and up to date with `origin/main`.
+Done when the pull request is merged, the issue is closed, and `main` is checked out and up to date with `origin/main` (in a Workflow: the squash commit's SHA is returned).
 
 ## Hand off
 
