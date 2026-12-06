@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange;
 
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
+import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.expiredStatusChanged;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.expiredExchangeResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
@@ -13,6 +14,7 @@ import static org.awaitility.Awaitility.await;
 import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
+import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
@@ -36,7 +38,7 @@ import org.springframework.test.context.TestPropertySource;
 // The deposit and late-deposit windows and the cooldown are a few seconds here, so the Workflow's timers fire on the
 // Temporal dev server while the test waits; an Exchange that sees no deposit is Expired, then finished with its
 // address when its late-deposit window ends. The test reads only what a consumer of exchange-service can: its public
-// API and custody-service's release topic. ExchangePayoutBusinessTest proves the release of a Finished Exchange.
+// API, its Status topic and custody-service's release topic. ExchangePayoutBusinessTest proves the release of a Finished Exchange.
 @TestPropertySource(properties = {
   "application.exchange.deposit-window=PT5S",
   "application.exchange.late-deposit-window=PT3S",
@@ -46,6 +48,7 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
   private static final Duration PATIENCE = Duration.ofSeconds(60);
   private static final Duration LATE_DEPOSIT_WINDOW = Duration.ofSeconds(3);
   private static final Duration TWICE_THE_COOLDOWN = Duration.ofSeconds(30);
+  private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
@@ -53,6 +56,7 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
 
   private KafkaTestProducer custody;
   private KafkaTestTopic releaseTopic;
+  private KafkaTestTopic statusTopic;
   private ExchangeBusinessTestHelper helper;
 
   @Autowired
@@ -68,29 +72,34 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
   void openTopics() {
     custody = new KafkaTestProducer(context.kafkaBrokers());
     releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
+    statusTopic = new KafkaTestTopic(context.kafkaBrokers(), ExchangeTopics.STATUS_NOTIFICATIONS);
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context, custody);
   }
 
   @AfterEach
   void closeTopics() {
     releaseTopic.close();
+    statusTopic.close();
     custody.close();
   }
 
   @Test
   void shouldReleaseTheAddressOfAnExpiredExchangeOnceTheCooldownEnds() {
     // given
-    var created = created();
+    givenEveryCheckPasses();
 
     // when
-    var releases = releaseTopic.await(keyedBy(created), 1, PATIENCE);
+    var created = create();
 
     // then
-    assertThat(releases)
+    assertThat(releaseTopic.await(keyedBy(created), 1, PATIENCE))
       .extracting(release -> objectMapper.readValue(release.value(), ReleaseDepositAddressCommand.class))
       .containsExactly(releaseDepositAddressCommand(created.exchangeId()));
     assertThat(exchangeServiceClient.exchange(created.exchangeId()))
       .isEqualTo(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()));
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
+      .containsExactly(expiredStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
   @Test
@@ -108,12 +117,19 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
     assertThat(releaseTopic.readFor(keyedBy(created), TWICE_THE_COOLDOWN)).isEmpty();
     assertThat(exchangeServiceClient.exchange(created.exchangeId()))
       .isEqualTo(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()));
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
+      .containsExactly(expiredStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
   // An Exchange whose deposit window of a few seconds starts now; it does not wait for the Workflow, whose expiry
   // timer may fire as soon as it starts.
   private ExchangeResponse created() {
     givenEveryCheckPasses();
+    return create();
+  }
+
+  private ExchangeResponse create() {
     return exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
       CREATE_EXCHANGE_REQUEST);
   }

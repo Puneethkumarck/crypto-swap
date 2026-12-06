@@ -392,7 +392,8 @@ class ExchangeWorkflowImplTest {
       await().atMost(PATIENCE).untilAsserted(() -> then(posting).should().requestPosting(EXCHANGE_ID));
     }
 
-    // A late deposit the Exchange does not take leaves it Expired, so the window still ends.
+    // A late deposit the Exchange does not take leaves it Expired, so the window still ends; that transfer keeps the
+    // address, so the Workflow completes as soon as the cooldown starts.
     @Test
     void shouldStillStartTheCooldownWhenTheWindowEndsAfterALateDepositChangedNothing() {
       // given
@@ -413,7 +414,27 @@ class ExchangeWorkflowImplTest {
       assertThat(List.of(beforeWindowEnds, new Ending(status(), expiries(), depositsRecorded(), cooldownsStarted())))
         .containsExactly(
           new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 1, 1, 0),
-          new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING, 1, 1, 1));
+          new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED, 1, 1, 1));
+    }
+
+    // A late transfer the Expired Exchange did not take, an Asset other than the pair's for one, keeps the address.
+    @Test
+    void shouldKeepTheAddressForALateTransferTheExpiredExchangeDidNotTake() {
+      // given
+      var other = new SeenDeposit(OTHER_TRANSFER_ID, "a1b2", seenDeposit(0).amount(), 0);
+      var deadline = now().plus(Duration.ofHours(24));
+      given(activities.recordDeposit(EXCHANGE_ID, MAPPER.toSignal(other))).willReturn(DepositProgress.WAITING);
+      given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(deadline.plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN));
+      start(deadline);
+      environment.sleep(Duration.ofHours(24).plus(Duration.ofDays(1)));
+      signal(other);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+      then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
     }
   }
 
@@ -1744,6 +1765,52 @@ class ExchangeWorkflowImplTest {
       // then
       then(refundPosting).should().refundPostingTimedOut(EXCHANGE_ID);
       then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+    }
+
+    @Test
+    void shouldStartTheCooldownAfterARefusedRefundPosting() {
+      // given
+      endTheCooldownAtOnce();
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      screenTheDepositClear();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.REFUSED);
+      InOrder inOrder = Mockito.inOrder(refundPosting, cooldown);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+      then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+      then(cooldown).should(inOrder).releaseAddress(EXCHANGE_ID);
+    }
+
+    // A transfer reported while the deposit gained its confirmations, and not reported again, still keeps the address.
+    @Test
+    void shouldKeepTheAddressForAnotherTransferReportedWhileTheDepositWasConfirming() {
+      // given
+      var other = depositSignal(OTHER_TRANSFER_ID, 0);
+      endTheCooldownAtOnce();
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(new ResultWait(REFUND, REFUND_TIMEOUT));
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(0))).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, other)).willReturn(DepositProgress.CONFIRMING);
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(0));
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(other);
+      signal(seenDeposit(2));
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+      then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
     }
 
     @Test

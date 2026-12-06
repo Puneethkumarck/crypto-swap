@@ -3447,8 +3447,8 @@ class ExchangeCommandHandlerTest {
       handlerAt(SOME_COOLDOWN_END_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
 
       // then
-      inOrder.verify(exchanges).save(change.exchange());
-      inOrder.verify(eventPublisher).publish(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
     }
 
     @Test

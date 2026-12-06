@@ -87,6 +87,7 @@ Temporal replays a running Workflow's history against the new code. The change a
 ## Risks / Trade-offs
 
 - [An unconfirmed report that custody-service later drops still holds the address after the hold] → The ERROR line names the transfer and the operator checks it. #140 replaces the hold with the refund path, which waits for confirmations.
+- [A report of another transfer that arrives after the cooldown ended, while the release Activity runs or is retried, does not stop the release] → The cooldown is over, so the address is released as the requirement says; custody-service sees the transfer on an address it freed. A report already queued when the timer fires is taken first, and transfers seen before the deposit wait ended keep the address too.
 - [A release that custody-service dead-letters leaves the Exchange recorded as released while the slot stays assigned] → custody-service's dead-letter alert (#22) brings in an operator. The ADR records that exchange-service's `releasedAt` means requested, not done.
 - [A Workflow that never receives its payout or refund Posting result never starts the cooldown] → That Exchange already waits for an operator past the Posting timeout (ADR-0024), and the address stays held, which is the safe side.
 - [Exchanges finished before the deploy never release their addresses] → Migration below.

@@ -162,6 +162,8 @@ class ExchangePayoutBusinessTest extends BusinessTest {
     assertThat(releaseTopic.await(keyedBy(created), 1, PATIENCE))
       .extracting(release -> objectMapper.readValue(release.value(), ReleaseDepositAddressCommand.class))
       .containsExactly(releaseDepositAddressCommand(created.exchangeId()));
+    assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(finishedExchangeResponse(
+      created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
     assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),

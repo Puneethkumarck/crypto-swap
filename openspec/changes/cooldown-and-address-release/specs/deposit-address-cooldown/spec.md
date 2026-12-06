@@ -71,7 +71,7 @@ Run again for an Exchange whose release was requested, the Activity that release
 - **THEN** the Exchange and the outbox are as after its first run, and one release request was published
 
 ### Requirement: Another transfer keeps the address for an operator
-A deposit report of a transfer other than the Exchange's recorded deposit, received after that deposit was confirmed or after an Expired Exchange's window ended, and not dropped since, SHALL keep the address. When the cooldown ends, or at once when the report arrives during it, an Activity SHALL record that transfer on the cooldown, request no release, and log at ERROR, with the Exchange ID and the transfer ID, that an operator must return the deposit (#140). The Workflow SHALL then complete.
+A deposit report of a transfer other than the Exchange's recorded deposit, not dropped since, SHALL keep the address, whether it was received before or after that deposit was confirmed or an Expired Exchange's window ended. When the cooldown ends, or at once when the report arrives during it, an Activity SHALL record that transfer on the cooldown, request no release, and log at ERROR, with the Exchange ID and the transfer ID, that an operator must return the deposit (#140). The Workflow SHALL then complete.
 
 #### Scenario: Deposit during the cooldown
 - **WHEN** the Workflow of a Finished Exchange in its cooldown receives a deposit report of a new transfer `T2`
@@ -84,6 +84,14 @@ A deposit report of a transfer other than the Exchange's recorded deposit, recei
 #### Scenario: Second deposit before the cooldown
 - **WHEN** the Workflow of an Exchange whose deposit is confirmed receives a deposit report of another transfer while the payout is in flight, and the Exchange then reaches Finished
 - **THEN** the Exchange records that transfer as keeping the address as soon as its cooldown starts, and no release request is published
+
+#### Scenario: Other transfer reported while the deposit was confirming
+- **WHEN** the Workflow receives a deposit report of another transfer `T2` while the Exchange's deposit `T1` is still confirming, `T2` is not reported again, and the Exchange is then refunded
+- **THEN** the Exchange records `T2` as keeping the address as soon as its cooldown starts, and no release request is published
+
+#### Scenario: Late transfer the Expired Exchange did not take
+- **WHEN** the Workflow of an Expired Exchange receives, inside its late-deposit window, a deposit report it does not take as its deposit, and the window then ends
+- **THEN** the Exchange stays Expired, records that transfer as keeping the address as soon as its cooldown starts, and no release request is published
 
 #### Scenario: Report of the Exchange's own deposit
 - **WHEN** the Workflow in the cooldown receives another report of the transfer recorded as the Exchange's deposit

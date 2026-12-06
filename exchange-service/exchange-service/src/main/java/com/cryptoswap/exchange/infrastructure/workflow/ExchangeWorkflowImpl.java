@@ -154,6 +154,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     while (progress != DepositProgress.CONFIRMED) {
       if (progress == DepositProgress.WAITING && !awaitDepositUntil(deadline)) {
         if (expired) {
+          keepOtherTransfersSeen(null);
           Async.procedure(() -> followReportsOnceTheDepositWaitEnded(exchangeId, null));
           coolDown(exchangeId);
           return;
@@ -188,6 +189,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       }
     }
     var depositTransferId = Objects.requireNonNull(applied, "the confirmed deposit").transferId();
+    keepOtherTransfersSeen(depositTransferId);
     Async.procedure(() -> followReportsOnceTheDepositWaitEnded(exchangeId, depositTransferId));
     if (post(exchangeId) == PostingOutcome.REFUSED) {
       // TODO(#40): wait for the operator's retry of a refused Posting.
@@ -250,6 +252,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     if (untilEnd.isPositive()) {
       Workflow.await(untilEnd, () -> !laterTransfers.isEmpty());
     }
+    // A report that came with the timer is still queued: the procedure that follows reports takes it first.
+    Workflow.await(reports::isEmpty);
     if (laterTransfers.isEmpty()) {
       cooldown.releaseAddress(exchangeId);
     } else {
@@ -388,11 +392,19 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     }
   }
 
+  // Once the wait for a deposit ended, every transfer seen before, other than the deposit and not dropped, keeps the
+  // Deposit Address (#33): a transfer the Exchange did not take, reported while the deposit was confirming or to an
+  // Expired Exchange, may not be reported again.
+  private void keepOtherTransfersSeen(@Nullable String depositTransferId) {
+    latestSeen.keySet().stream()
+      .filter(transferId -> !transferId.equals(depositTransferId) && !droppedTransfers.contains(transferId))
+      .forEach(laterTransfers::add);
+  }
+
   // Runs beside every step once the wait for a deposit ended, the deposit confirmed or an Expired Exchange's
   // late-deposit window over: each drop of a recorded transfer goes to the Activity, which changes nothing and alerts
   // an operator. A report of a transfer other than the deposit, given here, and not dropped, is remembered so it keeps
-  // the Deposit Address (#33), and a later drop of it forgets it. With no deposit every report counts: every transfer
-  // an Expired Exchange recorded was dropped. It records no deposit and makes no Temporal command but the drop's
+  // the Deposit Address (#33), and a later drop of it forgets it. With no deposit every report counts. It records no deposit and makes no Temporal command but the drop's
   // Activity, as the procedure it replaced, so a Workflow that ran that one replays. Ends with the Workflow.
   private void followReportsOnceTheDepositWaitEnded(UUID exchangeId, @Nullable String depositTransferId) {
     while (true) {
