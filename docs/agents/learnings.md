@@ -385,3 +385,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A column generated from a JSON key reads a JSON `null` as the text `null`
 
 #45, 2026-12-08. The JSON columns store an unset field as `"transactionHash": null`, and MySQL's `col ->> '$.key'` turns that into the four-letter string `null`, so a search column built on it matches a search for `null`. Guard the expression with `CASE WHEN JSON_TYPE(col -> '$.key') = 'STRING' THEN ... END` (`V19__45_search_transfer_hashes.sql`), and test it in the repository adapter's integration test by searching for `null` against a saved row whose field is unset.
+
+### `KafkaTestTopic` reads a topic from its beginning, so give each test its own reference
+
+#120, 2026-12-08. `KafkaTestTopic` seeks to the beginning of every partition. A test that awaits a Posting request by key or reference therefore also sees records that earlier tests in the same JVM published. Build each such test's aggregate from its own transfer ID (`UnassignedDepositFixtures.returnTriggered(String transferId)`), and match the record on its reference, not only on its key.
+
+### A design note does not excuse an asynchronous step from its status triplet
+
+#120, 2026-12-08. #120's first design posted a failed return's fee with no status of its own, so that the deposit stayed returnable. The code review cited Architecture Standards §4, and only an ADR overrides a standard. Give every asynchronous request a `{STEP}_TRIGGERED` → `_COMPLETED`/`_FAILED` triplet from the start, and make the end states eligible for whatever the step must not block.
