@@ -57,6 +57,7 @@ class PricingTest {
 
   @Test
   void shouldReportAPairWithNoAmountBetweenItsLimitsAsUnavailable() {
+    // given
     var pricing = new Pricing(venueTermsBuilder().venueMaximum(cryptoAmount("1", Asset.BTC))
       .networkFee(cryptoAmount("10", Asset.ETH)).build(), SOME_MARGIN);
 

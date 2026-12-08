@@ -19,6 +19,7 @@ class IdempotencyKeyArgumentResolverTest {
 
   private final IdempotencyKeyArgumentResolver resolver = new IdempotencyKeyArgumentResolver();
 
+  // Only read by reflection: the tests take its parameters, so nothing calls it.
   @SuppressWarnings("unused")
   void route(@IdempotencyKeyHeader String idempotencyKey, String other) {
   }

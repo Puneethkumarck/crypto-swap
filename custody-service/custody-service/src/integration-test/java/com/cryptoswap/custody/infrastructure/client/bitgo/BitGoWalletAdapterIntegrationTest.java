@@ -186,6 +186,8 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
 
   @Test
   void shouldKeepTheTokenOutOfAFailure() {
+    // given
+
     // when / then
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.ETH))
       .isInstanceOf(WalletClientException.class)

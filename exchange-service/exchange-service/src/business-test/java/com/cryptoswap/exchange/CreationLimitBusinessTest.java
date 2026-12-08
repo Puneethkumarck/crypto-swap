@@ -65,6 +65,7 @@ class CreationLimitBusinessTest extends BusinessTest {
 
   @Test
   void shouldRefuseTheFourthAttemptFromOneAddressWithinTheWindow() {
+    // given
     givenEveryCheckPasses();
     var address = uniqueClientIp();
     for (var attempt = 0; attempt < 3; attempt++) {

@@ -481,6 +481,7 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
 
     @Test
     void shouldRefuseTheAttemptPastTheRateLimitAskingNoOtherService() throws Exception {
+      // given
       venueService.stubQuote(BTC_ETH_QUOTE);
       custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, SOME_RECIPIENT_ADDRESS, false,
         AddressRefusalReason.WRONG_FORMAT, "Not an Ethereum address"));

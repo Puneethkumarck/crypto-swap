@@ -70,6 +70,7 @@ class AccessBusinessTest extends BusinessTest {
       answer = call(client, "POST", "/webhooks/bitgo/transfers");
     }
 
+    // then
     assertThat(answer).isEqualTo(new Answer("POST", "/webhooks/bitgo/transfers", 401));
   }
 

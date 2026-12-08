@@ -270,9 +270,13 @@ tasks.register('verifyCommentRule', JavaExec) {
   args '-c', file('config/checkstyle/checkstyle.xml').path, '-f', 'plain', '-o', reportFile.path, samples.path
   doFirst {
     reportFile.parentFile.mkdirs()
+    reportFile.delete()
   }
 
   doLast {
+    if (!reportFile.exists() || !reportFile.text.contains('Audit done.')) {
+      throw new GradleException("Checkstyle did not audit the comment samples; see the output above.")
+    }
     def reported = [:].withDefault { [] as Set }
     reportFile.readLines().each { line ->
       def match = line =~ /^\[\w+] .*?([A-Za-z]+Comments)\.java:(\d+):/

@@ -162,6 +162,7 @@ class DepositTest {
     // given
     var dropped = droppedDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID);
 
+    // when/then
     assertThatThrownBy(() -> dropped.drop(droppedTransfer(), CONFIRM_CLOCK))
       .isInstanceOf(DepositStateMachineException.class)
       .hasMessage("Deposit %s cannot move from DROPPED to DROPPED".formatted(dropped.publicId()));
@@ -218,6 +219,7 @@ class DepositTest {
     // given
     var seen = seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 0);
 
+    // when/then
     assertThatThrownBy(() -> seen.toBuilder().statusHistory(List.of()).build())
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A deposit has at least one status");

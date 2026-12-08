@@ -149,6 +149,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
     assertThat(helper.workflowStatus(created.exchangeId()))
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
 
+    // when
     exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
       REFUND_ADDRESS_REQUEST);
     var refund = transferTopic.await(keyedBy(created), 2, PATIENCE).getLast();
@@ -158,6 +159,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
     helper.publishPosted(objectMapper.readValue(postingTopic.await(postingOf(created, "REFUND_POSTING_TRIGGERED"), 1,
       PATIENCE).getFirst().value(), PostingRequestedEvent.class));
 
+    // then
     assertThat(objectMapper.readValue(refund.value(), RequestTransferCommand.class))
       .isEqualTo(holdingRefundRequest(created.exchangeId(), AssetCode.BTC, "0.4998", SOME_REFUND_ADDRESS));
     helper.awaitAnswer(answer(created, ExchangeStatus.REFUNDED, refundResponse(RefundState.REFUNDED, "0.4998",

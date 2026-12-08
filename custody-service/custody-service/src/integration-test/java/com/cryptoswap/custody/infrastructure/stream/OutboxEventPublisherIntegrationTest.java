@@ -117,6 +117,7 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
   }
 
   @Test
+  // The binder factory answers a raw binder, so the cast to Kafka's properties binder is unchecked.
   @SuppressWarnings("unchecked")
   void shouldWaitForTheBrokerBeforeCountingASendAsDone() {
     // given

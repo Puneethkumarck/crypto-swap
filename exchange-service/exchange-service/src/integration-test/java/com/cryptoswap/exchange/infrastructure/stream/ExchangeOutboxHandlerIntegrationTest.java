@@ -468,6 +468,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     var actual = new Retries(retryPolicy.maxRetries(),
       Math.round(retryPolicy.nextDelay(Integer.MAX_VALUE).toMillis() / 1000.0));
 
+    // then
     assertThat(actual).isEqualTo(new Retries(Integer.MAX_VALUE, 60));
   }
 

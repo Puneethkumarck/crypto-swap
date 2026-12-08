@@ -18,6 +18,7 @@ class IpKeyHasherTest {
     // when
     var actual = hasher.keyOf(ClientAddress.parse("198.51.100.4"));
 
+    // then
     assertThat(actual).isEqualTo(new IpKey("121dd92cede208e30748abf0f55f6d6c7804225e2d371ec12dd599d3e5e34a26"));
   }
 
@@ -26,6 +27,7 @@ class IpKeyHasherTest {
     // when
     var actual = hasher.keyOf(ClientAddress.parse("2001:db8:1:2::1"));
 
+    // then
     assertThat(actual).isEqualTo(new IpKey("1f85a563abddcff8942b6a8ab488180fd761f07508cc5cfe5bdd298a8ff86969"));
   }
 
@@ -61,6 +63,7 @@ class IpKeyHasherTest {
     // when
     var actual = other.keyOf(ClientAddress.parse("198.51.100.4"));
 
+    // then
     assertThat(actual)
       .isNotEqualTo(hasher.keyOf(ClientAddress.parse("198.51.100.4")))
       .isNotEqualTo(new IpKey("26bb0d1e10491846a25632feee4cc66d5973300a919e6552e8f85fdb0127b14b"));

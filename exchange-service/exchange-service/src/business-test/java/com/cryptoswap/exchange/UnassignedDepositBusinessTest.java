@@ -103,6 +103,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
 
+    // when
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, unassignedDepositNotification(DEPOSIT_ADDRESS, TRANSFER_ID,
       DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
     var depositPosting = only(postingRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 1, PATIENCE),

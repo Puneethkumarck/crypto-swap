@@ -65,6 +65,7 @@ class RequestValidationTest {
     assertThat(errors).isEmpty();
   }
 
+  // The null is the point: it is what a publisher may send.
   @SuppressWarnings("NullAway")
   @Test
   void shouldRefuseAReleaseWithoutExchangeId() {

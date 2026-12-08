@@ -9,6 +9,8 @@ class AllowedComments {
   private static final String TEXT = """
     // not a comment either
     /* nor this */
+    //
+    @SuppressWarnings("x") // not a comment, in a text block
     """;
 
   // @formatter:off
@@ -50,5 +52,16 @@ class AllowedComments {
   void thrown() {
     // when / then
     assert URL != null;
+  }
+
+  void thrownWithoutSpaces() {
+    // when/then
+    assert URL != null;
+  }
+
+  // The reason, above a fully qualified suppression.
+  @java.lang.SuppressWarnings("unchecked")
+  List<String> qualified(Object value) {
+    return (List<String>) value;
   }
 }

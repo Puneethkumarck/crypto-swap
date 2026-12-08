@@ -27,7 +27,7 @@ Javadoc is banned and the ban holds, but prose simply moved into `//` line comme
 ## Impact
 
 - `config/checkstyle/checkstyle.xml`, a new `config/checkstyle/comment-samples/` and a sample check in the root `build.gradle`.
-- Comment lines in all five services and `platform/architecture-rules`. No code, behaviour or test changes; the test markers are untouched.
+- Comment lines in all five services. Test markers stay, and a marker with text after it keeps the bare marker. The only code edit is one `@SuppressWarnings("EmptyCatch")` that a deleted comment had made unnecessary, and seven suppressions gain a reason. No behaviour changes.
 - `docs/agents/harness.md`, `docs/agents/standards/coding-standards.md`, `docs/agents/learnings.md`.
 - Non-Java files (Gradle, YAML, SQL, TypeScript) are out of scope.
-- No `make check` gate: the owner waived it for this change. `make fast` covers compilation and Checkstyle.
+- No `make check` gate: the owner waived it in the session of 2026-12-08, and the waiver is recorded on #149. `make fast` covers compilation and Checkstyle.

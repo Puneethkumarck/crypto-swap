@@ -1,55 +1,56 @@
 ## ADDED Requirements
 
 ### Requirement: Java sources carry no explanatory comments
-`make fast` SHALL fail on any comment in a Java source file of any build and any source set, except these:
-- `// given`, `// when`, `// then` and `// when / then`, alone on their line;
-- `// @formatter:off` and `// @formatter:on`;
-- `// TODO(#<issue>): ...`;
-- one comment on the line of a `@SuppressWarnings` or on the line directly above it;
-- a comment that starts with `fixed-port-ok`.
+`make fast` SHALL fail on any comment in a Java source file of any build and any source set, outside an allow-list:
+- Alone on its line: `// given`, `// when`, `// then`, `// when / then` (or `// when/then`), `// @formatter:off`, `// @formatter:on`, `// TODO(#<issue>): <text>`.
+- Also after code: a `@SuppressWarnings` reason on the annotation's line (or alone on the line above it), and `// fixed-port-ok: <reason>`.
 
-The rule SHALL be checked against a kept allowed sample and a kept violating sample, and `make fast` SHALL fail when the rule no longer reports a line of the violating sample or reports a line of the allowed sample.
+The rule SHALL check itself against kept allowed and violating samples on every run.
 
 #### Scenario: An explanatory comment
 - **WHEN** a Java file in any source set has a line comment such as `// The fixtures' Exchange in Refund Pending`
 - **THEN** `make fast` fails and names the file and line
 
 #### Scenario: A comment after code
-- **WHEN** a Java line holds code followed by an explanatory comment
+- **WHEN** a Java line holds code followed by a comment that is neither a suppression's reason nor a `fixed-port-ok`, including an allowed marker such as `int a = 0; // given`
 - **THEN** `make fast` fails and names the file and line
 
-#### Scenario: A block comment
-- **WHEN** a Java file has a `/* ... */` comment
+#### Scenario: A block comment or Javadoc
+- **WHEN** a Java file has a `/* ... */` or `/** ... */` comment, empty or not
 - **THEN** `make fast` fails and names the file and line
 
 #### Scenario: Slashes inside a string
-- **WHEN** a Java string or text block contains `//`, such as `"http://localhost"` or `"/internal/v1/**"`
+- **WHEN** a Java string or text block contains `//` or `/*`, such as `"http://localhost"` or `"/internal/v1/**"`
 - **THEN** the check passes over it
 
 #### Scenario: Test markers
-- **WHEN** a test has `// given`, `// when`, `// then` or `// when / then` on a line of its own
+- **WHEN** a test has `// given`, `// when`, `// then`, `// when / then` or `// when/then` alone on a line
 - **THEN** the check passes over it
+
+#### Scenario: A marker with text after it
+- **WHEN** a test has `// then: the client keeps the 409` or `// given a network fee`
+- **THEN** `make fast` fails and names the file and line
 
 #### Scenario: Formatter switches and tracked to-dos
-- **WHEN** a file has `// @formatter:off`, `// @formatter:on` or `// TODO(#149): ...`
-- **THEN** the check passes over it
+- **WHEN** a file has `// @formatter:off`, `// @formatter:on` or `// TODO(#149): remove the copy`
+- **THEN** the check passes over it, but not over `// TODO(#149): ` with no text after it
 
 #### Scenario: Reason for a suppression
-- **WHEN** a comment stands on the line of a `@SuppressWarnings` or on the line directly above it
+- **WHEN** a comment stands after a `@SuppressWarnings` on its line, or alone on the line directly above it, including `@java.lang.SuppressWarnings`
 - **THEN** the check passes over it
 
-#### Scenario: Comment two lines above a suppression
-- **WHEN** a comment stands two lines above a `@SuppressWarnings`
+#### Scenario: Not a suppression
+- **WHEN** a comment stands two lines above a `@SuppressWarnings`, follows code on the line above it, merely mentions `@SuppressWarnings(` in its text, or follows a string holding that text
 - **THEN** `make fast` fails and names the file and line
 
 #### Scenario: A fixed port that nothing binds
 - **WHEN** a test line carries `// fixed-port-ok: <reason>`
-- **THEN** the check passes over it
+- **THEN** the check passes over it, but not over `// fixed-port-ok` without a colon and a reason
 
 #### Scenario: The rule stops detecting
-- **WHEN** a change to the rule means a line of its violating sample is no longer reported, or a line of its allowed sample is reported
-- **THEN** `make fast` fails and names the sample line
+- **WHEN** a change to the rule means a line of its violating sample is no longer reported, or a line of its allowed sample is reported, or Checkstyle cannot audit the samples
+- **THEN** `make fast` fails and names the sample line or the failed audit
 
 #### Scenario: Today's sources
 - **WHEN** `make fast` runs on the tree this change leaves
-- **THEN** the check passes, and no test marker was removed
+- **THEN** the check passes, and every test keeps the markers it had, a marker with text after it cut back to the bare marker

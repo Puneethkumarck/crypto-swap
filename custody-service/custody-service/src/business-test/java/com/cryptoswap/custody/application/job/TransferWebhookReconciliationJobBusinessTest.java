@@ -63,6 +63,7 @@ class TransferWebhookReconciliationJobBusinessTest extends BusinessTest {
 
   @Test
   void shouldRegisterEachWalletsTransferWebhooksOnceBitGoRecovers() {
+    // given
     bitGo.stubAddingTheNeededWebhooks();
     bitGo.stubListWebhooksReports(ETH_WEBHOOKS, List.of(List.of(), ethWebhooksNeeded()));
     bitGo.stubListWebhooksReports(BTC_WEBHOOKS, List.of(List.of(), btcWebhooksNeeded()));

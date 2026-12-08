@@ -68,6 +68,7 @@ class PostingRequestTest {
 
   @Test
   void shouldRefuseARequestWithNeitherAnExchangeNorADepositAddress() {
+    // when/then
     assertThatThrownBy(() -> unassignedPostingRequestBuilder().depositAddress(null).build())
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A Posting request names an Exchange or a Deposit Address");

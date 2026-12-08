@@ -4,38 +4,25 @@
   "https://checkstyle.org/dtds/configuration_1_3.dtd">
 
 <!--
-  The style rules the build holds beyond formatting (Coding Standards, Formatting): no comment but
-  the allow-list in the comment rule (#149), a to-do names its GitHub issue, code is deleted, not
-  commented out, and there is no Javadoc. The comment rule proves itself on comment-samples/
-  (verifyCommentRule in the root build.gradle).
-  Formatting and import order belong to Spotless.
+  The style rules the build holds beyond formatting (Coding Standards, Formatting): no comment but the
+  allow-list (#149) and a to-do names its GitHub issue. The rules read Checkstyle's comment tokens, never
+  raw lines, so a string or text block is never mistaken for a comment. They prove themselves on
+  comment-samples/ (verifyCommentRule in the root build.gradle).
 -->
 <module name="Checker">
   <property name="severity" value="error"/>
   <property name="fileExtensions" value="java"/>
 
-  <!-- Heuristic: a line comment that ends like a statement or a block is code. Reword a prose comment it flags. -->
-  <module name="RegexpSingleline">
-    <property name="format" value="^\s*//.*[;{}]\s*$"/>
-    <property name="message" value="Commented-out code: delete it; git keeps the history."/>
-  </module>
-
-  <module name="RegexpSingleline">
-    <property name="format" value="^\s*/\*\*"/>
-    <property name="message" value="No Javadoc: say it with the class or method name."/>
-  </module>
-
-  <!-- The comment rule below reads a comment line by line and passes over empty pieces, so a bare // is caught here. -->
-  <module name="RegexpSingleline">
-    <property name="format" value="^\s*//\s*$"/>
-    <property name="message" value="No comment: say it with a name."/>
-  </module>
-
-  <!-- The reason for a @SuppressWarnings may sit on its line or on the line above it. -->
+  <!-- The reason for a @SuppressWarnings may stand on the line above the annotation, or after it on its line. -->
   <module name="SuppressWithNearbyTextFilter">
-    <property name="nearbyTextPattern" value="@SuppressWarnings\("/>
+    <property name="nearbyTextPattern" value="^\s*@(java\.lang\.)?SuppressWarnings\s*\("/>
     <property name="idPattern" value="noComment"/>
     <property name="lineRange" value="-1"/>
+  </module>
+  <module name="SuppressWithNearbyTextFilter">
+    <property name="nearbyTextPattern" value="^\s*@(java\.lang\.)?SuppressWarnings\s*\("/>
+    <property name="idPattern" value="trailingComment"/>
+    <property name="lineRange" value="0"/>
   </module>
 
   <module name="TreeWalker">
@@ -44,13 +31,32 @@
       <message key="todo.match" value="A TODO must name its GitHub issue: TODO(#123): ..."/>
     </module>
 
-    <!-- Matches the text of every comment, never a string, except the allow-list. -->
+    <!--
+      A line comment's text, read line by line, must be on the allow-list. Checkstyle hands this check
+      the empty piece after each comment's line break too, so empty text is let through.
+    -->
     <module name="TodoComment">
       <property name="id" value="noComment"/>
       <property name="format"
-        value="^(?!\s*$)(?!\s*(given|when|then|when / then)\s*$)(?!\s*@formatter:(on|off)\s*$)(?!\s*TODO\(#\d+\): )(?!\s*fixed-port-ok\b)"/>
+        value="^(?!\s*$)(?!\s*(given|when|then|when\s*/\s*then)\s*$)(?!\s*@formatter:(on|off)\s*$)(?!\s*TODO\(#\d+\): \S)(?!\s*fixed-port-ok:\s*\S)"/>
       <message key="todo.match"
-        value="No comment: say it with a name. Allowed: // given, // when, // then, // @formatter:off/on, // TODO(#123): ..., a @SuppressWarnings reason, fixed-port-ok."/>
+        value="No comment: say it with a name. Allowed: // given, // when, // then, // when / then, // @formatter:off/on, // TODO(#123): ..., a @SuppressWarnings reason, // fixed-port-ok: ..."/>
+    </module>
+
+    <!-- A comment stands alone on its line, but for a suppression's reason and a fixed-port-ok. -->
+    <module name="TrailingComment">
+      <property name="id" value="trailingComment"/>
+      <property name="format" value="^\s*$"/>
+      <property name="legalComment" value="^\s*fixed-port-ok:\s*\S"/>
+      <message key="trailing.comments"
+        value="No comment after code: say it with a name. Only a @SuppressWarnings reason or // fixed-port-ok: ... may follow code."/>
+    </module>
+
+    <!-- No block comment and no Javadoc: commented-out code and documentation both go. -->
+    <module name="IllegalToken">
+      <property name="id" value="blockComment"/>
+      <property name="tokens" value="BLOCK_COMMENT_BEGIN"/>
+      <message key="illegal.token" value="No block comment or Javadoc: say it with a name, and delete commented-out code."/>
     </module>
   </module>
 </module>

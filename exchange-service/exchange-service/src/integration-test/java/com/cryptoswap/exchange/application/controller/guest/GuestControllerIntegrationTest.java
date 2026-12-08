@@ -351,6 +351,7 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
 
   @Test
   void shouldReportAPairWithNoAmountBetweenItsLimitsAsUnavailable() throws Exception {
+    // given
     var btc = com.cryptoswap.venue.api.model.Asset.BTC;
     venueService.stubQuote(new VenueQuoteResponse(btc, com.cryptoswap.venue.api.model.Asset.ETH, "20",
       BTC_ETH_QUOTE.minimum(), new CryptoAmountResponse("1", btc), "0.001",

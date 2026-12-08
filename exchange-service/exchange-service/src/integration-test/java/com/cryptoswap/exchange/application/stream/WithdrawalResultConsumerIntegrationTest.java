@@ -201,6 +201,7 @@ class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest
     return Arguments.of(broken, breaking);
   }
 
+  // A failed or pending result leaves its hash and fee out, so the test builds one with nulls.
   @SuppressWarnings("NullAway")
   private static WithdrawalSettledEvent with(WithdrawalSettledEvent result, String reference,
     CryptoAmountResponse amount, WithdrawalOutcome outcome, String transactionHash, CryptoAmountResponse fee) {

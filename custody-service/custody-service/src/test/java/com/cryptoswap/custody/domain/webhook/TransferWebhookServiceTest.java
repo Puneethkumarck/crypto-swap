@@ -337,6 +337,7 @@ class TransferWebhookServiceTest {
 
   @Test
   void shouldAddOnlyWhatIsStillMissingAfterAnEarlierRunsFailedAdd() {
+    // given
     givenTheTestWallets();
     given(wallet.transferWebhooks(BTC_ACCOUNT)).willReturn(List.of(usableWebhook(0)));
     given(wallet.transferWebhooks(ETH_ACCOUNT)).willReturn(List.of(usableWebhook(0), usableWebhook(12)));

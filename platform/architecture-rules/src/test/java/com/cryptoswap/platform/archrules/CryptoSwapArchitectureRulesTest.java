@@ -58,6 +58,7 @@ class CryptoSwapArchitectureRulesTest {
     // given
     var noClasses = new ClassFileImporter().importPackages("com.cryptoswap.sample.none");
 
+    // when/then
     assertThatCode(() -> CryptoSwapArchitectureRules.all(BASE).forEach(rule -> rule.check(noClasses)))
       .doesNotThrowAnyException();
   }
@@ -75,6 +76,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(violating);
 
+      // when/then
       assertThatThrownBy(() -> rule.check(classes))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining(violating.getName());
@@ -85,6 +87,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(CompliantInjectedClock.class);
 
+      // when/then
       assertThatCode(() -> rule.check(classes)).doesNotThrowAnyException();
     }
 
@@ -93,6 +96,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(SystemClockOutsideDomainAndJobs.class);
 
+      // when/then
       assertThatCode(() -> rule.check(classes)).doesNotThrowAnyException();
     }
   }
@@ -111,6 +115,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(violating);
 
+      // when/then
       assertThatThrownBy(() -> rule.check(classes))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining(violating.getName());
@@ -121,6 +126,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(ViolatingPrimitiveFloatParameter.class);
 
+      // when/then
       assertThatThrownBy(() -> rule.check(classes))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("A parameter of <" + ViolatingPrimitiveFloatParameter.class.getName()
@@ -132,6 +138,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(CompliantDecimalOnly.class);
 
+      // when/then
       assertThatCode(() -> rule.check(classes)).doesNotThrowAnyException();
     }
 
@@ -140,6 +147,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(FloatingPointOutsideCoveredPackages.class);
 
+      // when/then
       assertThatCode(() -> rule.check(classes)).doesNotThrowAnyException();
     }
   }
@@ -154,6 +162,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(ViolatingCryptoAmountWithCurrencyCode.class);
 
+      // when/then
       assertThatThrownBy(() -> rule.check(classes))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("Class <" + ViolatingCryptoAmountWithCurrencyCode.class.getName()
@@ -165,6 +174,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(ViolatingAssetWithMoney.class);
 
+      // when/then
       assertThatThrownBy(() -> rule.check(classes))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("Class <" + ViolatingAssetWithMoney.class.getName()
@@ -178,6 +188,7 @@ class CryptoSwapArchitectureRulesTest {
       // given
       var classes = classes(compliant);
 
+      // when/then
       assertThatCode(() -> rule.check(classes)).doesNotThrowAnyException();
     }
   }

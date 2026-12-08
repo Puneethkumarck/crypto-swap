@@ -91,6 +91,7 @@ class DepositAddressAssignmentBusinessTest extends BusinessTest {
     var refusal = catchThrowableOfType(DepositAddressPoolEmptyException.class,
       () -> custodyService.assignDepositAddress(UUID.randomUUID(), BTC));
 
+    // then
     assertThat(refusal).hasCauseInstanceOf(FeignException.Conflict.class);
     assertThat(apiErrorOf((FeignException) refusal.getCause())).isEqualTo(new ApiError("CSW-CUS-0002", "Conflict",
       "The BTC Deposit Address pool is empty", new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0002", Map.of())));
