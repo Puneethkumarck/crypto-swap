@@ -18,6 +18,8 @@ The comments are read from the commit before #150 (`89b37cf5`), with `git diff 8
 3. **Names over constants for single uses.** A rule used once is said by a method or a local variable. A threshold or text used twice becomes a constant.
 4. **The tests prove it.** The unit tests, the Workflow replay tests and the mutation gate run unchanged. A test that would need to change shows a behaviour change and is a bug in the refactor.
 
+5. **`ExchangeWorkflowSignals` needs nothing.** The rules its deleted comments stated (a closed Workflow takes nothing, a Workflow not yet started is retried, a Refund Address a closed Workflow cannot take is reported to an operator) are about its public contract, and its adapter `TemporalExchangeWorkflowSignals` carries them. Saying them on the interface would rename public methods.
+
 ## Risks / Trade-offs
 
 - [An extraction changes evaluation order or short-circuiting.] → Predicates are extracted whole, in the order they were written, and the tests run unchanged.

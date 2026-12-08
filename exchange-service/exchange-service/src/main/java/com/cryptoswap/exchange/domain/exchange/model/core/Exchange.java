@@ -1016,9 +1016,9 @@ public record Exchange(
   }
 
   public boolean canMoveToHolding(@Nullable CryptoAmount feeEstimate) {
-    var withheldByMoveAndAgainByRefund = refundWithheld(feeEstimate);
-    var moved = CryptoAmount.difference(amountReceived(), withheldByMoveAndAgainByRefund);
-    return moved.isGreaterThan(withheldByMoveAndAgainByRefund);
+    var feeWithheldByEachTransfer = refundWithheld(feeEstimate);
+    var moved = CryptoAmount.difference(amountReceived(), feeWithheldByEachTransfer);
+    return moved.isGreaterThan(feeWithheldByEachTransfer);
   }
 
   public ExchangeChangeResult requestHoldingMove(@Nullable CryptoAmount feeEstimate, Clock clock) {

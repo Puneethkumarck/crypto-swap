@@ -825,16 +825,16 @@ public class ExchangeCommandHandler {
 
   private static boolean refundWasDue(Exchange exchange) {
     return screenedOrReleased(exchange) || exchange.getCurrentState() == Exchange.Stage.DEPOSIT_REFUSED
-      || waitsForRefundAddress(exchange) || guestTurnedDownFreshEstimate(exchange);
+      || refundAddressGivenInRefundPending(exchange) || guestDidNotApproveFreshEstimate(exchange);
   }
 
-  private static boolean waitsForRefundAddress(Exchange exchange) {
+  private static boolean refundAddressGivenInRefundPending(Exchange exchange) {
     return exchange.getCurrentState() == Exchange.Stage.REFUND_ADDRESS_MISSING
       || exchange.getCurrentState() == Exchange.Stage.HOLDING_POSTING_COMPLETED
       || exchange.getCurrentState() == Exchange.Stage.HOLDING_POSTING_FAILED;
   }
 
-  private static boolean guestTurnedDownFreshEstimate(Exchange exchange) {
+  private static boolean guestDidNotApproveFreshEstimate(Exchange exchange) {
     return awaitsApprovalAnsweredWith(exchange, ApprovalAnswer.DECLINED)
       || awaitsApprovalAnsweredWith(exchange, ApprovalAnswer.TIMED_OUT);
   }
@@ -952,14 +952,14 @@ public class ExchangeCommandHandler {
     return exchange.getCurrentState() == Exchange.Stage.REFUND_UNAVAILABLE && exchange.refundAddress() == null;
   }
 
-  private static boolean leftRefundPending(Exchange exchange) {
+  private static boolean leftRefundAddressMissing(Exchange exchange) {
     return exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING;
   }
 
   @Transactional
   public HoldingMoveStart requestHoldingMove(UUID exchangeId, @Nullable CryptoAmount feeEstimate) {
     var exchange = find(exchangeId);
-    if (leftRefundPending(exchange)) {
+    if (leftRefundAddressMissing(exchange)) {
       log.info("Move to the holding wallet already decided exchangeId={} stage={}", exchangeId,
         exchange.getCurrentState());
       return holdingMoveStart(exchange);
@@ -988,7 +988,7 @@ public class ExchangeCommandHandler {
   @Transactional
   public HoldingMoveStart holdingMoveUnrequested(UUID exchangeId, String cause) {
     var exchange = find(exchangeId);
-    if (leftRefundPending(exchange)) {
+    if (leftRefundAddressMissing(exchange)) {
       log.info("Unrequested move changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return holdingMoveStart(exchange);
     }

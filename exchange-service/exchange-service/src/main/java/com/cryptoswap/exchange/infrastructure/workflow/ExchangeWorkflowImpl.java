@@ -57,7 +57,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       .build())
     .build();
   static final int REFUND_REQUEST_ATTEMPTS = 10;
-  private static final ActivityOptions REFUND_REQUEST = ActivityOptions.newBuilder(ACTIVITY)
+  private static final ActivityOptions FEE_ESTIMATE_REQUEST = ActivityOptions.newBuilder(ACTIVITY)
     .setRetryOptions(RetryOptions.newBuilder(ACTIVITY.getRetryOptions())
       .setMaximumAttempts(REFUND_REQUEST_ATTEMPTS)
       .setDoNotRetry(DependencyRefusedException.class.getName())
@@ -70,7 +70,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final SweepActivities sweep = Workflow.newActivityStub(SweepActivities.class, ACTIVITY);
   private final SweepActivities sweepRequest = Workflow.newActivityStub(SweepActivities.class, SWEEP_REQUEST);
   private final RefundActivities refunds = Workflow.newActivityStub(RefundActivities.class, ACTIVITY);
-  private final RefundActivities refundRequest = Workflow.newActivityStub(RefundActivities.class, REFUND_REQUEST);
+  private final RefundActivities refundRequest = Workflow.newActivityStub(RefundActivities.class, FEE_ESTIMATE_REQUEST);
   private final RefundPostingActivities refundPosting = Workflow.newActivityStub(RefundPostingActivities.class,
     ACTIVITY);
   private final VenueCreditActivities venueCredit = Workflow.newActivityStub(VenueCreditActivities.class, ACTIVITY);
@@ -85,7 +85,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final ApprovalActivities approvals = Workflow.newActivityStub(ApprovalActivities.class, ACTIVITY);
   private final CooldownActivities cooldown = Workflow.newActivityStub(CooldownActivities.class, ACTIVITY);
   private final HoldingActivities holding = Workflow.newActivityStub(HoldingActivities.class, ACTIVITY);
-  private final HoldingActivities holdingRequest = Workflow.newActivityStub(HoldingActivities.class, REFUND_REQUEST);
+  private final HoldingActivities holdingRequest = Workflow.newActivityStub(HoldingActivities.class,
+    FEE_ESTIMATE_REQUEST);
   private final HoldingPostingActivities holdingPosting = Workflow.newActivityStub(HoldingPostingActivities.class,
     ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
@@ -112,7 +113,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     @Nullable
     DepositSignal applied = null;
     while (progress != DepositProgress.CONFIRMED) {
-      if (progress == DepositProgress.WAITING && !reportQueuedBy(deadline)) {
+      if (progress == DepositProgress.WAITING && !awaitReportUntil(deadline)) {
         if (inLateDepositWindow) {
           keepOtherTransfersSeen(null);
           Async.procedure(() -> followReportsOnceTheDepositWaitEnded(exchangeId, null));
@@ -583,7 +584,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     return results.stream().filter(answers).findFirst();
   }
 
-  private boolean reportQueuedBy(Instant deadline) {
+  private boolean awaitReportUntil(Instant deadline) {
     var untilDeadline = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), deadline);
     if (untilDeadline.isPositive()) {
       Workflow.await(untilDeadline, () -> !reports.isEmpty());
