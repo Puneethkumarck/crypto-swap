@@ -7,8 +7,6 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_NETWORK_FEE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
@@ -16,6 +14,8 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_F
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.completedPayoutTransfer;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.failedPayoutTransfer;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
@@ -70,8 +70,7 @@ class ExchangeTransferTest {
   @Test
   void shouldShowACompletedPayoutWithWhatTheGuestReceived() {
     // given
-    var payout = PayoutTransfer.requested(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS)
-      .settled(COMPLETED_PAYOUT);
+    var payout = completedPayoutTransfer();
 
     // when
     var actual = ExchangeTransfer.of(payout);
@@ -85,8 +84,7 @@ class ExchangeTransferTest {
   @Test
   void shouldShowAFailedPayoutWithItsReason() {
     // given
-    var payout = PayoutTransfer.requested(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS)
-      .settled(FAILED_PAYOUT);
+    var payout = failedPayoutTransfer();
 
     // when
     var actual = ExchangeTransfer.of(payout);

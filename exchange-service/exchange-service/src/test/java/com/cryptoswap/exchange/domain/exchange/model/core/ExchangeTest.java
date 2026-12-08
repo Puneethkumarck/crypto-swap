@@ -79,11 +79,12 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPosti
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.tokenRefundAddressMissingExchange;
-import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FAILURE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
@@ -3219,8 +3220,9 @@ class ExchangeTest {
       assertThat(actual).containsExactly(
         new ExchangeTransfer(TransferKind.SWEEP, SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, null, SOME_FUNDING_ADDRESS,
           TransferState.COMPLETED, SOME_SWEEP_HASH, SOME_SWEEP_FEE, null, null, null),
-        ExchangeTransfer.of(PayoutTransfer.requested(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS)
-          .settled(COMPLETED_PAYOUT)));
+        new ExchangeTransfer(TransferKind.PAYOUT, SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, null,
+          SOME_RECIPIENT_ADDRESS, TransferState.COMPLETED, SOME_PAYOUT_HASH, SOME_PAYOUT_FEE,
+          SOME_BINANCE_WITHDRAWAL_ID, SOME_PAID_OUT, null));
     }
 
     @Test
@@ -3229,12 +3231,14 @@ class ExchangeTest {
       var exchange = payoutRefusedExchange();
 
       // when
-      var actual = exchange.transfers().getLast();
+      var actual = exchange.transfers();
 
       // then
-      assertThat(actual).isEqualTo(new ExchangeTransfer(TransferKind.PAYOUT, SOME_PAYOUT_REFERENCE,
-        SOME_PAYOUT_AMOUNT, null, SOME_RECIPIENT_ADDRESS, TransferState.FAILED, null, null, null, null,
-        SOME_PAYOUT_FAILURE));
+      assertThat(actual).containsExactly(
+        new ExchangeTransfer(TransferKind.SWEEP, SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, null, SOME_FUNDING_ADDRESS,
+          TransferState.COMPLETED, SOME_SWEEP_HASH, SOME_SWEEP_FEE, null, null, null),
+        new ExchangeTransfer(TransferKind.PAYOUT, SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, null,
+          SOME_RECIPIENT_ADDRESS, TransferState.FAILED, null, null, null, null, SOME_PAYOUT_FAILURE));
     }
 
     @Test

@@ -44,6 +44,7 @@ import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefused
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
@@ -65,6 +66,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
+import com.cryptoswap.exchange.test.fixtures.TransferHashProvider;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
@@ -73,12 +75,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -563,6 +567,32 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
         List.of(summaryOf(confirming)), 0, 20, 1));
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TransferHashProvider.class)
+    void shouldFindAnExchangeByTheHashOfAnyOfItsTransfers(Supplier<Exchange> transferred, String hash) {
+      // given
+      var saved = exchanges.save(transferred.get());
+
+      // when
+      var actual = exchanges.search(query(null, hash), null);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
+        List.of(summaryOf(saved)), 0, 20, 1));
+    }
+
+    @Test
+    void shouldNotFindATransferWithNoHashYet() {
+      // given
+      exchanges.save(sweepingExchange());
+
+      // when
+      var actual = exchanges.search(query(null, "null"), null);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(List.of(), 0, 20, 0));
     }
 
     @Test

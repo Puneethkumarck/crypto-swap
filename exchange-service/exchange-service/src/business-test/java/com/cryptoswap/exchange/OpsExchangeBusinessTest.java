@@ -3,6 +3,7 @@ package com.cryptoswap.exchange;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.somePostingPage;
@@ -12,18 +13,15 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POS
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecordResponse;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.postingResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.sweepHashOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.systemStageHistory;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.transactionHashOf;
-import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
-import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
-import com.cryptoswap.exchange.api.model.Asset;
-import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
@@ -32,9 +30,6 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
-import com.cryptoswap.exchange.api.model.OpsTransferKind;
-import com.cryptoswap.exchange.api.model.OpsTransferResponse;
-import com.cryptoswap.exchange.api.model.OpsTransferState;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
@@ -50,7 +45,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -199,7 +193,7 @@ class OpsExchangeBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldFindASweptExchangeByItsSweepsHashAndShowTheSweep() throws Exception {
+  void shouldFindASweptExchangeByItsSweepsHash() throws Exception {
     // given
     givenEveryCheckPasses();
     givenTheVenueGivesItsFundingAddress();
@@ -219,21 +213,15 @@ class OpsExchangeBusinessTest extends BusinessTest {
     var actual = read("%s?transactionHash=%s".formatted(OpsRoutes.EXCHANGES, sweepHash), SummaryPage.class);
 
     // then
-    assertThat(actual.content()).extracting(OpsExchangeSummaryResponse::exchangeId)
-      .containsExactly(created.exchangeId());
-    assertThat(read(path, OpsExchangeResponse.class).transfers()).containsExactly(new OpsTransferResponse(
-      OpsTransferKind.SWEEP, sweepReference(created.exchangeId()), new CryptoAmountResponse("0.5", Asset.BTC), null,
-      SOME_FUNDING_ADDRESS,
-      OpsTransferState.COMPLETED, sweepHash, new CryptoAmountResponse("0.0001", Asset.BTC), null, null, null));
+    assertThat(actual).usingRecursiveComparison().ignoringFields("content.createdAt").isEqualTo(new SummaryPage(
+      List.of(summaryResponseOf(created, ExchangeStatus.EXCHANGING, ExchangeStage.VENUE_CREDIT_TRIGGERED,
+        SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, SOME_TRANSACTION_HASH)),
+      new PageMetadata(20, 0, 1, 1)));
   }
 
   private void awaitStage(String path, ExchangeStage stage) {
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(read(path, OpsExchangeResponse.class).stage())
       .isEqualTo(stage));
-  }
-
-  private static String sweepHashOf(UUID exchangeId) {
-    return new StringBuilder(transactionHashOf(exchangeId)).reverse().toString();
   }
 
   private <T> T read(String pathAndQuery, Class<T> type) throws IOException, InterruptedException {

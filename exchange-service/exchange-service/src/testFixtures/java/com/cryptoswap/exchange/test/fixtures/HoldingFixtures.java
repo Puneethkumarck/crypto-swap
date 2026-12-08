@@ -18,6 +18,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
@@ -80,6 +81,9 @@ public final class HoldingFixtures {
   public static final TransferResult COMPLETED_HOLDING_MOVE = new TransferResult(TransferOutcome.COMPLETED,
     SOME_HOLDING_MOVE_HASH, SOME_HOLDING_MOVE_NETWORK_FEE);
   public static final TransferResult FAILED_HOLDING_MOVE = new TransferResult(TransferOutcome.FAILED, null, null);
+  public static final String SOME_HOLDING_REFUND_HASH = "8d3b6f1a2c4e5d7f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f";
+  public static final TransferResult COMPLETED_HOLDING_REFUND = new TransferResult(TransferOutcome.COMPLETED,
+    SOME_HOLDING_REFUND_HASH, SOME_REFUND_NETWORK_FEE);
 
   public static String holdingMoveReference(UUID exchangeId) {
     return exchangeId + ":HOLDING_MOVE_TRIGGERED";
@@ -171,6 +175,12 @@ public final class HoldingFixtures {
     var claimed = holdingClaimedExchange();
     return new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
       SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange holdingRefundedExchange() {
+    var refunding = holdingRefundingExchange();
+    return new ExchangeStateUpdater().apply(refunding, refunding.refundResultSteps(COMPLETED_HOLDING_REFUND,
+      SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
   }
 
   private static Exchange moved(Exchange exchange, TransferResult result) {
