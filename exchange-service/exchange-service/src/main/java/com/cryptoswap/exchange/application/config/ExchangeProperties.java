@@ -25,6 +25,8 @@ import org.springframework.validation.annotation.Validated;
 // the deposit is refunded (24 hours by default); ApprovalTimeout refuses one that is not positive.
 // deposit-address-cooldown: how long an Exchange keeps its Deposit Address once it is finished with it, before it asks
 // custody-service to release it (7 days by default; ADR-0004, #33); AddressCooldown refuses one that is not positive.
+// holding-move-delay: how long an Exchange waits in Refund Pending with no Refund Address before its deposit moves to
+// the holding wallet (7 days by default; ADR-0004, #34); HoldingMoveDelay refuses one that is not positive.
 @Validated
 @ConfigurationProperties("application.exchange")
 public record ExchangeProperties(
@@ -41,5 +43,6 @@ public record ExchangeProperties(
   @NotNull Duration refundTimeout,
   @NotNull @DecimalMin(value = "0", inclusive = false) @DecimalMax(value = "1", inclusive = false) BigDecimal approvalThreshold,
   @NotNull Duration approvalTimeout,
-  @NotNull Duration depositAddressCooldown) {
+  @NotNull Duration depositAddressCooldown,
+  @NotNull Duration holdingMoveDelay) {
 }

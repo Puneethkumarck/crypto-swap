@@ -2597,6 +2597,16 @@ class ExchangeTest {
     }
 
     @Test
+    void shouldRefuseABtcMoveWithNoFeeEstimate() {
+      // given
+      var exchange = refundAddressMissingExchange();
+
+      // when / then
+      assertThatThrownBy(() -> exchange.requestHoldingMove(null, SOME_HOLDING_MOVE_CLOCK))
+        .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void shouldRefuseAMoveWithARefundAddressOnFile() {
       // given
       var exchange = refundAddressGivenExchange();

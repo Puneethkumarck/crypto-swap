@@ -14,6 +14,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveDelay;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
@@ -74,6 +76,7 @@ public class ExchangeCommandHandler {
   private final RefundTimeout refundTimeout;
   private final ApprovalTimeout approvalTimeout;
   private final AddressCooldown addressCooldown;
+  private final HoldingMoveDelay holdingMoveDelay;
   private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
@@ -946,7 +949,8 @@ public class ExchangeCommandHandler {
   // The Activity that requests the refund failed for good, its cause given (ADR-0024). When a refund Stage was entered
   // after all, by an attempt that committed before a later one failed, nothing changes and the refund's wait, if a
   // transfer was requested, is returned. Otherwise a screened Exchange, one in Refund Pending whose Refund Address was
-  // given (#31), or one whose new Estimate the Guest declined or did not answer in Awaiting Approval (#32), stops for
+  // given (#31) before or after its deposit moved to the holding wallet (#34), or one whose new Estimate the Guest
+  // declined or did not answer in Awaiting Approval (#32), stops for
   // an operator in the refund's failed Stage, with no refund transfer, which the ERROR line reports, and nothing is
   // returned. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
@@ -958,6 +962,8 @@ public class ExchangeCommandHandler {
     }
     if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
       && exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING
+      && exchange.getCurrentState() != Exchange.Stage.HOLDING_POSTING_COMPLETED
+      && exchange.getCurrentState() != Exchange.Stage.HOLDING_POSTING_FAILED
       && !answeredWith(exchange, ApprovalAnswer.DECLINED) && !answeredWith(exchange, ApprovalAnswer.TIMED_OUT)) {
       log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
@@ -1080,6 +1086,197 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Refund Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
+  }
+
+  // When the deposit of an Exchange in Refund Pending with no Refund Address is due to move to the holding wallet
+  // (#34): the configured delay after it entered Refund Pending. None in any other Stage, as when a Refund Address
+  // has been given. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional(readOnly = true)
+  public Optional<Instant> holdingMoveDueAt(UUID exchangeId) {
+    return Optional.ofNullable(find(exchangeId).holdingMoveDueAt(holdingMoveDelay));
+  }
+
+  // What was decided when the Workflow's holding-move timer fired, read back once the Exchange left Refund Pending, so
+  // the Activity can run again: the move's wait once it was requested; a Refund Address on file, refunded instead;
+  // nothing to move once the deposit was too small; or the move stopped for an operator (#34).
+  public HoldingMoveStart holdingMoveStart(Exchange exchange) {
+    if (exchange.holdingMove() != null) {
+      return HoldingMoveStart.requested(holdingMoveWait(exchange));
+    }
+    if (exchange.getCurrentState() == Exchange.Stage.HOLDING_MOVE_FAILED) {
+      return HoldingMoveStart.stopped();
+    }
+    if (exchange.getCurrentState() == Exchange.Stage.REFUND_UNAVAILABLE && exchange.refundAddress() == null) {
+      return HoldingMoveStart.nothingToMove();
+    }
+    return HoldingMoveStart.addressOnFile();
+  }
+
+  // Moves the deposit of an Exchange in Refund Pending with no Refund Address to the holding wallet (#34, ADR-0004):
+  // the move Stage, the move transfer and custody-service's transfer request commit together through the outbox, with
+  // no Status change. A Refund Address on file, which may have arrived since the fee was read, is refunded instead.
+  // A deposit no larger than twice the fee estimate (the move's and the later refund's) is not moved: the Exchange
+  // moves to Failed with nothing to refund. Once the Exchange left Refund Pending it changes nothing and answers what
+  // was decided. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public HoldingMoveStart requestHoldingMove(UUID exchangeId, @Nullable CryptoAmount feeEstimate) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING) {
+      log.info("Move to the holding wallet already decided exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return holdingMoveStart(exchange);
+    }
+    if (exchange.refundAddress() != null) {
+      log.info("Refund Address on file when the move was due, the refund is requested instead exchangeId={}",
+        exchangeId);
+      return HoldingMoveStart.addressOnFile();
+    }
+    if (!exchange.canMoveToHolding(feeEstimate)) {
+      var change = exchange.stopRefundUnavailable(Objects.requireNonNull(exchange.refundReason()), clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+      log.info("Nothing can be moved or refunded, the deposit is no larger than the network fees exchangeId={} "
+        + "received={} fee={}", exchangeId, exchange.amountReceived(), feeEstimate);
+      return HoldingMoveStart.nothingToMove();
+    }
+    var change = exchange.requestHoldingMove(feeEstimate, clock);
+    var saved = exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    return HoldingMoveStart.requested(holdingMoveWait(saved));
+  }
+
+  // The Activity that requests the move failed for good, its cause given (ADR-0024). Once the Exchange left Refund
+  // Pending, as when an earlier attempt requested the move after all, nothing changes and what was decided is answered.
+  // A Refund Address on file is refunded instead. Otherwise the Exchange stops for an operator in the move's failed
+  // Stage with no move transfer, which the ERROR line reports. Throws ExchangeNotFoundException when no Exchange has
+  // the ID.
+  @Transactional
+  public HoldingMoveStart holdingMoveUnrequested(UUID exchangeId, String cause) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING) {
+      log.info("Unrequested move changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return holdingMoveStart(exchange);
+    }
+    if (exchange.refundAddress() != null) {
+      return HoldingMoveStart.addressOnFile();
+    }
+    var change = exchange.failHoldingMoveRequest(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Move to the holding wallet could not be requested, the Exchange waits for an operator exchangeId={} "
+      + "cause={}", exchangeId, cause);
+    return HoldingMoveStart.stopped();
+  }
+
+  // Applies custody-service's result for the move that the Workflow received (#34), as applyRefund does for the
+  // refund's: a completed move records its hash and fee; a failed one is recorded and fails the step, and the Exchange
+  // waits for an operator, which the ERROR line reports. Returns whether the move completed. A result that changes
+  // nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public boolean applyHoldingMove(UUID exchangeId, TransferResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.holdingMoveResultSteps(result, clock));
+    if (changes.isEmpty()) {
+      log.info("Move result changes nothing exchangeId={} outcome={} stage={}", exchangeId, result.outcome(),
+        exchange.getCurrentState());
+      return exchange.hasBeen(Exchange.Stage.HOLDING_MOVE_COMPLETED);
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (result.outcome() == TransferOutcome.FAILED) {
+      log.error("Move to the holding wallet failed, the Exchange waits for an operator exchangeId={} reference={}",
+        exchangeId, exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED));
+      return false;
+    }
+    log.info("Move result applied exchangeId={} outcome={} transactionHash={}", exchangeId, result.outcome(),
+      result.transactionHash());
+    return true;
+  }
+
+  // No result for the move came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the
+  // ERROR line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is.
+  // Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void holdingMoveTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.HOLDING_MOVE_TRIGGERED) {
+      log.info("Move timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failHoldingMove(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Move to the holding wallet timed out, the Exchange waits for an operator exchangeId={} reference={}",
+      exchangeId, exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED));
+  }
+
+  // Asks ledger-service to record the confirmed move (#34): the Stage change and the Posting request commit together
+  // through the outbox. Once requested it changes nothing. Returns what the Workflow waits for. Throws
+  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried, when
+  // its move has not completed.
+  @Transactional
+  public ResultWait requestHoldingPosting(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.HOLDING_POSTING_TRIGGERED)) {
+      log.info("Holding Posting already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var change = exchange.requestHoldingPosting(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.HOLDING_POSTING_TRIGGERED), postingTimeout.duration());
+  }
+
+  // Applies ledger-service's result for the move's Posting (#34): recorded completes the step; refused fails it,
+  // which the ERROR line reports for an operator, while the Exchange goes on waiting for the Guest's claim. A result
+  // that changes nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void applyHoldingPosting(UUID exchangeId, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.holdingPostingSteps(outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Holding Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("Holding Posting refused, an operator must record it exchangeId={} reference={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.HOLDING_POSTING_TRIGGERED));
+      return;
+    }
+    log.info("Holding Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
+  }
+
+  // No result for the move's Posting came in time (ADR-0024): the step fails, which the ERROR line reports for an
+  // operator, while the Exchange goes on waiting for the Guest's claim. A result applied in between, or a failure
+  // recorded already, leaves the Exchange as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
+  @Transactional
+  public void holdingPostingTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.HOLDING_POSTING_TRIGGERED) {
+      log.info("Holding Posting timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failHoldingPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Holding Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.HOLDING_POSTING_TRIGGERED));
+  }
+
+  private ResultWait holdingMoveWait(Exchange exchange) {
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED), refundTimeout.duration());
   }
 
   // The Exchange is finished with its Deposit Address (#33): its payout's or its refund's Posting result is applied, or

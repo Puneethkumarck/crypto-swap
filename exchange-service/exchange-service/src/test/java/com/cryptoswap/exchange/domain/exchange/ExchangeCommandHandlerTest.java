@@ -54,6 +54,20 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_DELAY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_TIME;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovingExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
@@ -156,6 +170,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -214,7 +229,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_CLOCK);
     }
@@ -258,7 +273,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DEPOSIT_CLOCK);
     }
@@ -404,7 +419,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -491,7 +506,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -572,7 +587,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_POSTING_CLOCK);
     }
@@ -634,7 +649,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -720,7 +735,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -799,7 +814,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_SCREENING_CLOCK);
     }
@@ -1464,7 +1479,7 @@ class ExchangeCommandHandlerTest {
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
       new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-      new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+      new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
       SOME_MARGIN, new ExchangeStateUpdater(),
       SOME_SWEEP_CLOCK);
   }
@@ -1479,7 +1494,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_DROP_CLOCK);
     }
@@ -1585,7 +1600,7 @@ class ExchangeCommandHandlerTest {
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
-        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         SOME_MARGIN, new ExchangeStateUpdater(),
         SOME_EXPIRY_CLOCK);
     }
@@ -2196,7 +2211,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
+        SOME_MARGIN,
         new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
@@ -2526,7 +2542,7 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
         margin, new ExchangeStateUpdater(), SOME_SWEEP_CLOCK);
     }
   }
@@ -2543,7 +2559,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
+        SOME_MARGIN,
         new ExchangeStateUpdater(),
         SOME_REFUND_CLOCK);
     }
@@ -3356,7 +3373,8 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
+        SOME_MARGIN,
         new ExchangeStateUpdater(), clock);
     }
   }
@@ -3531,8 +3549,396 @@ class ExchangeCommandHandlerTest {
         REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
-        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_MARGIN,
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
+        SOME_MARGIN,
         new ExchangeStateUpdater(), clock);
+    }
+  }
+
+  @Nested
+  class HoldingTests {
+
+    private static final ResultWait MOVE_WAIT = new ResultWait(SOME_HOLDING_MOVE_REFERENCE, SOME_REFUND_TIMEOUT);
+    private static final ResultWait POSTING_WAIT = new ResultWait(SOME_HOLDING_POSTING_REFERENCE,
+      SOME_POSTING_TIMEOUT);
+
+    @BeforeEach
+    void setUp() {
+      handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
+        SOME_MARGIN, new ExchangeStateUpdater(), SOME_HOLDING_MOVE_CLOCK);
+    }
+
+    @Test
+    void shouldDueTheMoveTheDelayAfterRefundPending() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+
+      // when
+      var actual = handler.holdingMoveDueAt(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).contains(SOME_HOLDING_MOVE_TIME);
+    }
+
+    @Test
+    void shouldDueNoMoveOnceTheMoveWasRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMovingExchange()));
+
+      // when
+      var actual = handler.holdingMoveDueAt(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldSaveTheMoveAndPublishItsRequest() {
+      // given
+      var pending = refundAddressMissingExchange();
+      var change = pending.requestHoldingMove(SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.requestHoldingMove(SOME_EXCHANGE_ID, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.requested(MOVE_WAIT));
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopWithNothingToRefundWhenTheDepositIsNoLargerThanBothFees(CapturedOutput output) {
+      // given
+      var pending = refundAddressMissingExchange();
+      var change = pending.stopRefundUnavailable(SOME_REFUND_REASON, SOME_HOLDING_MOVE_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.requestHoldingMove(SOME_EXCHANGE_ID, cryptoAmount("0.25", Asset.BTC));
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.nothingToMove());
+      then(eventPublisher).should().publish(change.event());
+      then(eventPublisher).shouldHaveNoMoreInteractions();
+      assertThat(output.getAll()).containsPattern("INFO .*Nothing can be moved or refunded");
+    }
+
+    @Test
+    void shouldAnswerTheAddressOnFileWithoutAMove() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+
+      // when
+      var actual = handler.requestHoldingMove(SOME_EXCHANGE_ID, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.addressOnFile());
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingAndGiveTheWaitForAMoveRequestedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMovingExchange()));
+
+      // when
+      var actual = handler.requestHoldingMove(SOME_EXCHANGE_ID, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.requested(MOVE_WAIT));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingAndAnswerNothingToMoveForADepositTooSmallAgain() {
+      // given
+      var unavailable = refundAddressMissingExchange().stopRefundUnavailable(SOME_REFUND_REASON,
+        SOME_HOLDING_MOVE_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(unavailable));
+
+      // when
+      var actual = handler.requestHoldingMove(SOME_EXCHANGE_ID, cryptoAmount("0.25", Asset.BTC));
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.nothingToMove());
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopForAnOperatorWhenTheMoveCannotBeRequested(CapturedOutput output) {
+      // given
+      var pending = refundAddressMissingExchange();
+      var change = pending.failHoldingMoveRequest(SOME_HOLDING_MOVE_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(pending));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handler.holdingMoveUnrequested(SOME_EXCHANGE_ID, "custody-service answered 503");
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.stopped());
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern("ERROR .*Move to the holding wallet could not be requested.*"
+        + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldWriteNothingForAnUnrequestedMoveAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMoveUnrequestedExchange()));
+
+      // when
+      var actual = handler.holdingMoveUnrequested(SOME_EXCHANGE_ID, "custody-service answered 503");
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.stopped());
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldGiveTheWaitWhenAnEarlierAttemptRequestedTheMove() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMovingExchange()));
+
+      // when
+      var actual = handler.holdingMoveUnrequested(SOME_EXCHANGE_ID, "custody-service answered 503");
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.requested(MOVE_WAIT));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerTheAddressOnFileForAnUnrequestedMove() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+
+      // when
+      var actual = handler.holdingMoveUnrequested(SOME_EXCHANGE_ID, "custody-service answered 503");
+
+      // then
+      assertThat(actual).isEqualTo(HoldingMoveStart.addressOnFile());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldCompleteTheMove() {
+      // given
+      var moving = holdingMovingExchange();
+      var changes = new ExchangeStateUpdater().apply(moving, moving.holdingMoveResultSteps(COMPLETED_HOLDING_MOVE,
+        SOME_HOLDING_MOVE_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(moving));
+
+      // when
+      var actual = handler.applyHoldingMove(SOME_EXCHANGE_ID, COMPLETED_HOLDING_MOVE);
+
+      // then
+      assertThat(actual).isTrue();
+      then(exchanges).should().save(changes.getLast().exchange());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldFailTheMoveForAnOperator(CapturedOutput output) {
+      // given
+      var moving = holdingMovingExchange();
+      var changes = new ExchangeStateUpdater().apply(moving, moving.holdingMoveResultSteps(FAILED_HOLDING_MOVE,
+        SOME_HOLDING_MOVE_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(moving));
+
+      // when
+      var actual = handler.applyHoldingMove(SOME_EXCHANGE_ID, FAILED_HOLDING_MOVE);
+
+      // then
+      assertThat(actual).isFalse();
+      then(exchanges).should().save(changes.getLast().exchange());
+      assertThat(output.getAll()).containsPattern("ERROR .*Move to the holding wallet failed.*"
+        + SOME_HOLDING_MOVE_REFERENCE);
+    }
+
+    @Test
+    void shouldWriteNothingForAMoveResultAppliedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMovedExchange()));
+
+      // when
+      var actual = handler.applyHoldingMove(SOME_EXCHANGE_ID, COMPLETED_HOLDING_MOVE);
+
+      // then
+      assertThat(actual).isTrue();
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopForAnOperatorWhenTheMoveTimesOut(CapturedOutput output) {
+      // given
+      var moving = holdingMovingExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(moving));
+
+      // when
+      handler.holdingMoveTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(moving.failHoldingMove(SOME_HOLDING_MOVE_CLOCK).exchange());
+      assertThat(output.getAll()).containsPattern("ERROR .*Move to the holding wallet timed out");
+    }
+
+    @Test
+    void shouldWriteNothingForAMoveTimeoutRecordedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMoveTimedOutExchange()));
+
+      // when
+      handler.holdingMoveTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRequestTheHoldingPosting() {
+      // given
+      var moved = holdingMovedExchange();
+      var change = moved.requestHoldingPosting(SOME_HOLDING_MOVE_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(moved));
+
+      // when
+      var actual = handler.requestHoldingPosting(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(POSTING_WAIT);
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
+    }
+
+    @Test
+    void shouldWriteNothingForAHoldingPostingRequestedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingPostingExchange()));
+
+      // when
+      var actual = handler.requestHoldingPosting(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(POSTING_WAIT);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldCompleteTheHoldingPosting() {
+      // given
+      var posting = holdingPostingExchange();
+      var changes = new ExchangeStateUpdater().apply(posting, posting.holdingPostingSteps(PostingOutcome.POSTED,
+        SOME_HOLDING_MOVE_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+
+      // when
+      handler.applyHoldingPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should().save(changes.getLast().exchange());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldAlertAnOperatorForARefusedHoldingPosting(CapturedOutput output) {
+      // given
+      var posting = holdingPostingExchange();
+      var changes = new ExchangeStateUpdater().apply(posting, posting.holdingPostingSteps(PostingOutcome.REFUSED,
+        SOME_HOLDING_MOVE_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+
+      // when
+      handler.applyHoldingPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+
+      // then
+      then(exchanges).should().save(changes.getLast().exchange());
+      assertThat(output.getAll()).containsPattern("ERROR .*Holding Posting refused.*" + SOME_HOLDING_POSTING_REFERENCE);
+    }
+
+    @Test
+    void shouldWriteNothingForAHoldingPostingResultAppliedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingPostedExchange()));
+
+      // when
+      handler.applyHoldingPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldAlertAnOperatorWhenTheHoldingPostingTimesOut(CapturedOutput output) {
+      // given
+      var posting = holdingPostingExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
+
+      // when
+      handler.holdingPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(posting.failHoldingPosting(SOME_HOLDING_MOVE_CLOCK).exchange());
+      assertThat(output.getAll()).containsPattern("ERROR .*Holding Posting timed out");
+    }
+
+    @Test
+    void shouldWriteNothingForAHoldingPostingTimeoutRecordedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingPostingFailedExchange()));
+
+      // when
+      handler.holdingPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"HOLDING_POSTING_COMPLETED", "HOLDING_POSTING_FAILED"})
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopAClaimFromTheHoldingWalletWhoseRefundCannotBeRequested(Exchange.Stage stage,
+      CapturedOutput output) {
+      // given
+      var posted = stage == Exchange.Stage.HOLDING_POSTING_COMPLETED
+        ? holdingPostedExchange()
+        : holdingPostingFailedExchange();
+      var claimed = posted.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var change = claimed.failRefundRequest(SOME_REFUND_REASON, SOME_HOLDING_MOVE_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(claimed));
+
+      // when
+      var actual = handler.refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, "custody-service answered 503");
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
+      assertThat(output.getAll()).containsPattern("ERROR .*Refund could not be requested");
     }
   }
 }

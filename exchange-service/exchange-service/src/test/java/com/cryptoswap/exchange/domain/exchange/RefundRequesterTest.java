@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaimedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
@@ -77,6 +78,21 @@ class RefundRequesterTest {
   void shouldRequestTheRefundLessTheFeeEstimateOnceARefundAddressIsGiven() {
     // given
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_REFUND_FEE_ESTIMATE);
+    given(commandHandler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE))
+      .willReturn(REFUND_WAIT);
+
+    // when
+    var actual = requester.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON);
+
+    // then
+    assertThat(actual).isEqualTo(REFUND_WAIT);
+  }
+
+  @Test
+  void shouldReadTheFeeAgainForAClaimAfterTheMoveToTheHoldingWallet() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingClaimedExchange()));
     given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_REFUND_FEE_ESTIMATE);
     given(commandHandler.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON, SOME_REFUND_FEE_ESTIMATE))
       .willReturn(REFUND_WAIT);
