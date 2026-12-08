@@ -405,3 +405,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Read the Temporal test clock inside an Activity, not after `getResult`
 
 #161, 2026-12-08. While `getResult` waits, the test server skips time, and once the Workflow completes it can skip to the Workflow's 10-year execution timeout before the clock is relocked, so `environment.currentTimeMillis()` read after `getResult` is sometimes 87600 h later on a loaded CI runner and never locally. To assert when something happened, record the clock in the Activity mock's answer (`willAnswer(invocation -> { heldAt.set(now()); return null; })` in `ExchangeWorkflowImplTest`). A duration of exactly 87600 h in a failure means this race.
+
+### ledger-service answers a refused reference only once
+
+#121, 2026-12-08. `PostingCommandHandler` publishes no result for a request whose reference it already refused or posted with the same fingerprint, and a refusal (`UNBALANCED`, `AMOUNT_EXCEEDS_ASSET_DECIMALS`) depends only on the entries. A retry of a refused Posting under the same reference waits forever, and under a new one fails again unless the code that builds the entries changed. Before proposing any "retry a Posting" step, read how the retry gets its answer.
+
+### Read the gate file, not the background command's exit code
+
+#151, 2026-12-08. The gate command ends with `cat` of the gate file, so its background task reports exit 0 even when `make check` failed. Read `<sha> <code>` from the file before commenting that the gate passed; one run said "passes" on a failed gate and had to be corrected on the pull request.
+
+### custody-service's address validation test can fail only in the full run
+
+#151, 2026-12-08. `InternalAddressControllerIntegrationTest.shouldAnswerAVendorRefusalWithoutItsDetail` answered 503 instead of 500 once in a full `make check`, and passed alone and on the next run, on a branch that did not touch address validation. Treat it as flaky the first time: rerun the class alone, then the gate once.
