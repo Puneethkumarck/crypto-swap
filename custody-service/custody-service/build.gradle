@@ -193,6 +193,9 @@ pitest {
   targetClasses = ["${project.group}.domain.*".toString()]
   targetTests = ["${project.group}.domain.*".toString()]
   mutationThreshold = 70
+  // Two threads, or one on a machine with fewer than four processors: halves PIT's time with the
+  // same mutations and score (#143, docs/agents/harness.md, Caches).
+  threads = Math.max(1, Math.min(2, Runtime.runtime.availableProcessors().intdiv(2)))
   failWhenNoMutations = domainHasCode
   timestampedReports = false
   outputFormats = ['HTML', 'XML']

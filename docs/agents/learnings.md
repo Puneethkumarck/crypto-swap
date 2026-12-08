@@ -349,3 +349,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A Workflow decision must read what its `Async.procedure` has not yet taken
 
 #33, 2026-12-06. State an `Async.procedure` fills is only what it read since it started, and the root thread wakes before it, so a signal in the same Workflow task as a timer is still in the queue when the root thread decides. Before a decision on that state, seed it from what the main loop already saw (`latestSeen`), and `Workflow.await(queue::isEmpty)` so the procedure takes every queued signal; both reviewers of #33 found the gap.
+
+### Measure `make check` with `--continue`, and compare PIT runs by detected or not, not by status
+
+#143, 2026-12-06. Without `--continue`, one failed task stops Gradle from starting the others, so a profile of a failed run covers only part of the build (#143's first baseline left out venue-service's container suites). Under load PIT moves a mutation between `TIMED_OUT` and `KILLED` from run to run on the same tree and settings (custody-service `DepositAddressService.assignOrWait`); both count as detected, so compare the mutation list and the score, not each status. Under the worker cap every task holds a slot, so "off the critical path" does not show that a shorter task saves nothing: PIT's threads saved about 2 minutes that way. Measure before you drop a candidate.
