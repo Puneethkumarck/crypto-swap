@@ -82,7 +82,7 @@ public class WithdrawalCommandHandler {
   public void unclaim(Withdrawal held, boolean forgetSendAttempt) {
     repository.findByPublicId(held.publicId())
       .filter(Withdrawal::isSending)
-      .filter(current -> Objects.equals(current.claimedUntil(), held.claimedUntil()))
+      .filter(current -> stillUnderTheClaimOf(current, held))
       .ifPresent(current -> {
         var unclaimed = current.unclaim().withdrawal();
         repository.save(forgetSendAttempt ? unclaimed.forgetSendAttempt().withdrawal() : unclaimed);
@@ -118,14 +118,18 @@ public class WithdrawalCommandHandler {
     }
   }
 
-  private void changeHeld(Withdrawal held, Function<Withdrawal, WithdrawalChangeResult> change) {
-    var publicId = held.publicId();
+  private static boolean stillUnderTheClaimOf(Withdrawal current, Withdrawal held) {
+    return Objects.equals(current.claimedUntil(), held.claimedUntil());
+  }
+
+  private void changeHeld(Withdrawal asThisDeliveryLastSavedIt, Function<Withdrawal, WithdrawalChangeResult> change) {
+    var publicId = asThisDeliveryLastSavedIt.publicId();
     var current = repository.findByPublicId(publicId).orElseThrow(() -> WithdrawalNotFoundException.of(publicId));
     if (!current.isSending()) {
       log.info("Withdrawal already sent withdrawalId={} status={}", publicId, current.getCurrentState());
       return;
     }
-    save(held, change.apply(held));
+    save(asThisDeliveryLastSavedIt, change.apply(asThisDeliveryLastSavedIt));
   }
 
   private void changeAwaitingConfirmation(UUID withdrawalId, Function<Withdrawal, WithdrawalChangeResult> change) {

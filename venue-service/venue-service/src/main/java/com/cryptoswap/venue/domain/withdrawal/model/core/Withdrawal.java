@@ -157,8 +157,9 @@ public record Withdrawal(
   public WithdrawalChangeResult recordSendAttempt(Clock clock, Duration claim) {
     refuseUnlessSending();
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    var firstAttemptAt = sendAttemptedAt != null ? sendAttemptedAt : now;
     return withoutEvent(toBuilder()
-      .sendAttemptedAt(sendAttemptedAt != null ? sendAttemptedAt : now)
+      .sendAttemptedAt(firstAttemptAt)
       .claimedUntil(now.plus(claim))
       .build());
   }
