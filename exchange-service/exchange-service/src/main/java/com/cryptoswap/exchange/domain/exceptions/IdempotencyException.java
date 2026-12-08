@@ -25,12 +25,17 @@ public class IdempotencyException extends RuntimeException {
 
   public static IdempotencyException reviewKeyReused(String key) {
     return new IdempotencyException(
-      "The Idempotency-Key %s was already used for the other review decision".formatted(key));
+      "The Idempotency-Key %s was already used for a different review decision".formatted(key));
   }
 
   public static IdempotencyException complianceKeyReused(String key) {
     return new IdempotencyException(
       "The Idempotency-Key %s was already used in compliance-service for a different request".formatted(key));
+  }
+
+  public static IdempotencyException operatorActionKeyReused(String key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used for a different request".formatted(key));
   }
 
   public static IdempotencyException keyReused(IdempotencyKey key) {

@@ -474,7 +474,7 @@ public record Exchange(
     if (review == null || !review.idempotencyKey().equals(order.idempotencyKey())) {
       return false;
     }
-    if (review.outcome() != order.outcome()) {
+    if (review.outcome() != order.outcome() || !review.reason().equals(order.reason())) {
       throw IdempotencyException.reviewKeyReused(order.idempotencyKey());
     }
     return true;

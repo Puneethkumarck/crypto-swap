@@ -6,6 +6,7 @@ import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
+import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
@@ -22,6 +23,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
@@ -102,9 +104,13 @@ public interface OpsExchangeMapper {
   }
 
   default ReviewOrder toReviewOrder(String key, ReviewDecisionRequest request) {
-    return new ReviewOrder(key, com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome.valueOf(
-      request.outcome().name()), request.reason());
+    return new ReviewOrder(key, toDomain(request.outcome()), request.reason());
   }
+
+  com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome toDomain(
+    com.cryptoswap.exchange.api.model.ReviewOutcome outcome);
+
+  KycDocumentLinkResponse toResponse(KycDocumentLink link);
 
   default KycDocumentOrder toKycDocumentOrder(String key, KycDocumentLinkRequest request) {
     return new KycDocumentOrder(key, request.documentReference(), request.reason());

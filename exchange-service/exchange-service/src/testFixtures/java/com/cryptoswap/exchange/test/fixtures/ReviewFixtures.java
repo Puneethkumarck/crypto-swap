@@ -32,7 +32,11 @@ public final class ReviewFixtures {
   public static final ReviewOrder SOME_REFUND_ORDER = reviewOrder(ReviewOutcome.REFUND);
 
   public static ReviewOrder reviewOrder(ReviewOutcome outcome) {
-    return new ReviewOrder(SOME_REVIEW_KEY, outcome, SOME_REVIEW_REASON);
+    return reviewOrder(SOME_REVIEW_KEY, outcome);
+  }
+
+  public static ReviewOrder reviewOrder(String key, ReviewOutcome outcome) {
+    return new ReviewOrder(key, outcome, SOME_REVIEW_REASON);
   }
 
   public static Exchange reviewReleasedExchange() {

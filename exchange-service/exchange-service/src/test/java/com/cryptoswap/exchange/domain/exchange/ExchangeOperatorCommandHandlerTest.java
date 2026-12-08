@@ -11,14 +11,12 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.operatorRefun
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_RELEASE_ORDER;
-import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_REASON;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -187,12 +185,12 @@ class ExchangeOperatorCommandHandlerTest {
       then(exchanges).should(inOrder).save(decided);
       then(publisher).should(inOrder).publish(new ReviewDecided(SOME_EXCHANGE_ID));
       then(actions).should(inOrder).save(argThatIsEqualIgnoringTimestampsAnd(
-        OperatorAction.keyed(ALICE_USER, outcome == ReviewOutcome.RELEASE
+        OperatorAction.record(ALICE_USER, outcome == ReviewOutcome.RELEASE
           ? OperatorActionType.RELEASE_FROM_REVIEW
           : OperatorActionType.REFUND_FROM_REVIEW,
           new OperatorActionSubject(SubjectType.EXCHANGE,
             SOME_EXCHANGE_ID.toString()),
-          SOME_REVIEW_REASON, SOME_REVIEW_KEY, SOME_ACTION_CLOCK),
+          SOME_REVIEW_REASON, SOME_ACTION_CLOCK),
         "id", "publicId"));
     }
 
@@ -231,7 +229,11 @@ class ExchangeOperatorCommandHandlerTest {
       var decided = held.decideReview(SOME_RELEASE_ORDER, SOME_ACTION_CLOCK).exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
       given(exchanges.save(decided)).willReturn(decided);
-      given(actions.save(any())).willThrow(new IllegalStateException("db down"));
+      given(actions.save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.record(ALICE_USER,
+        OperatorActionType.RELEASE_FROM_REVIEW, new OperatorActionSubject(SubjectType.EXCHANGE,
+          SOME_EXCHANGE_ID.toString()),
+        SOME_REVIEW_REASON, SOME_ACTION_CLOCK), "id", "publicId")))
+        .willThrow(new IllegalStateException("db down"));
 
       // when / then
       assertThatThrownBy(() -> handler.decideReview(SOME_EXCHANGE_ID, SOME_RELEASE_ORDER, ALICE_USER))

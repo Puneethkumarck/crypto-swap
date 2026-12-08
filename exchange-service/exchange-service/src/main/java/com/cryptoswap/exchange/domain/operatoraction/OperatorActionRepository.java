@@ -8,5 +8,7 @@ public interface OperatorActionRepository {
 
   OperatorAction save(OperatorAction action);
 
+  boolean recordOnce(OperatorAction keyedAction);
+
   OperatorActionPage find(ListOperatorActionsQuery query);
 }

@@ -127,8 +127,7 @@ class OpsExchangeController {
   @PostMapping(path = OpsRoutes.EXCHANGE_KYC_DOCUMENTS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   KycDocumentLinkResponse linkKycDocument(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
     @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody KycDocumentLinkRequest request) {
-    kycDocumentService.link(exchangeId, mapper.toKycDocumentOrder(idempotencyKey, request),
-      opsMapper.toUserDetails(operator));
-    return new KycDocumentLinkResponse(exchangeId, request.documentReference());
+    return mapper.toResponse(kycDocumentService.link(exchangeId, mapper.toKycDocumentOrder(idempotencyKey, request),
+      opsMapper.toUserDetails(operator)));
   }
 }

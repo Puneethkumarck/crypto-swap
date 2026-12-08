@@ -35,7 +35,7 @@ See proposal.md for the reasons behind this change. Where things stand now:
    - *Go back to `DEPOSIT_SCREENING_COMPLETED` on a release.* That rewrites history as if screening had passed, and publishes a Status change to Confirming, which no Guest should see.
 
    Both Stages map to Verifying with `noAction`, so a decision publishes no Status change. The Workflow's next step publishes the change the Guest sees (Exchanging, Awaiting Approval, Failed, Refund Pending).
-2. **The decision's key and outcome are kept on the Exchange** in a `review` JSON column (outcome, idempotency key, decided-at as an ISO string, per the #32 learning). The route uses it to tell a replay (same key, same outcome) from a key reuse (same key, other outcome: 422), without calling compliance-service. The operator is not stored on the Exchange: it is in compliance-service and the audit trail.
+2. **The decision's key, outcome and reason are kept on the Exchange** in a `review` JSON column (outcome, idempotency key, reason, decided-at as an ISO string, per the #32 learning). The route uses it to tell a replay (same key, outcome and reason) from a key reuse (same key, another outcome or reason: 422), without calling compliance-service. The operator is not stored on the Exchange: it is in compliance-service and the audit trail.
 3. **The route's order:**
    1. Read the Exchange: answer a replay, or refuse an Exchange not in `DEPOSIT_HELD` with 409 `CSW-EXC-0036` (`REVIEW_NOT_OPEN`).
    2. Call compliance-service.
@@ -59,8 +59,9 @@ See proposal.md for the reasons behind this change. Where things stand now:
    - `refundAddressSettable` already admits them: Verifying is not excluded and no refund is recorded.
    - `awaitsRefundAddress` stays as it is: the Workflow does not wait for an address in these Stages, and the refund request re-checks the address inside its transaction (#42).
 7. **The KYC link is audited once per key through the operator action table.** `exchange_operator_action` gains a nullable `idempotency_key` and a unique index on (action, subject type, subject, key).
-   - The KYC route calls compliance-service, then records `LINK_KYC_DOCUMENT` with the key. A duplicate-key insert means a replay and is swallowed, as `NoticeRepositoryAdapter.record` swallows its duplicate (#41).
-   - The review actions carry their key too, which guards their single record a second way.
+   - The KYC route calls compliance-service, then records `LINK_KYC_DOCUMENT` with the key through `OperatorActionRepository.recordOnce`. It inserts in a transaction of its own, as `NoticeRepositoryAdapter.record` does (#41). A violation of that unique constraint (checked by name) is a replay when the operator and reason match, and a key reuse (422) when they differ.
+   - The review actions carry no key: the Exchange's `review` field already makes them once per key, and an insert that could conflict inside the decision's transaction would mark it rollback-only.
+   - A KYC link has no Exchange change to commit with, so ADR-0026's single transaction does not apply to it; if the database fails after compliance-service answered, the operator's retry with the same key records the action.
 
    *Alternative:* a per-key KYC table like `ActionLinkReissue`. It stores what compliance-service already holds.
 8. **Validation mirrors compliance-service.** Both routes take the `Idempotency-Key` through `OperatorIdempotencyKeyHeader`, whose 3 to 36 visible ASCII characters match compliance-service's rule. The document reference mirrors `KycDocumentLinkRequest` (at most 256 characters, trimmed, well-formed). The operator name comes from the admitted key and is already at most 64 characters. compliance-service therefore never answers 400 to a request exchange-service admitted.

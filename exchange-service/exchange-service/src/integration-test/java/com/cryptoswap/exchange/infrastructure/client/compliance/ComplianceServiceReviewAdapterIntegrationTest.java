@@ -15,9 +15,11 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exchange.ComplianceReviewRecorder;
+import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -95,9 +97,12 @@ class ComplianceServiceReviewAdapterIntegrationTest extends FullContextIntegrati
     complianceService.review().linksKyc(SOME_EXCHANGE_ID, SOME_REVIEW_KEY,
       new KycDocumentLinkRequest(SOME_DOCUMENT, ALICE_USER.name()));
 
-    // when / then
-    assertThatNoException().isThrownBy(
-      () -> recorder.linkKycDocument(SOME_EXCHANGE_ID, SOME_REVIEW_KEY, SOME_DOCUMENT, ALICE_USER));
+    // when
+    var actual = recorder.linkKycDocument(SOME_EXCHANGE_ID, SOME_REVIEW_KEY, SOME_DOCUMENT, ALICE_USER);
+
+    // then
+    assertThat(actual).isEqualTo(new KycDocumentLink(SOME_EXCHANGE_ID, SOME_DOCUMENT, ALICE_USER.name(),
+      Instant.parse("2026-12-08T10:00:00Z")));
     assertThat(complianceService.review().kycCalls(SOME_EXCHANGE_ID)).isEqualTo(1);
   }
 

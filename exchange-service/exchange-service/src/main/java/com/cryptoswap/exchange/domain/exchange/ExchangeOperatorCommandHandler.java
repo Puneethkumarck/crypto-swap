@@ -63,9 +63,8 @@ public class ExchangeOperatorCommandHandler {
     if (event != null) {
       publisher.publish(event);
     }
-    actions.save(OperatorAction.keyed(operator, actionOf(order.outcome()),
-      new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), order.reason(), order.idempotencyKey(),
-      clock));
+    actions.save(OperatorAction.record(operator, actionOf(order.outcome()),
+      new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), order.reason(), clock));
     log.info("Review decided exchangeId={} outcome={} stage={}", exchangeId, order.outcome(),
       saved.getCurrentState());
     return saved;

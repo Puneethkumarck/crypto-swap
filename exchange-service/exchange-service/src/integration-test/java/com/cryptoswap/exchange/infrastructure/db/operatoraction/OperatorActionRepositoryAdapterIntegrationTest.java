@@ -9,9 +9,12 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.opera
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_USER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
 import com.cryptoswap.exchange.domain.operatoraction.model.OperatorActionPage;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorAction;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionType;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
@@ -49,27 +52,42 @@ class OperatorActionRepositoryAdapterIntegrationTest extends FullContextIntegrat
   }
 
   @Test
-  void shouldRecordOneActionPerActionSubjectAndKey() {
+  void shouldRecordAKeyedActionOnce() {
     // given
-    var first = keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT, "kyc-1");
-    actions.save(first);
+    var first = actions.recordOnce(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT,
+      "kyc-1"));
 
     // when
-    var actual = actions.save(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT,
+    var second = actions.recordOnce(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT,
       "kyc-1"));
 
     // then
-    assertThat(actual).usingRecursiveComparison().isEqualTo(first);
+    assertThat(List.of(first, second)).containsExactly(true, false);
+    assertThat(countOf(SOME_EXCHANGE_SUBJECT)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRefuseAKeyRecordedWithAnotherReason() {
+    // given
+    actions.recordOnce(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT, "kyc-1"));
+    var other = keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT, "kyc-1");
+    var otherReason = new OperatorAction(other.id(), other.publicId(), other.operator(), other.action(),
+      other.subject(), "Another reason", other.actedAt(), other.idempotencyKey());
+
+    // when / then
+    assertThatThrownBy(() -> actions.recordOnce(otherReason))
+      .isInstanceOf(IdempotencyException.class)
+      .hasMessage("The Idempotency-Key kyc-1 was already used for a different request");
     assertThat(countOf(SOME_EXCHANGE_SUBJECT)).isEqualTo(1);
   }
 
   @Test
   void shouldRecordTheSameKeyOnceForEachSubject() {
     // given
-    actions.save(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT, "kyc-1"));
+    actions.recordOnce(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, SOME_EXCHANGE_SUBJECT, "kyc-1"));
 
     // when
-    actions.save(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, OTHER_EXCHANGE_SUBJECT, "kyc-1"));
+    actions.recordOnce(keyedOperatorAction(OperatorActionType.LINK_KYC_DOCUMENT, OTHER_EXCHANGE_SUBJECT, "kyc-1"));
 
     // then
     assertThat(List.of(countOf(SOME_EXCHANGE_SUBJECT), countOf(OTHER_EXCHANGE_SUBJECT))).isEqualTo(List.of(1, 1));

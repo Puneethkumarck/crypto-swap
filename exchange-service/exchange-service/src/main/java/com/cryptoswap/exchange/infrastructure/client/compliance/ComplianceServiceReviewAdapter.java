@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exchange.ComplianceReviewRecorder;
+import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,12 +45,17 @@ class ComplianceServiceReviewAdapter implements ComplianceReviewRecorder {
 
   @Override
   @Retryable(includes = DependencyUnavailableException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
-  public void linkKycDocument(UUID exchangeId, String idempotencyKey, String documentReference,
+  public KycDocumentLink linkKycDocument(UUID exchangeId, String idempotencyKey, String documentReference,
     UserDetails operator) {
     var answer = call(idempotencyKey, () -> complianceServiceClient.linkKycDocument(exchangeId, idempotencyKey,
       new KycDocumentLinkRequest(documentReference, operator.name())));
     requireAnswerFor(exchangeId, answer == null ? null : answer.exchangeId());
+    if (answer.documentReference() == null || answer.operator() == null || answer.linkedAt() == null) {
+      throw DependencyUnavailableException.unusableAnswer(SERVICE, "a link without its reference, operator or time",
+        null);
+    }
     log.info("KYC document linked in compliance-service exchangeId={}", exchangeId);
+    return new KycDocumentLink(exchangeId, answer.documentReference(), answer.operator(), answer.linkedAt());
   }
 
   private static <T> T call(String idempotencyKey, Supplier<T> call) {

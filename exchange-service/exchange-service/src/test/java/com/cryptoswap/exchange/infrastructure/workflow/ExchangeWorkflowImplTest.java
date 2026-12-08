@@ -26,8 +26,6 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
@@ -311,7 +309,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(activities, posting, screening);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, depositSignal(0));
@@ -334,7 +332,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(activities).should().recordDeposit(EXCHANGE_ID, depositSignal(1));
@@ -574,7 +572,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(activities).should().dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID);
@@ -602,7 +600,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(posting, screening);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(posting).should(inOrder).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
@@ -632,7 +630,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(posting).should().requestPosting(EXCHANGE_ID);
@@ -675,7 +673,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(posting);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(posting).should(inOrder).postingTimedOut(EXCHANGE_ID);
@@ -703,7 +701,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, decision);
 
       // when
-      awaitTheHold();
+      awaitTheHold(decision);
 
       // then
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
@@ -735,7 +733,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(screening).should().requestScreening(EXCHANGE_ID);
@@ -750,7 +748,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.HOLD);
@@ -789,7 +787,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(screening);
 
       // when
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
 
       // then
       then(screening).should(inOrder).screeningTimedOut(EXCHANGE_ID);
@@ -960,7 +958,7 @@ class ExchangeWorkflowImplTest {
 
     private void hold() {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
-      awaitTheHold();
+      awaitTheHold(ScreeningDecision.HOLD);
     }
 
     private void reviewDecided() {
@@ -2763,9 +2761,8 @@ class ExchangeWorkflowImplTest {
     then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, orderFailed);
   }
 
-  private void awaitTheHold() {
-    await().atMost(PATIENCE).untilAsserted(
-      () -> then(screening).should().applyScreening(eq(EXCHANGE_ID), any(ScreeningDecision.class)));
+  private void awaitTheHold(ScreeningDecision decision) {
+    await().atMost(PATIENCE).untilAsserted(() -> then(screening).should().applyScreening(EXCHANGE_ID, decision));
   }
 
   private void endTheCooldownAtOnce() {

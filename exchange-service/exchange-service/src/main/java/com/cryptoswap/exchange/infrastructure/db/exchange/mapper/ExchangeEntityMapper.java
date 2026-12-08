@@ -206,14 +206,14 @@ public interface ExchangeEntityMapper {
     if (review == null) {
       return null;
     }
-    return new ReviewJson(review.idempotencyKey(), review.outcome(), review.decidedAt().toString());
+    return new ReviewJson(review.idempotencyKey(), review.outcome(), review.reason(), review.decidedAt().toString());
   }
 
   default @Nullable Review toReview(@Nullable ReviewJson json) {
     if (json == null) {
       return null;
     }
-    return new Review(json.idempotencyKey(), json.outcome(), Instant.parse(json.decidedAt()));
+    return new Review(json.idempotencyKey(), json.outcome(), json.reason(), Instant.parse(json.decidedAt()));
   }
 
   default @Nullable DepositAddressCooldownJson toJson(@Nullable DepositAddressCooldown cooldown) {

@@ -1274,7 +1274,7 @@ class ExchangeTest {
       var history = new ArrayList<>(held.stageHistory());
       history.add(StageHistory.newStage(outcome.stage(), SOME_REVIEW_TIME));
       var expected = new ExchangeChangeResult(held.toBuilder()
-        .review(new Review(SOME_REVIEW_KEY, outcome, SOME_REVIEW_TIME))
+        .review(new Review(SOME_REVIEW_KEY, outcome, SOME_REVIEW_REASON, SOME_REVIEW_TIME))
         .stageHistory(List.copyOf(history))
         .build(), new ReviewDecided(SOME_EXCHANGE_ID));
 
@@ -1327,10 +1327,22 @@ class ExchangeTest {
       var released = reviewReleasedExchange();
 
       // when
-      var actual = released.reviewDecidedWith(new ReviewOrder(SOME_REVIEW_KEY, ReviewOutcome.RELEASE, "again"));
+      var actual = released.reviewDecidedWith(SOME_RELEASE_ORDER);
 
       // then
       assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfADecisionGivenAnotherReason() {
+      // given
+      var released = reviewReleasedExchange();
+
+      // when / then
+      assertThatThrownBy(
+        () -> released.reviewDecidedWith(new ReviewOrder(SOME_REVIEW_KEY, ReviewOutcome.RELEASE, "Another reason")))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key review-1 was already used for a different review decision");
     }
 
     @Test
@@ -1362,7 +1374,7 @@ class ExchangeTest {
       // when / then
       assertThatThrownBy(() -> released.reviewDecidedWith(SOME_REFUND_ORDER))
         .isInstanceOf(IdempotencyException.class)
-        .hasMessage("The Idempotency-Key review-1 was already used for the other review decision");
+        .hasMessage("The Idempotency-Key review-1 was already used for a different review decision");
     }
 
     @Test

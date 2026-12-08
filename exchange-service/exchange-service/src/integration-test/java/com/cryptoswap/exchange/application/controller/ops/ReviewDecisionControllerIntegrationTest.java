@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_REASON;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.uniqueHeldExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,7 +23,6 @@ import com.cryptoswap.exchange.api.model.SubjectType;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
-import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
@@ -81,11 +81,11 @@ class ReviewDecisionControllerIntegrationTest extends RestControllerAbstractTest
     // then
     assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
     var stored = exchanges.findByPublicId(held.publicId()).orElseThrow();
-    assertThat(stored.getCurrentState()).isEqualTo(outcome == ReviewOutcome.RELEASE
-      ? Exchange.Stage.DEPOSIT_RELEASED
-      : Exchange.Stage.DEPOSIT_REFUSED);
-    assertThat(stored).usingRecursiveComparison().ignoringFields("version", "review.decidedAt", "stageHistory")
-      .isEqualTo(held.decideReview(order("review-" + outcome, outcome), Clock.systemUTC()).exchange());
+    assertThat(stored).usingRecursiveComparison()
+      .ignoringFields("version", "review.decidedAt", "stageHistory.changedAt")
+      .isEqualTo(held.decideReview(reviewOrder("review-" + outcome,
+        com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome.valueOf(outcome.name())), Clock.systemUTC())
+        .exchange());
     assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
       .isEqualTo(exchangeResponseOf(stored));
     assertThat(actionsOn(held)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
@@ -123,15 +123,16 @@ class ReviewDecisionControllerIntegrationTest extends RestControllerAbstractTest
     var held = exchanges.save(uniqueHeldExchange());
     recorded(held, "review-reused", ReviewOutcome.RELEASE);
     decide(held.publicId(), "review-reused", ReviewOutcome.RELEASE);
+    var released = exchanges.findByPublicId(held.publicId()).orElseThrow();
 
     // when
     var result = decide(held.publicId(), "review-reused", ReviewOutcome.REFUND);
 
     // then
     assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
-      "The Idempotency-Key review-reused was already used for the other review decision");
-    assertThat(exchanges.findByPublicId(held.publicId()).orElseThrow().getCurrentState())
-      .isEqualTo(Exchange.Stage.DEPOSIT_RELEASED);
+      "The Idempotency-Key review-reused was already used for a different review decision");
+    assertThat(exchanges.findByPublicId(held.publicId())).get().usingRecursiveComparison()
+      .ignoringFields("version").isEqualTo(released);
   }
 
   @Test
@@ -275,11 +276,6 @@ class ReviewDecisionControllerIntegrationTest extends RestControllerAbstractTest
     } finally {
       jdbcTemplate.execute("alter table exchange_operator_action drop check chk_test_refused_review_reason");
     }
-  }
-
-  private static ReviewOrder order(String key, ReviewOutcome outcome) {
-    return new ReviewOrder(key, com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome.valueOf(
-      outcome.name()), SOME_REVIEW_REASON);
   }
 
   private void recorded(Exchange exchange, String key, ReviewOutcome outcome) {

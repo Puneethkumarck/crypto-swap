@@ -41,6 +41,7 @@ import com.cryptoswap.exchange.api.model.EntrySide;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
+import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.exchange.api.model.LedgerAccount;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
@@ -57,8 +58,10 @@ import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -213,6 +216,19 @@ class OpsExchangeMapperTest {
 
     // then
     assertThat(actual).isEqualTo(new KycDocumentOrder("kyc-1", "kyc/passport-1.pdf", "Passport sent to support"));
+  }
+
+  @Test
+  void shouldAnswerAKycLinkAsComplianceServiceRecordedIt() {
+    // given
+    var linkedAt = Instant.parse("2026-12-08T10:00:00Z");
+
+    // when
+    var actual = mapper.toResponse(new KycDocumentLink(SOME_EXCHANGE_ID, "kyc/passport-1.pdf", "ops-alice", linkedAt));
+
+    // then
+    assertThat(actual).isEqualTo(new KycDocumentLinkResponse(SOME_EXCHANGE_ID, "kyc/passport-1.pdf", "ops-alice",
+      linkedAt));
   }
 
   @Test
