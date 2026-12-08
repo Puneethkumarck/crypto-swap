@@ -19,6 +19,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
@@ -76,6 +78,7 @@ public record Exchange(
   @Nullable PayoutTransfer payout,
   @Nullable RefundReason refundReason,
   @Nullable RefundTransfer refund,
+  @Nullable HoldingMove holdingMove,
   @Nullable Approval approval,
   @Nullable DepositAddressCooldown depositAddressCooldown,
   List<RefundAddressOrder> refundAddressOrders,
@@ -104,10 +107,14 @@ public record Exchange(
   // answers or the deadline passes (#32): an approval goes on to the sweep, and a decline or no answer refunds it as
   // UNAPPROVED_REFUND_TRIGGERED, in Refund Pending while in flight (or REFUND_ADDRESS_MISSING first, with no Refund
   // Address). An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the
-  // late-deposit window.
+  // late-deposit window. An Exchange left in REFUND_ADDRESS_MISSING past the holding-move delay has its deposit moved to
+  // the holding wallet (#34, ADR-0004): the move (HOLDING_MOVE), then its Posting in the Ledger (HOLDING_POSTING), each
+  // a triplet in Refund Pending, a move that could not be requested being HOLDING_MOVE_FAILED with no move transfer;
+  // a Refund Address given later is refunded from the holding wallet as HOLDING_REFUND_TRIGGERED, in Refund Pending
+  // while in flight.
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, AWAITING_APPROVAL, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED, EXPIRED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, AWAITING_APPROVAL, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED, HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_MOVE_FAILED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED, HOLDING_REFUND_TRIGGERED, EXPIRED;
 
     // The Status a Guest sees; every Stage has exactly one (ADR-0011). The Posting and the screening keep the
     // Exchange in Confirming; the sweep moves it to Exchanging, which it stays in while the sweep is credited and
@@ -115,8 +122,9 @@ public record Exchange(
     // until the Venue confirms it, and Finished from then on, while its Posting is recorded (#28). A refund is Failed
     // until custody-service confirms it, and Refunded from then on, while its Posting is recorded (#30); a refund after
     // the Guest declined a new Estimate, or did not answer it, is Refund Pending until confirmed (#32). A refund due
-    // with no Refund Address on file is Refund Pending until the Guest gives one (#31). A drifted fresh Estimate waits
-    // in Awaiting Approval (#32).
+    // with no Refund Address on file is Refund Pending until the Guest gives one (#31), and stays Refund Pending while
+    // its deposit is moved to the holding wallet and recorded there, and while a refund from there is in flight (#34).
+    // A drifted fresh Estimate waits in Awaiting Approval (#32).
     public Status status() {
       return switch (this) {
         case AWAITING_DEPOSIT -> Status.WAITING;
@@ -131,7 +139,9 @@ public record Exchange(
         case PAYOUT_COMPLETED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED ->
           Status.FINISHED;
         case REFUND_TRIGGERED, REFUND_FAILED, REFUND_UNAVAILABLE -> Status.FAILED;
-        case REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED -> Status.REFUND_PENDING;
+        case REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED, HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED,
+          HOLDING_MOVE_FAILED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED,
+          HOLDING_REFUND_TRIGGERED -> Status.REFUND_PENDING;
         case AWAITING_APPROVAL -> Status.AWAITING_APPROVAL;
         case REFUND_COMPLETED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED ->
           Status.REFUNDED;
@@ -176,8 +186,12 @@ public record Exchange(
   // refund transfer; the refund's request to custody-service is published by recordRefund, the step after it, its
   // confirmation moves the Exchange to Refunded, and a triggered refund Posting asks ledger-service to record the
   // refund and its network fee (#30). One with no Refund Address moves to Refund Pending, and once the Guest gives one
-  // (#31) its refund is requested from there as from the screening, each way out moving it to Failed. A late deposit takes an Expired Exchange to Confirming, and a deposit dropped
-  // while it gains confirmations takes the Exchange back to Waiting (#76). Every other change publishes nothing.
+  // (#31) its refund is requested from there as from the screening, each way out moving it to Failed. Past the
+  // holding-move delay its deposit is moved to the holding wallet instead (#34): a triggered move asks custody-service
+  // for it (published by requestHoldingMove, as by recordRefund), a triggered holding Posting asks ledger-service to
+  // record it, and none moves the Status; a refund from there stays in Refund Pending until confirmed, then Refunded.
+  // A late deposit takes an Expired Exchange to Confirming, and a deposit dropped while it gains confirmations takes the
+  // Exchange back to Waiting (#76). Every other change publishes nothing.
   static final StateMachine<Stage, Exchange> STATE_MACHINE = StateMachine.<Stage, Exchange>builder()
     .withExceptionProvider(ExchangeStateMachineException::new)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
@@ -253,6 +267,23 @@ public record Exchange(
     .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_FAILED, StateMachine.noAction())
     .withTransition(Stage.REFUND_POSTING_FAILED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_COMPLETED, Stage.HOLDING_POSTING_TRIGGERED, Exchange::holdingPostingRequested)
+    .withTransition(Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_FAILED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_POSTING_FAILED, Stage.HOLDING_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_POSTING_COMPLETED, Stage.HOLDING_REFUND_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_POSTING_COMPLETED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_POSTING_COMPLETED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_POSTING_FAILED, Stage.HOLDING_REFUND_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_POSTING_FAILED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_POSTING_FAILED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_REFUND_TRIGGERED, Stage.REFUND_COMPLETED, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_REFUND_TRIGGERED, Stage.REFUND_FAILED, Exchange::statusChanged)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
     .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
@@ -311,6 +342,7 @@ public record Exchange(
       .payout(null)
       .refundReason(null)
       .refund(null)
+      .holdingMove(null)
       .approval(null)
       .depositAddressCooldown(null)
       .refundAddressOrders(List.of())
@@ -412,7 +444,9 @@ public record Exchange(
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
         PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED,
         REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE,
-        REFUND_ADDRESS_MISSING, AWAITING_APPROVAL, UNAPPROVED_REFUND_TRIGGERED -> DepositFit.ALREADY_CONFIRMED;
+        REFUND_ADDRESS_MISSING, AWAITING_APPROVAL, UNAPPROVED_REFUND_TRIGGERED, HOLDING_MOVE_TRIGGERED,
+        HOLDING_MOVE_COMPLETED, HOLDING_MOVE_FAILED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED,
+        HOLDING_POSTING_FAILED, HOLDING_REFUND_TRIGGERED -> DepositFit.ALREADY_CONFIRMED;
     };
   }
 
@@ -454,7 +488,9 @@ public record Exchange(
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
         PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED,
         REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE,
-        REFUND_ADDRESS_MISSING, AWAITING_APPROVAL, UNAPPROVED_REFUND_TRIGGERED -> DepositProgress.CONFIRMED;
+        REFUND_ADDRESS_MISSING, AWAITING_APPROVAL, UNAPPROVED_REFUND_TRIGGERED, HOLDING_MOVE_TRIGGERED,
+        HOLDING_MOVE_COMPLETED, HOLDING_MOVE_FAILED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED,
+        HOLDING_POSTING_FAILED, HOLDING_REFUND_TRIGGERED -> DepositProgress.CONFIRMED;
     };
   }
 
@@ -924,9 +960,15 @@ public record Exchange(
     return fee;
   }
 
-  // Whether a refund would send anything: the amount received is greater than what it withholds (#30).
+  // Whether a refund would send anything: the amount it returns is greater than what it withholds (#30).
   public boolean canRefund(@Nullable CryptoAmount feeEstimate) {
-    return amountReceived().isGreaterThan(refundWithheld(feeEstimate));
+    return refundableAmount().isGreaterThan(refundWithheld(feeEstimate));
+  }
+
+  // What a refund returns before its network fee: the amount received, or once the deposit was moved to the holding
+  // wallet, the amount moved there (#34).
+  public CryptoAmount refundableAmount() {
+    return holdingMove == null ? amountReceived() : holdingMove.amount();
   }
 
   // The steps that refund the amount received to the Refund Address, for the ExchangeStateUpdater: the move to Failed
@@ -934,8 +976,10 @@ public record Exchange(
   // custody-service (#30, ADR-0024).
   public List<Function<Exchange, ExchangeChangeResult>> refundSteps(RefundReason reason,
     @Nullable CryptoAmount feeEstimate, Clock clock) {
-    return List.of(exchange -> exchange.withRefundReason(reason).changeStage(reason.refundStage(), clock.instant()),
-      exchange -> exchange.recordRefund(feeEstimate));
+    return List.of(exchange -> {
+      var withReason = exchange.withRefundReason(reason);
+      return withReason.changeStage(withReason.refundStage(), clock.instant());
+    }, exchange -> exchange.recordRefund(feeEstimate));
   }
 
   // Records the refund transfer of the amount received less what it withholds, to the Refund Address, under the
@@ -946,12 +990,12 @@ public record Exchange(
       throw new IllegalStateException("Exchange %s is not waiting for its refund to be recorded".formatted(publicId));
     }
     var destination = Objects.requireNonNull(refundAddress, "A refund needs a Refund Address");
-    var received = amountReceived();
     var withheld = refundWithheld(feeEstimate);
-    var sent = CryptoAmount.difference(received, withheld);
+    var sent = CryptoAmount.difference(refundableAmount(), withheld);
     var reference = referenceOf(refundStage());
     var recorded = toBuilder().refund(RefundTransfer.requested(reference, sent, withheld, destination)).build();
-    return new ExchangeChangeResult(recorded, new RefundRequested(publicId, reference, sent, destination));
+    return new ExchangeChangeResult(recorded,
+      new RefundRequested(publicId, reference, sent, destination, holdingMove != null));
   }
 
   // The amount received is no larger than the network fee for returning it, so nothing can be refunded (#30): the
@@ -966,16 +1010,24 @@ public record Exchange(
     return withRefundReason(reason).changeStage(Stage.REFUND_ADDRESS_MISSING, clock.instant());
   }
 
-  // Whether the Exchange waits in Refund Pending for the Guest's Refund Address: none is on file yet (#31).
+  // Whether the Exchange waits in Refund Pending for the Guest's Refund Address: none is on file yet (#31), before or
+  // after its deposit is moved to the holding wallet, but not while that move waits for an operator (#34).
   public boolean awaitsRefundAddress() {
-    return getCurrentState() == Stage.REFUND_ADDRESS_MISSING && refundAddress == null;
+    return refundAddress == null && switch (getCurrentState()) {
+      case REFUND_ADDRESS_MISSING, HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_POSTING_TRIGGERED,
+        HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED -> true;
+      default -> false;
+    };
   }
 
   // Whether the refund was decided once and for all, so asking for it again changes nothing: a reason is recorded,
-  // unless the Exchange is in Refund Pending and the Guest has since given a Refund Address, whose refund is still to
-  // be requested (#31).
+  // unless the Exchange is in Refund Pending, before its deposit is moved or once the move is recorded in the Ledger,
+  // and a Refund Address has since been given, whose refund is still to be requested (#31, #34).
   public boolean isRefundDecided() {
-    return refundReason != null && !(getCurrentState() == Stage.REFUND_ADDRESS_MISSING && refundAddress != null);
+    return refundReason != null && !(refundAddress != null && switch (getCurrentState()) {
+      case REFUND_ADDRESS_MISSING, HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED -> true;
+      default -> false;
+    });
   }
 
   // Whether the Guest already gave this Refund Address with this Idempotency-Key, so a retry is answered as it was
@@ -1013,8 +1065,8 @@ public record Exchange(
     return refund == null
       && status != Status.FINISHED && status != Status.EXPIRED && status != Status.REFUNDED
       && stage != Stage.REFUND_TRIGGERED && stage != Stage.UNAPPROVED_REFUND_TRIGGERED
-      && stage != Stage.REFUND_UNAVAILABLE
-      && !(stage == Stage.REFUND_ADDRESS_MISSING && refundAddress != null);
+      && stage != Stage.REFUND_UNAVAILABLE && stage != Stage.HOLDING_REFUND_TRIGGERED
+      && !(refundAddress != null && status == Status.REFUND_PENDING);
   }
 
   // Whether an operator already posted this order, under its Idempotency-Key, so a retry is answered as it was and
@@ -1125,13 +1177,126 @@ public record Exchange(
     return stage == Stage.REFUND_POSTING_TRIGGERED || stage == Stage.REFUND_POSTING_FAILED;
   }
 
+  // When the deposit of an Exchange in Refund Pending with no Refund Address is due to move to the holding wallet
+  // (#34): the time it last entered REFUND_ADDRESS_MISSING plus the delay. Null in any other Stage.
+  public @Nullable Instant holdingMoveDueAt(HoldingMoveDelay delay) {
+    if (getCurrentState() != Stage.REFUND_ADDRESS_MISSING) {
+      return null;
+    }
+    return stageHistory.getLast().changedAt().toInstant().plus(delay.duration());
+  }
+
+  // Whether the deposit is worth moving to the holding wallet: larger than what the move and the later refund would
+  // each withhold for their network fee, the fee estimate for BTC and ETH, nothing for a token (#34, ADR-0004).
+  public boolean canMoveToHolding(@Nullable CryptoAmount feeEstimate) {
+    var withheld = refundWithheld(feeEstimate);
+    return CryptoAmount.difference(amountReceived(), withheld).isGreaterThan(withheld);
+  }
+
+  // Moves the deposit of an Exchange in Refund Pending with no Refund Address to the holding wallet (#34): the move
+  // Stage is entered with no Status change, the move of the amount received less what it withholds for the network fee
+  // is recorded under that Stage's reference, and custody-service is asked to send it. Throws
+  // ExchangeStateMachineException, which is retried, outside Refund Pending, and IllegalStateException with a Refund
+  // Address on file or once a move is recorded.
+  public ExchangeChangeResult requestHoldingMove(@Nullable CryptoAmount feeEstimate, Clock clock) {
+    if (refundAddress != null || holdingMove != null) {
+      throw new IllegalStateException("Exchange %s is not waiting for its move to the holding wallet"
+        .formatted(publicId));
+    }
+    var withheld = refundWithheld(feeEstimate);
+    var moved = CryptoAmount.difference(amountReceived(), withheld);
+    var entered = changeStage(Stage.HOLDING_MOVE_TRIGGERED, clock.instant()).exchange();
+    var reference = referenceOf(Stage.HOLDING_MOVE_TRIGGERED);
+    var recorded = entered.toBuilder().holdingMove(HoldingMove.requested(reference, moved, withheld)).build();
+    return new ExchangeChangeResult(recorded, new HoldingMoveRequested(publicId, reference, moved));
+  }
+
+  // The move could not be requested, as the network fee could not be read (ADR-0024): the Exchange stops for an
+  // operator in the move's failed Stage, with no move transfer (#40).
+  public ExchangeChangeResult failHoldingMoveRequest(Clock clock) {
+    return changeStage(Stage.HOLDING_MOVE_FAILED, clock.instant());
+  }
+
+  // The steps custody-service's result for the move takes this Exchange through, as refundResultSteps does for the
+  // refund's: a completed move records its hash and fee and moves the Exchange to HOLDING_MOVE_COMPLETED, from the
+  // request or after a timeout; a failed one fails the step, or after a timeout only records the transfer as failed.
+  // None once the move has been reported.
+  public List<Function<Exchange, ExchangeChangeResult>> holdingMoveResultSteps(TransferResult result, Clock clock) {
+    if (!awaitsHoldingMove()) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.settleHoldingMove(result, clock));
+  }
+
+  // Records custody-service's result on the move and moves the Stage as holdingMoveResultSteps describes.
+  public ExchangeChangeResult settleHoldingMove(TransferResult result, Clock clock) {
+    if (holdingMove == null) {
+      throw new IllegalStateException("Exchange %s has no move to the holding wallet".formatted(publicId));
+    }
+    var settled = toBuilder().holdingMove(holdingMove.settled(result)).build();
+    if (result.outcome() == TransferOutcome.COMPLETED) {
+      return settled.changeStage(Stage.HOLDING_MOVE_COMPLETED, clock.instant());
+    }
+    if (getCurrentState() == Stage.HOLDING_MOVE_TRIGGERED) {
+      return settled.changeStage(Stage.HOLDING_MOVE_FAILED, clock.instant());
+    }
+    return new ExchangeChangeResult(settled, null);
+  }
+
+  // No result for the move came in time: the step failed and the Exchange waits for an operator (ADR-0024). The
+  // transfer stays requested, so a late result is still applied.
+  public ExchangeChangeResult failHoldingMove(Clock clock) {
+    return changeStage(Stage.HOLDING_MOVE_FAILED, clock.instant());
+  }
+
+  // Whether the Exchange waits for custody-service's result for the move: requested, or timed out with nothing
+  // reported.
+  public boolean awaitsHoldingMove() {
+    var stage = getCurrentState();
+    return holdingMove != null && holdingMove.state() == TransferState.REQUESTED
+      && (stage == Stage.HOLDING_MOVE_TRIGGERED || stage == Stage.HOLDING_MOVE_FAILED);
+  }
+
+  // Asks ledger-service to record the confirmed move, under the reference of this Stage (#34).
+  public ExchangeChangeResult requestHoldingPosting(Clock clock) {
+    return changeStage(Stage.HOLDING_POSTING_TRIGGERED, clock.instant());
+  }
+
+  // The steps ledger-service's result for the move's Posting takes this Exchange through, as refundPostingSteps does:
+  // recorded completes the step, from the request or after a timeout; refused fails it. None otherwise.
+  public List<Function<Exchange, ExchangeChangeResult>> holdingPostingSteps(PostingOutcome outcome, Clock clock) {
+    var stage = getCurrentState();
+    if (outcome == PostingOutcome.POSTED
+      && (stage == Stage.HOLDING_POSTING_TRIGGERED || stage == Stage.HOLDING_POSTING_FAILED)) {
+      return List.of(exchange -> exchange.changeStage(Stage.HOLDING_POSTING_COMPLETED, clock.instant()));
+    }
+    if (outcome == PostingOutcome.REFUSED && stage == Stage.HOLDING_POSTING_TRIGGERED) {
+      return List.of(exchange -> exchange.failHoldingPosting(clock));
+    }
+    return List.of();
+  }
+
+  // ledger-service refused the move's Posting, or no result came in time: an operator is alerted (ADR-0024). The coins
+  // are in the holding wallet, so the Exchange goes on waiting for the Guest's claim.
+  public ExchangeChangeResult failHoldingPosting(Clock clock) {
+    return changeStage(Stage.HOLDING_POSTING_FAILED, clock.instant());
+  }
+
+  // The move once custody-service confirmed it.
+  public HoldingMove completedHoldingMove() {
+    if (holdingMove == null || holdingMove.state() != TransferState.COMPLETED) {
+      throw new IllegalStateException("Exchange %s has no completed move to the holding wallet".formatted(publicId));
+    }
+    return holdingMove;
+  }
+
   // The Stage a refund of this Exchange is in while in flight, from its reason (#32). Throws IllegalStateException
   // before a refund is due.
   public Stage refundStage() {
     if (refundReason == null) {
       throw new IllegalStateException("Exchange %s has no refund due".formatted(publicId));
     }
-    return refundReason.refundStage();
+    return holdingMove == null ? refundReason.refundStage() : Stage.HOLDING_REFUND_TRIGGERED;
   }
 
   // Whether the fresh Estimate's receive amount for the amount received is worse than the original Estimate beyond
@@ -1263,7 +1428,8 @@ public record Exchange(
   public boolean isDelayed() {
     return switch (getCurrentState()) {
       case DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_FAILED, SWEEP_FAILED, VENUE_CREDIT_FAILED,
-        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED, PAYOUT_FAILED, REFUND_FAILED -> true;
+        SWEEP_POSTING_FAILED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_FAILED, PAYOUT_FAILED, REFUND_FAILED,
+        HOLDING_MOVE_FAILED -> true;
       default -> false;
     };
   }
@@ -1335,7 +1501,8 @@ public record Exchange(
 
   private boolean isFinishedWithAddress(LateDepositWindow window, Instant now) {
     return switch (getCurrentState()) {
-      case PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED -> true;
+      case PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED,
+        HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED, REFUND_UNAVAILABLE -> true;
       case EXPIRED -> !now.isBefore(lateDepositDeadline(window));
       default -> false;
     };
@@ -1418,7 +1585,16 @@ public record Exchange(
   private static StateChangedEvent refundPostingRequested(Exchange changed) {
     var refund = changed.completedRefund();
     return new RefundPostingRequested(changed.publicId(), changed.referenceOf(Stage.REFUND_POSTING_TRIGGERED),
-      changed.amountReceived(), refund.amount(), refund.withheld(), refund.networkFee());
+      changed.refundableAmount(), refund.amount(), refund.withheld(), refund.networkFee(),
+      changed.holdingMove() != null);
+  }
+
+  // The action of the holding Posting's trigger: the amount moved, what was withheld for the move's fee, and the fee
+  // custody-service reported, for the Ledger (#34).
+  private static StateChangedEvent holdingPostingRequested(Exchange changed) {
+    var move = changed.completedHoldingMove();
+    return new HoldingPostingRequested(changed.publicId(), changed.referenceOf(Stage.HOLDING_POSTING_TRIGGERED),
+      move.amount(), move.withheld(), move.networkFee());
   }
 
   // The refund once custody-service confirmed it.
