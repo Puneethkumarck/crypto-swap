@@ -831,14 +831,31 @@ public record Exchange(
   }
 
   public boolean refundAddressSettable() {
+    return refundNotYetRequested()
+      && somethingWillBeRefunded()
+      && !refundUnderWayForAddressOnFile()
+      && !failedMoveWaitsForOperator();
+  }
+
+  private boolean refundNotYetRequested() {
     var stage = getCurrentState();
-    var status = stage.status();
     return refund == null
-      && status != Status.FINISHED && status != Status.EXPIRED && status != Status.REFUNDED
       && stage != Stage.REFUND_TRIGGERED && stage != Stage.UNAPPROVED_REFUND_TRIGGERED
-      && stage != Stage.REFUND_UNAVAILABLE && stage != Stage.HOLDING_REFUND_TRIGGERED
-      && stage != Stage.HOLDING_MOVE_FAILED
-      && !(refundAddress != null && status == Status.REFUND_PENDING);
+      && stage != Stage.HOLDING_REFUND_TRIGGERED && stage.status() != Status.REFUNDED;
+  }
+
+  private boolean somethingWillBeRefunded() {
+    var stage = getCurrentState();
+    return stage.status() != Status.FINISHED && stage.status() != Status.EXPIRED
+      && stage != Stage.REFUND_UNAVAILABLE;
+  }
+
+  private boolean refundUnderWayForAddressOnFile() {
+    return refundAddress != null && getCurrentState().status() == Status.REFUND_PENDING;
+  }
+
+  private boolean failedMoveWaitsForOperator() {
+    return getCurrentState() == Stage.HOLDING_MOVE_FAILED;
   }
 
   public boolean refundAddressSetWith(RefundAddressOrder order) {
