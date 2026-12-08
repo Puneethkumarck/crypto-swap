@@ -22,7 +22,6 @@ public interface WithdrawalEventMapper {
     return completed ? WithdrawalOutcome.COMPLETED : WithdrawalOutcome.FAILED;
   }
 
-  // MapStruct's own conversion uses toString(), which can write an exponent.
   default String toDecimalString(BigDecimal value) {
     return value.toPlainString();
   }

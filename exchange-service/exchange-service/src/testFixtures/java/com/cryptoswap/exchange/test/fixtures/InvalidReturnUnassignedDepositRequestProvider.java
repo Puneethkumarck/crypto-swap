@@ -10,7 +10,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// Return requests for an unassigned deposit with one field at fault, and the error each field gets (#44).
 public class InvalidReturnUnassignedDepositRequestProvider implements ArgumentsProvider {
 
   private static final ReturnUnassignedDepositRequest VALID = new ReturnUnassignedDepositRequest(

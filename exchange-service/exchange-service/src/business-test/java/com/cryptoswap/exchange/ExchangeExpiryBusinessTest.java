@@ -31,10 +31,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestPropertySource;
 
-// A Guest who sends no deposit sees the Exchange Expired once its deadline passes, and a deposit that arrives
-// within the late-deposit window returns it to Confirming (#29). The deposit window is a few seconds here, so the
-// Exchange Workflow's expiry timer fires on the Temporal dev server while the test waits. The test reads only what
-// a consumer of exchange-service can: its public API and its Status topic.
 @TestPropertySource(properties = "application.exchange.deposit-window=PT5S")
 class ExchangeExpiryBusinessTest extends BusinessTest {
 
@@ -102,8 +98,6 @@ class ExchangeExpiryBusinessTest extends BusinessTest {
         confirmingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // An Exchange whose deposit window of a few seconds starts now; it does not wait for the Workflow, whose expiry
-  // timer may fire as soon as it starts.
   private ExchangeResponse created() {
     givenEveryCheckPasses();
     return exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),

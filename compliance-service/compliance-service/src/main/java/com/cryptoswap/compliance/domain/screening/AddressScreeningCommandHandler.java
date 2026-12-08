@@ -10,7 +10,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Records a screening result with the Compliance policy's decision, in one transaction.
 @Component
 @RequiredArgsConstructor
 public class AddressScreeningCommandHandler {

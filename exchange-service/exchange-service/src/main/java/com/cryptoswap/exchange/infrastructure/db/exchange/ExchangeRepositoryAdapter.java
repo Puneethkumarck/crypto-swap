@@ -26,8 +26,6 @@ public class ExchangeRepositoryAdapter implements ExchangeRepository {
   static final String PUBLIC_ID_CONSTRAINT = "uq_exchange_public_id";
   static final String IDEMPOTENCY_KEY_CONSTRAINT = "uq_exchange_idempotency_key";
 
-  // The search's order: newest first, then by storage key so a page boundary never splits two Exchanges created
-  // in the same microsecond unpredictably.
   private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
   private final ExchangeJpaRepository exchanges;
@@ -57,9 +55,6 @@ public class ExchangeRepositoryAdapter implements ExchangeRepository {
       query.size(), page.getTotalElements());
   }
 
-  // Only the Exchange ID's and the key's constraints are translated: a concurrent creation with the
-  // same key recorded the Exchange first. A change to a version another change already replaced is refused as a
-  // concurrent change (#31), which is retryable.
   @Override
   public Exchange save(Exchange exchange) {
     try {

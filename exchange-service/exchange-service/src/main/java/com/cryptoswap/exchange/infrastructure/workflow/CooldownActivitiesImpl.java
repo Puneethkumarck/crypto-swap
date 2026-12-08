@@ -6,8 +6,6 @@ import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-// Runs the Deposit Address cooldown's steps through the command handler, which reads the time and publishes through
-// the outbox, which Workflow code may not (ADR-0011, ADR-0024).
 @Component
 @RequiredArgsConstructor
 class CooldownActivitiesImpl implements CooldownActivities {

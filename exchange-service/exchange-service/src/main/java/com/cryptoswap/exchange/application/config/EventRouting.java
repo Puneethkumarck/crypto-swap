@@ -7,9 +7,6 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-// The topics the service consumes (inbound, by consumer name) and publishes to (outbound, by the simple name of the
-// contract class). Every route is Kafka (ADR-0014). A consumed topic's dead-letter topic is its name with
-// DEAD_LETTER_SUFFIX, as custody-service names it (CustodyTopics).
 @Validated
 @ConfigurationProperties("application.event-routing")
 public record EventRouting(

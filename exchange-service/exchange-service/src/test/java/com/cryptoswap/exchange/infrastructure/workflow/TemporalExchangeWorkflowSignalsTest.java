@@ -64,9 +64,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
-// What Temporal answers decides whether a deposit is dropped or tried again (ADR-0024). The race in which a
-// Workflow starts between the refused signal and its description, and a Temporal frontend that cannot be reached,
-// are not reproducible on a real server, so the client is a mock here; the integration test covers the rest.
 @ExtendWith(MockitoExtension.class)
 class TemporalExchangeWorkflowSignalsTest {
 
@@ -121,7 +118,6 @@ class TemporalExchangeWorkflowSignalsTest {
       .hasCause(UNAVAILABLE);
   }
 
-  // The outbox relay started the Workflow after the signal was refused: the signal must be sent again.
   @ParameterizedTest
   @EnumSource(value = WorkflowExecutionStatus.class, names = {"WORKFLOW_EXECUTION_STATUS_RUNNING",
     "WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW", "WORKFLOW_EXECUTION_STATUS_PAUSED",
@@ -404,7 +400,6 @@ class TemporalExchangeWorkflowSignalsTest {
       .hasCause(UNAVAILABLE);
   }
 
-  // A Workflow that closed before the answer arrived never acts on it: an operator is told.
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldReportAnAnswerAClosedWorkflowCannotTake(CapturedOutput output) {
@@ -455,8 +450,6 @@ class TemporalExchangeWorkflowSignalsTest {
       .isInstanceOf(ExchangeWorkflowNotStartedException.class);
   }
 
-  // A Workflow in Refund Pending waits for the address with no deadline, so a closed one means the refund is not made:
-  // an operator is told.
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldReportARefundAddressAClosedWorkflowCannotTake(CapturedOutput output) {

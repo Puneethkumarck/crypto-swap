@@ -39,11 +39,9 @@ public class CreationPauseEntity {
   @Column(name = "public_id", nullable = false, length = 36)
   private @Nullable UUID publicId;
 
-  // ALL, or a pair such as BTC-ETH.
   @Column(name = "scope", nullable = false, length = 16)
   private @Nullable String scope;
 
-  // The last entry of the history, kept in its own column for listing what is paused.
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 16)
   private CreationPause.@Nullable Status status;

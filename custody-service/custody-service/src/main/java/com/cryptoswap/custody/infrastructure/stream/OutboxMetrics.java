@@ -7,9 +7,6 @@ import java.util.Objects;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-// The Architecture standard's outbox.records gauge: how many records wait to be sent (NEW) and
-// how many gave up (FAILED), read from the outbox table when the metrics are scraped. Alerts fire
-// on any FAILED record and on NEW records that stay.
 @Component
 class OutboxMetrics {
 

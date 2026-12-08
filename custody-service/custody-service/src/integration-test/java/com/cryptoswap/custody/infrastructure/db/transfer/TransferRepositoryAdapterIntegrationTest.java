@@ -40,7 +40,6 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
-// Each test rolls back.
 @Transactional
 class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
 
@@ -111,8 +110,6 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).contains(saved);
   }
 
-  // A delivery saves a step over the transfer as it last saved it; one another delivery changed
-  // since (it took the claim once this one's ended) is refused, so the step is tried again.
   @Test
   void shouldRefuseAStepOverATransferAnotherDeliveryChangedSince() {
     // given
@@ -206,7 +203,6 @@ class TransferRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).hasSize(1);
   }
 
-  // The fixtures' sends share one acceptedAt, so the page after a transfer is ordered by public ID.
   @Test
   void shouldFindTheOverdueSendsAfterTheGivenOne() {
     // given

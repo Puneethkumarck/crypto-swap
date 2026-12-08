@@ -25,8 +25,6 @@ class CryptoSwapArchitectureTest {
       .map(rule -> dynamicTest(rule.getDescription(), () -> rule.check(PROD)));
   }
 
-  // ADR-0014: messages go through Spring Cloud Stream's Kafka binder, never through Spring Kafka's listeners,
-  // listener error handlers or template directly.
   @Test
   void shouldSendAndConsumeOnlyThroughTheKafkaBinder() {
     noClasses()

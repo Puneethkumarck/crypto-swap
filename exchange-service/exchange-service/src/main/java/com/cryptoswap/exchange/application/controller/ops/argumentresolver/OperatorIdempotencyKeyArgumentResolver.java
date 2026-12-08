@@ -11,9 +11,6 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
-// The Idempotency-Key header of an operator's irreversible action (Coding standard, REST controllers; Architecture
-// standard, Idempotency keys): required, and 3 to 36 visible ASCII characters, or refused with a 400. A Guest's key
-// is a random UUID instead (ADR-0012). A missing header is answered as Spring's own missing header.
 public class OperatorIdempotencyKeyArgumentResolver implements HandlerMethodArgumentResolver {
 
   private static final Pattern VISIBLE_ASCII = Pattern.compile("\\p{Graph}{3,36}");

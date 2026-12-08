@@ -15,7 +15,6 @@ import com.cryptoswap.exchange.domain.notice.model.core.Email;
 import com.cryptoswap.exchange.domain.notice.model.core.NoticeKind;
 import org.junit.jupiter.api.Test;
 
-// The plain text of each notice (#41): the fixtures' Exchange 5f0c2a7e-... of 0.5 BTC for ETH, on the test website.
 class NoticeComposerTest {
 
   private final NoticeComposer composer = new NoticeComposer(SOME_NOTICE_LINKS);

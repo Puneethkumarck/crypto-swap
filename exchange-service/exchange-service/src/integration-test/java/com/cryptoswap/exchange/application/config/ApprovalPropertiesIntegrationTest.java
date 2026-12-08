@@ -20,8 +20,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
-// The drift threshold and the answer timeout of Awaiting Approval are configuration (#3, story 77; #32): 0.02 and 24
-// hours by default, and the service starts only with a threshold above 0 and below 1 and a positive timeout.
 class ApprovalPropertiesIntegrationTest {
 
   private static final String THRESHOLD = "application.exchange.approval-threshold";

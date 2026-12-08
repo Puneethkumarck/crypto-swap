@@ -3,7 +3,6 @@ package com.cryptoswap.venue.domain.exceptions;
 import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import java.time.Duration;
 
-// The Venue gave no complete, current answer, so there is no quote or funding address.
 public class VenueUnavailableException extends RuntimeException {
 
   protected VenueUnavailableException(String message) {
@@ -39,7 +38,6 @@ public class VenueUnavailableException extends RuntimeException {
     return new VenueUnavailableException("The Venue gave no answer within %d ms".formatted(budget.toMillis()));
   }
 
-  // The Venue asks us to slow down; trying again at once would make it worse.
   public static VenueUnavailableException limitedRate(String venue, int status, Throwable cause) {
     return new VenueUnavailableException("%s limited our request rate with %d".formatted(venue, status), cause);
   }

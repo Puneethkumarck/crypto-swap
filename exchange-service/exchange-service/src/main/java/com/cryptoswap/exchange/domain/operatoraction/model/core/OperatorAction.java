@@ -8,10 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
-// One action an operator took in the Ops Console, kept against its subject (#3, story 74): who, what,
-// on what, why and when. It is recorded once and never changed, so it has no lifecycle. Time comes from
-// the injected Clock (ADR-0011), to the microsecond a TIMESTAMP(6) column keeps. The Ops Console API names it by
-// its publicId; the id is the storage key and never leaves the service (Architecture standard).
 public record OperatorAction(
   UUID id,
   UUID publicId,

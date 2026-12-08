@@ -16,8 +16,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-// The Venue's credentials are held by venue-service only (ADR-0008): neither the contract nor the
-// client names a key, secret, token, password or credential.
 class NoVenueCredentialsTest {
 
   private static final Pattern CREDENTIAL = Pattern.compile("(?i)key|secret|token|password|credential|binance");
@@ -55,7 +53,6 @@ class NoVenueCredentialsTest {
     }
   }
 
-  // The classes of the anchor's package, read from its jar or its classes directory.
   private static List<Class<?>> classesBeside(Class<?> anchor) throws IOException, URISyntaxException {
     var location = Path.of(anchor.getProtectionDomain().getCodeSource().getLocation().toURI());
     var packagePath = anchor.getPackageName().replace('.', '/');

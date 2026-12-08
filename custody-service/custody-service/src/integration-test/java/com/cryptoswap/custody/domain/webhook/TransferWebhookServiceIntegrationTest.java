@@ -29,9 +29,6 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 
-// The reconciliation against BitGo's wallet webhook routes, with the test profile's counts:
-// BTC 2 on the Bitcoin wallet; ETH, USDT and USDC 12 on the Ethereum wallet, whose webhooks are
-// listed with allTokens=true (the stubs answer only then).
 class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
 
   private static final String SUSPENDED_ID = "c3d4e5f60718293a4b5c6d7e8f90a1b2";
@@ -46,7 +43,6 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
     this.bitGo = new BitGoStubs(objectMapper, WireMockHolder.server());
   }
 
-  // The holding wallets have their webhook, unless a test lists them again.
   @BeforeEach
   void holdingWalletsHaveTheirWebhooks() {
     bitGo.stubHoldingWalletsWithTheirWebhooks();
@@ -90,7 +86,6 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
 
   @Test
   void shouldAddNothingWhenEveryWalletHasItsWebhooks() {
-    // given (as BitGo lists them after a run that added them)
     bitGo.stubListWebhooks(BTC_WEBHOOKS, btcWebhooksNeeded());
     bitGo.stubListWebhooks(ETH_WEBHOOKS, ethWebhooksNeeded());
 
@@ -125,7 +120,6 @@ class TransferWebhookServiceIntegrationTest extends FullContextIntegrationTest {
 
   @Test
   void shouldAddOnlyWhatIsStillMissingAfterAnEarlierRunsFailedAdd() {
-    // given (an earlier run added the Bitcoin wallet's webhook at 2, and its add at 0 failed)
     bitGo.stubListWebhooks(BTC_WEBHOOKS, List.of(ourWebhook(2, false)));
     bitGo.stubListWebhooks(ETH_WEBHOOKS, ethWebhooksNeeded());
     bitGo.stubAddingTheNeededWebhooks();

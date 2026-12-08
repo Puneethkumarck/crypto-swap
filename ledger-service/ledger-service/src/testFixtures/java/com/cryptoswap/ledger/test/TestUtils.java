@@ -32,7 +32,7 @@ public final class TestUtils {
     try {
       ignoringTimestampsAnd(original, fieldsToIgnore).isEqualTo(expected);
       return true;
-    } catch (Throwable t) { // assertion failures extend Error
+    } catch (Throwable t) {
       log.error("Comparison failed %s".formatted(t.toString()));
       return false;
     }

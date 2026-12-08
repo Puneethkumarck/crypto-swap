@@ -9,10 +9,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// The one result of a transfer request: completed, with the vendor's transfer ID, the hash, the
-// address the coins were sent to (the holding wallet's for a move to it) and the fee, when the
-// vendor reported one; or failed, with the reason. key is the Kafka key the result travels under
-// (ADR-0014).
 public record TransferSettled(
   UUID publicId,
   String key,
@@ -30,7 +26,6 @@ public record TransferSettled(
   @Nullable String failureReason,
   Instant settledAt) implements StateChangedEvent {
 
-  // The action of every transition into a final state, built from the settled transfer.
   public static TransferSettled of(Transfer transfer) {
     return new TransferSettled(transfer.publicId(), transfer.key(), transfer.idempotencyReference(),
       transfer.purpose(), transfer.exchangeId(), transfer.amount(),

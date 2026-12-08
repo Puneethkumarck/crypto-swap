@@ -43,8 +43,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-// The fixtures' screened Exchange was created to send 0.5 BTC for an Estimate of 9.93905 ETH and received 0.5 BTC.
-// The threshold is 0.02, so a fresh Estimate below 9.740269 ETH has drifted (#32).
 class ExchangeApprovalTest {
 
   @Nested
@@ -60,7 +58,6 @@ class ExchangeApprovalTest {
       assertThat(actual).isEqualTo(expected);
     }
 
-    // 0.45 BTC received of the 0.5 entered: 9.93905 x 0.45 / 0.5 = 8.945145 ETH expected, 8.7662421 the lowest within.
     @ParameterizedTest
     @CsvSource({"8.766242, true", "8.7662421, false", "8.8, false"})
     void shouldScaleTheOriginalEstimateToTheAmountReceived(String freshReceive, boolean expected) {
@@ -370,7 +367,6 @@ class ExchangeApprovalTest {
     return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
   }
 
-  // The fixtures' screened Exchange as if its confirmed deposit had brought the amount given.
   private static Exchange receiving(CryptoAmount amount) {
     var screened = screenedExchange();
     var deposit = Objects.requireNonNull(screened.deposit());

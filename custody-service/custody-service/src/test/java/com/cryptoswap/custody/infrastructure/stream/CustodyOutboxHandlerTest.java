@@ -99,8 +99,6 @@ class CustodyOutboxHandlerTest {
     return argThat(TOPIC::equals);
   }
 
-  // Matches the message the handler builds: the contract as payload and the outbox key, as UTF-8
-  // bytes, as Kafka key.
   private static Object keyedNotification() {
     return argThat((Object sent) -> sent instanceof Message<?> message
       && NOTIFICATION.equals(message.getPayload())

@@ -15,9 +15,6 @@ import java.util.UUID;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
-// compliance-service's compliance record of one Exchange, for the Ops Console (#36). No answer, a 5xx, or an answer
-// that cannot be used (not JSON, or missing a field) is tried up to three times (the Architecture standard's read
-// retry), then 503 (ADR-0019). A 4xx, or the record of another Exchange, is a sanitised 500.
 @Component
 @RequiredArgsConstructor
 class ComplianceServiceRecordAdapter implements ComplianceRecordProvider {

@@ -264,7 +264,6 @@ class TransferCommandHandlerTest {
       .hasMessage("No transfer %s is recorded".formatted(unknown.publicId()));
   }
 
-  // A webhook settles the transfer as it is now, and saves under its version.
   @ParameterizedTest
   @MethodSource("changingReports")
   void shouldRecordWhatTheVendorReportsAboutTheSend(Transfer current, VendorSend report,
@@ -333,7 +332,6 @@ class TransferCommandHandlerTest {
       Arguments.of(accepted, new VendorSend.AwaitingApproval("approval-1")));
   }
 
-  // A send that moved no coins settles the transfer, and an operator is alerted.
   @ParameterizedTest
   @MethodSource("deadSendsAnOperatorMustSee")
   @ExtendWith(OutputCaptureExtension.class)
@@ -363,7 +361,6 @@ class TransferCommandHandlerTest {
         "Transfer sent by the vendor moved no coins"));
   }
 
-  // A report that changes nothing, but that an operator must see.
   @ParameterizedTest
   @MethodSource("reportsAnOperatorMustSee")
   @ExtendWith(OutputCaptureExtension.class)
@@ -395,15 +392,12 @@ class TransferCommandHandlerTest {
         "Transfer send replaced by a transfer that cannot be read"),
       Arguments.of(failedTransfer(SWEEP_REQUEST), SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
         new VendorSend.Sent(SOME_CONFIRMED), "Transfer sent by the vendor after its failed result was published"),
-      // The transfer records the send that replaced the dead one, which may still confirm.
       Arguments.of(accepted, OTHER_TRANSFER_ID, OTHER_TX_HASH, dead,
         "Transfer reported moved no coins under a send it no longer records; it is left as it is for an operator"),
       Arguments.of(accepted, OTHER_TRANSFER_ID, null, dead,
         "Transfer reported moved no coins under a send it no longer records; it is left as it is for an operator"));
   }
 
-  // A failed result is published already: an unreadable replacement of its send changes nothing
-  // and pages no operator.
   @ParameterizedTest
   @MethodSource("failedTransfers")
   @ExtendWith(OutputCaptureExtension.class)
@@ -447,8 +441,6 @@ class TransferCommandHandlerTest {
       + "in time.*transferId=" + accepted.publicId());
   }
 
-  // The page the job read is older than this transaction: a webhook may have settled the transfer,
-  // or another run alerted on it, since.
   @ParameterizedTest
   @MethodSource("transfersNoLongerOverdue")
   @ExtendWith(OutputCaptureExtension.class)
@@ -487,8 +479,6 @@ class TransferCommandHandlerTest {
     then(publisher).shouldHaveNoInteractions();
   }
 
-  // At max-attempts the job stops alerting on the transfer; it stays in flight, and this ERROR is
-  // the operator's alert.
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldGiveUpAnOverdueAlertAtMaxAttemptsAndLogItAtError(CapturedOutput output) {
@@ -606,7 +596,6 @@ class TransferCommandHandlerTest {
     assertThat(actual).isEqualTo(awaiting);
   }
 
-  // The coins left custody after the failed result was published, which only an operator can put right.
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldLogAtErrorASendAcceptedForATransferAlreadyFailed(CapturedOutput output) {

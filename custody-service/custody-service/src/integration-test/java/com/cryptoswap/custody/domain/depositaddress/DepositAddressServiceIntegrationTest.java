@@ -44,9 +44,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// Assignment on MySQL with BitGo on WireMock. Not @Transactional: the service commits its own
-// transactions, and concurrent requests must see each other's commits. Each test counts the
-// addresses asked of BitGo: ADR-0004 bounds them by the pool's slots.
 class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration SLOW_VENDOR = Duration.ofMillis(500);
@@ -117,7 +114,6 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
     assertThat(storedRows()).containsExactly(new StoredRow("ETH", OTHER_ETH_ADDRESS, SOME_EXCHANGE_ID.toString()));
   }
 
-  // The fill rolls back and its slot is released.
   @Test
   void shouldNotRecordAnAddressTwiceAcrossAssetsAndReleaseItsSlot() {
     // given
@@ -133,7 +129,6 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
     assertThat(repository.countSlots(Asset.USDT_ERC20)).isZero();
   }
 
-  // After a fill that rolled back, the Exchange's next request reuses the room.
   @Test
   void shouldAssignTheExchangeAnAddressAfterAFillThatRolledBack() {
     // given
@@ -240,7 +235,6 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
       .isEqualTo(1);
   }
 
-  // The request that made the reservation died before filling it in; its Exchange asks again.
   @Test
   void shouldReuseTheExchangesAbandonedReservation() {
     // given
@@ -283,9 +277,6 @@ class DepositAddressServiceIntegrationTest extends FullContextIntegrationTest {
     assertThat(repository.countSlots(Asset.BTC)).isEqualTo(2);
   }
 
-  // The service reads the system clock; the expected object holds the time the test started.
-  // MySQL may round a stored instant, hence the second either side. Takes Objects to fit the
-  // comparison's BiPredicate<?, ?>.
   private static boolean writtenDuringTheTest(Object actual, Object testStart) {
     return actual instanceof Instant written && testStart instanceof Instant start
       && !written.isBefore(start.minusSeconds(1)) && !written.isAfter(Instant.now().plusSeconds(1));

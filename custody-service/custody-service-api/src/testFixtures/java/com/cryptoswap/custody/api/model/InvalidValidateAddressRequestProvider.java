@@ -6,7 +6,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// Each invalid request with the field at fault and its message.
 public class InvalidValidateAddressRequestProvider implements ArgumentsProvider {
 
   private static final String ADDRESS = CustodyApiFixtures.SOME_ETH_ADDRESS;

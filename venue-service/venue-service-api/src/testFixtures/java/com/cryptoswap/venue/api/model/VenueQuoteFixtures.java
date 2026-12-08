@@ -8,7 +8,6 @@ import java.util.Map;
 @NoArgsConstructor(access = PRIVATE)
 public final class VenueQuoteFixtures {
 
-  // BTC to ETH from the ETHBTC market at 0.06, with Binance's limits and fees of 2026-11-30.
   public static final VenueQuoteResponse BTC_ETH_QUOTE_RESPONSE = new VenueQuoteResponse(Asset.BTC, Asset.ETH,
     "16.666666666666666666", new CryptoAmountResponse("0.0001", Asset.BTC), new CryptoAmountResponse("6000", Asset.BTC),
     "0.001", new CryptoAmountResponse("0.0008", Asset.ETH));

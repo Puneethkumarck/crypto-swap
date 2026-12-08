@@ -17,7 +17,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
-// The Margin has no default: the service starts only with one from 0 to below 1.
 class EstimatePropertiesIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)
@@ -55,7 +54,6 @@ class EstimatePropertiesIntegrationTest {
     configured.run(context -> assertThat(context).hasFailed());
   }
 
-  // The base configuration takes the Margin from the environment, with no default to fall back on.
   @Test
   void shouldTakeTheMarginFromTheEnvironmentWithNoDefault() throws IOException {
     // given

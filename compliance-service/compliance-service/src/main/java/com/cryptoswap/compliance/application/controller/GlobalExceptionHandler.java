@@ -50,7 +50,6 @@ class GlobalExceptionHandler {
       "The request body cannot be read"));
   }
 
-  // A path variable of the wrong type, such as an Exchange ID that is not a UUID.
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   ResponseEntity<ApiError> handleInvalidPathVariable(MethodArgumentTypeMismatchException exception) {
     log.info("Invalid path variable: {}", exception.getMessage(), exception);
@@ -72,7 +71,6 @@ class GlobalExceptionHandler {
       "The request is invalid", Map.of(IdempotencyKey.HEADER, List.of(IdempotencyKey.MESSAGE))));
   }
 
-  // The Architecture standard: the same idempotency key with a different payload is answered 422.
   @ExceptionHandler(IdempotencyException.class)
   ResponseEntity<ApiError> handleReusedIdempotencyKey(IdempotencyException exception) {
     log.info("Idempotency key reused: {}", exception.getMessage(), exception);
@@ -81,7 +79,6 @@ class GlobalExceptionHandler {
       String.valueOf(exception.getMessage())));
   }
 
-  // ADR-0019: our own configuration was refused by the vendor; the body names no vendor and carries no vendor text.
   @ExceptionHandler(ScreeningProviderClientException.class)
   ResponseEntity<ApiError> handleScreeningProviderRefusal(ScreeningProviderClientException exception) {
     log.error("Screening provider refused our request", exception);
@@ -91,7 +88,6 @@ class GlobalExceptionHandler {
 
   @ExceptionHandler(Exception.class)
   ResponseEntity<ApiError> handleUnexpected(Exception exception) {
-    // Spring's own request errors (unknown route, wrong method or media type) keep their 4xx status.
     if (exception instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
       log.info("Request not served: {}", exception.getMessage(), exception);
       var status = HttpStatus.valueOf(errorResponse.getStatusCode().value());

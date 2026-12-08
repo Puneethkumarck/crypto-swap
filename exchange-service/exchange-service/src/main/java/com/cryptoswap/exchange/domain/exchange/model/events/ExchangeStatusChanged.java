@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-// An Exchange's Guest-facing Status changed, at changedAt; published on the Status topic (ADR-0006, ADR-0014).
 public record ExchangeStatusChanged(UUID publicId, Exchange.Status status, Instant changedAt)
   implements
     StateChangedEvent {

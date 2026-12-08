@@ -58,19 +58,11 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 
-// A fresh Estimate worse than the original beyond the threshold waits for the Guest's answer (#32): the Exchange is
-// created at the Venue's price of 20 ETH a BTC, for 9.93905 ETH, and by the time its 0.5 BTC deposit is screened clear
-// the price is 19.5, so the check before the sweep finds the new Estimate more than 2% short and the Exchange waits in
-// Awaiting Approval. An approval sweeps the deposit; a decline refunds it. The test plays the other services' results
-// on their result topics; venue-service and custody-service's reads are WireMock stubs.
 class ExchangeApprovalBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach its topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
-  // What 0.5 BTC gets at the lower price, with the same fees and Margin.
   private static final String FRESH_RECEIVE = "9.69054875";
 
-  // The pair's terms once the Venue's price fell to 19.5 ETH a BTC.
   private static final VenueQuoteResponse LOWER_PRICE_QUOTE = new VenueQuoteResponse(
     com.cryptoswap.venue.api.model.Asset.BTC, com.cryptoswap.venue.api.model.Asset.ETH, "19.5",
     new CryptoAmountResponse("0.0001", com.cryptoswap.venue.api.model.Asset.BTC),
@@ -89,7 +81,6 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
   private ExchangeBusinessTestHelper helper;
   private String key;
 
-  // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
 
     static Refusal of(ExchangeServiceException exception) {
@@ -164,8 +155,6 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // The Guest is emailed a link whose action token stands in for the action secret (#41): approving with it sweeps
-  // the deposit as an approval from the browser does.
   @Test
   void shouldSweepTheDepositOnceTheGuestApprovesWithTheTokenEmailedToThem() {
     // given
@@ -211,8 +200,6 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
         refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // Only the browser that created the Exchange holds its action secret (ADR-0009): an answer sent with another is
-  // refused, and the Exchange still waits for one.
   @Test
   void shouldRefuseAnAnswerWithTheWrongActionSecretAndChangeNothing() {
     // given
@@ -232,8 +219,6 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
     assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
-  // Creates an Exchange at the price of 20, takes it through its deposit and Posting to the screening request, and
-  // lowers the price to 19.5, so the check after screening finds the new Estimate drifted.
   private ExchangeResponse screeningRequested() {
     givenEveryCheckPasses();
     givenTheVenueGivesItsFundingAddress();

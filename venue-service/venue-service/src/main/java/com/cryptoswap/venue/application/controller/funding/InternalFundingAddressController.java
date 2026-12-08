@@ -13,10 +13,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.async.WebAsyncTask;
 
-// Internal route (ADR-0017): exchange-service asks here where on the Venue to sweep an Asset
-// (ADR-0002). The Venue call is tried up to three times, so the query answers within its budget
-// whatever the Venue does: past it, the Venue counts as unavailable (ADR-0019) and the caller, whose
-// client reads for 13 s, gets the 503 rather than its own timeout.
 @RestController
 class InternalFundingAddressController {
 

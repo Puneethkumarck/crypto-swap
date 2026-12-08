@@ -15,8 +15,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.UUID;
 
-// compliance-service as exchange-service sees it: the Recipient Address screening at creation and the compliance
-// record the Ops Console reads (#36), answered from compliance-service-api's own contract types.
 public class ComplianceServiceStubs {
 
   private final WireMockServer server;
@@ -29,7 +27,6 @@ public class ComplianceServiceStubs {
     this.record = new ComplianceRecordStubDefinition(objectMapper, server);
   }
 
-  // The Exchange's compliance record, read for the Ops Console (#36).
   public void stubComplianceRecord(UUID exchangeId, ComplianceRecordResponse response) {
     record.respondsWith(exchangeId, response);
   }
@@ -54,7 +51,6 @@ public class ComplianceServiceStubs {
     screening.respondsWith(request, response);
   }
 
-  // A creation makes its Exchange ID at random: decide for whichever Exchange asks.
   public void stubScreeningForAnyExchange(Asset asset, String address, Decision decision) {
     screening.respondsForAnyExchange(asset, address, decision);
   }
@@ -67,22 +63,18 @@ public class ComplianceServiceStubs {
     screening.failsForAnyExchange(status);
   }
 
-  // Any status with the body as it is: a 200 or 3xx answer that cannot be used.
   public void stubScreeningBody(RecipientAddressScreeningRequest request, int status, String body) {
     screening.respondsWithBody(request, status, body);
   }
 
-  // The same answer to whichever Exchange asks, such as a decision about one Exchange given to every other.
   public void stubScreeningAnswerForAnyExchange(ScreeningDecisionResponse response) {
     screening.respondsToAnyExchangeWith(response);
   }
 
-  // A creation makes its Exchange ID at random: answer whichever Exchange asks, without a decision.
   public void stubScreeningWithoutADecisionForAnyExchange() {
     screening.respondsWithoutADecisionForAnyExchange();
   }
 
-  // compliance-service answers the status once, then the decision.
   public void stubScreeningFailingOnceThen(RecipientAddressScreeningRequest request, int status,
     ScreeningDecisionResponse response) {
     screening.failsOnceThenRespondsWith(request, status, response);
@@ -104,7 +96,6 @@ public class ComplianceServiceStubs {
     return screening.calls(request);
   }
 
-  // Every Recipient Address screening, whatever the request.
   public int screenings() {
     return server.findAll(postRequestedFor(urlPathEqualTo(RecipientScreeningStubDefinition.PATH))).size();
   }

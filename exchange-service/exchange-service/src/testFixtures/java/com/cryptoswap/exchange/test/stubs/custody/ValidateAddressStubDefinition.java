@@ -14,8 +14,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// POST /internal/v1/address-validations, matched on the Asset and the address, with no credential
-// (ADR-0017).
 public class ValidateAddressStubDefinition extends StubDefinition<ValidateAddressRequest, AddressValidationResponse> {
 
   static final String PATH = "/internal/v1/address-validations";

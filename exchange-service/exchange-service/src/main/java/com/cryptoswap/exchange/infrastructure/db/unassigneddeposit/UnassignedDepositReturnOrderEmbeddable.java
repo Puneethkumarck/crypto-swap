@@ -7,7 +7,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import org.jspecify.annotations.Nullable;
 
-// One return an operator asked for: its Idempotency-Key, unique for the deposit, and what it asked.
 @Embeddable
 @Getter
 @Setter

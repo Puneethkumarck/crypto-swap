@@ -15,7 +15,6 @@ class VenueFillTest {
     // given
     var tradable = new BigDecimal("-0.1");
 
-    // when/then
     assertThatThrownBy(() -> new VenueFill(VENUE_ORDER_REFERENCE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO,
       tradable))
       .isInstanceOf(IllegalArgumentException.class)

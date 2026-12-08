@@ -30,8 +30,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
 
-// BitGo's webhook routes stay down: the service still starts and serves, and the first run that
-// fails raises the alert gauge.
 @TestPropertySource(properties = {
   "application.schedule.transfer-webhook-reconciliation.enabled=true",
   "application.schedule.transfer-webhook-reconciliation.initial-delay=PT0.2S",
@@ -72,7 +70,6 @@ class TransferWebhookReconciliationJobFailureBusinessTest extends BusinessTest {
 
     // then
     assertThat(validation).isEqualTo(new AddressValidationResponse(AssetCode.ETH, SOME_ETH_ADDRESS, true, null, null));
-    // A run sets the gauge when it starts and logs once it has tried every wallet.
     await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
       assertThat(meterRegistry.get(TransferWebhookReconciliationJob.FAILED).gauge().value()).isEqualTo(1.0);
       assertThat(output.getAll())

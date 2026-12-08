@@ -19,8 +19,6 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 
-// Plays another service on the broker: publishes a record as JSON, as exchange-service would, and
-// reads a topic from its start, as a consumer of venue-service's events would.
 public class KafkaTestClient {
 
   private final String bootstrapServers;
@@ -39,7 +37,6 @@ public class KafkaTestClient {
     send(new ProducerRecord<>(topic, key, body));
   }
 
-  // To the partition given, whatever the key would select.
   public void sendRaw(String topic, int partition, String key, String body) {
     send(new ProducerRecord<>(topic, partition, key, body));
   }
@@ -59,13 +56,10 @@ public class KafkaTestClient {
     }
   }
 
-  // The records on the topic, read from its start for the whole wait: what a test expects not to
-  // arrive has had its chance.
   public List<ConsumerRecord<String, String>> records(String topic, Duration wait) {
     return records(topic, wait, found -> false);
   }
 
-  // The records on the topic, read from its start until they satisfy the condition or the wait ends.
   public List<ConsumerRecord<String, String>> recordsUntil(String topic, Duration wait,
     Predicate<List<ConsumerRecord<String, String>>> condition) {
     return records(topic, wait, condition);

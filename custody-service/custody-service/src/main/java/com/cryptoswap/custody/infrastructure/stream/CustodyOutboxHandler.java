@@ -15,11 +15,6 @@ import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 
-// The one class that sends what the outbox holds, after the commit that wrote it, to the route
-// EventRouting names. A failed send throws, so Namastack retries it (bounded, exponential); when
-// the retries are spent the record is marked failed, logged at ERROR and counted, and the
-// counter is what raises the alert. The key travels as UTF-8 bytes: the binder's own
-// ByteArraySerializer writes it, and a binder-wide String serializer would break dead-lettering.
 @Slf4j
 @Component
 @RequiredArgsConstructor

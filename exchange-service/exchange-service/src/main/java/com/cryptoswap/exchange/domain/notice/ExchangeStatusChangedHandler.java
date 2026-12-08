@@ -18,13 +18,6 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-// The Notifier (ADR-0007, #41): for each Status change on the Status topic, sends the Exchange's email the notice now
-// due, decided from the Exchange record, since a Status alone does not say whether the Guest is asked anything (Refund
-// Pending also covers a refund in flight). Each Exchange gets each notice at most once: a recorded notice is never
-// sent again. A notice that asks for an answer carries a new action token, whose hash commits before the email is
-// sent, so its link works on arrival; a send that fails is tried again with another token, and the earlier ones stay
-// valid, since one of those emails may have gone out. No transaction is held across the vendor call. Neither the
-// email address nor a token is logged.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -38,7 +31,6 @@ public class ExchangeStatusChangedHandler implements EventHandler<ExchangeStatus
   private final EmailSender sender;
   private final Clock clock;
 
-  // Throws ExchangeNotFoundException when no Exchange has the event's ID, and the EmailSender's failures.
   @Override
   public void handle(ExchangeStatusChanged event) {
     var exchange = exchanges.findByPublicId(event.publicId())

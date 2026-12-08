@@ -29,13 +29,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.async.WebAsyncTask;
 
-// Public routes for Guests (ADR-0012): create an Exchange with no account, read it by Exchange ID, and give the Refund
-// Address it waits for in Refund Pending (#31).
-// A creation asks venue-service, custody-service and compliance-service in turn, so it answers within
-// the creation budget whatever they do: past it, the Guest gets the retryable 503 rather than their
-// client's own timeout (Tomcat checks the budget once a second). Work still in flight may finish and
-// record the Exchange; the Guest's retry with the same key then returns it. A new Exchange answers
-// 201, a replayed creation 200.
 @RestController
 class GuestExchangeController {
 
@@ -79,9 +72,6 @@ class GuestExchangeController {
     return mapper.toResponse(queryHandler.get(exchangeId));
   }
 
-  // Gives the Refund Address an Exchange in Refund Pending waits for (#31), proven by the action secret; answers the
-  // Exchange as read, with its refund under way. The address starts the refund, so it takes an Idempotency-Key, as a
-  // creation does: a retry with the same key and address answers the Exchange as it is (Architecture standard).
   @PostMapping(path = GuestRoutes.REFUND_ADDRESS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   ExchangeResponse giveRefundAddress(@PathVariable UUID exchangeId, @IdempotencyKeyHeader IdempotencyKey idempotencyKey,
     @Valid @RequestBody RefundAddressRequest request) {
@@ -89,9 +79,6 @@ class GuestExchangeController {
       refundAddressService.give(exchangeId, request.refundAddress(), request.actionSecret(), idempotencyKey));
   }
 
-  // Answers the new Estimate an Exchange in Awaiting Approval waits on (#32), proven by the action secret; answers the
-  // Exchange as read, with the answer on file. The answer sweeps or refunds the deposit, so it takes an
-  // Idempotency-Key: a retry with the same key and answer answers the Exchange as it is (Architecture standard).
   @PostMapping(path = GuestRoutes.APPROVAL, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   ExchangeResponse answerApproval(@PathVariable UUID exchangeId, @IdempotencyKeyHeader IdempotencyKey idempotencyKey,
     @Valid @RequestBody ApprovalRequest request) {

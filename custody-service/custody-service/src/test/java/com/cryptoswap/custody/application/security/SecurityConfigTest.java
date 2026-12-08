@@ -7,9 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-// Pins the routes admitted without a credential (ADR-0012, ADR-0017): widening either list
-// fails here until this test changes with it. The actuator is in neither list on purpose: it is
-// admitted by the port a request arrived on, not by its path (ADR-0018).
 class SecurityConfigTest {
 
   private static final int LISTENING_FOR_MANAGEMENT = 18081;

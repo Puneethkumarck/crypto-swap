@@ -6,8 +6,6 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import org.springframework.stereotype.Component;
 
-// 32 bytes from the platform's secure random source, as unpadded base64url: the shape of the action secret the
-// website makes (ADR-0009, ADR-0012), so the website reads an emailed link as it reads the private link.
 @Component
 public class SecureRandomActionTokenGenerator implements ActionTokenGenerator {
 

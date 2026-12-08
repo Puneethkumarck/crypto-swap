@@ -14,7 +14,6 @@ import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
-// ADR-0027: an Exchange carries its creator's IP key, and nothing it is shown as or announced by carries it.
 class CreationIpKeyKeptInsideTest {
 
   private final JsonMapper json = JsonMapper.builder().build();

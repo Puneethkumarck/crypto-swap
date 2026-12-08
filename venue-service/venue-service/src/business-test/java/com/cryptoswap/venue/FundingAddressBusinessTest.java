@@ -16,7 +16,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 
-// exchange-service's view: it asks through venue-service-client where on the Venue to sweep an Asset.
 class FundingAddressBusinessTest extends BusinessTest {
 
   private final BinanceStubs binance;
@@ -54,9 +53,6 @@ class FundingAddressBusinessTest extends BusinessTest {
         exception -> assertThat(exception.error().code()).isEqualTo(VenueUnavailableException.CODE));
   }
 
-  // Each try answers within the read timeout, but three of them outlast the funding-address budget
-  // (2 s in the test profile): venue-service answers 503 at the budget, inside the client's own read
-  // timeout.
   @Test
   void shouldReportAVenueSlowerThanTheBudgetAsUnavailable() {
     // given

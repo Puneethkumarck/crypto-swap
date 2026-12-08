@@ -4,7 +4,6 @@ import static lombok.AccessLevel.PRIVATE;
 
 import lombok.NoArgsConstructor;
 
-// An operator's requests to the Ops Console routes.
 @NoArgsConstructor(access = PRIVATE)
 public final class OpsFixtures {
 

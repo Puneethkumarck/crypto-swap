@@ -17,14 +17,9 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
-// The routes admitted without a credential; every other path is refused (ADR-0012, ADR-0017).
-// Internal routes are admitted by the private network, not by the application. The actuator is
-// admitted only on its own management port (ADR-0018); on the application port it is refused.
-// Spring Boot applies this chain to both ports.
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfiguration {
 
-  // compliance-service serves no route of ADR-0012.
   static final List<String> PUBLIC_ROUTES = List.of();
   static final List<String> INTERNAL_ROUTES = List.of("/internal/v1/**");
 
@@ -40,7 +35,6 @@ public class SecurityConfiguration {
         .requestMatchers(actuatorOnManagementPort).permitAll()
         .requestMatchers(admitted).permitAll()
         .anyRequest().denyAll())
-      // No browser and no cookie reach the service, so there is no cross-site request to forge.
       .csrf(AbstractHttpConfigurer::disable)
       .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
       .formLogin(AbstractHttpConfigurer::disable)
@@ -53,9 +47,6 @@ public class SecurityConfiguration {
       .build();
   }
 
-  // A request that arrived on the management port. The port is read per request, because the
-  // server publishes it (local.management.port) only once it has started, and a test runs it on
-  // a port chosen at start-up.
   record OnManagementPort(Environment environment) implements RequestMatcher {
 
     @Override

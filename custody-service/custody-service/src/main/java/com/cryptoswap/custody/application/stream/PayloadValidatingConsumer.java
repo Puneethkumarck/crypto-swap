@@ -10,10 +10,6 @@ import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.transaction.TransactionException;
 
-// The base of every Kafka listener. A payload that breaks its contract's constraints, or whose
-// processing fails for good, is dead-lettered at once and logged at ERROR; a transient failure
-// (RetryableException, a lost lock, an unreachable database) is rethrown, so the binder tries the record again
-// within its bounded attempts.
 @Slf4j
 public abstract class PayloadValidatingConsumer<T> implements Consumer<T> {
 
@@ -48,8 +44,6 @@ public abstract class PayloadValidatingConsumer<T> implements Consumer<T> {
 
   protected abstract void processValid(T payload);
 
-  // A failure that may pass when tried again: one the domain marks, a lost optimistic lock or
-  // deadlock, a database that cannot be reached or a transaction that cannot be opened.
   private static boolean isTransient(RuntimeException e) {
     return e instanceof RetryableException || e instanceof TransientDataAccessException
       || e instanceof RecoverableDataAccessException || e instanceof DataAccessResourceFailureException

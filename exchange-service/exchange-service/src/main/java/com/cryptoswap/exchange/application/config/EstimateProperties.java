@@ -7,8 +7,6 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-// margin: our Margin as a fraction of the traded amount, such as 0.005. It has no default: the
-// service does not start without one (its value is not decided for v1).
 @Validated
 @ConfigurationProperties("application.estimate")
 public record EstimateProperties(

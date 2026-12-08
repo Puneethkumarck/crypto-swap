@@ -29,8 +29,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
-// The overdue job runs every 200 ms against a one-second confirmation deadline: a send BitGo
-// accepted whose webhook never reports it confirmed is alerted on once, and stays in flight (#85).
 @TestPropertySource(properties = {
   "application.schedule.transfer-confirmation-overdue.enabled=true",
   "application.schedule.transfer-confirmation-overdue.initial-delay=PT0.2S",
@@ -72,13 +70,11 @@ class TransferConfirmationOverdueJobBusinessTest extends BusinessTest {
     var transferId = jdbcTemplate.queryForObject("SELECT public_id FROM transfer WHERE idempotency_reference = ?",
       String.class, command.idempotencyReference());
     try (var results = new KafkaTopicReader(bootstrapServers, CustodyTopics.TRANSFER_RESULTS)) {
-      // Several more runs of the job pass meanwhile.
       assertThat(results.readFor(Duration.ofSeconds(2))).isEmpty();
     }
     assertThat(output.getOut().split(ALERT + transferId, -1)).hasSize(2);
     assertThat(jdbcTemplate.queryForObject("SELECT status FROM transfer WHERE public_id = ?", String.class,
       transferId)).isEqualTo("SEND_COMPLETED");
-    // The run took its ShedLock lock, so another replica waits for it.
     assertThat(jdbcTemplate.queryForList("SELECT name FROM shedlock", String.class))
       .contains("transferConfirmationOverdueTask");
   }

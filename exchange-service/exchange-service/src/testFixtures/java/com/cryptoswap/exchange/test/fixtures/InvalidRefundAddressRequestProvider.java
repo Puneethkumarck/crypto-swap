@@ -10,7 +10,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// Refund Address requests with one field at fault, and the error each field gets (#31).
 public class InvalidRefundAddressRequestProvider implements ArgumentsProvider {
 
   private static final String NOT_AN_ACTION_SECRET = "must match \"[A-Za-z0-9_-]{43,128}\"";

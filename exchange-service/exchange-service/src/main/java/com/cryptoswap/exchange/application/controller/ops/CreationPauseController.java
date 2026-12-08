@@ -26,14 +26,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Ops Console routes that pause and resume the creation of new Exchanges, for all pairs or one, and list
-// what is paused a page at a time (#3, story 81; ADR-0025). The operator is the one whose key admitted the
-// request. A page out of bounds is refused with 400 rather than clamped (Architecture standard).
 @RestController
 @RequiredArgsConstructor
 class CreationPauseController {
 
-  // ListCreationPausesQuery.DEFAULT_SIZE, as the text an annotation needs.
   private static final String DEFAULT_SIZE = "20";
 
   private final CreationPauseCommandHandler commandHandler;

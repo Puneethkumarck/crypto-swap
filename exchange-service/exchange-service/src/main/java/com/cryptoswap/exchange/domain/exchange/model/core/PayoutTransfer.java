@@ -4,12 +4,6 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// exchange-service's own copy of the withdrawal that pays an Exchange out from the Venue to the Recipient Address
-// (#28): the request's reference, the amount withdrawn and the address, where it stands, and once venue-service
-// reports it, the Venue's withdrawal reference, and the transaction's hash, the network fee and the amount the Guest
-// received, or the reason it failed. The Venue takes its fee out of the amount, so the amount paid out is the amount
-// less the fee; this is unverified against Binance until the vendor sandbox checks (#47). Its state is not the
-// Stage: a payout whose result did not come in time is still REQUESTED.
 public record PayoutTransfer(
   String reference,
   CryptoAmount amount,
@@ -38,14 +32,11 @@ public record PayoutTransfer(
     }
   }
 
-  // A payout just requested, with nothing reported yet.
   public static PayoutTransfer requested(String reference, CryptoAmount amount, String recipientAddress) {
     return new PayoutTransfer(reference, amount, recipientAddress, TransferState.REQUESTED, null, null, null, null,
       null);
   }
 
-  // The payout as venue-service reported it: completed, with its hash, fee and the amount paid out, the amount less
-  // the fee; or failed, with the reason.
   public PayoutTransfer settled(PayoutResult result) {
     if (result.outcome() == PayoutOutcome.COMPLETED) {
       var fee = Objects.requireNonNull(result.fee(), "fee");

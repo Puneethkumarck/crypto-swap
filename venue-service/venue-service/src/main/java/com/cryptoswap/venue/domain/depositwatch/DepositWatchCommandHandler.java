@@ -17,14 +17,11 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// The transactional steps of a deposit watch. None calls the Venue: DepositCreditService does,
-// with no transaction open. A watch closes and its event is written to the outbox in one commit.
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
 
-  // The reason a watch records when the Venue's credits for it stay unusable.
   static final String UNUSABLE_CREDIT = "The Venue's answers about the deposit could not be used";
 
   private final DepositWatchRepository repository;
@@ -32,8 +29,6 @@ public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
   private final DepositWatchLimits limits;
   private final Clock clock;
 
-  // Opens a watch for a request it has not seen. A redelivery of a request it has seen changes
-  // nothing, whatever the watch's status; a reference reused for another deposit is refused.
   @Override
   @Transactional
   public void handle(WatchDeposit request) {
@@ -52,8 +47,6 @@ public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
       watch.exchangeId(), watch.idempotencyReference(), watch.asset(), watch.transactionHash());
   }
 
-  // Closes the watch with the amount the Venue credited and publishes the credit. An amount that is
-  // not a positive amount of the watch's Asset counts as a failure of this watch instead.
   @Transactional
   public void credit(UUID watchId, BigDecimal creditedAmount) {
     var found = repository.findById(watchId).filter(DepositWatch::isWatching);
@@ -74,13 +67,11 @@ public class DepositWatchCommandHandler implements EventHandler<WatchDeposit> {
       saved.exchangeId(), saved.idempotencyReference(), creditedAmount.toPlainString(), saved.asset());
   }
 
-  // Counts an answer of the Venue about this watch that cannot be used against the watch.
   @Transactional
   public void recordFailedCheck(UUID watchId, String detail) {
     repository.findById(watchId).filter(DepositWatch::isWatching).ifPresent(watch -> recordFailedCheck(watch, detail));
   }
 
-  // Counts the failure against the watch; the detail goes to the log, the history keeps the reason.
   private void recordFailedCheck(DepositWatch watch, String detail) {
     var result = watch.recordFailedCheck(limits.maxFailedChecks(), UNUSABLE_CREDIT, clock);
     var checked = repository.save(result.depositWatch());

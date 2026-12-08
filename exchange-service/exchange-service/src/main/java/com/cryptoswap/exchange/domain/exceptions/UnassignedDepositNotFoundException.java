@@ -2,7 +2,6 @@ package com.cryptoswap.exchange.domain.exceptions;
 
 import java.util.UUID;
 
-// No unassigned deposit has this ID, or the key a result's reference names.
 public class UnassignedDepositNotFoundException extends RuntimeException {
 
   private UnassignedDepositNotFoundException(String message) {

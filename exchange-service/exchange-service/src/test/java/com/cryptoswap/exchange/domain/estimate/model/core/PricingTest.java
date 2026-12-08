@@ -18,7 +18,6 @@ import com.cryptoswap.exchange.domain.exceptions.VenueUnavailableException;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 
-// The guest-estimate spec's worked example: k = 20 x (1 - 0.001) x (1 - 0.005) = 19.8801.
 class PricingTest {
 
   private static final Pricing PRICING = new Pricing(BTC_ETH_TERMS, SOME_MARGIN);
@@ -58,7 +57,6 @@ class PricingTest {
 
   @Test
   void shouldReportAPairWithNoAmountBetweenItsLimitsAsUnavailable() {
-    // given a network fee that needs more than the Venue's maximum to cover
     var pricing = new Pricing(venueTermsBuilder().venueMaximum(cryptoAmount("1", Asset.BTC))
       .networkFee(cryptoAmount("10", Asset.ETH)).build(), SOME_MARGIN);
 
@@ -77,8 +75,6 @@ class PricingTest {
     assertThat(actual).isEqualTo(BTC_ETH_SEND_ESTIMATE);
   }
 
-  // A price finer than ETH's 18 decimals, with no fee or Margin: 1 x 0.0000000000000000019 ETH is
-  // rounded down.
   @Test
   void shouldRoundTheEstimateDown() {
     // given
@@ -105,7 +101,6 @@ class PricingTest {
     assertThat(actual).isEqualTo(BTC_ETH_RECEIVE_ESTIMATE);
   }
 
-  // The send amount answered for 10 ETH, 0.50306588 BTC, gives an Estimate of at least 10 ETH.
   @Test
   void shouldGiveASendAmountWhoseEstimateCoversTheAmountToReceive() {
     // given

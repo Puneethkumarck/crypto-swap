@@ -20,10 +20,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// The transactional steps of a Venue Order. None calls the Venue: VenueOrderService does, between
-// them, with no transaction open. A step that changes an order this delivery holds is given the
-// order as the delivery last saved it, so the save fails on its version when another delivery took
-// the order since. An order settles and its result is written to the outbox in one commit.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -34,10 +30,6 @@ public class VenueOrderCommandHandler {
   private final VenueOrderClaim claim;
   private final Clock clock;
 
-  // The order, recorded and claimed by this delivery when it is new; claimed again when it is still
-  // in flight and no other delivery holds it; as it is when it has settled. A reference reused for
-  // another order is refused, and one claimed by another delivery throws a retryable
-  // VenueOrderRaceException.
   @Transactional
   public VenueOrder record(PlaceVenueOrder request) {
     var existing = repository.findByReference(request.idempotencyReference());
@@ -67,8 +59,6 @@ public class VenueOrderCommandHandler {
     return repository.save(order.claim(clock, claim.duration()).venueOrder());
   }
 
-  // Commits, just before the Venue is asked to place the order, that it may be placed, and claims it
-  // again for the whole placement. From then on the order is looked up before it is placed again.
   @Transactional
   public VenueOrder recordPlacementAttempt(VenueOrder held) {
     var attempted = repository.save(held.recordPlacementAttempt(clock, claim.duration()).venueOrder());
@@ -88,10 +78,6 @@ public class VenueOrderCommandHandler {
     settle(held, order -> order.fail(reason, clock));
   }
 
-  // Lets the next delivery take the order at once, after a Venue call that did not settle it. Only
-  // the claim this delivery holds is given up: one another delivery took since is left alone. When
-  // the Venue did not take this delivery's placement and no earlier one was attempted, the attempt
-  // is forgotten too, so the next delivery's placement is a first attempt.
   @Transactional
   public void unclaim(VenueOrder held, boolean forgetPlacementAttempt) {
     repository.findByPublicId(held.publicId())

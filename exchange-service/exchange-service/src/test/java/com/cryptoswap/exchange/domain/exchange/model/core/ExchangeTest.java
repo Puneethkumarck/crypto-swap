@@ -312,7 +312,6 @@ class ExchangeTest {
     }
   }
 
-  // ADR-0027: an Exchange carries its creator's IP key while it waits for its first deposit, and only then.
   @Nested
   class CreationIpKeyTests {
 
@@ -489,8 +488,6 @@ class ExchangeTest {
   @Nested
   class TransitionTests {
 
-    // The Stage changes the record allows; any change missing here and listed in the table, or the
-    // other way round, fails the test.
     private static final Set<StateMachine.Transition<Exchange.Stage>> LISTED = Set.of(
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.DEPOSIT_CONFIRMING),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_CONFIRMING, Exchange.Stage.DEPOSIT_CONFIRMED),
@@ -621,8 +618,6 @@ class ExchangeTest {
       assertThat(refused).isEqualTo(notListed);
     }
 
-    // A Stage change publishes the new Status exactly when it moves the Status (ADR-0006); the triggers of the
-    // Postings, the screening and the Venue credit publish their requests instead (ADR-0024), within their Status.
     @Test
     void shouldPublishTheStatusWhenAStageChangeMovesItAndTheRequestsOfTheTriggers() {
       // given
@@ -1058,7 +1053,6 @@ class ExchangeTest {
       assertThat(actual).isEqualTo(SOME_POSTING_REFERENCE);
     }
 
-    // The Exchange with these Stages added to its history at the fixtures' Posting time.
     private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
       var history = new ArrayList<>(exchange.stageHistory());
       for (var stage : stages) {
@@ -1227,7 +1221,6 @@ class ExchangeTest {
       assertThat(actual).isEqualTo(SOME_SCREENING_REFERENCE);
     }
 
-    // The Exchange with these Stages added to its history at the fixtures' screening time.
     private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
       var history = new ArrayList<>(exchange.stageHistory());
       for (var stage : stages) {
@@ -1584,7 +1577,6 @@ class ExchangeTest {
       assertThat(stages.subList(stages.size() - expected.size(), stages.size())).isEqualTo(expected);
     }
 
-    // The Exchange with its sweep settled as custody-service reported it.
     private static Exchange settled(Exchange exchange, TransferState state, @Nullable String hash,
       @Nullable CryptoAmount fee) {
       var sweep = Objects.requireNonNull(exchange.sweep());
@@ -1592,7 +1584,6 @@ class ExchangeTest {
         sweep.destinationAddress(), state, hash, fee)).build();
     }
 
-    // The Exchange with these Stages added to its history at the fixtures' sweep time.
     private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
       var history = new ArrayList<>(exchange.stageHistory());
       for (var stage : stages) {
@@ -1990,7 +1981,6 @@ class ExchangeTest {
   private record VersionAndVariant(int version, int variant) {
   }
 
-  // Converting the swept amount with Venue Orders (#26): each order and its Posting, numbered from 1.
   @Nested
   class WhenConverting {
 
@@ -2332,12 +2322,10 @@ class ExchangeTest {
       assertThat(actual).isEqualTo(SOME_EXCHANGE_ID + ":VENUE_ORDER_TRIGGERED:12");
     }
 
-    // The Exchange with exactly these Venue Orders.
     private static Exchange withOrders(Exchange exchange, VenueOrder... orders) {
       return exchange.toBuilder().venueOrders(List.of(orders)).build();
     }
 
-    // The Exchange with these Stages added to its history at the fixtures' sweep time.
     private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
       var history = new ArrayList<>(exchange.stageHistory());
       for (var stage : stages) {
@@ -2347,7 +2335,6 @@ class ExchangeTest {
     }
   }
 
-  // The cooldown an Exchange keeps its Deposit Address through, then its release or a transfer that keeps it (#33).
   @Nested
   class CooldownTests {
 
@@ -2986,7 +2973,6 @@ class ExchangeTest {
       assertThat(actual).isFalse();
     }
 
-    // Stage history of a move to the holding wallet and a later claim (exchange-workflow spec, #34).
     @Test
     void shouldRecordEachStageOfTheMoveAndTheClaimInOrder() {
       // given

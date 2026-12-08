@@ -81,8 +81,6 @@ class UnassignedDepositDroppedHandlerTest {
     then(deposits).shouldHaveNoMoreInteractions();
   }
 
-  // The coins may no longer be in custody: the deposit keeps its Ledger record for an operator, and is never
-  // returned (#44 review).
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldKeepADropAfterTheConfirmationsSoTheDepositIsNotReturned(CapturedOutput output) {

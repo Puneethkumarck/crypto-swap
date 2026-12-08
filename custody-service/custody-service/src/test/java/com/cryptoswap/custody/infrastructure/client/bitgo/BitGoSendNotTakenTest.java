@@ -18,7 +18,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-// Which failures of a send mean BitGo never read it: only those let a first attempt be forgotten.
 class BitGoSendNotTakenTest {
 
   private static final Request SEND = Request.create(Request.HttpMethod.POST,
@@ -28,7 +27,6 @@ class BitGoSendNotTakenTest {
   @MethodSource("failures")
   void shouldTellAFailureBeforeBitGoReadTheSendFromOneAfter(IOException cause, boolean notTaken) {
     // given
-    // As Feign reports an I/O failure: no status, the cause kept.
     var failure = new RetryableException(-1, cause.getMessage(), Request.HttpMethod.POST, cause, SEND);
 
     // when
@@ -44,8 +42,6 @@ class BitGoSendNotTakenTest {
       Arguments.of(new UnknownHostException("bitgo.invalid"), true),
       Arguments.of(new NoRouteToHostException("no route"), true),
       Arguments.of(new SocketTimeoutException("Read timed out"), false),
-      // The JDK HTTP client's timeouts (BitGoFeignConfiguration). Like every timeout, never read
-      // as a send BitGo did not take.
       Arguments.of(new HttpTimeoutException("request timed out"), false),
       Arguments.of(new HttpConnectTimeoutException("HTTP connect timed out"), false),
       Arguments.of(new IOException("Connection reset"), false));

@@ -9,8 +9,6 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 
-// One invalid request per validation rule: the request, the field it breaks and the message.
-// Shared by the contract's validation test and the controller test.
 public class InvalidRecipientAddressScreeningRequestProvider implements ArgumentsProvider {
 
   private static final String NOT_AN_ADDRESS = "must be an address on the network of the asset";

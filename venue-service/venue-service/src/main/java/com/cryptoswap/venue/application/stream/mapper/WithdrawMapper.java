@@ -8,8 +8,6 @@ import java.math.BigDecimal;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The amount travels as a number beside its Asset; the domain holds it as a CryptoAmount, which
-// refuses more decimal places than the Asset has.
 @Mapper
 public interface WithdrawMapper {
 

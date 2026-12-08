@@ -62,9 +62,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-// The exchange-refund spec's operator's Refund Address (#42), called as an operator with a key of the test profile
-// (ADR-0025), with custody-service's address check stubbed. Each test writes Exchanges of its own; the Workflow's
-// refund after the address is the business test's.
 class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final ValidateAddressRequest VALIDATE_OPERATOR_ADDRESS = new ValidateAddressRequest(AssetCode.BTC,
@@ -73,7 +70,6 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
   private record ActionPage(List<OperatorActionResponse> content) {
   }
 
-  // What a refusal carries, for an answer whose message the framework writes.
   private record Refusal(int status, String code) {
   }
 
@@ -88,7 +84,6 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
     this.exchanges = exchanges;
   }
 
-  // Before and after, so no action is left for another class that shares the context.
   @BeforeEach
   @AfterEach
   void clearActions() {
@@ -196,7 +191,6 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
         "No Exchange has the Exchange ID %s".formatted(unknown));
     }
 
-    // The operator's address is on file, so the Exchange no longer waits for the Guest's.
     @Test
     void shouldRefuseTheGuestsFormAfterTheOperator() throws Exception {
       // given
@@ -237,7 +231,6 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       assertUnchanged(pending);
     }
 
-    // A raw JSON escape, so the lone surrogate is what the service reads (learnings, #37).
     @Test
     void shouldRefuseAReasonThatIsNotWellFormedUnicode() throws Exception {
       // given
@@ -376,7 +369,6 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
   @Nested
   class WhenTheActionCannotBeRecorded {
 
-    // The one reason the audit trail refuses while the constraint is in place.
     private static final String REFUSED_REASON = "The audit trail refuses this reason";
 
     @BeforeEach
@@ -453,7 +445,6 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
     return objectMapper.readValue(result.getResponse().getContentAsString(), ActionPage.class).content();
   }
 
-  // As saved, with no operator action recorded against it and no signal to the Workflow.
   private void assertUnchanged(Exchange exchange) throws Exception {
     assertThat(exchanges.findByPublicId(exchange.publicId())).get().usingRecursiveComparison()
       .ignoringFields("version").isEqualTo(exchange);
@@ -461,7 +452,6 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
     assertThat(refundAddressSignals(exchange)).isZero();
   }
 
-  // The Workflow signals scheduled through the outbox that a Refund Address was given, whether relayed yet or not.
   private int refundAddressSignals(Exchange exchange) {
     return Objects.requireNonNull(jdbcTemplate.queryForObject(
       "select count(*) from exchange_outbox_record where record_key = ? and record_type like ?", Integer.class,

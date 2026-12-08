@@ -16,11 +16,6 @@ import java.util.function.Function;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Applies custody-service's result for the return of an unassigned deposit. A completed return keeps its hash and
-// fee and requests its Posting, in the same transaction; one with no fee reported is logged at WARN, as its Posting
-// records no fee. A failed return keeps its reason, and an operator may send it again; a fee it paid is not
-// recorded in the Ledger (design.md, Non-Goals), so it is logged at ERROR. A result for a reference the deposit no
-// longer waits on, a redelivery, is ignored; a key no deposit has is bad data, dead-lettered at once.
 @Slf4j
 @Service
 @RequiredArgsConstructor

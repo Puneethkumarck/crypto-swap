@@ -9,16 +9,12 @@ import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-// BitGo's webhook notifications as BitGo sends them: a JSON body and X-Signature-SHA256, the hex
-// HMAC-SHA256 of the body under the webhook's secret. The secret is the test profile's.
 @NoArgsConstructor(access = PRIVATE)
 public final class BitGoWebhooks {
 
   public static final String WEBHOOK_SECRET = "test-bitgo-webhook-secret";
   public static final String SIGNATURE_HEADER = "X-Signature-SHA256";
 
-  // A transfer notification as BitGo's docs show one; hash and state are what the webhook says,
-  // which custody-service must not trust.
   public static String transferNotification(String walletId, String coin, String transferId, String hash,
     String state) {
     return """

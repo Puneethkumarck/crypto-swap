@@ -5,8 +5,6 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 
-// Below how many remaining addresses each Asset's pool raises its alert (#46). From 0, which never alerts, to the
-// pool's capacity.
 public record PoolLowLevels(Map<Asset, Integer> levels) {
 
   public PoolLowLevels {
@@ -29,7 +27,6 @@ public record PoolLowLevels(Map<Asset, Integer> levels) {
     levels = Map.copyOf(given);
   }
 
-  // The levels, each checked against its pool's capacity.
   public static PoolLowLevels within(Map<Asset, Integer> levels, PoolCapacities capacities) {
     var lowLevels = new PoolLowLevels(levels);
     for (var asset : Asset.values()) {

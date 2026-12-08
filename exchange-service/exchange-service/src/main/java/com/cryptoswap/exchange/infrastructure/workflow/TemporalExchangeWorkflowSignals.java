@@ -26,11 +26,6 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Signals an Exchange's Workflow under its Exchange ID (ADR-0024). Temporal refuses a signal with the same
-// WorkflowNotFoundException whether the Workflow never started or has closed, so the Workflow is then described:
-// only a closed one has its signal logged and dropped, since signalling a closed Workflow is not an error. None,
-// or one running by now because the outbox relayed its start in between, means the caller tries again. So does a
-// Temporal that does not answer or refuses the call (WorkflowServiceException), after the client's own retries.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -97,16 +92,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
       "Payout result reference=%s outcome=%s".formatted(reference, result.outcome()));
   }
 
-  // A Workflow in Refund Pending waits for the address, and once the deposit moved to the holding wallet with no deadline
-  // (#34), so a closed one never sends the refund: the drop is an ERROR telling an operator to send it (#31).
   @Override
   public void refundAddressGiven(UUID exchangeId) {
     signal(exchangeId, ExchangeWorkflow::refundAddressGiven, "Refund Address given",
       "an operator must send the refund");
   }
 
-  // A Workflow that closed before the answer arrived never acts on it: the drop is an ERROR telling an operator to act
-  // on the answer (#32).
   @Override
   public void approvalAnswered(UUID exchangeId) {
     signal(exchangeId, ExchangeWorkflow::approvalAnswered, "Approval answered",
@@ -117,8 +108,6 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
     signal(exchangeId, signal, what, null);
   }
 
-  // Sends the signal to the Exchange's Workflow; what names the signal in the log lines. A closed Workflow's drop is
-  // logged at INFO, or, when operatorAction names what an operator must do instead, at ERROR saying so.
   private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what,
     @Nullable String operatorAction) {
     try {

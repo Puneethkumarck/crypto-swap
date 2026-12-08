@@ -5,7 +5,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.infrastructure.workflow.PayoutSignal;
 import org.mapstruct.Mapper;
 
-// The payout's withdrawal result as the Exchange Workflow's signal carries it, in plain values, and back (ADR-0024).
 @Mapper
 public interface PayoutSignalMapper {
 

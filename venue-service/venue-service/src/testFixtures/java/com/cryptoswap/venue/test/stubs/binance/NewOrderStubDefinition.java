@@ -22,11 +22,8 @@ import tools.jackson.databind.ObjectMapper;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 
-// POST /api/v3/order?symbol=&side=&type=MARKET&quantity=|quoteOrderQty=&newClientOrderId=&newOrderRespType=FULL,
-// signed. The answer is templated, so CLIENT_ORDER_ID in it is the newClientOrderId the request carried.
 public class NewOrderStubDefinition extends StubDefinition<NewOrderRequest, OrderResponse> {
 
-  // A client order ID is venue-service's public ID of the order: a UUID.
   static final String CLIENT_ORDER_ID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   public static final String CLIENT_ORDER_ID = "{{request.query.newClientOrderId}}";
   private static final int ANY_REQUEST_PRIORITY = 1;
@@ -58,14 +55,12 @@ public class NewOrderStubDefinition extends StubDefinition<NewOrderRequest, Orde
       .willReturn(okJson(objectMapper.writeValueAsString(response)).withTransformers("response-template")));
   }
 
-  // Binance's refusal: 400 with its error code.
   public void refuses(NewOrderRequest request, int code, String message) {
     server.stubFor(requestMatcher(request).willReturn(aResponse().withStatus(HttpStatus.BAD_REQUEST.value())
       .withHeader("Content-Type", "application/json")
       .withBody(objectMapper.writeValueAsString(new ErrorResponse(code, message)))));
   }
 
-  // Refuses the first placement with the status, then answers every later one as the order given.
   public void refusesOnceThenRespondsWith(NewOrderRequest request, HttpStatus status, OrderResponse response) {
     var scenario = "placement of " + request;
     server.stubFor(requestMatcher(request).inScenario(scenario).whenScenarioStateIs(Scenario.STARTED)

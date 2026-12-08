@@ -26,12 +26,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 
-// custody-service's drop of a Guest's 0.5 BTC deposit, played as custody-service publishes it on its deposit-dropped
-// topic (#76): while the deposit gains confirmations the Exchange returns to Waiting; once it has them nothing
-// changes. The test reads only what a consumer of exchange-service can: its public API and its Status topic.
 class ExchangeDepositDropBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach the Status topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
@@ -84,7 +80,6 @@ class ExchangeDepositDropBusinessTest extends BusinessTest {
         waitingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // A drop after the confirmations is an operator's: the deposit may be in the Ledger already.
   @Test
   void shouldChangeNothingWhenADepositWithItsConfirmationsIsDropped() {
     // given

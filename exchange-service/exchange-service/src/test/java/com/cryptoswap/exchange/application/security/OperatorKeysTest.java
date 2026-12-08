@@ -62,7 +62,6 @@ class OperatorKeysTest {
     assertThat(actual).isEmpty();
   }
 
-  // `make operator-key` hashes the base64url text of the key, as printed, to lower-case hex.
   @Test
   void shouldHashAKeyAsTheMakeTargetDoes() {
     // when

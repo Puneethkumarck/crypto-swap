@@ -12,8 +12,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.springframework.http.HttpStatus;
 
-// One endpoint of an external service on the shared WireMock server (ADR-0016). A stub matches the
-// request it is given, so a wrong request finds no stub and fails the test.
 public abstract class StubDefinition<Req, Res> {
 
   protected final ObjectMapper objectMapper;
@@ -49,7 +47,6 @@ public abstract class StubDefinition<Req, Res> {
       .willReturn(okJson(objectMapper.writeValueAsString(response)).withFixedDelay((int) delay.toMillis())));
   }
 
-  // The connection breaks: the service gets no HTTP answer at all.
   public void respondsWithFault(Req request, Fault fault) {
     server.stubFor(requestMatcher(request).willReturn(aResponse().withFault(fault)));
   }

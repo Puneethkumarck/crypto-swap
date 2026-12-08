@@ -54,9 +54,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// exchange-service's view: it publishes PlaceVenueOrderCommand on Kafka and reads VenueOrderSettledEvent,
-// keyed by the Exchange ID (ADR-0014). Binance's order endpoints are the WireMock stub. The test profile
-// claims an order for 7 s and retries a record five times over 16 s, the production shape scaled down.
 class VenueOrderBusinessTest extends BusinessTest {
 
   private static final String PREFIX = "test-";
@@ -234,9 +231,6 @@ class VenueOrderBusinessTest extends BusinessTest {
     assertThat(placementsOf(seeded.publicId())).isEmpty();
   }
 
-  // A delivery died after asking Binance to place the order, holding its claim. The redeliveries that
-  // meet the claim are retried, and the first after it ends looks the order up; nothing is
-  // dead-lettered.
   @Test
   void shouldCompleteFromBinancesRecordOnceTheClaimOfADeadDeliveryEnds() {
     // given
@@ -291,7 +285,6 @@ class VenueOrderBusinessTest extends BusinessTest {
       "select count(*) from venue_order where exchange_id = ?", Integer.class, exchangeId.toString()))).isZero();
   }
 
-  // A placement whose outcome is unknown is never placed again: every later attempt only looks it up.
   @Test
   void shouldDeadLetterAnOrderWhileBinanceIsUnavailableUsingOneClientOrderId() {
     // given
@@ -311,8 +304,6 @@ class VenueOrderBusinessTest extends BusinessTest {
     assertThat(deadLettersCounted()).isGreaterThan(0);
   }
 
-  // An order recorded under the command's reference whose placement was attempted, with a claim taken
-  // at the clock's time.
   private VenueOrder seedAttemptedOrder(PlaceVenueOrderCommand command, Clock clock) {
     var request = new PlaceVenueOrder(command.exchangeId(), command.idempotencyReference(),
       new CryptoAmount(command.amount(), com.cryptoswap.venue.domain.common.model.Asset.ETH),
@@ -337,14 +328,12 @@ class VenueOrderBusinessTest extends BusinessTest {
       .toList();
   }
 
-  // The placements Binance was asked for under the client order ID.
   private List<LoggedRequest> placementsOf(UUID publicId) {
     return WireMockHolder.server().findAll(postRequestedFor(urlPathEqualTo(ORDER_PATH))).stream()
       .filter(request -> publicId.toString().equals(request.queryParameter("newClientOrderId").firstValue()))
       .toList();
   }
 
-  // Order placements and look-ups that name a client order ID other than the order's own.
   private List<LoggedRequest> orderRequestsNamingAnotherClientOrderIdThan(UUID publicId) {
     return WireMockHolder.server().findAll(anyRequestedFor(urlPathEqualTo(ORDER_PATH))).stream()
       .filter(request -> {
@@ -362,7 +351,6 @@ class VenueOrderBusinessTest extends BusinessTest {
       command.idempotencyReference())));
   }
 
-  // messaging.dlq.messages for the order commands topic, from the Prometheus scrape, once it counts one.
   private double deadLettersCounted() {
     var line = "messaging_dlq_messages_total{queue=\"" + COMMANDS + "\"}";
     try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {

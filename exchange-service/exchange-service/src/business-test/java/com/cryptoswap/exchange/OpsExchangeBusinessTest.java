@@ -51,13 +51,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
-// An operator finds the Exchange a Guest is asking about and sees where its coins are, over the Ops Console routes
-// with the test profile's keys (#36). The Guest creates the Exchange through exchange-service-client and its deposit
-// is played as custody-service publishes it; ledger-service and compliance-service answer from stubs.
-// exchange-service-client has no ops methods, so the ops routes are called with the JDK's HTTP client.
 class OpsExchangeBusinessTest extends BusinessTest {
 
-  // A Deposit Address no other Exchange of this class is given.
   private static final String UNIQUE_DEPOSIT_ADDRESS = "bc1qopsconsolesearch0000000000000000000000";
 
   private final ObjectMapper objectMapper;
@@ -68,7 +63,6 @@ class OpsExchangeBusinessTest extends BusinessTest {
   private KafkaTestProducer custody;
   private ExchangeBusinessTestHelper helper;
 
-  // What a page says of itself, apart from its entries.
   private record PageMetadata(long size, long number, long totalElements, long totalPages) {
   }
 
@@ -137,8 +131,6 @@ class OpsExchangeBusinessTest extends BusinessTest {
       new PageMetadata(20, 0, 1, 1)));
   }
 
-  // A confirmed deposit is asked to be posted at once (ADR-0024); no Posting result is played, so the Exchange
-  // stays in DEPOSIT_POSTING_TRIGGERED.
   @Test
   void shouldShowAnExchangesStageHistoryAndDeposit() throws Exception {
     // given

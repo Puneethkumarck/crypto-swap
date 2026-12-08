@@ -14,11 +14,6 @@ import java.util.ArrayList;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Keeps every deposit custody-service saw at an address no Exchange held (#44). The first notification creates it
-// with the confirmations its Asset needs now; each one after raises its confirmations; once they are reached it is
-// confirmed and its Posting is requested, in the same transaction. A confirmed or dropped deposit is left alone, so
-// a redelivery changes nothing. Two first notifications at once meet the deposit's unique key, and the one that
-// lost is delivered again (ConcurrentChangeException is retryable).
 @Slf4j
 @Service
 @RequiredArgsConstructor

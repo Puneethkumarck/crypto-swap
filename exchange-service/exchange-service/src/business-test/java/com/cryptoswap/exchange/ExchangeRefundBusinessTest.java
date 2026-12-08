@@ -72,18 +72,10 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
-// A deposit outside the pair's limits is refunded to the Refund Address (#30): once screened clear, exchange-service
-// reads the limits again from venue-service, finds the 0.5 BTC received above them, reads custody-service's fee
-// estimate and asks custody-service to send the rest back, then asks ledger-service to record the refund. The test
-// plays the other services' results on their result topics; venue-service and custody-service's reads are WireMock
-// stubs. With no Refund Address on file the Exchange waits in Refund Pending until the Guest gives one with the
-// action secret (#31).
 class ExchangeRefundBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach its topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
 
-  // The pair's terms once the Venue lowered its maximum to 0.1 BTC, below the deposit.
   private static final VenueQuoteResponse LOWER_MAXIMUM_QUOTE = new VenueQuoteResponse(
     com.cryptoswap.venue.api.model.Asset.BTC, com.cryptoswap.venue.api.model.Asset.ETH, "20",
     new CryptoAmountResponse("0.0001", com.cryptoswap.venue.api.model.Asset.BTC),
@@ -108,7 +100,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
   private ExchangeBusinessTestHelper helper;
   private String key;
 
-  // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
 
     static Refusal of(ExchangeServiceException exception) {
@@ -193,8 +184,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
         refundedStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // A deposit no larger than the fee cannot be sent back: the Exchange is Failed with nothing to refund, and no
-  // transfer is requested.
   @Test
   void shouldAnswerNothingToRefundAndRequestNoTransferOrPostingWhenTheFeeEqualsTheDeposit() {
     // given
@@ -212,7 +201,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(postingTopic.readFor(refundPostingOf(created), QUIET)).isEmpty();
   }
 
-  // custody-service publishes at least once, so its result can arrive twice: the refund is recorded in the Ledger once.
   @Test
   void shouldAskForTheRefundPostingOnceWhenTheResultIsRedelivered() {
     // given
@@ -233,8 +221,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(postingTopic.readFor(refundPostingOf(created), QUIET)).hasSize(1);
   }
 
-  // The Refund Address is optional (#3): with none on file the Exchange waits in Refund Pending for the Guest to give
-  // one (#31), and no transfer is requested meanwhile.
   @Test
   void shouldAnswerRefundPendingAndRequestNoTransferWhenNoRefundAddressIsOnFile() {
     // given
@@ -249,8 +235,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
-  // The email is optional (#3): an Exchange created without one is sent no notice, even when it waits for the Guest
-  // (#41).
   @Test
   void shouldEmailNoOneAboutAnExchangeCreatedWithoutAnEmail() {
     // given
@@ -266,8 +250,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     await().during(QUIET).atMost(QUIET.plusSeconds(5)).until(() -> postmark.sentAbout(created.exchangeId()).isEmpty());
   }
 
-  // Only the browser that created the Exchange holds its action secret (ADR-0009): a Refund Address sent with another
-  // is refused, and the Exchange still waits for one.
   @Test
   void shouldRefuseARefundAddressWithTheWrongActionSecretAndChangeNothing() {
     // given
@@ -289,8 +271,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
-  // Once the Guest gives the Refund Address with the action secret, the deposit less the fee estimate is sent there
-  // (#31).
   @Test
   void shouldAskCustodyServiceToRefundToTheRefundAddressTheGuestGave() {
     // given
@@ -310,8 +290,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       .containsExactly(refundOf(created));
   }
 
-  // An operator sets the Refund Address for a Guest who cannot (#42): the Ops Console route takes it with an
-  // operator's key, and the Workflow refunds to it as to one the Guest gave.
   @Test
   void shouldAskCustodyServiceToRefundToTheRefundAddressAnOperatorSet() throws Exception {
     // given
@@ -331,8 +309,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       .containsExactly(refundOf(created));
   }
 
-  // The Guest is emailed a link whose action token stands in for the action secret (#41): the Refund Address given
-  // with it is refunded to as one given from the browser.
   @Test
   void shouldRefundToTheRefundAddressGivenWithTheTokenEmailedToTheGuest() {
     // given
@@ -354,8 +330,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       .containsExactly(refundOf(created));
   }
 
-  // A Guest who gave no email and lost the saved link asks support (#43): an operator emails a new link to the address
-  // the Guest gives, and the Refund Address given with its token is refunded to.
   @Test
   void shouldRefundToTheRefundAddressGivenWithTheLinkAnOperatorReissued() throws Exception {
     // given
@@ -379,8 +353,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       .containsExactly(refundOf(created));
   }
 
-  // A Guest whose first answer was lost sends the same Refund Address again with the same Idempotency-Key: it is
-  // answered as the first was, and the deposit is refunded once.
   @Test
   void shouldRequestOneRefundWhenTheRefundAddressIsSentAgainWithTheSameKey() {
     // given
@@ -401,8 +373,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       .containsExactly(refundOf(created));
   }
 
-  // The refund to the address given in Refund Pending is confirmed and recorded as any other: the Guest saw Refund
-  // Pending, then Failed while it was in flight, then Refunded.
   @Test
   void shouldBeRefundedOnceTheRefundToTheGivenAddressIsConfirmed() {
     // given
@@ -435,8 +405,6 @@ class ExchangeRefundBusinessTest extends BusinessTest {
       ExchangeStatus.REFUND_PENDING, refundResponse(state), false);
   }
 
-  // Creates nothing itself: takes the created Exchange through its deposit and Posting to the screening request, and
-  // lowers the Venue's maximum below its deposit, so the check after screening finds it outside the limits.
   private ExchangeResponse screeningRequested(ExchangeResponse created) {
     venueService.stubQuote(LOWER_MAXIMUM_QUOTE);
     helper.publishDeposit(created, 2);

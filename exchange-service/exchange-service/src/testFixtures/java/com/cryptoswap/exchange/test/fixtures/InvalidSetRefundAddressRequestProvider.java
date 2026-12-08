@@ -10,7 +10,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// An operator's Refund Address requests with one field at fault, and the error each field gets (#42).
 public class InvalidSetRefundAddressRequestProvider implements ArgumentsProvider {
 
   private static final SetRefundAddressRequest VALID = new SetRefundAddressRequest(

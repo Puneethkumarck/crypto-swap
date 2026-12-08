@@ -7,9 +7,6 @@ import java.util.List;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
 
-// Chains an unassigned deposit's changes (Architecture Standards, Inbound event flow): each step is applied to the
-// deposit the step before it left, and every result is returned in order, so each intermediate event is published.
-// The last result holds the final deposit, which the caller saves once.
 @Service
 public class UnassignedDepositStateUpdater {
 

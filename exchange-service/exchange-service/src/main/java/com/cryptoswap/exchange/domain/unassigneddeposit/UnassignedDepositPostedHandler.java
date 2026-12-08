@@ -11,10 +11,6 @@ import java.time.Clock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Applies ledger-service's result for an unassigned deposit's Posting: the deposit's, or its return's. The
-// reference names the deposit by its key; a result for a reference the deposit no longer waits on, a redelivery, is
-// ignored. A refused Posting is logged at ERROR, and the deposit waits for an operator. A key no deposit has is bad
-// data, dead-lettered at once.
 @Slf4j
 @Service
 @RequiredArgsConstructor

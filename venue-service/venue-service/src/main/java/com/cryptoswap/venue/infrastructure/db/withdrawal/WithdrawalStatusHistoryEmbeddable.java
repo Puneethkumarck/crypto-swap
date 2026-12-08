@@ -11,8 +11,6 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import org.jspecify.annotations.Nullable;
 
-// One row of a withdrawal's status history. The time is stored as an instant; the domain reads it
-// back in UTC.
 @Embeddable
 @Getter
 @Setter

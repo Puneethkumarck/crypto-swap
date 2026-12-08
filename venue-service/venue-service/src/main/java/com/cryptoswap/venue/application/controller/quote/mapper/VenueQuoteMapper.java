@@ -20,7 +20,6 @@ public interface VenueQuoteMapper {
 
   CryptoAmountResponse toResponse(CryptoAmount amount);
 
-  // MapStruct's own conversion uses toString(), which writes 6000 without trailing zeros as 6E+3.
   default String toDecimalString(BigDecimal value) {
     return value.toPlainString();
   }

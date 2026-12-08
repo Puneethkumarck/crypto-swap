@@ -6,8 +6,6 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
 
-// The confirmations each Asset's deposit needs before the Exchange moves on; configuration, the same as
-// custody-service's (#18).
 public record RequiredConfirmations(Map<Asset, Integer> perAsset) {
 
   public RequiredConfirmations {

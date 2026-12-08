@@ -32,7 +32,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// An operator's Refund Address (#42), written with its operator action in one transaction (ADR-0026).
 @ExtendWith(MockitoExtension.class)
 class ExchangeOperatorCommandHandlerTest {
 
@@ -128,7 +127,6 @@ class ExchangeOperatorCommandHandlerTest {
     then(publisher).shouldHaveNoInteractions();
   }
 
-  // The Workflow requested the refund after the service checked the Stage.
   @Test
   void shouldRefuseAnAddressOnceTheRefundIsRequestedMeanwhile() {
     // given

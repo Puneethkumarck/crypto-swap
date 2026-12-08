@@ -14,14 +14,8 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
-// The production figures of application.yml, with each environment variable at its default. A
-// delivery holds a withdrawal for the claim, and keeps it after a send whose outcome is unknown; the
-// claim must outlast every Binance call one delivery makes, and the withdraw binding's last wait must
-// be longer than the claim, so a redelivery after any attempt's unknown send reaches the history
-// look-up instead of the dead-letter topic (ADR-0022).
 class WithdrawalRetryBudgetTest {
 
-  // Between two claims a delivery looks the withdrawal up in the history and sends it.
   private static final int BINANCE_CALLS_PER_DELIVERY = 2;
   private static final Duration MAX_POLL_INTERVAL = Duration.ofMinutes(5);
   private static final String CONSUMER = "spring.cloud.stream.bindings.withdraw-in-0.consumer.";
@@ -45,9 +39,6 @@ class WithdrawalRetryBudgetTest {
     assertThat(claim).isGreaterThan(oneCall().multipliedBy(BINANCE_CALLS_PER_DELIVERY));
   }
 
-  // A send whose outcome is unknown restarts the claim just before it, on any attempt but the last.
-  // The fewest waits left after it is the last one alone, so that wait must outlast the claim for the
-  // attempt after it to reach the look-up; the whole span then does too.
   @Test
   void shouldWaitLongerThanTheClaimBeforeTheLastAttempt() {
     // when
@@ -84,7 +75,6 @@ class WithdrawalRetryBudgetTest {
     return waits().stream().reduce(Duration.ZERO, Duration::plus);
   }
 
-  // The binder's back-off: initial, times the multiplier after each attempt, capped at the maximum.
   private static List<Duration> waits() {
     var attempts = value(CONSUMER + "max-attempts", Integer.class);
     var wait = (double) value(CONSUMER + "back-off-initial-interval", Long.class);
@@ -98,7 +88,6 @@ class WithdrawalRetryBudgetTest {
     return waits;
   }
 
-  // The value, with each environment variable at its default.
   private static <T> T value(String name, Class<T> type) {
     return Objects.requireNonNull(environment.getProperty(name, type), name);
   }

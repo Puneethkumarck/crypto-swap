@@ -16,12 +16,6 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Maps Didit's vocabulary onto clear, flagged or unavailable; what a result means is the Compliance policy's.
-// An answer that breaks Didit's contract is unavailable, so the policy fails closed on it. A 4xx caused by our
-// own configuration is not a result at all: it throws, so nothing is recorded (ADR-0019).
-// The calls are not retried here. A wallet screening is a POST without an idempotency key, and a creation retried
-// by exchange-service screens again after an unavailable result. A transaction is created under a new id on every
-// call, because Didit answers 400 to an id it has seen, and that is never a result.
 @Slf4j
 @Component
 class DiditScreeningAdapter implements ScreeningProvider {
@@ -44,8 +38,6 @@ class DiditScreeningAdapter implements ScreeningProvider {
     this.flaggedSeverities = flaggedSeveritiesOf(properties);
   }
 
-  // A severity Didit does not list, or none at all, would let every severity through as clear, so the service
-  // refuses to start instead.
   private static Set<String> flaggedSeveritiesOf(DiditProperties properties) {
     var configured = Set.copyOf(properties.flaggedSeverities());
     if (configured.isEmpty() || !SEVERITIES.containsAll(configured)) {
@@ -74,7 +66,6 @@ class DiditScreeningAdapter implements ScreeningProvider {
       return call.get();
     } catch (FeignException e) {
       if (refusedOurRequest(e.status())) {
-        // Status and body only: the request, and so its x-api-key header, is never logged.
         log.error("Didit refused the {} for {} with {}: {}", screening, asset, e.status(), e.contentUTF8());
         throw ScreeningProviderClientException.refused(e.status(), e);
       }
@@ -96,13 +87,10 @@ class DiditScreeningAdapter implements ScreeningProvider {
         new DiditTransactionRequest.PaymentMethod("crypto_wallet", transaction.depositAddress())));
   }
 
-  // ADR-0019: a 4xx answers a request built from our configuration, except a rate limit (429) or a ban (418),
-  // which make Didit unavailable.
   private static boolean refusedOurRequest(int status) {
     return status >= 400 && status < 500 && status != TOO_MANY_REQUESTS && status != BANNED;
   }
 
-  // Didit screens USDT and USDC (ERC-20) on Ethereum.
   private static String blockchainOf(Asset asset) {
     return switch (asset) {
       case BTC -> "BTC";
@@ -128,10 +116,6 @@ class DiditScreeningAdapter implements ScreeningProvider {
     return ScreeningResult.CLEAR;
   }
 
-  // A flag Didit has given counts first: a completed screening with a flagged severity, or a declined transaction,
-  // is flagged whatever else is pending. Otherwise only completed screenings with severities Didit lists, under a
-  // transaction status, are a verdict: clear when the transaction is APPROVED, flagged when Didit holds it (in
-  // review, waiting on the user). Anything else, a pending screening included, is unavailable.
   private ScreeningResult resultOf(@Nullable DiditTransactionResponse response) {
     if (response == null) {
       log.warn("Didit answered the transaction screening with no body");
@@ -159,7 +143,6 @@ class DiditScreeningAdapter implements ScreeningProvider {
     return isVerdict(screening) && flaggedSeverities.contains(screening.severity());
   }
 
-  // Set.copyOf refuses to look up null, so a missing severity is tested first.
   private static boolean isVerdict(DiditTransactionResponse.ProviderResult screening) {
     var severity = screening.severity();
     return COMPLETED.equals(screening.status()) && severity != null && SEVERITIES.contains(severity);

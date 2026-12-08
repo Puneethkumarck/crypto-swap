@@ -15,14 +15,12 @@ public final class ReviewFixtures {
   public static final KycDocumentLinkRequest SOME_KYC_DOCUMENT_LINK_REQUEST = kycDocumentLinkRequestBuilder()
     .build();
 
-  // A release by ops-alice; a test changes only what matters to it.
   public static ReviewDecisionRequest.ReviewDecisionRequestBuilder reviewDecisionRequestBuilder() {
     return ReviewDecisionRequest.builder()
       .outcome(ReviewOutcome.RELEASE)
       .operator(SOME_OPERATOR);
   }
 
-  // A passport scan from the support mailbox, linked by ops-alice.
   public static KycDocumentLinkRequest.KycDocumentLinkRequestBuilder kycDocumentLinkRequestBuilder() {
     return KycDocumentLinkRequest.builder()
       .documentReference(SOME_DOCUMENT_REFERENCE)

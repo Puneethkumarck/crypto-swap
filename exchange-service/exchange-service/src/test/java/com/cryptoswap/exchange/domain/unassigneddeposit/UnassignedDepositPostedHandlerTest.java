@@ -97,7 +97,6 @@ class UnassignedDepositPostedHandlerTest {
     then(deposits).shouldHaveNoMoreInteractions();
   }
 
-  // A return's transfer reference is awaited in RETURN_TRIGGERED, but only by custody-service's result.
   @Test
   void shouldIgnoreAPostingResultNamingTheReturnsTransfer() {
     // given

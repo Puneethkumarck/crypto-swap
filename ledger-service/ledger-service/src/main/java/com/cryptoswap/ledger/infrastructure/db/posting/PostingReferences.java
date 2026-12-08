@@ -6,8 +6,6 @@ import java.time.Instant;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
-// Claims a reference for a Posting or a refusal in the caller's transaction. A reference another transaction
-// claimed first throws DuplicateReferenceException, which is retried and then handled as a redelivery or a reuse.
 @Component
 @RequiredArgsConstructor
 class PostingReferences {

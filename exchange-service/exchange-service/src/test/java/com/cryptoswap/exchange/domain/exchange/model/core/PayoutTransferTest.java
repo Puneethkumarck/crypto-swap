@@ -32,7 +32,6 @@ class PayoutTransferTest {
       SOME_RECIPIENT_ADDRESS, TransferState.REQUESTED, null, null, null, null, null));
   }
 
-  // The Venue takes its fee out of the amount withdrawn: the Guest receives the rest.
   @Test
   void shouldPayOutTheAmountLessTheFeeWhenCompleted() {
     // when

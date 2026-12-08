@@ -56,8 +56,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
-// The withdrawal adapter on the service's Feign client, with its request signing, timeouts and the
-// translation of Binance's answers. Its clock is fixed, so the history window can be checked.
 class BinanceWithdrawalAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final Instant FIRST_ATTEMPT = Instant.parse("2026-12-01T10:00:00Z");

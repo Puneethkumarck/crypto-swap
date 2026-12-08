@@ -126,7 +126,6 @@ class InternalAddressControllerIntegrationTest extends RestControllerAbstractTes
     assertApiError(result, 400, expected);
   }
 
-  // ADR-0019: an unavailable vendor answers 503 with our own code and no vendor text.
   @Test
   void shouldAnswerAnUnavailableVendorWithServiceUnavailable() throws Exception {
     // given
@@ -142,7 +141,6 @@ class InternalAddressControllerIntegrationTest extends RestControllerAbstractTes
     assertApiError(result, 503, expected);
   }
 
-  // ADR-0019: a check answered without isValid, or with a body that cannot be read, is unavailable.
   @ParameterizedTest
   @ValueSource(strings = {"{}", "not json"})
   void shouldAnswerABrokenVendorAnswerWithServiceUnavailable(String answer) throws Exception {
@@ -159,7 +157,6 @@ class InternalAddressControllerIntegrationTest extends RestControllerAbstractTes
     assertApiError(result, 503, expected);
   }
 
-  // ADR-0019: a vendor 4xx refuses our own configuration, so it is a sanitised 500, never a 400.
   @Test
   void shouldAnswerAVendorRefusalWithoutItsDetail() throws Exception {
     // given

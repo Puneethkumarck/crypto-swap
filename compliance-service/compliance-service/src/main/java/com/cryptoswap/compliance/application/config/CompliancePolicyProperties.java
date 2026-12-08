@@ -6,7 +6,6 @@ import com.cryptoswap.compliance.domain.screening.model.core.ScreeningPolicy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-// Each kind of screening has its own rules and defaults; see CompliancePolicy.
 @ConfigurationProperties("application.compliance-policy")
 public record CompliancePolicyProperties(
   @DefaultValue RecipientAddress recipientAddress,

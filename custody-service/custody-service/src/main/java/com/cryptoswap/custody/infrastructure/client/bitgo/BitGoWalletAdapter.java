@@ -46,10 +46,6 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Translates between our Wallet interface and BitGo Express; nothing else (ADR-0004).
-// Every failure is logged at ERROR (ADR-0019): a 4xx refuses our own configuration and is
-// logged with BitGo's answer; a 5xx, a timeout or an unreachable BitGo means it is unavailable,
-// and an answer that cannot be read means it is broken. No log names the access token.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -61,31 +57,17 @@ public class BitGoWalletAdapter implements Wallet {
   static final String RECEIVE = "receive";
   static final String SEND = "send";
   static final String CONFIRMED = "confirmed";
-  // A transfer on its way or confirmed; failed, removed, replaced, rejected and unsigned ones are not.
   static final Set<String> LIVE_STATES = Set.of("unconfirmed", "confirmed");
-  // A receive BitGo reports in these states no longer brings its coins: its transaction was taken
-  // off the chain by a re-org (removed), failed, or was replaced by another transfer (#76).
   static final Set<String> DROPPED_RECEIVE_STATES = Set.of("removed", "failed", "replaced");
-  // Sends BitGo reports in these states did not move coins: rejected (its approval was refused, so
-  // it was never signed), failed (it could not be broadcast) and removed (dropped from the mempool
-  // without being mined). They are reported as nothing sent.
   static final Set<String> DEAD_STATES = Set.of("rejected", "failed", "removed");
-  // A send BitGo replaced by another transaction (a fee bump) moves coins under the replacement's
-  // hash; the replacement is followed, at most MAX_REPLACEMENTS times (#85).
   static final String REPLACED = "replaced";
   static final int MAX_REPLACEMENTS = 3;
   static final String UNRESOLVED_REPLACEMENT = "BitGo reports the send replaced, and %s";
   static final String REFUSED_SEND = "The custody vendor refused the send with status %d";
   static final String REFUSED_SEND_NAMED = "The custody vendor refused the send with status %d (%s)";
   static final String DEAD_SEND = "The custody vendor reports the send as %s";
-  // A refusal of the request itself (400, 422 such as insufficient funds) means nothing was sent.
-  // Any other 4xx refuses our configuration (401, 403, 404, ADR-0019) or does not say whether the
-  // send went out (408, 409), so it is left for an operator.
   static final Set<Integer> REQUEST_REFUSALS = Set.of(400, 422);
-  // BitGo's error code: a short token, never its free-text message.
   private static final Pattern ERROR_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]{0,63}");
-  // An error code that names the sequenceId: BitGo refusing a second send under one it holds. The
-  // exact code is not documented (#47), so any code naming a sequence or a duplicate counts.
   private static final Pattern DUPLICATE_KEY = Pattern.compile("(?i).*(sequence|duplicate).*");
   static final String UNNAMED_APPROVAL = "unnamed";
   private static final int NOT_FOUND = 404;
@@ -160,11 +142,6 @@ public class BitGoWalletAdapter implements Wallet {
     return webhookReader.read(body, signature);
   }
 
-  // The fetch is built from our configuration for the notice's Asset and wallet and its validated
-  // transfer ID. A send is reported with what BitGo says of it. Of a receive into the Deposit
-  // Address wallet, the credits are the entries for addresses of that wallet that gain value, in
-  // the Asset whose BitGo coin the transfer is in: USDC sent to an address handed out for USDT is
-  // USDC. A receive into a holding wallet credits nothing.
   @Override
   public VendorTransfer fetchTransfer(TransferNotice notice) {
     var asset = notice.asset();
@@ -210,7 +187,6 @@ public class BitGoWalletAdapter implements Wallet {
     return new VendorTransfer.Receive(toIncomingTransfer(notice, wallet, response));
   }
 
-  // How far BitGo says a receive got; a missing or unknown state is never taken for a drop.
   private static ReceiveState receiveStateOf(BitGoTransferResponse response) {
     var state = response.state();
     if (state == null) {
@@ -222,7 +198,6 @@ public class BitGoWalletAdapter implements Wallet {
     return DROPPED_RECEIVE_STATES.contains(state) ? ReceiveState.DROPPED : ReceiveState.OTHER;
   }
 
-  // A send out of one of our wallets, with what BitGo reports about it.
   private OutgoingTransfer toOutgoingTransfer(Asset asset, String coin, String walletId,
     BitGoTransferResponse response, String transferId) {
     var report = reportOf(asset, coin, walletId, transferId, response, response.txid(), null);
@@ -233,8 +208,6 @@ public class BitGoWalletAdapter implements Wallet {
       response.referencesUnder(BitGoTransferResponse.REPLACES), report);
   }
 
-  // A send from the order's wallet under its dedupe key, as BitGo's sequenceId. The Asset's
-  // transfer coin names it (usdt for USDT), and the amount travels in base units.
   @Override
   public VendorSend send(TransferOrder order) {
     var asset = order.amount().asset();
@@ -268,7 +241,6 @@ public class BitGoWalletAdapter implements Wallet {
           + "sequenceId={} status={} answer={}", asset, coin, order.dedupeKey(), e.status(), e.contentUTF8());
         throw TransferUnconfirmedException.of(order.dedupeKey(), "the send was answered with status " + e.status());
       }
-      // A send whose answer cannot be read may have gone out: it is unconfirmed, not failed.
       log.error("BitGo sent an unreadable answer to a send asset={} coin={} sequenceId={} status={}", asset, coin,
         order.dedupeKey(), e.status());
       throw TransferUnconfirmedException.of(order.dedupeKey(), "an unreadable answer to the send");
@@ -293,7 +265,6 @@ public class BitGoWalletAdapter implements Wallet {
       : response.txid());
   }
 
-  // The send BitGo holds under the order's dedupe key; empty when it has none (404).
   @Override
   public Optional<VendorSend> findSent(TransferOrder order) {
     var asset = order.amount().asset();
@@ -322,9 +293,6 @@ public class BitGoWalletAdapter implements Wallet {
     return Optional.of(answerOf(order, asset, source.walletId(), transfer, transfer.txid()));
   }
 
-  // Bitcoin: the rate per kB for feeEstimateSize bytes, rounded up to a satoshi. Ethereum: the gas
-  // price (the fee for gasLimitEstimate gas, divided by it) for feeEstimateSize gas, in wei. Asked of
-  // the wallet's coin, whose fee an ERC-20 transfer pays too.
   @Override
   public CryptoAmount estimateNetworkFee(Asset asset) {
     var wallet = walletOf(asset);
@@ -368,8 +336,6 @@ public class BitGoWalletAdapter implements Wallet {
     return CryptoAmount.ofBaseUnits(fee, feeAsset);
   }
 
-  // What BitGo answered about the order's send; one it has not named with a transfer ID and hash
-  // yet is unconfirmed.
   private VendorSend answerOf(TransferOrder order, Asset asset, String walletId, BitGoTransferResponse transfer,
     @Nullable String txid) {
     var coin = walletOf(asset).transferCoinOrCoin();
@@ -382,12 +348,6 @@ public class BitGoWalletAdapter implements Wallet {
     return report;
   }
 
-  // What BitGo reports about a send, which label names in the logs. A send in a dead state moved no
-  // coins, unless it replaced another send, which may still move them: that is unresolved. A
-  // replaced one is followed through replacedBy to the transfer that replaced it, read from
-  // the same wallet, at most MAX_REPLACEMENTS times; when none is named or the bound is passed it is
-  // unresolved, and a read that fails throws as fetchReplacement says. Any other send is sent once
-  // BitGo names its transfer ID and hash, and confirmed in state confirmed; null until then.
   private @Nullable VendorSend reportOf(Asset asset, String coin, String walletId, String label,
     BitGoTransferResponse transfer, @Nullable String txid, @Nullable String destination) {
     var current = transfer;
@@ -425,9 +385,6 @@ public class BitGoWalletAdapter implements Wallet {
       feeOf(label, asset, current), CONFIRMED.equals(state)));
   }
 
-  // The transfer that replaced a send, read as fetchTransfer reads one (ADR-0019): unavailable
-  // throws WalletServerException, a refusal WalletClientException, and an answer that cannot be
-  // used WalletResponseException, so a webhook is delivered again and a request tried again.
   private BitGoTransferResponse fetchReplacement(Asset asset, String coin, String walletId, String label,
     String replacementId) {
     BitGoTransferResponse replacement;
@@ -462,14 +419,11 @@ public class BitGoWalletAdapter implements Wallet {
     return new VendorSend.ReplacedUnresolved(UNRESOLVED_REPLACEMENT.formatted(why));
   }
 
-  // The address a send of the order goes to: its own, or the holding wallet's for a move to it.
   private String destinationOf(TransferOrder order) {
     var destination = order.destinationAddress();
     return destination != null ? destination : walletOf(order.amount().asset()).holding().address();
   }
 
-  // The refusal with its status and BitGo's error code. A code naming the sequenceId, or none we
-  // can read, may be BitGo refusing a second send under a sequenceId it holds.
   private VendorSend refusalOf(FeignException e) {
     var name = errorNameOf(e);
     if (name == null) {
@@ -491,10 +445,6 @@ public class BitGoWalletAdapter implements Wallet {
     }
   }
 
-  // BitGo did not take the request: it could not be connected to, or it limited or banned us
-  // before reading it. A timeout or a reset after connecting does not count: the send may have
-  // been read. The client sends a POST once and retries only a connection it could not make
-  // (BitGoFeignConfiguration), so a ConnectException never follows a send already made.
   static boolean isNotTaken(FeignException e) {
     var status = e.status();
     if (status == TOO_MANY_REQUESTS || status == I_AM_A_TEAPOT) {
@@ -504,8 +454,6 @@ public class BitGoWalletAdapter implements Wallet {
       || e.getCause() instanceof NoRouteToHostException);
   }
 
-  // The fee BitGo reports, in base units of the Asset the fee is paid in; none when it reports
-  // none, since the coins have moved either way.
   private static @Nullable CryptoAmount feeOf(String label, Asset asset, BitGoTransferResponse transfer) {
     var feeString = transfer.feeString();
     try {
@@ -543,7 +491,6 @@ public class BitGoWalletAdapter implements Wallet {
     };
   }
 
-  // The wallet a send leaves from and the passphrase that unlocks it.
   private record SendingWallet(String walletId, String walletPassphrase) {
 
     @Override
@@ -569,10 +516,6 @@ public class BitGoWalletAdapter implements Wallet {
     return walletOf(asset).holding().address();
   }
 
-  // Ours: a transfer webhook calling our route, its URL compared as an address (WebhookUrls). A
-  // webhook without a type or URL cannot be ours; an empty entry, or one of ours without an id,
-  // which could not be removed, is skipped with a warning. A webhook that is not active is
-  // suspended (BitGo lists only active and suspended).
   @Override
   public List<TransferWebhook> transferWebhooks(WalletAccount account) {
     var needsTokens = holdsTokens(account);
@@ -676,8 +619,6 @@ public class BitGoWalletAdapter implements Wallet {
     }
   }
 
-  // A wallet, of Deposit Addresses or holding, that holds an ERC-20 token Asset: its webhooks must
-  // fire for token transfers too.
   private boolean holdsTokens(WalletAccount account) {
     return properties.wallets().values().stream()
       .anyMatch(wallet -> (wallet.walletId().equals(account.walletId())
@@ -691,8 +632,6 @@ public class BitGoWalletAdapter implements Wallet {
     var incoming = RECEIVE.equals(response.type());
     var state = receiveStateOf(response);
     if (!incoming || state != ReceiveState.LIVE) {
-      // Not a deposit: nothing of it is published, so a send or a dropped transfer that lacks a
-      // hash or a confirmation count is acknowledged rather than refused.
       log.info("BitGo transfer is not a deposit transferId={} type={} state={}", transferId, response.type(),
         response.state());
       return new IncomingTransfer(transferId, Objects.requireNonNullElse(response.txid(), ""),
@@ -717,8 +656,6 @@ public class BitGoWalletAdapter implements Wallet {
       creditsOf(notice, wallet.walletId(), received.get(), response.entries()));
   }
 
-  // Entries for the same address are added up, so a transaction that pays one address twice is
-  // one credit of the whole amount.
   private List<Credit> creditsOf(TransferNotice notice, String walletId, Asset asset,
     @Nullable List<BitGoTransferResponse.Entry> entries) {
     var perAddress = new LinkedHashMap<String, BigInteger>();
@@ -742,12 +679,10 @@ public class BitGoWalletAdapter implements Wallet {
       .toList();
   }
 
-  // Ethereum addresses are the same in any letter case; Bitcoin's base58 addresses are not.
   private static String keyOf(Asset asset, String address) {
     return asset.network() == Network.ETHEREUM ? address.toLowerCase(Locale.ROOT) : address;
   }
 
-  // A whole number of the Asset's smallest unit, as BitGo's valueString always is.
   private BigInteger baseUnits(TransferNotice notice, @Nullable String valueString) {
     if (valueString == null) {
       throw broken(notice, "an entry without a value");
@@ -773,15 +708,11 @@ public class BitGoWalletAdapter implements Wallet {
     return WalletResponseException.unexpectedResponse(reason + " for transfer " + notice.transferId());
   }
 
-  // ADR-0019: BitGo is unavailable when no answer arrived (a timeout or I/O failure, status 0 or
-  // less), it answered 5xx, or it limited or banned us (429, 418). The status decides, not the
-  // exception type: Feign makes any answer with Retry-After a RetryableException, a 401 included.
   private static boolean isUnavailable(FeignException e) {
     var status = e.status();
     return status <= 0 || status >= 500 || status == TOO_MANY_REQUESTS || status == I_AM_A_TEAPOT;
   }
 
-  // Any other 4xx refuses a request built from our configuration.
   private static boolean isRefusal(FeignException e) {
     return e.status() >= 400 && e.status() < 500;
   }

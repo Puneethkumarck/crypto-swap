@@ -20,9 +20,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
-// ADR-0018: the actuator answers on its own port, which the ingress never reaches, and is refused
-// on the application port like any path outside the admitted lists. Both ports are chosen at
-// start-up (ADR-0016), so this is real HTTP, not MockMvc, which starts no management server.
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 class ManagementPortIntegrationTest extends FullContextIntegrationTest {
 
@@ -73,8 +70,6 @@ class ManagementPortIntegrationTest extends FullContextIntegrationTest {
     assertThat(status).isEqualTo(401);
   }
 
-  // The guest routes are admitted on whatever port a request arrives; the management server maps
-  // none, so it finds no handler there and venue-service is not asked.
   @Test
   void shouldServeNoEstimateOnTheManagementPort() {
     // given

@@ -7,8 +7,6 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import java.util.Objects;
 import org.mapstruct.Mapper;
 
-// A Status change read back from exchange-service's own Status topic for the Notifier (#41). A record with no
-// Exchange ID, Status or time fails here, and is dead-lettered at once.
 @Mapper
 public interface ExchangeStatusNoticeMapper {
 

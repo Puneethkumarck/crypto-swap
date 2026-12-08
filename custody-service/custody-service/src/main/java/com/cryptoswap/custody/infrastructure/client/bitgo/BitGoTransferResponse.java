@@ -6,12 +6,6 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// The fields of BitGo's transfer (GET /api/v2/{coin}/wallet/{walletId}/transfer/{transferId})
-// that a deposit or a sent transfer is built from. feeString is the network fee in base units of
-// the Asset it is paid in (wei for an ERC-20 transfer). Each entry is one address's balance change
-// in base units; its wallet is present for an address of a wallet our token can see. sequenceId is
-// the dedupe key a send was made under. replacedBy and replaces hold transaction IDs; metadata
-// holds the transfer IDs under the same keys.
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record BitGoTransferResponse(
   @Nullable String id,
@@ -35,13 +29,10 @@ public record BitGoTransferResponse(
   public record Entry(@Nullable String address, @Nullable String wallet, @Nullable String valueString) {
   }
 
-  // One key and value; a key may appear more than once.
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record Metadata(@Nullable String key, @Nullable String value) {
   }
 
-  // The transfer IDs metadata lists under the key, then the transaction IDs listed at the top,
-  // skipping blanks.
   List<String> referencesUnder(String key) {
     var references = new ArrayList<String>();
     for (var entry : Objects.requireNonNullElse(metadata, List.<Metadata>of())) {

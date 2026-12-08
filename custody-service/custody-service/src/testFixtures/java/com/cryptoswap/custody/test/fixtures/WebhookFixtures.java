@@ -13,8 +13,6 @@ import com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs;
 import lombok.NoArgsConstructor;
 import java.util.Map;
 
-// The wallets of the test profiles (application-test.yml) and the default confirmation counts of
-// application.yml, which the test profiles keep.
 @NoArgsConstructor(access = PRIVATE)
 public final class WebhookFixtures {
 
@@ -30,8 +28,6 @@ public final class WebhookFixtures {
     BTC_CONFIRMATIONS, Asset.ETH, ETH_CONFIRMATIONS, Asset.USDT_ERC20, ETH_CONFIRMATIONS, Asset.USDC_ERC20,
     ETH_CONFIRMATIONS));
 
-  // The BitGo wallets of the test profiles: Bitcoin, and one Ethereum wallet for ETH and its tokens,
-  // each with its passphrase and holding wallet (BitGoStubs.TEST_WALLETS).
   public static final Map<Asset, BitGoWallet> TEST_WALLETS = BitGoStubs.TEST_WALLETS;
 
   public static BitGoProperties bitGoProperties(String webhookBaseUrl) {
@@ -43,7 +39,6 @@ public final class WebhookFixtures {
       "test-bitgo-webhook-secret", webhookBaseUrl, wallets);
   }
 
-  // Our webhook at the confirmations, as BitGoStubs.ourWebhook lists it.
   public static TransferWebhook usableWebhook(int confirmations) {
     return webhookIn(confirmations, Condition.USABLE);
   }

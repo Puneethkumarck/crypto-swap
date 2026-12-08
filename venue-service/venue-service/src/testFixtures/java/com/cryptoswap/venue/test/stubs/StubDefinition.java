@@ -12,12 +12,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.springframework.http.HttpStatus;
 
-// One endpoint of an external service. The vendor calls are GETs, so a request is matched on its
-// path and query parameters instead of a JSON body. The stubs take the shared WireMock server
-// rather than a WireMockRuntimeInfo (ADR-0016).
 public abstract class StubDefinition<Req, Res> {
 
-  // Above the request stubs: an answer for every request to the path, whatever its parameters.
   private static final int ANY_REQUEST_PRIORITY = 1;
 
   protected final ObjectMapper objectMapper;

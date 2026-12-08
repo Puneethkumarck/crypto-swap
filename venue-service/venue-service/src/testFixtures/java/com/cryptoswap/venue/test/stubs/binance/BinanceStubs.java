@@ -29,8 +29,6 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 
-// Binance's endpoints as venue-service calls them, one StubDefinition each, with answers
-// shaped like Binance's documented responses.
 public class BinanceStubs {
 
   public static final String TRADING = "TRADING";
@@ -40,7 +38,6 @@ public class BinanceStubs {
     String minNotional, String maxNotional) {
   }
 
-  // The limits Binance showed for each market on 2026-11-30.
   public static final Market BTC_USDT = new Market("BTCUSDT", "BTC", "USDT", "50000.00000000", "0.00001000",
     "9000.00000000", "5.00000000", "9000000.00000000");
   public static final Market ETH_USDT = new Market("ETHUSDT", "ETH", "USDT", "3000.00000000", "0.00010000",
@@ -55,7 +52,6 @@ public class BinanceStubs {
     "10000000.00000000", "5.00000000", "9000000.00000000");
   public static final List<Market> MARKETS = List.of(BTC_USDT, ETH_USDT, ETH_BTC, BTC_USDC, ETH_USDC, USDC_USDT);
 
-  // Each coin's networks, its own first where Binance lists another before it.
   public static final List<CoinConfigResponse> COINS = List.of(
     new CoinConfigResponse("BTC", "Bitcoin", List.of(
       network("BNB", "BTC", false, "0.0000001", "0.0000001", "10000"),
@@ -66,13 +62,11 @@ public class BinanceStubs {
       network("ETH", "USDT", false, "3.2", "10", "9999999"))),
     new CoinConfigResponse("USDC", "USD Coin", List.of(network("ETH", "USDC", true, "3.5", "10", "9999999"))));
 
-  // Binance's deposit statuses: 0 pending, 1 success, 6 credited but cannot withdraw, 2 rejected.
   public static final int PENDING = 0;
   public static final int SUCCESS = 1;
   public static final int CREDITED_NOT_WITHDRAWABLE = 6;
   public static final int REJECTED = 2;
 
-  // Our account's deposit addresses: one for Bitcoin, one shared by ETH and its ERC-20 tokens.
   public static final String BTC_FUNDING_ADDRESS = "1HPn8Rx2y6nNSfagQBKy27GB99Vbzg89wv";
   public static final String ETH_FUNDING_ADDRESS = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984";
 
@@ -146,7 +140,6 @@ public class BinanceStubs {
     return withdrawHistory;
   }
 
-  // Binance's withdrawal ID in the withdraw answers, and its withdrawal statuses.
   public static final String WITHDRAWAL_ID = "7213fea8e94b4a5593d507237e5a555b";
   public static final int WITHDRAWAL_EMAIL_SENT = 0;
   public static final int WITHDRAWAL_CANCELLED = 1;
@@ -155,32 +148,25 @@ public class BinanceStubs {
   public static final int WITHDRAWAL_PROCESSING = 4;
   public static final int WITHDRAWAL_FAILURE = 5;
   public static final int WITHDRAWAL_COMPLETED = 6;
-  // A Binance refusal of a withdrawal, as its error answer carries it.
   public static final int INSUFFICIENT_BALANCE = -4026;
   public static final String WITHDRAWAL_TX_ID = "0xb5ef8c13b968a406cc62a93a8bd80f9e9a906ef1b3fcf20a2e48573c17659268";
 
-  // A withdrawal of the amount of the coin on its own network to the address.
   public static WithdrawRequest withdrawal(String coin, String network, String address, String amount) {
     return new WithdrawRequest(coin, network, address, amount);
   }
 
-  // Binance takes the withdrawal under WITHDRAWAL_ID.
   public void stubWithdrawalAccepted(WithdrawRequest request) {
     withdraw.respondsWith(request, new WithdrawResponse(WITHDRAWAL_ID));
   }
 
-  // Binance refuses the withdrawal with 400 and the code.
   public void stubWithdrawalRefused(WithdrawRequest request, int code) {
     withdraw.refuses(request, code, "The user has insufficient balance available");
   }
 
-  // The withdrawal's history under its withdrawOrderId, the same on every query.
   public void stubWithdrawHistory(String coin, String withdrawOrderId, List<WithdrawalRecordResponse> answer) {
     withdrawHistory.respondsWith(new WithdrawHistoryRequest(coin, withdrawOrderId), answer);
   }
 
-  // One entry of the withdrawal history, shaped like Binance's documented example. A completed one
-  // carries its txId and fee; any other carries neither.
   public static WithdrawalRecordResponse withdrawalRecord(String coin, String network, String withdrawOrderId,
     String amount, int status, @Nullable String txId, @Nullable String transactionFee) {
     return new WithdrawalRecordResponse(WITHDRAWAL_ID, amount, transactionFee, coin, status, ETH_FUNDING_ADDRESS,
@@ -188,49 +174,40 @@ public class BinanceStubs {
       status == WITHDRAWAL_COMPLETED ? "2026-12-01 10:03:00" : null);
   }
 
-  // Binance's order ID in the order answers.
   public static final long ORDER_ID = 12569099453L;
-  // Binance's NEW_ORDER_REJECTED and a filter failure.
   public static final int NEW_ORDER_REJECTED = -2010;
   public static final int FILTER_FAILURE = -1013;
 
-  // The order is placed, and Binance answers it as the order given.
   public void stubOrder(NewOrderRequest request, OrderResponse answer) {
     newOrder.respondsWith(request, answer);
   }
 
-  // A SELL of the quantity, filled in two trades with their commissions in the quote Asset.
   public void stubFilledSale(Market market, String quantity, String proceeds) {
     stubOrder(sell(market, quantity), placed(market, "SELL", "FILLED", quantity, proceeds,
       fill("3000.00000000", "0.25000000", "0.75000000", market.quote()),
       fill("3001.00000000", "0.25000000", "0.75012500", market.quote())));
   }
 
-  // Binance limits the first placement (429), then places the order and answers it as the order given.
   public void stubOrderTakenOnTheSecondTry(NewOrderRequest request, OrderResponse answer) {
     newOrder.refusesOnceThenRespondsWith(request, HttpStatus.TOO_MANY_REQUESTS, answer);
   }
 
-  // Binance refuses the order with 400 and the code.
   public void stubRejectedOrder(NewOrderRequest request, int code) {
     newOrder.refuses(request, code, code == NEW_ORDER_REJECTED
       ? "Account has insufficient balance for requested action."
       : "Filter failure: LOT_SIZE");
   }
 
-  // Binance holds this order under the client order ID, with its trades.
   public void stubFoundOrder(String symbol, String clientOrderId, OrderResponse answer,
     List<AccountTradeResponse> trades) {
     queryOrder.respondsWith(new QueryOrderRequest(symbol, clientOrderId), answer);
     accountTrades.respondsWith(new AccountTradesRequest(symbol, answer.orderId()), trades);
   }
 
-  // Binance holds no order under any client order ID no stub names.
   public void stubNoOtherOrders() {
     queryOrder.findsNothingForOtherOrders();
   }
 
-  // A MARKET SELL of the quantity, or a MARKET BUY spending quoteOrderQty.
   public static NewOrderRequest sell(Market market, String quantity) {
     return new NewOrderRequest(market.symbol(), "SELL", quantity, null);
   }
@@ -239,34 +216,29 @@ public class BinanceStubs {
     return new NewOrderRequest(market.symbol(), "BUY", null, quoteOrderQty);
   }
 
-  // A placement's answer, shaped like Binance's FULL response; clientOrderId echoes the request's.
   public static OrderResponse placed(Market market, String side, String status, String executedQty,
     String cummulativeQuoteQty, FillResponse... fills) {
     return order(market, NewOrderStubDefinition.CLIENT_ORDER_ID, side, status, executedQty, cummulativeQuoteQty,
       List.of(fills));
   }
 
-  // A SELL's placement answer for an order that offered origQty of the base Asset, of which executedQty executed.
   public static OrderResponse placedOffering(Market market, String status, String origQty, String executedQty,
     String cummulativeQuoteQty, FillResponse... fills) {
     return order(market, NewOrderStubDefinition.CLIENT_ORDER_ID, "SELL", status, origQty, executedQty,
       cummulativeQuoteQty, List.of(fills));
   }
 
-  // A SELL's placement answer that leaves out origQty, as no Binance answer should.
   public static OrderResponse placedWithoutOrigQty(Market market, String status, String executedQty,
     String cummulativeQuoteQty, FillResponse... fills) {
     return order(market, NewOrderStubDefinition.CLIENT_ORDER_ID, "SELL", status, null, executedQty,
       cummulativeQuoteQty, List.of(fills));
   }
 
-  // A query's answer: an order carries no fills.
   public static OrderResponse found(Market market, String clientOrderId, String side, String status,
     String executedQty, String cummulativeQuoteQty) {
     return order(market, clientOrderId, side, status, executedQty, cummulativeQuoteQty, null);
   }
 
-  // A SELL's query answer for an order that offered origQty of the base Asset, of which executedQty executed.
   public static OrderResponse foundOffering(Market market, String clientOrderId, String status, String origQty,
     String executedQty, String cummulativeQuoteQty) {
     return order(market, clientOrderId, "SELL", status, origQty, executedQty, cummulativeQuoteQty, null);
@@ -282,7 +254,6 @@ public class BinanceStubs {
       commissionAsset, 1764547260000L, false, false, true);
   }
 
-  // A SELL offered what it executed unless told otherwise; a BUY spending quoteOrderQty offers no base quantity.
   private static OrderResponse order(Market market, String clientOrderId, String side, String status,
     String executedQty, String cummulativeQuoteQty, @Nullable List<FillResponse> fills) {
     return order(market, clientOrderId, side, status, "SELL".equals(side) ? executedQty : "0.00000000", executedQty,
@@ -296,7 +267,6 @@ public class BinanceStubs {
       fills);
   }
 
-  // Each Asset's deposit address on its own network, as Binance answers it.
   public void stubFundingAddresses() {
     stubFundingAddress("BTC", "BTC", BTC_FUNDING_ADDRESS);
     stubFundingAddress("ETH", "ETH", ETH_FUNDING_ADDRESS);
@@ -309,12 +279,10 @@ public class BinanceStubs {
       new DepositAddressResponse(address, coin, "", "https://etherscan.io/address/" + address));
   }
 
-  // The transaction's history, the same on every poll.
   public void stubDepositHistory(String coin, String txId, List<DepositRecordResponse> answer) {
     depositHistory.respondsWith(new DepositHistoryRequest(coin, txId), answer);
   }
 
-  // The transaction's history over several polls, such as a late credit.
   public void scriptDepositHistory(String coin, String txId, List<Step> script) {
     depositHistory.plays(new DepositHistoryRequest(coin, txId), script);
   }
@@ -327,7 +295,6 @@ public class BinanceStubs {
     return new Step(List.of(entries), polls);
   }
 
-  // One entry of the deposit history, shaped like Binance's documented example.
   public static DepositRecordResponse deposit(String coin, String network, String txId, int status,
     @Nullable String amount) {
     return new DepositRecordResponse("769800519366885376", amount, coin, network, status, ETH_FUNDING_ADDRESS, "",
@@ -369,7 +336,6 @@ public class BinanceStubs {
     return exchangeInfoOf(market, status, true);
   }
 
-  // A market whose minimum notional Binance does not apply to MARKET orders.
   public static ExchangeInfoResponse exchangeInfoWithoutMarketMinimumOf(Market market) {
     return exchangeInfoOf(market, TRADING, false);
   }

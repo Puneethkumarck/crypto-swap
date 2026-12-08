@@ -12,7 +12,6 @@ interface DepositWatchJpaRepository extends JpaRepository<DepositWatchEntity, UU
 
   Optional<DepositWatchEntity> findByIdempotencyReference(String idempotencyReference);
 
-  // Ids are time-ordered, so their order is the order the watches were opened in.
   @Query("""
     select w.id from DepositWatchEntity w
     where w.status = :status

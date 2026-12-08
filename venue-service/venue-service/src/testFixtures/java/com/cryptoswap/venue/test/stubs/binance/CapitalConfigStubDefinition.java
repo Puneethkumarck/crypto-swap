@@ -12,7 +12,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 
-// GET /sapi/v1/capital/config/getall, signed, with no parameter of its own.
 public class CapitalConfigStubDefinition extends StubDefinition<AllCoins, List<CoinConfigResponse>> {
 
   public CapitalConfigStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

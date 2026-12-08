@@ -32,8 +32,6 @@ import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
-// Posting requests published to Kafka as exchange-service will publish them, results read from Kafka, and the
-// Ledger read back through ledger-service-client.
 class PostingRequestBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(60);
@@ -117,8 +115,6 @@ class PostingRequestBusinessTest extends BusinessTest {
       .containsExactly(RefusalReason.AMOUNT_EXCEEDS_ASSET_DECIMALS);
   }
 
-  // Requests of one Exchange share a partition and are processed in order, so once the marker's result is out,
-  // every request published before it has been processed.
   @Test
   void shouldPostARedeliveredRequestOnceAndReportItOnce() {
     // given
@@ -297,7 +293,6 @@ class PostingRequestBusinessTest extends BusinessTest {
     });
   }
 
-  // messaging_dlq_messages_total for the requests topic, from the Prometheus scrape; zero before the first.
   private double deadLetters() throws Exception {
     try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
       var body = http.send(HttpRequest.newBuilder(URI.create(managementUrl + "/actuator/prometheus")).build(),

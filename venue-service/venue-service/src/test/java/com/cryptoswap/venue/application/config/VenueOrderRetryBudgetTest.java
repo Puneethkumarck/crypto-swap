@@ -12,15 +12,8 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
-// The production figures of application.yml, with each environment variable at its default. A
-// delivery holds a Venue Order for the claim; the claim must outlast every Binance call one delivery
-// makes, and the placeVenueOrder binding's retries must span longer than the claim, so a redelivery
-// after a delivery died holding it reaches the look-up instead of the dead-letter topic (ADR-0022).
 class VenueOrderRetryBudgetTest {
 
-  // Between two claims a delivery reads the market's step and places the order, or looks the order
-  // up and reads its trades; then, for an order that left something unfilled, it reads the market's
-  // limits and its last price (#26).
   private static final int BINANCE_CALLS_PER_DELIVERY = 4;
   private static final Duration MAX_POLL_INTERVAL = Duration.ofMinutes(5);
   private static final String CONSUMER = "spring.cloud.stream.bindings.placeVenueOrder-in-0.consumer.";
@@ -77,7 +70,6 @@ class VenueOrderRetryBudgetTest {
     return DurationStyle.detectAndParse(value("application.venue-order.claim", String.class));
   }
 
-  // The binder's back-off: initial, times the multiplier after each attempt, capped at the maximum.
   private static Duration waitsBetweenAttempts() {
     var attempts = value(CONSUMER + "max-attempts", Integer.class);
     var wait = (double) value(CONSUMER + "back-off-initial-interval", Long.class);
@@ -91,7 +83,6 @@ class VenueOrderRetryBudgetTest {
     return Duration.ofMillis(total);
   }
 
-  // The value, with each environment variable at its default.
   private static <T> T value(String name, Class<T> type) {
     return Objects.requireNonNull(environment.getProperty(name, type), name);
   }

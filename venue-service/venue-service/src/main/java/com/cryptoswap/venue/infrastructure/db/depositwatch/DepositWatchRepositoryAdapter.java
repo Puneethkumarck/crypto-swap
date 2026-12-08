@@ -41,8 +41,6 @@ public class DepositWatchRepositoryAdapter implements DepositWatchRepository {
       : watches.findIdsByStatusAfter(DepositWatch.Status.WATCHING, after, Limit.of(limit));
   }
 
-  // Only the reference's constraint is translated: a second delivery of the same request recorded
-  // its watch first, and the retry will find it.
   @Override
   public DepositWatch save(DepositWatch watch) {
     try {

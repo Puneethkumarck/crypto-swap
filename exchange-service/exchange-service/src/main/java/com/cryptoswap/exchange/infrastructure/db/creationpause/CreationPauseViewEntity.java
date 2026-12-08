@@ -13,8 +13,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// A row of exchange_creation_pause_view: a scope paused now and the history entry that paused it.
-// Read-only; the pause is written only through CreationPauseEntity.
 @Entity
 @Immutable
 @Table(name = "exchange_creation_pause_view")
@@ -27,11 +25,9 @@ public class CreationPauseViewEntity {
   @Column(name = "id", nullable = false, length = 36)
   private @Nullable UUID id;
 
-  // ALL, or a pair such as BTC-ETH.
   @Column(name = "scope", nullable = false, length = 16)
   private @Nullable String scope;
 
-  // 0 for all pairs, 1 for a pair.
   @Column(name = "scope_order", nullable = false)
   private int scopeOrder;
 

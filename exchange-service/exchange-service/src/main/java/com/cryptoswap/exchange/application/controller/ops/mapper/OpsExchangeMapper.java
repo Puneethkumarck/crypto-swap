@@ -36,9 +36,6 @@ import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// Between the Ops Console's Exchange routes (#36) and the domain. Every response is an allow-list of fields: none
-// has a field for the action secret or its hash (ADR-0009), the email or the idempotency key. A Stage missing from
-// ExchangeStage fails the build here.
 @Mapper
 public interface OpsExchangeMapper {
 
@@ -92,7 +89,6 @@ public interface OpsExchangeMapper {
     return changedBy.name();
   }
 
-  // MapStruct's own conversion uses toString(), which writes 6000 without trailing zeros as 6E+3.
   default String toDecimalString(BigDecimal value) {
     return value.toPlainString();
   }
@@ -105,7 +101,6 @@ public interface OpsExchangeMapper {
     return new ActionLinkOrder(key, request.email(), request.reason());
   }
 
-  // The reissue holds the Exchange's internal id, so the answer takes the Exchange ID the operator asked about.
   default ActionLinkReissueResponse toReissueResponse(UUID exchangeId, ActionLinkReissue reissue) {
     return new ActionLinkReissueResponse(exchangeId,
       ActionLinkOutcome.valueOf(Objects.requireNonNull(reissue.outcome(), "outcome").name()));

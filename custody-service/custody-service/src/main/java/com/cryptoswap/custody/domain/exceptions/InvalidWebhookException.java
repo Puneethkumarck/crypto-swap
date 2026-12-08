@@ -1,7 +1,5 @@
 package com.cryptoswap.custody.domain.exceptions;
 
-// A vendor webhook whose body is too large, or a signed one whose body cannot be read or names a
-// transfer ID of the wrong shape, answered 400. Nothing is fetched from the vendor for it.
 public class InvalidWebhookException extends RuntimeException {
 
   private InvalidWebhookException(String message, Throwable cause) {

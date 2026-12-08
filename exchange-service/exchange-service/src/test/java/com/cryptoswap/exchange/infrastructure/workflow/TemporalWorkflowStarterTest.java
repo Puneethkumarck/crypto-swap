@@ -17,8 +17,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-// The outbox relays a start at least once, so a Workflow already started, running or closed, counts as
-// started and none is started again (ADR-0024).
 class TemporalWorkflowStarterTest {
 
   private static final String TASK_QUEUE = "exchange-workflow-test";
@@ -27,8 +25,6 @@ class TemporalWorkflowStarterTest {
   private TestWorkflowEnvironment environment;
   private TemporalWorkflowStarter starter;
 
-  // The expiry answers that the late-deposit window has already ended, so a Workflow with no deposit closes at its
-  // deadline.
   @BeforeEach
   void startEnvironment() {
     environment = TestWorkflowEnvironment.newInstance();
@@ -89,7 +85,6 @@ class TemporalWorkflowStarterTest {
     return Instant.ofEpochMilli(environment.currentTimeMillis());
   }
 
-  // The run a Workflow ID names now, and its status.
   private Execution execution() {
     var request = DescribeWorkflowExecutionRequest.newBuilder()
       .setNamespace(environment.getNamespace())

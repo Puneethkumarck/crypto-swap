@@ -57,9 +57,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// Drives the venueOrderResult binding through a real broker and the Temporal dev server, playing venue-service on its
-// result topic (#26). Each test uses an Exchange of its own. The Workflow signals are spied on only to see a delivery
-// attempted; they run for real.
 class VenueOrderResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
@@ -199,8 +196,6 @@ class VenueOrderResultConsumerIntegrationTest extends FullContextIntegrationTest
     producer.send(topic, result.exchangeId().toString(), objectMapper.writeValueAsString(result));
   }
 
-  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
-  // no test's count lands after the next test has read the counter.
   private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
     var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
@@ -212,10 +207,7 @@ class VenueOrderResultConsumerIntegrationTest extends FullContextIntegrationTest
       .count();
   }
 
-  // An Exchange whose swept amount is recorded in the Ledger and whose Workflow waits for its first Venue Order's
-  // result.
   private UUID orderingWithRunningWorkflow() {
-    // The pair's limits, read again before the sweep (#30), admit the 0.5 BTC deposit.
     venueService.stubQuote(BTC_ETH_QUOTE);
     venueService.stubFundingAddress(new FundingAddressResponse(Asset.BTC, SOME_FUNDING_ADDRESS));
     var created = uniqueNewExchange();

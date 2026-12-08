@@ -237,7 +237,6 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
         .isEqualTo(given);
     }
 
-    // An operator's orders (#42), every one kept with its key.
     @Test
     void shouldReadBackTheOperatorsRefundAddressOrders() {
       // given
@@ -282,7 +281,6 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     }
 
     static Stream<Exchange> approvals() {
-      // A deadline whose microseconds a double of seconds cannot hold.
       var microseconds = Clock.fixed(Instant.parse("2026-12-04T10:28:07.946765Z"), ZoneOffset.UTC);
       return Stream.of(awaitingApprovalExchange(), approvedExchange(), timedOutApprovalExchange(),
         unapprovedRefundingExchange(),
@@ -304,7 +302,6 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     }
 
     static Stream<Exchange> cooldowns() {
-      // An end whose microseconds a double of seconds cannot hold.
       var microseconds = Clock.fixed(Instant.parse("2026-12-04T10:28:07.946765Z"), ZoneOffset.UTC);
       return Stream.of(finishedCoolingExchange(), refundedCoolingExchange(), expiredCoolingExchange(),
         releasedExchange(), addressKeptExchange(),
@@ -461,7 +458,6 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     private Exchange second;
     private Exchange third;
 
-    // Three Waiting Exchanges, oldest first; the second and third share a Recipient Address.
     @BeforeEach
     void saveThreeExchanges() {
       first = exchanges.save(exchangeCreatedAt(FIRST, DEPOSIT_A, RECIPIENT_A, REFUND_A));
@@ -545,7 +541,6 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
         List.of(summaryOf(confirming)), 0, 20, 1));
     }
 
-    // A hash longer than the search takes is still recorded; the search finds it by its first 128 characters.
     @Test
     void shouldKeepADepositWhoseHashIsLongerThanASearchTakes() {
       // given
@@ -601,7 +596,6 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       return new ListExchangesQuery(null, null, address, transactionHash, 0, 20);
     }
 
-    // The Exchange once its deposit was seen, in Confirming, saved.
     private Exchange withDeposit(Exchange waiting) {
       var confirming = depositSeen(waiting, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
       return exchanges.save(confirming);

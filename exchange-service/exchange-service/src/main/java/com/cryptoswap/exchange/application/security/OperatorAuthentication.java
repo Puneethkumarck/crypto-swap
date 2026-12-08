@@ -5,8 +5,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
-// An operator admitted by their key, for one request. It keeps no credential: the key is not needed
-// after the match, and must never reach a log.
 public final class OperatorAuthentication extends AbstractAuthenticationToken {
 
   private static final long serialVersionUID = 1L;

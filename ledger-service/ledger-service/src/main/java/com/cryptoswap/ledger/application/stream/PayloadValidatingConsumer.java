@@ -13,9 +13,6 @@ import org.springframework.dao.TransientDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
 
-// Base of every Kafka listener. An invalid payload is not retried. A fault that can succeed when tried again is
-// rethrown for the binder to retry: a RetryableException, an optimistic-lock conflict, or a transient database fault
-// (a connection lost or not obtained, a deadlock, a lock timeout, a failed commit). Every other failure is wrapped as not retryable.
 public abstract class PayloadValidatingConsumer<T> implements Consumer<T> {
 
   private final Validator validator;

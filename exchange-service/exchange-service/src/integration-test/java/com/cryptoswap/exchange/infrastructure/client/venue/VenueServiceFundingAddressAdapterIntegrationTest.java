@@ -20,8 +20,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// The adapter against a WireMock venue-service, through the real venue-service-client. Every failure is thrown, so
-// the sweep's Activity changes nothing and is tried again.
 class VenueServiceFundingAddressAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final com.cryptoswap.venue.api.model.Asset VENUE_BTC = com.cryptoswap.venue.api.model.Asset.BTC;

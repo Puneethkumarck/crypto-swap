@@ -22,11 +22,6 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// custody-service's address validation and Deposit Address assignment, through custody-service-client.
-// Nothing is retried here: the Guest retries the creation with the same key, and the assignment is
-// idempotent on the Exchange ID. custody-service unavailable, or its custody vendor, is a 503 the Guest
-// may retry; any other refusal or an answer that cannot be used is our fault, a sanitised 500
-// (ADR-0019, #80).
 @Component
 @RequiredArgsConstructor
 class CustodyServiceAddressAdapter implements AddressValidator, DepositAddressProvider {
@@ -45,8 +40,6 @@ class CustodyServiceAddressAdapter implements AddressValidator, DepositAddressPr
     return verdictOf(answer.reason());
   }
 
-  // custody-service's empty pool (409 CSW-CUS-0002) is the one refusal the Guest is told about (#46); any other
-  // stays ours, a sanitised 500.
   @Override
   public String assign(UUID exchangeId, Asset asset) {
     DepositAddressResponse answer;
@@ -83,9 +76,6 @@ class CustodyServiceAddressAdapter implements AddressValidator, DepositAddressPr
     };
   }
 
-  // A FeignException with no status got no answer at all, and neither did one whose body broke off for
-  // an I/O failure after the headers (a reset, a broken chunk or a read timeout): Feign gives it the
-  // status of the headers that came. Any other with a status is an answer, whatever its type.
   private static <T> T call(Supplier<T> request) {
     try {
       return request.get();

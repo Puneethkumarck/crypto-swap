@@ -8,6 +8,5 @@ public interface OperatorActionRepository {
 
   OperatorAction save(OperatorAction action);
 
-  // The query's subject's actions, newest first.
   OperatorActionPage find(ListOperatorActionsQuery query);
 }

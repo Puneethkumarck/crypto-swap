@@ -12,7 +12,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// POST /email, matched on the whole email and the test profiles' server token (ADR-0028).
 public class SendEmailStubDefinition extends StubDefinition<PostmarkEmail, PostmarkAnswer> {
 
   static final String PATH = "/email";

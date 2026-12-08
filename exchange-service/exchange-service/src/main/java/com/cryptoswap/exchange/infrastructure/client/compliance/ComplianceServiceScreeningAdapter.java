@@ -16,12 +16,6 @@ import java.util.UUID;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
-// compliance-service's Recipient Address screening at creation. compliance-service answers its own
-// vendor's outage with its policy's decision, so only compliance-service itself can be unavailable
-// here: no answer, a 5xx, or an answer that cannot be used (not JSON, or without its decision or
-// Exchange) is tried up to three times, then a 503 the Guest may retry. A 4xx or a decision about
-// another Exchange is our fault, a sanitised 500 (ADR-0019, #80, #115). Repeating is safe: compliance-
-// service answers a repeated screening of an Exchange ID, Asset and address with the decision on record.
 @Component
 @RequiredArgsConstructor
 class ComplianceServiceScreeningAdapter implements RecipientScreening {

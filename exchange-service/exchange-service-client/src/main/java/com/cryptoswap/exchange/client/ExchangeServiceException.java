@@ -4,8 +4,6 @@ import com.cryptoswap.exchange.api.model.ApiError;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
-// exchange-service refused the call, failed, gave an answer that cannot be read, or could not be
-// reached. An unavailable Venue is not this exception but VenueUnavailableException.
 public class ExchangeServiceException extends RuntimeException {
 
   private static final long serialVersionUID = 1L;
@@ -34,12 +32,10 @@ public class ExchangeServiceException extends RuntimeException {
     return new ExchangeServiceException("exchange-service could not be reached", 0, null, cause);
   }
 
-  // The HTTP status exchange-service answered with; 0 when it gave no answer.
   public int httpStatus() {
     return httpStatus;
   }
 
-  // The error body of a refused call, when the answer carried one.
   public Optional<ApiError> error() {
     return Optional.ofNullable(error);
   }

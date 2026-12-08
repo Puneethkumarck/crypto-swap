@@ -21,7 +21,6 @@ public final class AddressScreeningFixtures {
 
   public static final AddressScreening SOME_ADDRESS_SCREENING = addressScreeningBuilder().build();
 
-  // A flagged USDT payout address, refused; each build has ids of its own.
   public static AddressScreeningBuilder addressScreeningBuilder() {
     return newAddressScreening()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -32,12 +31,10 @@ public final class AddressScreeningFixtures {
       .screenedAt(SOME_SCREENED_AT);
   }
 
-  // The same screening of a Bitcoin payout address.
   public static AddressScreeningBuilder btcAddressScreeningBuilder() {
     return addressScreeningBuilder().asset(Asset.BTC).address(SOME_BTC_ADDRESS);
   }
 
-  // The aggregate's own builder is package-private, so a fixture builds through its public factory.
   @Builder(builderMethodName = "newAddressScreening", builderClassName = "AddressScreeningBuilder")
   private static AddressScreening addressScreening(UUID exchangeId, Asset asset, String address,
     ScreeningResult result, Decision decision, Instant screenedAt) {

@@ -6,8 +6,6 @@ import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// A deposit was first seen, or gained confirmations. publicId is the deposit's, which stays in
-// custody-service. Without an Exchange ID it is keyed by its Deposit Address (ADR-0014).
 public record DepositNotified(
   UUID publicId,
   @Nullable UUID exchangeId,

@@ -21,12 +21,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
-// The pause route when its operator action cannot be recorded: the pause is not kept either
-// (operator-audit-trail spec, change and record together). The database itself refuses the action, through
-// a check constraint this class adds for its test and drops afterwards; nothing is mocked.
 class CreationPauseFailureIntegrationTest extends RestControllerAbstractTest {
 
-  // The one reason the audit trail refuses while the constraint is in place.
   private static final String REFUSED_REASON = "The audit trail refuses this reason";
 
   private final JdbcTemplate jdbcTemplate;
@@ -44,7 +40,6 @@ class CreationPauseFailureIntegrationTest extends RestControllerAbstractTest {
       + "(reason <> '" + REFUSED_REASON + "')");
   }
 
-  // So no pause and no constraint are left for another class that shares the context.
   @AfterEach
   void acceptEveryReason() {
     jdbcTemplate.execute("alter table exchange_operator_action drop check chk_test_refused_reason");

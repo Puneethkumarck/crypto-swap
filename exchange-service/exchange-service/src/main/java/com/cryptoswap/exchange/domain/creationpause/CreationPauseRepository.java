@@ -14,9 +14,7 @@ public interface CreationPauseRepository {
 
   List<CreationPause> findByScopes(Collection<CreationScope> scopes);
 
-  // The scopes paused now, all pairs first and then the pairs by reference.
   CreationPausePage findPaused(ListCreationPausesQuery query);
 
-  // Throws ConcurrentChangeException when another change to the same scope was kept first.
   CreationPause save(CreationPause pause);
 }

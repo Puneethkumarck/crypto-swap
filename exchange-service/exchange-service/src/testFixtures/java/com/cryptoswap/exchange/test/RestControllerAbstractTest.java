@@ -13,12 +13,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-// Base class of the controller tests: MockMvc on the full context, and the error-body assertions.
-// Guests have no account (ADR-0012), so there is no withRole helper.
 @AutoConfigureMockMvc
 public abstract class RestControllerAbstractTest extends FullContextIntegrationTest {
 
-  // application.api.error-docs-url of the test profile.
   public static final String ERROR_DOCS_URL = "https://errors.test/exchange";
 
   protected final MockMvc mockMvc;

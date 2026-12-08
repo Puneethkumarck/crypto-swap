@@ -30,7 +30,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
-// Each test rolls back.
 @Transactional
 class DepositRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
 

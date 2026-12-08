@@ -8,9 +8,6 @@ import jakarta.persistence.criteria.Predicate;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.domain.Specification;
 
-// The search's filters as one Specification over the view: each filter given is one predicate, all AND-ed. An
-// address matches any of the three address columns. Equality follows the columns' collation, which ignores letter
-// case (V4__36_exchange_search.sql).
 final class ExchangeSearchSpecifications {
 
   private ExchangeSearchSpecifications() {

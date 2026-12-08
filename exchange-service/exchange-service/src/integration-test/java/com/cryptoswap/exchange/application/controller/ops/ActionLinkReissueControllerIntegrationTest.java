@@ -69,8 +69,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-// The action-link-reissue spec (#43), called as an operator with a key of the test profile (ADR-0025), with Postmark
-// stubbed: it takes any email unless a test stubs an answer for its Exchange. Each test writes Exchanges of its own.
 class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final Pattern SECRET = Pattern.compile("#secret=([A-Za-z0-9_-]{43})");
@@ -78,7 +76,6 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
   private record ActionPage(List<OperatorActionResponse> content) {
   }
 
-  // What is on file of a reissue.
   private record Reissued(String email, String reason, @Nullable String outcome) {
   }
 
@@ -97,7 +94,6 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
     this.composer = composer;
   }
 
-  // Before and after, so no action is left for another class that shares the context.
   @BeforeEach
   @AfterEach
   void clearActions() {
@@ -384,7 +380,6 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
         .isEqualTo(HttpStatus.OK.value());
     }
 
-    // A reissue revokes nothing: the action secret the Guest's browser made still works (ADR-0009).
     @Test
     void shouldStillTakeTheActionSecretAfterAReissue() throws Exception {
       // given
@@ -409,7 +404,6 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
   @Nested
   class WhenTheActionCannotBeRecorded {
 
-    // The one reason the audit trail refuses while the constraint is in place.
     private static final String REFUSED_REASON = "The audit trail refuses this reason";
 
     @BeforeEach
@@ -466,7 +460,6 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
     return mockMvc.perform(request).andReturn();
   }
 
-  // The token in the link of the one email sent about the Exchange.
   private String onlyTokenEmailedAbout(Exchange exchange) {
     var sent = postmark.sentAbout(exchange.publicId());
     assertThat(sent).hasSize(1);
@@ -494,7 +487,6 @@ class ActionLinkReissueControllerIntegrationTest extends RestControllerAbstractT
     return objectMapper.readValue(result.getResponse().getContentAsString(), ActionPage.class).content();
   }
 
-  // No order, no token, no email and no operator action for the Exchange.
   private void assertNothingDone(Exchange exchange) throws Exception {
     assertThat(reissuesOf(exchange)).isEmpty();
     assertThat(tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH)).isEmpty();

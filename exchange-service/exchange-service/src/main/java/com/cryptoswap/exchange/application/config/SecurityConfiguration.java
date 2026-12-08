@@ -24,12 +24,6 @@ import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
-// The admitted routes; every other path is refused (ADR-0012, ADR-0015, ADR-0017, ADR-0025). Guests
-// have no account, so the guest routes take no credential; internal routes are admitted by the private
-// network; the Ops Console routes need an operator's key, which OperatorKeyFilter matches and which
-// admits nothing else. The actuator is admitted only on its own management port (ADR-0018); on the
-// application port it is refused. Every refusal, a missing or unknown key included, is the same 401.
-// Spring Boot applies this chain to both ports.
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity(securedEnabled = true)
 public class SecurityConfiguration {
@@ -55,7 +49,6 @@ public class SecurityConfiguration {
         .requestMatchers(admitted).permitAll()
         .requestMatchers(ops).hasAuthority(Roles.OPERATOR)
         .anyRequest().denyAll())
-      // No route reads a cookie or a session, so there is no cross-site request to forge.
       .csrf(AbstractHttpConfigurer::disable)
       .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
       .formLogin(AbstractHttpConfigurer::disable)
@@ -68,9 +61,6 @@ public class SecurityConfiguration {
       .build();
   }
 
-  // A request that arrived on the management port. The port is read per request, because the
-  // server publishes it (local.management.port) only once it has started, and a test runs it on
-  // a port chosen at start-up.
   record OnManagementPort(Environment environment) implements RequestMatcher {
 
     @Override

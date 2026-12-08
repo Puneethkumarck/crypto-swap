@@ -10,12 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The transferResult binding: custody-service's results for transfer requests (ADR-0014). A result with an Exchange
-// ID is handed to the Exchange's Workflow (ADR-0024); the result of a deposit return with no Exchange goes to the
-// unassigned deposit its reference names (#44); any other result is not this service's and is skipped. A record that
-// cannot be read, or that breaks the contract (no reference or outcome, a completed result without a hash, a fee
-// without its Asset), goes to the dead-letter topic without being retried. A Workflow not started yet, a Temporal
-// that cannot be reached, or a change that loses a race is retried a bounded number of times.
 @Slf4j
 @Component(TransferResultConsumer.BINDING)
 class TransferResultConsumer extends PayloadValidatingConsumer<TransferSettledEvent> {

@@ -19,9 +19,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// custody-service's network fee estimate for the refund of an Exchange's deposit (#30), read once per call: the
-// Exchange Workflow bounds the retries (ADR-0024). A 4xx and an answer that cannot be used are refusals, which it does
-// not retry; every other failure is custody-service being unavailable.
 class CustodyServiceRefundFeeAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String UNUSABLE = "custody-service gave an answer that cannot be used: a network fee that is "

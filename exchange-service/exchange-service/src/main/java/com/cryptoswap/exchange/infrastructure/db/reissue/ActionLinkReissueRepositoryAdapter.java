@@ -13,14 +13,10 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// A reissue is inserted, never merged, so a second order with one key for one Exchange breaks the primary key and is
-// answered as a concurrent change rather than written over the first (#43). Its outcome is written once: a second
-// settle of the same row, by a retry that sent in parallel, writes nothing and reads the outcome on file.
 @Component
 @RequiredArgsConstructor
 public class ActionLinkReissueRepositoryAdapter implements ActionLinkReissueRepository {
 
-  // MySQL's error for a duplicate key.
   private static final int DUPLICATE_ENTRY = 1062;
 
   private final ActionLinkReissueJpaRepository reissues;
@@ -49,7 +45,6 @@ public class ActionLinkReissueRepositoryAdapter implements ActionLinkReissueRepo
     return mapper.toDomain(entity);
   }
 
-  // Answers the reissue as it is on file afterwards. Throws IllegalStateException when it is not on file.
   @Override
   @Transactional
   public ActionLinkReissue settle(ActionLinkReissue reissue) {

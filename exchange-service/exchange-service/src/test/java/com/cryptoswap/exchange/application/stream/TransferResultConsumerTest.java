@@ -33,8 +33,6 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// A result with an Exchange ID goes to the Exchange's Workflow (#24); the return of a deposit no Exchange holds goes to
-// its unassigned deposit (#44); any other transfer result is skipped.
 @ExtendWith(MockitoExtension.class)
 class TransferResultConsumerTest {
 

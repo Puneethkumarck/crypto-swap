@@ -34,7 +34,6 @@ public class PostingEntryEntity {
   @Column(length = 36)
   private @Nullable UUID id;
 
-  // The entry's position in its Posting, from 0.
   @Column(nullable = false)
   private int line;
 

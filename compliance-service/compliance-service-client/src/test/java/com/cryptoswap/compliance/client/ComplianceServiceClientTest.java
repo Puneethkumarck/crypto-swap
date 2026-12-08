@@ -49,7 +49,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-// The client a service gets from the auto-configuration, against compliance-service on WireMock.
 class ComplianceServiceClientTest {
 
   private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
@@ -258,8 +257,6 @@ class ComplianceServiceClientTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
-  // ADR-0019: the service answers a sanitised 500 when the screening vendor refuses a request built from its
-  // configuration; a caller must not retry it.
   @Test
   void shouldThrowTheApiErrorOfAServerError() {
     // given
@@ -395,7 +392,6 @@ class ComplianceServiceClientTest {
     return aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(body);
   }
 
-  // compliance-service answers the request that records a review entry with 201.
   private static ResponseDefinitionBuilder createdJson(String body) {
     return aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(body);
   }

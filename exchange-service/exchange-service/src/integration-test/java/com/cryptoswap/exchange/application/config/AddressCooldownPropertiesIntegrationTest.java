@@ -18,8 +18,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 
-// The Deposit Address cooldown comes from EXCHANGE_DEPOSIT_ADDRESS_COOLDOWN, 7 days by default (#33); the service
-// starts only with a positive one.
 class AddressCooldownPropertiesIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)

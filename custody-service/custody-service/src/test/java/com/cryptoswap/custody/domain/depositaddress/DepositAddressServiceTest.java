@@ -48,7 +48,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class DepositAddressServiceTest {
 
-  // ETH alerts below 2 remaining; BTC never alerts.
   private static final PoolLowLevels LOW_LEVELS = new PoolLowLevels(Map.of(Asset.BTC, 0, Asset.ETH, 2,
     Asset.USDT_ERC20, 0, Asset.USDC_ERC20, 0));
   private static final DepositAddressPool FULL_ETH_POOL = new DepositAddressPool(Asset.ETH, 3, 3);

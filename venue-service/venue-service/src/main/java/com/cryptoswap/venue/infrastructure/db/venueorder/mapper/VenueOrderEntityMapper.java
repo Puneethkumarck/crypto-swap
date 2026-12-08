@@ -17,10 +17,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The domain record's builder is package-private; MapStruct uses its canonical constructor. Amounts
-// are stored as numbers: amount, sold and the tradable remainder in the send Asset, proceeds and the
-// fee in the receive Asset. The status column holds the order's current state; reading back, the
-// history alone gives it.
 @Mapper(builder = @Builder(disableBuilder = true), imports = {Objects.class})
 public interface VenueOrderEntityMapper {
 

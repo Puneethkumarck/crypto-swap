@@ -15,8 +15,6 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Reads Exchanges, and for the Ops Console an Exchange's Postings and compliance record from the services that
-// hold them (#36); changes nothing.
 @Service
 @RequiredArgsConstructor
 public class ExchangeQueryHandler {
@@ -30,8 +28,6 @@ public class ExchangeQueryHandler {
     return exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
   }
 
-  // A Status matches the Exchanges whose current Stage maps to it (ADR-0011), so the mapping lives only in
-  // Exchange.Stage; every Status has at least one.
   @Transactional(readOnly = true)
   public ExchangeSummaryPage search(ListExchangesQuery query) {
     var status = query.status();
@@ -44,15 +40,11 @@ public class ExchangeQueryHandler {
     return exchanges.search(query, Set.copyOf(stages));
   }
 
-  // Not transactional: the Exchange is checked in its own read, then ledger-service is called with no
-  // transaction or connection held (Architecture standard, transaction boundaries). An unknown Exchange is
-  // answered without calling ledger-service.
   public PostingPage postingsOf(ListPostingsQuery query) {
     requireExchange(query.exchangeId());
     return postings.postingsOf(query);
   }
 
-  // As postingsOf, for compliance-service.
   public ComplianceRecord complianceRecordOf(UUID exchangeId) {
     requireExchange(exchangeId);
     return complianceRecords.complianceRecordOf(exchangeId);

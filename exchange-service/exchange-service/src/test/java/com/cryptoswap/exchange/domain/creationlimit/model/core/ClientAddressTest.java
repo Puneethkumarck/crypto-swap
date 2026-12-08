@@ -44,7 +44,6 @@ class ClientAddressTest {
     "localhost",
     "198.51.100.4, 203.0.113.7",
     "999.1.1.1",
-    // Legacy IPv4 forms the JDK reads, which no ingress writes.
     "1.2.3",
     "3325256708",
     " 198.51.100.4",

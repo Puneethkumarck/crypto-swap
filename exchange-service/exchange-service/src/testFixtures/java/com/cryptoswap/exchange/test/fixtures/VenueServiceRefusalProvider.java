@@ -10,8 +10,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// venue-service refusing a quote query with a 4xx: the HTTP status and the error it answers. Each
-// error carries a code and message of venue-service's own, which no answer to a Guest may repeat.
 public class VenueServiceRefusalProvider implements ArgumentsProvider {
 
   public static final ApiError UNPROCESSABLE_QUOTE_ERROR = new ApiError("CSW-VEN-0042", "Unprocessable Content",

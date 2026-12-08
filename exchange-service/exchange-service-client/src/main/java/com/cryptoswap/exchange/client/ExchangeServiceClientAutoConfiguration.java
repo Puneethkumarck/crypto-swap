@@ -7,8 +7,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
-// Gives a service that depends on exchange-service-client an ExchangeServiceClient. It reads only
-// application.clients.exchange-service.url and sends no credential.
 @AutoConfiguration
 @ConditionalOnProperty("application.clients.exchange-service.url")
 @EnableConfigurationProperties(ExchangeServiceClientAutoConfiguration.ClientProperties.class)

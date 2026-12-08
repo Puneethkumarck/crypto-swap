@@ -15,8 +15,6 @@ class GlobalExceptionHandlerTest {
 
   private final GlobalExceptionHandler handler = new GlobalExceptionHandler(ERROR_DOCS);
 
-  // A request whose change lost the race on a record's version, such as a webhook a concurrent one
-  // got to first: the caller may send it again.
   @Test
   void shouldAnswerAChangeThatLostTheRaceOnItsVersionWithAConflict() {
     // given

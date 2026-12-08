@@ -55,11 +55,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// exchange-service's view: it publishes WithdrawCommand on Kafka and reads WithdrawalSettledEvent,
-// keyed by the Exchange ID (ADR-0014). Binance's withdraw and withdrawal-history endpoints are the
-// WireMock stub; the confirmation poll asks the history every half second. The test profile claims a
-// withdrawal for 7 s and retries a record five times over 16 s, the production shape scaled down,
-// with a 1 s read timeout on Binance.
 class WithdrawalBusinessTest extends BusinessTest {
 
   private static final String PREFIX = "test-";
@@ -69,9 +64,7 @@ class WithdrawalBusinessTest extends BusinessTest {
   private static final Duration WAIT = Duration.ofSeconds(30);
   private static final Duration QUIET = Duration.ofSeconds(4);
   private static final Duration CLAIM = Duration.ofSeconds(7);
-  // Longer than the test profile's 1 s read timeout on Binance.
   private static final Duration LATE = Duration.ofSeconds(2);
-  // Time lost between committing a claim and the request reaching the stub.
   private static final Duration MARGIN = Duration.ofMillis(500);
 
   private final BinanceStubs binance;
@@ -91,7 +84,6 @@ class WithdrawalBusinessTest extends BusinessTest {
     this.managementPort = managementPort;
   }
 
-  // Withdrawals left by other tests are polled too; Binance's history does not list them.
   @BeforeEach
   void listNothingForOtherWithdrawals() {
     binance.withdrawHistory().listsNothingForOtherWithdrawals();
@@ -216,8 +208,6 @@ class WithdrawalBusinessTest extends BusinessTest {
     assertThat(sendsOf(withdrawalId)).hasSize(1);
   }
 
-  // A send that times out keeps its claim; the redeliveries that meet it call Binance for nothing, and
-  // the first after it ends looks the withdrawal up, finds it and sends nothing more.
   @Test
   void shouldLookUpAfterTheClaimAndNotSendAgainAWithdrawalBinanceTookLate() {
     // given
@@ -241,8 +231,6 @@ class WithdrawalBusinessTest extends BusinessTest {
     assertThat(deadLettersFor(command.exchangeId(), QUIET)).isEmpty();
   }
 
-  // A send that times out and that Binance's history still does not list once the claim ended is
-  // sent again, under the same withdrawOrderId (ADR-0022, Binance withdrawals).
   @Test
   void shouldSendAgainUnderTheSameIdAfterTheClaimWhenBinanceListsNone() {
     // given
@@ -297,14 +285,12 @@ class WithdrawalBusinessTest extends BusinessTest {
       "select count(*) from venue_withdrawal where exchange_id = ?", Integer.class, exchangeId.toString()))).isZero();
   }
 
-  // The withdrawal's public ID once its status is the one given.
   private UUID awaitStatus(WithdrawCommand command, String status) {
     await().atMost(WAIT).pollInterval(Duration.ofMillis(200))
       .until(() -> status.equals(column(command, "status")));
     return publicIdOf(command);
   }
 
-  // The withdrawal's public ID once a send of it was attempted.
   private UUID awaitSendAttempted(WithdrawCommand command) {
     await().atMost(WAIT).pollInterval(Duration.ofMillis(100))
       .until(() -> column(command, "send_attempted_at") != null);
@@ -339,13 +325,11 @@ class WithdrawalBusinessTest extends BusinessTest {
       .toList();
   }
 
-  // The sends Binance was asked for under the withdrawOrderId, in the order they came.
   private List<LoggedRequest> sendsOf(UUID withdrawalId) {
     return named(WireMockHolder.server().findAll(postRequestedFor(urlPathEqualTo(WithdrawStubDefinition.PATH))),
       withdrawalId);
   }
 
-  // The history queries for the withdrawOrderId, in the order they came.
   private List<LoggedRequest> lookUpsOf(UUID withdrawalId) {
     return named(WireMockHolder.server().findAll(
       getRequestedFor(urlPathEqualTo(WithdrawHistoryStubDefinition.PATH))), withdrawalId);
@@ -358,15 +342,12 @@ class WithdrawalBusinessTest extends BusinessTest {
       .toList();
   }
 
-  // Sends that name another withdrawOrderId. Withdrawals of earlier tests are never sent again, so
-  // every send in this test is of this withdrawal.
   private List<LoggedRequest> sendsNamingAnotherWithdrawOrderIdThan(UUID withdrawalId) {
     return WireMockHolder.server().findAll(postRequestedFor(urlPathEqualTo(WithdrawStubDefinition.PATH))).stream()
       .filter(request -> !withdrawalId.toString().equals(request.queryParameter("withdrawOrderId").firstValue()))
       .toList();
   }
 
-  // messaging.dlq.messages for the withdraw commands topic, from the Prometheus scrape, once it counts one.
   private double deadLettersCounted() {
     var line = "messaging_dlq_messages_total{queue=\"" + COMMANDS + "\"}";
     try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {

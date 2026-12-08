@@ -41,9 +41,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// Drives the depositScreeningResult binding through a real broker and the Temporal dev server, playing
-// compliance-service on its result topic. Each test uses an Exchange of its own. The Workflow signals are spied on
-// only to see a delivery attempted; they run for real.
 class DepositScreeningResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
@@ -147,8 +144,6 @@ class DepositScreeningResultConsumerIntegrationTest extends FullContextIntegrati
       objectMapper.writeValueAsString(result));
   }
 
-  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
-  // no test's count lands after the next test has read the counter.
   private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
     var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
@@ -160,7 +155,6 @@ class DepositScreeningResultConsumerIntegrationTest extends FullContextIntegrati
       .count();
   }
 
-  // An Exchange whose recorded deposit's Workflow waits for its screening decision.
   private UUID screeningWithRunningWorkflow() {
     var created = uniqueNewExchange();
     commandHandler.create(created);

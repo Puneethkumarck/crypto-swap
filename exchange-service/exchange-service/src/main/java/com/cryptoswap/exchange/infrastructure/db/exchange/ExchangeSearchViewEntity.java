@@ -20,9 +20,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// A row of exchange_search_view: what the Ops Console's search lists of an Exchange (#36). Read-only; the Exchange
-// is written only through ExchangeEntity. The view holds no action secret hash, email or idempotency key. The
-// builder is for tests, which build a row without a database.
 @Entity
 @Immutable
 @Table(name = "exchange_search_view")

@@ -34,7 +34,6 @@ class RecipientAddressScreeningRequestTest {
     assertThat(actual).isEmpty();
   }
 
-  // Bitcoin's Base58 (P2PKH, P2SH) and bech32 (P2WPKH, P2TR, either case) shapes, and Ethereum's in any case.
   @ParameterizedTest
   @CsvSource({
     "BTC, 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",

@@ -1,6 +1,5 @@
 package com.cryptoswap.exchange.domain.exceptions;
 
-// As many Exchanges as the cap allows, created from one IP key, are waiting for their first deposit (#46, ADR-0027).
 public class TooManyOpenExchangesException extends RuntimeException {
 
   private TooManyOpenExchangesException(String message) {

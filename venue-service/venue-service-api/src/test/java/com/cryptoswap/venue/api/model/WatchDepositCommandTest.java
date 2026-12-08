@@ -44,7 +44,6 @@ class WatchDepositCommandTest {
     assertThat(violations).isEmpty();
   }
 
-  // Binance refuses a malformed txId, which would stop every poll at that watch.
   @ParameterizedTest
   @ValueSource(strings = {"0x", "ab", "0xzz5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b220",
     "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b220601",

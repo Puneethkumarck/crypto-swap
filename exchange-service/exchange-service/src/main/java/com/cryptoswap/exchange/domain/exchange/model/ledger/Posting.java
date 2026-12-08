@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-// One Posting of an Exchange as ledger-service recorded it, read for the Ops Console (#36).
 public record Posting(UUID postingId, String reference, String description, Instant postedAt,
   List<PostingEntry> entries) {
 

@@ -4,8 +4,6 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import java.time.Duration;
 import java.util.UUID;
 
-// A request stopped waiting for a concurrent assignment of the same Exchange. It cannot happen
-// while the claim outlasts the vendor call, so it is answered as a sanitised 500.
 public class DepositAddressWaitException extends InternalException {
 
   private DepositAddressWaitException(String message) {

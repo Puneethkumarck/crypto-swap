@@ -8,7 +8,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Reads the review entries on record under an Exchange and idempotency key.
 @Component
 @RequiredArgsConstructor
 public class ReviewQueryHandler {

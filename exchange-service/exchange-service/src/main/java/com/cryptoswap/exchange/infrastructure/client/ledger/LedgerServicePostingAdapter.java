@@ -16,10 +16,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
-// ledger-service's Postings of one Exchange, for the Ops Console (#36). No answer (a body that broke off after the
-// headers included), a 5xx, or an answer that cannot be used (not JSON, or missing a field) means ledger-service
-// cannot answer now: tried up to three times (the Architecture standard's read retry), then 503 (ADR-0019). A 4xx,
-// or a Posting of another Exchange, is our fault or ledger-service's, never the operator's: a sanitised 500.
 @Component
 @RequiredArgsConstructor
 class LedgerServicePostingAdapter implements PostingProvider {

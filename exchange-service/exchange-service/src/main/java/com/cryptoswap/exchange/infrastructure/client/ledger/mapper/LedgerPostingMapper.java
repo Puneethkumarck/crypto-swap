@@ -9,8 +9,6 @@ import com.cryptoswap.ledger.api.model.PostingResponse;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// ledger-service's page of Postings as the domain reads it. An amount keeps its Asset; one with more decimal places
-// than its Asset has is refused by CryptoAmount.
 @Mapper(imports = CryptoAmount.class)
 public interface LedgerPostingMapper {
 

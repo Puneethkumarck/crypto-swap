@@ -2,8 +2,6 @@ package com.cryptoswap.custody.domain.exceptions;
 
 import org.jspecify.annotations.Nullable;
 
-// Another delivery of the same request recorded its transfer first, or holds its claim while it
-// asks the custody vendor. Trying again finds the transfer, finished or free to claim.
 public class TransferRaceException extends RuntimeException implements RetryableException {
 
   private TransferRaceException(String message, @Nullable Throwable cause) {

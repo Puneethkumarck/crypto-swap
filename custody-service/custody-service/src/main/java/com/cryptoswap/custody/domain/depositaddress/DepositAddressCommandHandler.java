@@ -23,12 +23,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-// The transactional steps of an assignment, keyed by the Exchange ID (ADR-0010). None calls the
-// custody vendor: DepositAddressService does, between them, with no transaction open.
-// ADR-0004: a slot is reserved for the Exchange and committed before the vendor is asked for an
-// address, so every address asked for has a slot and the capacity bounds them at the vendor too.
-// READ_COMMITTED: once the pool lock is held, a lookup must see a reservation or assignment that
-// a concurrent request committed while this one waited.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -72,9 +66,6 @@ public class DepositAddressCommandHandler implements EventHandler<ReleaseDeposit
     return new Claimed(reserved);
   }
 
-  // Writes the address the vendor issued into the Exchange's reservation. Empty when the slot is
-  // no longer that reservation (its claim ended and it was handed on, released or filled): the
-  // address is then kept free while the pool has room, and the assignment starts again.
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public Optional<DepositAddress> fillIn(DepositAddress slot, String issuedAddress) {
     var asset = slot.asset();
@@ -98,7 +89,6 @@ public class DepositAddressCommandHandler implements EventHandler<ReleaseDeposit
     return Optional.empty();
   }
 
-  // Frees a reservation whose vendor call or fill failed, if it is still that reservation.
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void release(DepositAddress slot) {
     var exchangeId = Objects.requireNonNull(slot.exchangeId(), "a reserved slot has an Exchange");
@@ -109,9 +99,6 @@ public class DepositAddressCommandHandler implements EventHandler<ReleaseDeposit
     });
   }
 
-  // Returns the address the Exchange holds to the pool. A slot the Exchange no longer holds (released
-  // already, assigned to another Exchange since) or that is still a reservation is left alone, so a
-  // redelivered release changes nothing. Under the pool lock, as an assignment of the Asset is.
   @Override
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void handle(ReleaseDepositAddress request) {

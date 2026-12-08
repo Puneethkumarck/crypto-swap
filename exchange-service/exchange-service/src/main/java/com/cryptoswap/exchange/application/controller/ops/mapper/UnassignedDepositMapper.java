@@ -15,8 +15,6 @@ import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// Between the Ops Console's unassigned deposits and the domain. A status and an Asset map by their names, an amount
-// as a plain decimal string. The operator always comes from the key that admitted the request, never from the body.
 @Mapper
 public interface UnassignedDepositMapper {
 

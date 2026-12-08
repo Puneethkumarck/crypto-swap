@@ -4,8 +4,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Objects;
 
-// An amount of one Asset. It refuses more decimal places than the Asset has and arithmetic
-// across Assets, so no rounding or wrong-network error can enter a record (ADR-0013).
 public record CryptoAmount(BigDecimal value, Asset asset) {
 
   public CryptoAmount {
@@ -21,8 +19,6 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return new CryptoAmount(new BigDecimal(value), asset);
   }
 
-  // An amount the vendor counts in the Asset's smallest unit (satoshi, wei), without trailing
-  // zeros: 150000 satoshi is 0.0015 BTC and 2500000000 satoshi is 25 BTC.
   public static CryptoAmount ofBaseUnits(BigInteger baseUnits, Asset asset) {
     var value = new BigDecimal(baseUnits, asset.decimals()).stripTrailingZeros();
     return new CryptoAmount(value.scale() < 0 ? value.setScale(0) : value, asset);

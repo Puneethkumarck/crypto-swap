@@ -57,17 +57,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 
-// The converted proceeds are paid out to the Recipient Address (#28): exchange-service asks venue-service to withdraw
-// the net proceeds less the Margin, shows the Guest the hash and the amount received once the Venue confirmed it, and
-// records the payout in the Ledger. The deposit's 0.5 BTC sells in full for 8.1234 ETH with a Venue fee of 0.0081234
-// ETH: 8.1152766 ETH, times one less the Margin of 0.005, rounded down to 8 decimals, is 8.07470021 ETH. The Venue
-// takes a fee of 0.0004 ETH from it. The payout Posting withholds that fee and the Venue fee from the Guest, so the
-// Margin is 8.1234 less 8.07430021, 0.0004 and 0.0081234: 0.04057639 ETH (#126). Once the payout is recorded, the
-// Deposit Address is kept through the profile's cooldown of a few seconds and then released (#33). The test plays
-// venue-service and ledger-service on their topics, and reads custody-service's release topic.
 class ExchangePayoutBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach its topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
@@ -147,8 +138,6 @@ class ExchangePayoutBusinessTest extends BusinessTest {
         finishedStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // The Finished Exchange keeps its Deposit Address through the cooldown, then asks custody-service to release it,
-  // keyed by the Exchange ID, and its Status changes no more (#33).
   @Test
   void shouldReleaseTheDepositAddressOnceTheCooldownEndsWithNoStatusChangeAfterFinished() {
     // given
@@ -172,7 +161,6 @@ class ExchangePayoutBusinessTest extends BusinessTest {
         finishedStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // The Guest who gave an email is told the Exchange finished, with what they received and the payout's hash (#41).
   @Test
   void shouldEmailTheGuestWhatTheyReceivedOnceFinished() {
     // given
@@ -221,8 +209,6 @@ class ExchangePayoutBusinessTest extends BusinessTest {
         sendingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // An Exchange whose 0.5 BTC sold in full in one Venue Order, recorded in the Ledger, and whose payout venue-service
-  // has received: 8.07470021 ETH to the Recipient Address.
   private ExchangeResponse payoutRequested() {
     givenEveryCheckPasses();
     givenTheVenueGivesItsFundingAddress();

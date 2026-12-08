@@ -14,8 +14,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// Each record commits in its own transaction: a second record under a committed Exchange and key is refused by the
-// database's unique key, which is what ReviewService's race handling relies on.
 class ReviewCommandHandlerIntegrationTest extends FullContextIntegrationTest {
 
   private record Refused(boolean duplicate, int entriesOnRecord) {

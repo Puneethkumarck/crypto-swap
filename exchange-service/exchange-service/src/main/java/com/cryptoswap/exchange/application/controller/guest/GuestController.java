@@ -19,8 +19,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Public routes for Guests (ADR-0012): what they need before creating an Exchange, with no account.
-// The amount arrives as text and is checked against its Asset before venue-service is asked.
 @RestController
 @RequiredArgsConstructor
 class GuestController {

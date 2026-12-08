@@ -5,8 +5,6 @@ import static lombok.AccessLevel.PRIVATE;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import lombok.NoArgsConstructor;
 
-// The operators of the test profiles (application.ops.operators), with their keys as `make operator-key`
-// makes them: 32 random bytes in base64url, and the SHA-256 of that text in lower-case hex (ADR-0025).
 @NoArgsConstructor(access = PRIVATE)
 public final class OperatorFixtures {
 
@@ -18,7 +16,6 @@ public final class OperatorFixtures {
   public static final String BOB_KEY = "NfIEfZvXdv_9hLK3NlGHMylELH5x67JAWmHD0YIZhiA";
   public static final String BOB_KEY_HASH = "9435bea561925170fa9f076d2f032bab140f88b0a055d1c401ed418316509831";
 
-  // A key of the right form that no operator has.
   public static final String UNKNOWN_KEY = "Xq3mVt8LpR2wZc9Nf5Hj7Kd1Gb4Ys6Ua0Oe2Ti8Ml3Q";
 
   public static final UserDetails ALICE_USER = new UserDetails(ALICE);

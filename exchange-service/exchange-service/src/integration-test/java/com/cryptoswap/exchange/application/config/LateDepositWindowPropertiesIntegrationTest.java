@@ -18,8 +18,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 
-// The late-deposit window comes from EXCHANGE_LATE_DEPOSIT_WINDOW, 7 days by default (#29); the service starts only
-// with a positive one.
 class LateDepositWindowPropertiesIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)

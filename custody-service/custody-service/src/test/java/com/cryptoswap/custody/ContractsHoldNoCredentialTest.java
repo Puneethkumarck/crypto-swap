@@ -13,10 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Custody credentials stay in custody-service (ADR-0004): the contracts and the client that
-// other services depend on name no credential setting or field, and the client sends no
-// Authorization header (ADR-0017). Comment lines are not checked. The build declares both
-// source trees as inputs of this test, so an edit there runs it again.
 class ContractsHoldNoCredentialTest {
 
   private static final Pattern CREDENTIAL = Pattern.compile(

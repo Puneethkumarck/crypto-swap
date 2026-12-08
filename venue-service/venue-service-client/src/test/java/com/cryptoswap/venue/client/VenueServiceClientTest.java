@@ -33,8 +33,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-// The client as a consuming service gets it: from its auto-configuration, with a base URL that
-// carries a path, against a WireMock stand-in for venue-service.
 @SpringBootTest(classes = VenueServiceClientTest.ConsumingService.class, webEnvironment = NONE, properties = {
   "spring.cloud.openfeign.client.config.venue-service.read-timeout=2000"})
 class VenueServiceClientTest {
@@ -95,8 +93,6 @@ class VenueServiceClientTest {
       .withHeader("Authorization", absent()));
   }
 
-  // ADR-0019: a distinct exception the caller may retry, which a catch of VenueServiceException does
-  // not swallow.
   @Test
   void shouldRaiseAnUnavailableVenueAsItsOwnRetryableException() {
     // given
@@ -111,8 +107,6 @@ class VenueServiceClientTest {
       .hasMessage("venue-service reports the Venue unavailable");
   }
 
-  // Feign makes any error answer with a Retry-After header a RetryableException; a proxy in front of
-  // venue-service may add one.
   @Test
   void shouldRaiseAnUnavailableVenueThatSaysWhenToRetryAsItsOwnRetryableException() {
     // given
@@ -260,8 +254,6 @@ class VenueServiceClientTest {
       .hasMessage("venue-service could not be reached");
   }
 
-  // Answer headers followed by a body that breaks off, or stalls past the read timeout, are no answer:
-  // the connection failed, as for a reset or timed-out one, and venue-service gave no quote it got wrong.
   @Test
   void shouldRaiseAnAnswerWhoseBodyBreaksOffAsAnUnreachableService() {
     // given

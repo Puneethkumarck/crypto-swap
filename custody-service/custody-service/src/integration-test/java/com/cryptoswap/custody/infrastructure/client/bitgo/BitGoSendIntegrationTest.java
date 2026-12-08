@@ -54,8 +54,6 @@ import org.springframework.cloud.openfeign.FeignClientBuilder;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 
-// The BitGo adapter's sends, look-ups by sequenceId and fee estimates against BitGo Express as
-// WireMock: what it sends, and how it reads each answer (ADR-0019).
 class BitGoSendIntegrationTest extends FullContextIntegrationTest {
 
   private static final String KEY = "0195a1c2-7d3e-7f00-8a1b-2c3d4e5f6a7b";
@@ -84,13 +82,10 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
     this.webhookReader = webhookReader;
   }
 
-  // The BitGo client as the service configures it (its HTTP client, decoders and timeouts), at
-  // another URL.
   private BitGoFeignClient bitGoClientAt(String url) {
     return new FeignClientBuilder(context).forType(BitGoFeignClient.class, "bitgo").url(url).build();
   }
 
-  // A local port nothing listens on: taken from the system, then released.
   private static String closedPortUrl() throws IOException {
     try (var socket = new ServerSocket(0)) {
       return "http://localhost:" + socket.getLocalPort();
@@ -191,7 +186,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
         "The custody vendor refused the send with status %d (InsufficientBalance)".formatted(status.value())));
     }
 
-    // Without a code it can read, the refusal may be BitGo refusing a second send under the sequenceId.
     @ParameterizedTest
     @ValueSource(strings = {"{\"error\": \"insufficient balance\"}", "{\"name\": \"Not a code: see https://x\"}",
       "not json", ""})
@@ -247,7 +241,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThat(actual).isEqualTo(new VendorSend.AwaitingApproval("unnamed"));
     }
 
-    // Our configuration's fault (ADR-0019), or an answer that does not say whether the send went out.
     @ParameterizedTest
     @EnumSource(value = HttpStatus.class, names = {"UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "REQUEST_TIMEOUT",
       "CONFLICT"})
@@ -287,7 +280,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
         .hasMessage("The custody vendor could not send ETH");
     }
 
-    // BitGo limited or banned us before it read the send.
     @ParameterizedTest
     @EnumSource(value = HttpStatus.class, names = {"TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
     void shouldReportASendBitGoDidNotTake(HttpStatus status) {
@@ -311,8 +303,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
         .hasMessage("The custody vendor could not send ETH");
     }
 
-    // The send reached BitGo, so whether coins left is unknown: it is never resent by the client,
-    // and never reported as a send BitGo did not take.
     @Test
     void shouldSendOnceAndReportAConnectionClosedWithoutAnAnswerAsUnavailable() {
       // given
@@ -325,7 +315,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(KEY);
     }
 
-    // The client sends nothing on a connection it could not make, so the send may be made again.
     @Test
     void shouldReportARefusedConnectionAsASendBitGoDidNotTake() throws IOException {
       // given
@@ -338,8 +327,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
         .hasMessage("The custody vendor did not take the send of ETH");
     }
 
-    // BitGo answered, so it read the send; a body that stalls after the headers ends within the
-    // client's timeouts and is never reported as a send BitGo did not take.
     @Test
     void shouldSendOnceAndReportAnAnswerWhoseBodyStallsAsUnavailable() throws IOException {
       try (var server = StalledBodyServer.start()) {
@@ -354,9 +341,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       }
     }
 
-    // A redirect is never followed: a 307 or 308 would send the send again to its Location, and a
-    // 301, 302 or 303 would read another request's answer as the send's. The send reached BitGo, so
-    // the answer leaves it unconfirmed.
     @ParameterizedTest
     @EnumSource(value = HttpStatus.class, names = {"MOVED_PERMANENTLY", "FOUND", "SEE_OTHER", "TEMPORARY_REDIRECT",
       "PERMANENT_REDIRECT"})
@@ -374,7 +358,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
       assertThat(bitGo.redirectTargetRequests()).isZero();
     }
 
-    // A gzipped answer that stalls before its gzip header ends within the client's timeouts too.
     @Test
     void shouldSendOnceAndReportAGzippedAnswerThatStallsAsUnavailable() throws IOException {
       try (var server = StalledBodyServer.startGzipped()) {
@@ -475,7 +458,6 @@ class BitGoSendIntegrationTest extends FullContextIntegrationTest {
         VENUE_ADDRESS, CryptoAmount.of("0.00084", Asset.ETH), true)));
     }
 
-    // The send stays in flight: the consumer tries the request again, then dead-letters it.
     @Test
     void shouldReportBitGoRefusingToReadTheReplacementOfTheSendItHolds() {
       // given

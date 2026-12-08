@@ -12,10 +12,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
 
-// venue-service's withdrawal result as the domain takes it (#28): the Exchange, the reference and the result. A
-// completed result needs its transaction hash and fee; PayoutResult refuses an amount that is not positive, and a fee
-// that is negative, in another Asset than the amount or not below it. Anything missing or wrong fails here, and the
-// record is dead-lettered at once.
 @Mapper
 public interface WithdrawalResultMapper {
 

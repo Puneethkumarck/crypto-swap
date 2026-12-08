@@ -15,9 +15,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-// Every error is written here, so none goes through the container's /error page, which the
-// deny-by-default security chain refuses (ADR-0017). Client errors are logged at INFO, server
-// errors at ERROR with the exception; a 5xx tells the caller only its reason phrase.
 @Slf4j
 @RestControllerAdvice
 class GlobalExceptionHandler {
@@ -34,7 +31,6 @@ class GlobalExceptionHandler {
     return error(HttpStatus.BAD_REQUEST, ErrorCodes.UNSUPPORTED_PAIR, String.valueOf(exception.getMessage()));
   }
 
-  // A query parameter that names no Asset of the contract.
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
     if (exception.getRequiredType() == Asset.class) {
@@ -46,8 +42,6 @@ class GlobalExceptionHandler {
     return error(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, message);
   }
 
-  // ADR-0019: the caller may retry later. The cause stays in the log; the caller learns only that
-  // there is no quote, and nothing of the vendor.
   @ExceptionHandler(VenueUnavailableException.class)
   ResponseEntity<ApiError> handleVenueUnavailable(VenueUnavailableException exception) {
     log.error("No answer, the Venue is unavailable code={}", ErrorCodes.VENUE_UNAVAILABLE, exception);
@@ -55,8 +49,6 @@ class GlobalExceptionHandler {
       HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase());
   }
 
-  // ADR-0019: the Venue refused a request built from our configuration. That is our fault, never the
-  // caller's, so a sanitised 500; the Venue's answer is the logged cause.
   @ExceptionHandler(VenueRefusedException.class)
   ResponseEntity<ApiError> handleVenueRefused(VenueRefusedException exception) {
     log.error("No answer, the Venue refused our request code={}", ErrorCodes.INTERNAL_ERROR, exception);
@@ -66,8 +58,6 @@ class GlobalExceptionHandler {
 
   @ExceptionHandler(Exception.class)
   ResponseEntity<ApiError> handleUnexpected(Exception exception) {
-    // Spring's own request errors (missing parameter, unknown route, wrong method) keep their 4xx
-    // status, each kind with its own code.
     if (exception instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
       return handleRequestError(errorResponse);
     }

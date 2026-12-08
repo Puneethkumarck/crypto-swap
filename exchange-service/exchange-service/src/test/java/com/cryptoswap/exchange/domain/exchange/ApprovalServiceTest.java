@@ -32,7 +32,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// The fixtures' Exchange in Awaiting Approval, answered a minute after its fresh Estimate drifted.
 @ExtendWith(MockitoExtension.class)
 class ApprovalServiceTest {
 
@@ -60,7 +59,6 @@ class ApprovalServiceTest {
     assertThat(actual).isEqualTo(answered);
   }
 
-  // An action token emailed to the Guest stands in for the secret (#41).
   @Test
   void shouldRecordTheAnswerWithOneOfTheExchangesActionTokens() {
     // given

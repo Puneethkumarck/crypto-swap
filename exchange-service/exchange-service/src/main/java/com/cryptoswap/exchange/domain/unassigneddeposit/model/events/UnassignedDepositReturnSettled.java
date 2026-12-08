@@ -4,9 +4,6 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// custody-service settled the return of an unassigned deposit, named by its reference: completed with the send's
-// hash and, when the vendor reported it, the network fee in the Asset it was paid in; or failed with the reason, and
-// with the hash and fee when an accepted send failed on chain.
 public record UnassignedDepositReturnSettled(
   String reference,
   boolean completed,

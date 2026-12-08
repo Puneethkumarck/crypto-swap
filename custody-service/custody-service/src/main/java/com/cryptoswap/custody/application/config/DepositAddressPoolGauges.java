@@ -10,9 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.function.ToDoubleFunction;
 import org.springframework.stereotype.Component;
 
-// Per Asset, how many more Exchanges can be given a Deposit Address now, and 1 while that is below the Asset's low
-// level (#46). Each is read from the database when scraped, so every instance reports the same; an alert fires on
-// deposit.address.pool.low. A read that fails reports NaN rather than failing the scrape.
 @Slf4j
 @Component
 class DepositAddressPoolGauges {

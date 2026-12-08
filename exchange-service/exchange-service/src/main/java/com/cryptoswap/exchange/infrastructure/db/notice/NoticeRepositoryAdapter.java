@@ -14,8 +14,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// A notice is inserted, never merged, so a second notice of one kind for one Exchange breaks the primary key and is
-// answered as already recorded rather than written over the first (#41).
 @Component
 @RequiredArgsConstructor
 public class NoticeRepositoryAdapter implements NoticeRepository {
@@ -30,8 +28,6 @@ public class NoticeRepositoryAdapter implements NoticeRepository {
     return notices.findById(new NoticeKey(exchangeId, kind.name())).map(NoticeRepositoryAdapter::toDomain);
   }
 
-  // The insert runs in a transaction of its own, so a duplicate key rolls back only it and is answered as already
-  // recorded; any other refusal, such as an Exchange that does not exist, is thrown.
   @Override
   public boolean record(Notice notice) {
     var key = new NoticeKey(notice.exchangeId(), notice.kind().name());

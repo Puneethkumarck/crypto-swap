@@ -2,9 +2,6 @@ package com.cryptoswap.custody.domain.exceptions;
 
 import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 
-// A transfer was asked for a step only a transfer in flight may take (a claim, a hold, a send
-// attempt) after the vendor answered its send, or for a step only an accepted send may take.
-// Trying again cannot change that, so it is not retryable.
 public class TransferRuleViolationException extends InternalException {
 
   private TransferRuleViolationException(String message) {

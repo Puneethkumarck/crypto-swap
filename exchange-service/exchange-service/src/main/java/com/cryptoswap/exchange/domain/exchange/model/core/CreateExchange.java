@@ -9,8 +9,6 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
-// A Guest's request to create an Exchange, checked for shape at the edge. The action secret is
-// already a hash here.
 @Builder(toBuilder = true)
 public record CreateExchange(
   Channel channel,
@@ -31,9 +29,6 @@ public record CreateExchange(
     Objects.requireNonNull(actionSecretHash, "actionSecretHash");
   }
 
-  // The SHA-256 of every field a Guest sends, so a repeated key can be told to carry the same
-  // request. Each field is prefixed with its length, and an absent one is marked apart from an empty
-  // one, so no two requests give the same text. The amount is compared by value (0.50 BTC is 0.5 BTC).
   public String payloadHash() {
     var canonical = Arrays.asList(pair.send().name(), pair.receive().name(), entered.side().name(),
       entered.amount().toPlainString(), recipientAddress, refundAddress, email, actionSecretHash.value())

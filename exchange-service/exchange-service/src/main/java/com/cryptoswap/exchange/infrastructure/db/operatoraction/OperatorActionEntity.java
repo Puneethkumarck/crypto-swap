@@ -18,7 +18,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// One operator action, written once and never changed.
 @Entity
 @Immutable
 @Table(name = "exchange_operator_action")

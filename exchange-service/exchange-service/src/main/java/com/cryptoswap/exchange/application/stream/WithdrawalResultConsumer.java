@@ -7,11 +7,6 @@ import com.cryptoswap.venue.api.model.WithdrawalSettledEvent;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The withdrawalResult binding: venue-service's withdrawal results (ADR-0014), handed to the Exchange's Workflow
-// (ADR-0024, #28). A record that cannot be read, or that breaks the contract (no Exchange ID, reference, amount or
-// outcome, a completed result without its hash or fee, an amount that is not positive, or a fee that is negative, in
-// another Asset than the amount or not below it), goes to the dead-letter topic without being retried. A Workflow not
-// started yet, or a Temporal that cannot be reached, is retried a bounded number of times.
 @Component(WithdrawalResultConsumer.BINDING)
 class WithdrawalResultConsumer extends PayloadValidatingConsumer<WithdrawalSettledEvent> {
 

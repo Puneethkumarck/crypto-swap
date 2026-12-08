@@ -39,10 +39,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
 
-// A Guest creates an Exchange of 0.5 BTC for ETH through exchange-service-client and reads it back.
-// venue-service quotes the guest-estimate spec's worked example. custody-service and compliance-service
-// are stubs that answer for whichever Exchange ID creation makes, with the timeouts the service ships,
-// and the Exchange Workflow runs on the Temporal dev server.
 class ExchangeCreationBusinessTest extends BusinessTest {
 
   private static final Duration DEPOSIT_WINDOW = Duration.ofHours(24);
@@ -50,7 +46,6 @@ class ExchangeCreationBusinessTest extends BusinessTest {
   private final WorkflowClient workflowClient;
   private String key;
 
-  // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
 
     static Refusal of(ExchangeServiceException exception) {
@@ -211,8 +206,6 @@ class ExchangeCreationBusinessTest extends BusinessTest {
     assertThat(actual.depositAddress()).isEqualTo(SOME_DEPOSIT_ADDRESS);
   }
 
-  // custody-service-client reads for 5 s: a slower answer is unavailable, and the Guest hears so well
-  // before exchange-service-client's own read timeout.
   @Test
   void shouldAnswerASlowCustodyServiceBeforeTheClientTimesOut() {
     // given
@@ -227,8 +220,6 @@ class ExchangeCreationBusinessTest extends BusinessTest {
     assertThat(actual.error().code()).isEqualTo(ServiceUnavailableException.CODE);
   }
 
-  // Each call answers within its own read timeout, but together they pass the 15 s creation budget:
-  // the Guest gets the retryable 503 before exchange-service-client's 17 s read timeout.
   @Test
   void shouldAnswerWithinTheCreationBudgetWhenEveryCallIsSlow() {
     // given

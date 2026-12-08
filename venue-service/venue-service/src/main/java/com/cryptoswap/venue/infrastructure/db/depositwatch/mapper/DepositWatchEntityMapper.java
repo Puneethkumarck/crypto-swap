@@ -14,9 +14,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The domain record's builder is package-private; MapStruct uses its canonical constructor. The
-// credited amount is stored as a number; its Asset is the watch's. The status column holds the
-// watch's current state; reading back, the history alone gives it.
 @Mapper(builder = @Builder(disableBuilder = true), imports = {CryptoAmount.class, Objects.class})
 public interface DepositWatchEntityMapper {
 

@@ -11,9 +11,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-// Scheduled jobs run on one replica at a time: each takes a ShedLock lock in the shedlock table,
-// which a crashed holder releases when lockAtMostFor ends. The lock times are the database's, so
-// replicas whose clocks drift agree on them.
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 @EnableSchedulerLock(defaultLockAtMostFor = "PT10M")

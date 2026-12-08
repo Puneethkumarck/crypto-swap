@@ -21,8 +21,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
-// The Notifier's website URL and sender, and Postmark's server token, have no default (#41, ADR-0028): the service
-// starts only with all three, and only with a website URL that is an http or https origin.
 class NotifierPropertiesIntegrationTest {
 
   private static final String WEBSITE_URL = "application.notifier.website-url=";
@@ -55,7 +53,6 @@ class NotifierPropertiesIntegrationTest {
     });
   }
 
-  // The binding's validation names the record's field, not the property.
   @ParameterizedTest
   @CsvSource({"application.notifier.website-url, websiteUrl", "application.notifier.from, from",
     "application.clients.postmark.server-token, serverToken"})
@@ -85,7 +82,6 @@ class NotifierPropertiesIntegrationTest {
       .hasMessage("The website URL must have no path, query or fragment, got https://crypto-swap.test/exchanges"));
   }
 
-  // A bare number binds as milliseconds.
   @Test
   void shouldNotStartWithATokenLifetimeOutsideOneMinuteToOneYear() {
     // given
@@ -108,8 +104,6 @@ class NotifierPropertiesIntegrationTest {
       .hasMessage("The website URL must be an absolute http or https URL, got ftp://crypto-swap.test"));
   }
 
-  // The base configuration takes the three from the environment with no default, and gives Postmark's API, its
-  // transactional stream and a token lifetime of seven days as defaults.
   @Test
   void shouldTakeTheNotifierAndPostmarkSettingsFromTheEnvironment() throws IOException {
     // given

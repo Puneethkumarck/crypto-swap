@@ -72,13 +72,9 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// Transfer requests published to Kafka as exchange-service would, with BitGo Express as a WireMock
-// stub: the sends BitGo is asked for and the results published (ADR-0004, ADR-0014). A send BitGo
-// accepts publishes no result until BitGo's signed webhook reports it confirmed on chain (#85).
 class TransferBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(30);
-  // Long enough for the outbox to have sent anything a test must show was not sent.
   private static final Duration QUIET = Duration.ofSeconds(4);
   private static final String MOVE_TRANSFER_ID = "1a2b3c4d5e6f708192a3b4c5d6e7f801";
   private static final String REFUND_TRANSFER_ID = "2b3c4d5e6f708192a3b4c5d6e7f80112";
@@ -133,8 +129,6 @@ class TransferBusinessTest extends BusinessTest {
     deadLetterRecords.close();
   }
 
-  // BitGo accepts the sweep, which publishes nothing; its webhook then reports the send confirmed,
-  // with the fee actually paid.
   @Test
   void shouldSweepToTheVenueOnceAndPublishTheCompletedResultWhenTheSendConfirms() throws Exception {
     // given
@@ -180,8 +174,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(bitGo.sequenceIdsSent(BTC_COIN, BTC_WALLET_ID)).containsExactly(transferId);
   }
 
-  // The move confirms through the Deposit Address wallet's webhook and the refund out of the
-  // holding wallet through the holding wallet's; the USDT fee is paid in ETH.
   @Test
   void shouldMoveTokensToTheHoldingWalletAndRefundThemOutOfIt() throws Exception {
     // given
@@ -283,7 +275,6 @@ class TransferBusinessTest extends BusinessTest {
       ETH_PASSPHRASE, null), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, "1"));
 
     requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, first);
-    // Accepted by BitGo and not yet confirmed, the first return holds the deposit.
     var returning = acceptedTransferIdOf(first);
 
     // when
@@ -335,8 +326,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(bitGo.sequenceIdsSent(ETH_COIN, ETH_WALLET_ID)).containsExactly(transferId);
   }
 
-  // A request redelivered while BitGo has accepted its send and it has not confirmed yet is neither
-  // sent again nor settled.
   @Test
   void shouldNeitherSendNorPublishForARequestRedeliveredWhileItsSendConfirms() {
     // given
@@ -359,8 +348,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
   }
 
-  // BitGo's webhook about the send's confirmation never came: a redelivered request looks the send
-  // up, finds it confirmed and completes the transfer, once however often it is redelivered.
   @Test
   void shouldCompleteAnAcceptedSendARedeliveredRequestFindsConfirmed() {
     // given
@@ -385,7 +372,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(statusOf(command)).isEqualTo("CONFIRMATION_COMPLETED");
   }
 
-  // The look-up finds the send accepted and not confirmed; its webhook completes it later.
   @Test
   void shouldTakeTheSendFromTheVendorsRecordWhenTheFirstSendWasNotConfirmedThenCompleteItOnItsWebhook()
     throws Exception {
@@ -410,8 +396,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
   }
 
-  // BitGo took the send and closed the connection without answering: the send is not repeated by
-  // the client or by the next attempt, which finds it under its sequenceId, confirmed already.
   @Test
   void shouldCompleteFromTheVendorsRecordWhenTheConnectionClosedWithoutAnAnswer() {
     // given
@@ -433,10 +417,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
   }
 
-  // The delivery that took the claim died after it asked BitGo to send; the claim is still live
-  // when the request is delivered again. The attempts that meet the claim wait it out, within the
-  // bounded attempts, and the first after it ends completes the transfer from BitGo's record, which
-  // reports the send confirmed.
   @Test
   void shouldCompleteFromTheVendorsRecordOnceTheClaimOfADeadDeliveryEnds() {
     // given
@@ -459,8 +439,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(deadLetterRecords.readFor(QUIET)).isEmpty();
   }
 
-  // The first delivery stopped before it asked BitGo to send (the address check answered 503), so
-  // the second delivery's refused send is the first, and the request fails.
   @Test
   void shouldPublishAFailedResultWhenTheFirstSendOfARetriedRequestIsRefused() {
     // given
@@ -479,8 +457,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(bitGo.sendCoinsBodies(ETH_COIN, ETH_WALLET_ID)).hasSize(1);
   }
 
-  // ADR-0019: a check BitGo answered with something we cannot use is unavailable, not a refusal, so
-  // the request is tried again rather than failed or dead-lettered, and sent once.
   @Test
   void shouldTryAgainARequestWhoseAddressCheckCannotBeUsedThenSendItOnce() {
     // given
@@ -500,8 +476,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
   }
 
-  // ADR-0022: a send whose answer cannot be read may have gone out, so it is never failed; the next
-  // attempt finds it under its sequenceId, confirmed, and completes it without sending again.
   @Test
   void shouldCompleteFromTheVendorsRecordWhenTheSendsAnswerCannotBeRead() {
     // given
@@ -523,8 +497,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(deadLetterRecords.readFor(Duration.ofSeconds(2))).isEmpty();
   }
 
-  // BitGo has no transfer under the sequenceId and refuses the resend for another reason than the
-  // sequenceId: nothing was sent, so the request fails.
   @Test
   void shouldPublishAFailedResultWhenTheResendIsRefusedForAnotherReason() {
     // given
@@ -544,8 +516,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(bitGo.sequenceIdsLookedUp()).containsExactly(dedupeKey);
   }
 
-  // BitGo holds the send for an approval: it is asked for it once, then only looked up, and the
-  // request is dead-lettered for an operator while the approval is pending.
   @Test
   void shouldNeverSendAgainASendBitGoHoldsForAnApproval() {
     // given
@@ -567,8 +537,6 @@ class TransferBusinessTest extends BusinessTest {
     assertThat(results.readFor(QUIET)).isEmpty();
   }
 
-  // One key, one partition: the second delivery is processed after the first and finds it
-  // accepted, so neither publishes a result before the send confirms.
   @Test
   void shouldSendOnceForTheSameRequestDeliveredTwiceAtOnce() {
     // given
@@ -605,7 +573,6 @@ class TransferBusinessTest extends BusinessTest {
     }
 
     // then
-    // The later delivery meets the earlier one's claim, or, scheduled after it, finds it accepted.
     assertThat(failures).containsAnyOf(Optional.empty())
       .allMatch(failure -> failure.isEmpty() || failure.get() == TransferRaceException.class);
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
@@ -695,8 +662,7 @@ class TransferBusinessTest extends BusinessTest {
       new BigDecimal("0.003")));
   }
 
-  // Runs the requestTransfer binding's consumer on this thread once start opens; the type of what
-  // it threw, if anything.
+  // The context hands the binding's consumer back as a raw Consumer, so the cast to its command type is unchecked.
   @SuppressWarnings("unchecked")
   private Optional<Class<?>> deliverWhen(CountDownLatch start, RequestTransferCommand command) {
     var consumer = (Consumer<RequestTransferCommand>) context.getBean("requestTransfer", Consumer.class);
@@ -712,7 +678,6 @@ class TransferBusinessTest extends BusinessTest {
     }
   }
 
-  // Waits until a delivery has recorded that BitGo accepted the request's send; its public ID.
   private String acceptedTransferIdOf(RequestTransferCommand command) {
     await().atMost(WAIT).until(() -> "SEND_COMPLETED".equals(statusOf(command)));
     return publicIdOf(command);

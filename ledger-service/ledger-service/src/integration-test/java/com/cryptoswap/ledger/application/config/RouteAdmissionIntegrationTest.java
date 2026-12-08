@@ -17,8 +17,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-// ADR-0017: the internal routes answer with no credential, and a path outside the admitted lists, the actuator
-// among them (ADR-0018), is refused before it reaches a controller.
 class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
   private static final String BALANCES_PATH = "/internal/v1/balances";

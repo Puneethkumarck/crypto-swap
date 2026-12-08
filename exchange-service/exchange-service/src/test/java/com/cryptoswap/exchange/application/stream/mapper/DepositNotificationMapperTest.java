@@ -43,7 +43,6 @@ class DepositNotificationMapperTest {
     assertThat(actual).isEqualTo(new DepositNotified(null, seenDeposit(0)));
   }
 
-  // A deposit to an address no Exchange holds is named by that address (#44).
   @Test
   void shouldMapANotificationWithNoExchangeToAnUnassignedDeposit() {
     // when

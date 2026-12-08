@@ -42,9 +42,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// Drives the postingResult binding through a real broker and the Temporal dev server, playing ledger-service on its
-// result topic. Each test uses an Exchange of its own. The Workflow signals are spied on only to see a delivery
-// attempted; they run for real.
 class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
@@ -155,14 +152,11 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
     then(signals).should(times(5)).depositPosted(exchangeId, postingReference(exchangeId), PostingOutcome.POSTED);
   }
 
-  // ledger-service keys a result by its Exchange ID.
   private void send(PostingProcessedEvent result) {
     producer.send(topic, Objects.requireNonNull(result.exchangeId()).toString(),
       objectMapper.writeValueAsString(result));
   }
 
-  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
-  // no test's count lands after the next test has read the counter.
   private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
     var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
@@ -174,7 +168,6 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
       .count();
   }
 
-  // An Exchange whose confirmed deposit's Workflow waits for ledger-service's result.
   private UUID postingWithRunningWorkflow() {
     var created = uniqueNewExchange();
     commandHandler.create(created);

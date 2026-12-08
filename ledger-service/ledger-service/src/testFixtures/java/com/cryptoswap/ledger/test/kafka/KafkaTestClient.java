@@ -19,8 +19,6 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 
-// Publishes to and reads from the test Kafka container as another service would: JSON values and the Exchange ID
-// as the key. Each read starts from the beginning of the topic and stops at its current end.
 public class KafkaTestClient implements AutoCloseable {
 
   private static final Duration POLL = Duration.ofMillis(200);
@@ -51,12 +49,10 @@ public class KafkaTestClient implements AutoCloseable {
     }
   }
 
-  // Every record on the topic with this key, oldest first.
   public List<ConsumerRecord<String, String>> records(String topic, String key) {
     return records(topic).stream().filter(record -> key.equals(record.key())).toList();
   }
 
-  // The values of every record on the topic with this key, read as the given type, oldest first.
   public <T> List<T> values(String topic, String key, Class<T> type) {
     return records(topic, key).stream().map(record -> objectMapper.readValue(record.value(), type)).toList();
   }

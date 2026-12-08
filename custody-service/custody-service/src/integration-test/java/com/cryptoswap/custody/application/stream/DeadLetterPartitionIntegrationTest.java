@@ -20,10 +20,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.test.context.TestPropertySource;
 
-// The binder writes a dead letter to the partition its key selects, not the one it was read from, so
-// one Exchange's dead letters stay in order whatever the partitions (MessagingConfiguration). The
-// consumed topics, and so their dead-letter topics, have two partitions here, so the two can be told
-// apart.
 @TestPropertySource(properties = "spring.cloud.stream.kafka.binder.min-partition-count="
   + DeadLetterPartitionIntegrationTest.PARTITIONS)
 class DeadLetterPartitionIntegrationTest extends FullContextIntegrationTest {
@@ -74,7 +70,6 @@ class DeadLetterPartitionIntegrationTest extends FullContextIntegrationTest {
     return deadLetters.read(1, WAIT).stream().filter(record -> key.equals(record.key())).toList();
   }
 
-  // The partition Kafka's default partitioner gives the key.
   private static int partitionOf(String key) {
     return Utils.toPositive(Utils.murmur2(key.getBytes(StandardCharsets.UTF_8))) % PARTITIONS;
   }

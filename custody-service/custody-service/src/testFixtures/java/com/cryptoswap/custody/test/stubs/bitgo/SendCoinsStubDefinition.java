@@ -29,7 +29,6 @@ public class SendCoinsStubDefinition extends StubDefinition<SendCoinsCall, BitGo
     return "/api/v2/%s/wallet/%s/sendcoins".formatted(coin, walletId);
   }
 
-  // The body BitGo Express is sent; any sequenceId when the call names none.
   public static String body(SendCoinsCall call) {
     return """
       {"address": "%s", "amount": "%s", "walletPassphrase": "%s", "sequenceId": "%s"}

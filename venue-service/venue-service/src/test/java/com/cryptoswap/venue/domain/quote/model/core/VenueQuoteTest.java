@@ -14,7 +14,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-// Prices and fee rates are compared by value: the Venue writes them with any number of zeros.
 class VenueQuoteTest {
 
   @Test
@@ -175,7 +174,6 @@ class VenueQuoteTest {
       .hasMessage("The BTC/USDT market does not trade BTC for ETH");
   }
 
-  // The Venue reports more decimals than the Asset has: inward for limits, up for a fee.
   @Test
   void shouldRoundReportedAmountsFinerThanTheirAsset() {
     // given

@@ -10,8 +10,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// A Venue Order settled; publicId is the order's. completed: the Venue reports it final, and the
-// fill fields are set. Otherwise nothing was placed, and failureReason says why.
 public record VenueOrderSettled(
   UUID publicId,
   UUID exchangeId,
@@ -30,7 +28,6 @@ public record VenueOrderSettled(
   Instant settledAt,
   @Nullable CryptoAmount tradableRemainder) implements StateChangedEvent {
 
-  // The action of both settling transitions, built from the settled order.
   public static VenueOrderSettled of(VenueOrder order) {
     return new VenueOrderSettled(order.publicId(), order.exchangeId(), order.idempotencyReference(),
       order.sendAsset(), order.receiveAsset(), order.amount(),

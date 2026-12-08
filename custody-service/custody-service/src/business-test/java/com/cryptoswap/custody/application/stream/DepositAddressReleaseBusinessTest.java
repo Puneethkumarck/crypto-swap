@@ -30,8 +30,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// Release requests published to Kafka as exchange-service would; the pool is read through the
-// client. A release publishes nothing.
 class DepositAddressReleaseBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(30);
@@ -156,7 +154,6 @@ class DepositAddressReleaseBusinessTest extends BusinessTest {
       new ReleaseDepositAddressCommand(exchangeId));
   }
 
-  // The pool as expected for as long as a redelivered release takes to be processed.
   private void awaitPoolStays(DepositAddressPoolResponse expected) {
     await().during(QUIET).atMost(WAIT).untilAsserted(() -> assertThat(custodyService.depositAddressPool(
       AssetCode.ETH)).isEqualTo(expected));

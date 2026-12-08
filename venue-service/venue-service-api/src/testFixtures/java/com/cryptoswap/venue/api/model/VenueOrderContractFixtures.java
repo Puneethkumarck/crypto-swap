@@ -23,7 +23,6 @@ public final class VenueOrderContractFixtures {
     return new PlaceVenueOrderCommand(exchangeId, idempotencyReference, sendAsset, amount, receiveAsset);
   }
 
-  // Sells 0.5 ETH for USDT; tests change what matters to them.
   public static PlaceVenueOrderCommandBuilder placeVenueOrderCommandBuilder() {
     return newPlaceVenueOrderCommand()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -50,7 +49,6 @@ public final class VenueOrderContractFixtures {
       tradableRemainder);
   }
 
-  // The result of selling 0.5 ETH for USDT, filled in full: 1500.25 USDT, a fee of 1.500125 USDT, nothing left.
   public static VenueOrderSettledEventBuilder filledVenueOrderSettledEventBuilder() {
     return newVenueOrderSettledEvent()
       .venueOrderId(SOME_VENUE_ORDER_ID)
@@ -70,7 +68,6 @@ public final class VenueOrderContractFixtures {
       .settledAt(SOME_SETTLED_AT);
   }
 
-  // The result of selling 0.5 ETH for USDT that Binance refused: nothing placed.
   public static VenueOrderSettledEventBuilder failedVenueOrderSettledEventBuilder() {
     return newVenueOrderSettledEvent()
       .venueOrderId(SOME_VENUE_ORDER_ID)
@@ -88,8 +85,6 @@ public final class VenueOrderContractFixtures {
     return new CryptoAmountResponse(value, asset);
   }
 
-  // An order request for a new Exchange, so tests sharing a broker and a database never see each
-  // other's records.
   public static PlaceVenueOrderCommand aNewPlaceVenueOrderCommand(Asset sendAsset, String amount, Asset receiveAsset) {
     var exchangeId = UUID.randomUUID();
     return new PlaceVenueOrderCommand(exchangeId, "venue-order-" + exchangeId, sendAsset, new BigDecimal(amount),

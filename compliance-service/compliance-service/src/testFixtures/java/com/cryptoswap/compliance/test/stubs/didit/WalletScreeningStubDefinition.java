@@ -14,7 +14,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// POST /v3/wallet-screening/, matched on the body and the API key header.
 public class WalletScreeningStubDefinition extends StubDefinition<WalletScreeningRequest, WalletScreeningAnswer> {
 
   static final String PATH = "/v3/wallet-screening/";

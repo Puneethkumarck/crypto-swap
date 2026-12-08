@@ -7,8 +7,6 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-// Binance's answers as its API documentation shows them, decimals as strings, with fields
-// venue-service does not read, so a stub looks like the real thing.
 @NoArgsConstructor(access = PRIVATE)
 public final class BinanceStubModels {
 
@@ -32,7 +30,6 @@ public final class BinanceStubModels {
     String withdrawFee, String withdrawMin, String withdrawMax) {
   }
 
-  // The capital configuration is asked for all coins at once, with no parameter.
   public record AllCoins() {
   }
 
@@ -45,7 +42,6 @@ public final class BinanceStubModels {
   public record DepositHistoryRequest(String coin, String txId) {
   }
 
-  // POST /api/v3/order: a MARKET order sells either quantity or quoteOrderQty; the other is absent.
   public record NewOrderRequest(String symbol, String side, @Nullable String quantity,
     @Nullable String quoteOrderQty) {
   }
@@ -56,7 +52,6 @@ public final class BinanceStubModels {
   public record AccountTradesRequest(String symbol, long orderId) {
   }
 
-  // An order as Binance answers a placement with newOrderRespType FULL, or a query (no fills).
   public record OrderResponse(String symbol, long orderId, long orderListId, String clientOrderId, long transactTime,
     String price, @Nullable String origQty, String executedQty, String origQuoteOrderQty, String cummulativeQuoteQty,
     String status, String timeInForce, String type, String side, long workingTime, String selfTradePreventionMode,
@@ -71,8 +66,6 @@ public final class BinanceStubModels {
     boolean isBestMatch) {
   }
 
-  // POST /sapi/v1/capital/withdraw/apply: the withdrawOrderId is the service's own, so a stub matches
-  // any UUID there.
   public record WithdrawRequest(String coin, String network, String address, String amount) {
   }
 
@@ -82,14 +75,12 @@ public final class BinanceStubModels {
   public record WithdrawHistoryRequest(String coin, String withdrawOrderId) {
   }
 
-  // One entry of the withdrawal history, shaped like Binance's documented example.
   public record WithdrawalRecordResponse(String id, String amount, @Nullable String transactionFee, String coin,
     int status, String address, @Nullable String txId, String applyTime, String network, int transferType,
     String withdrawOrderId, String info, int confirmNo, int walletType, String txKey,
     @Nullable String completeTime) {
   }
 
-  // Binance's error answer: a negative code and a text.
   public record ErrorResponse(int code, String msg) {
   }
 

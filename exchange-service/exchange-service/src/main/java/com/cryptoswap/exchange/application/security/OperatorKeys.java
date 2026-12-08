@@ -10,13 +10,9 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// The configured operators' key hashes (ADR-0025). A key is the text after "Bearer "; its SHA-256 over
-// the UTF-8 bytes is compared with every operator's hash in constant time, and the comparison never
-// stops at the first match, so the time taken says nothing about which entry, if any, matched.
 @Component
 public class OperatorKeys {
 
-  // An operator and the 32 bytes of their key's hash.
   private static final class Entry {
 
     private final Operator operator;
@@ -56,7 +52,6 @@ public class OperatorKeys {
     try {
       return MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
     } catch (NoSuchAlgorithmException e) {
-      // Every Java platform must provide SHA-256 (MessageDigest's documentation).
       throw new IllegalStateException("SHA-256 is not available", e);
     }
   }

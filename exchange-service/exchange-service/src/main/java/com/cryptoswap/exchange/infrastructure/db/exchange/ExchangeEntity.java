@@ -133,15 +133,12 @@ public class ExchangeEntity {
   @Column(name = "refund_address_orders")
   private @Nullable List<RefundAddressOrderJson> refundAddressOrders;
 
-  // ADR-0027: the HMAC of the creator's address, held until the Exchange is funded or expired. Never selected by a
-  // view.
   @Column(name = "creation_ip_key", length = 64)
   private @Nullable String creationIpKey;
 
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;
 
-  // The last entry of the history, kept in its own column for queries by Stage.
   @Enumerated(EnumType.STRING)
   @Column(name = "stage", nullable = false, length = 32)
   private Exchange.@Nullable Stage stage;

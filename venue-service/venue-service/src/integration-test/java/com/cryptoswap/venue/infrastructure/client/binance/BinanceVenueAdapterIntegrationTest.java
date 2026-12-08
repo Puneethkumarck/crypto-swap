@@ -39,8 +39,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
-// The adapter as the service wires it: its Feign client, request signing, timeouts and retries.
-// The test profile reads with a 1 s timeout.
 class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String SECRET_KEY = "test-secret-key";
@@ -238,8 +236,6 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
     server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tradeFee().path())));
   }
 
-  // Binance's 429 asks the caller to slow down, and 418 is the ban that follows ignored 429s: the
-  // Venue is unavailable to us for now, which is not our configuration's fault.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"TOO_MANY_REQUESTS", "I_AM_A_TEAPOT"})
   void shouldReportALimitedRateAsUnavailableWithoutTryingAgain(HttpStatus status) {
@@ -255,7 +251,6 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
     server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tickerPrice().path())));
   }
 
-  // Binance sends Retry-After with a 429, which Feign turns into its RetryableException.
   @Test
   void shouldNotTryAgainAtOnceWhenTheVenueSaysWhenToRetry() {
     // given
@@ -270,8 +265,6 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
     server.verify(1, getRequestedFor(urlPathEqualTo(stubs.tickerPrice().path())));
   }
 
-  // Feign makes any error answer with a Retry-After header a RetryableException, whatever its
-  // status, so a refusal that carries one must still be read as a refusal (ADR-0019).
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN"})
   void shouldReportAClientErrorWithRetryAfterAsARefusalWithoutTryingAgain(HttpStatus status) {
@@ -354,7 +347,6 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("Binance lists BTCUSDT as USDT/BTC, expected BTC/USDT");
   }
 
-  // An answer whose lists hold a null is one we cannot use (ADR-0019), never a 500.
   @ParameterizedTest
   @EnumSource(Endpoint.class)
   void shouldReportAListHoldingANullAsUnavailable(Endpoint endpoint) {

@@ -9,8 +9,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-// Writes the result to the outbox in the caller's transaction, keyed by the Exchange ID (ADR-0014); it is sent
-// only once that transaction commits. Outside a transaction it fails rather than send on its own.
 @Component
 @RequiredArgsConstructor
 class OutboxEventPublisher implements EventPublisher<DepositScreenedEvent> {

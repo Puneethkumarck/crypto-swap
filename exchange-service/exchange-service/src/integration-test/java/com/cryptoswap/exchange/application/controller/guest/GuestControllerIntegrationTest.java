@@ -47,8 +47,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-// The guest-estimate spec's worked example: BTC to ETH at 20, a Venue fee rate of 0.001, a network
-// fee of 0.001 ETH, Venue limits 0.0001 to 100 BTC and the test profile's Margin of 0.005.
 class GuestControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final String PAIR_MESSAGE = "A pair needs two different Assets, got ETH and ETH";
@@ -133,7 +131,6 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     assertThat(responseReader.read(result, EstimateResponse.class)).isEqualTo(BTC_ETH_RECEIVE_ESTIMATE_RESPONSE);
   }
 
-  // Every field of the body, so that no fee, rate or Margin line can slip in.
   @Test
   void shouldAnswerNoFeeOrMarginLine() throws Exception {
     // given
@@ -317,8 +314,6 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     assertThat(venueService.quoteQueries()).isZero();
   }
 
-  // An error is written as JSON whatever the caller accepts; were it not, the container would send
-  // it to the /error page, which the security chain refuses with 401.
   @Test
   void shouldAnswerJsonToACallerThatAcceptsNoJson() throws Exception {
     // when
@@ -356,7 +351,6 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
 
   @Test
   void shouldReportAPairWithNoAmountBetweenItsLimitsAsUnavailable() throws Exception {
-    // given a network fee that needs more than the Venue's maximum to cover
     var btc = com.cryptoswap.venue.api.model.Asset.BTC;
     venueService.stubQuote(new VenueQuoteResponse(btc, com.cryptoswap.venue.api.model.Asset.ETH, "20",
       BTC_ETH_QUOTE.minimum(), new CryptoAmountResponse("1", btc), "0.001",
@@ -369,8 +363,6 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
   }
 
-  // ADR-0019: the Guest's input was checked before the call, so a refused call is our bug, never a
-  // 400; the body is the reason phrase and nothing of venue-service's answer.
   @ParameterizedTest
   @ArgumentsSource(VenueServiceRefusalProvider.class)
   void shouldAnswerASanitisedErrorWhenVenueServiceRefusesTheEstimateQuery(int status, ApiError error)
@@ -443,8 +435,6 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     }
   }
 
-  // ADR-0019: another crypto-swap service is treated as a vendor, so venue-service failing is the
-  // retryable Venue-unavailable answer; the body is the reason phrase and nothing of venue-service's.
   @ParameterizedTest
   @ArgumentsSource(VenueServiceFailureProvider.class)
   void shouldReportAFailingVenueServiceAsUnavailableWithNoEstimate(int status, String body) throws Exception {
@@ -471,7 +461,6 @@ class GuestControllerIntegrationTest extends RestControllerAbstractTest {
     assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.VENUE_UNAVAILABLE, "Service Unavailable");
   }
 
-  // A reset connection, or a 200 whose body breaks off after the headers: venue-service gave no answer.
   @ParameterizedTest
   @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "MALFORMED_RESPONSE_CHUNK"})
   void shouldReportAnUnreachableVenueServiceAsUnavailableWithNoEstimate(Fault fault) throws Exception {

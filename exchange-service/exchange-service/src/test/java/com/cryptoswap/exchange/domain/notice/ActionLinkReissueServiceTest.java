@@ -39,8 +39,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// An operator emails a Guest a new action link (#43): checks before any write, the order before the token, the token
-// before the email, the outcome after it.
 @ExtendWith(MockitoExtension.class)
 class ActionLinkReissueServiceTest {
 

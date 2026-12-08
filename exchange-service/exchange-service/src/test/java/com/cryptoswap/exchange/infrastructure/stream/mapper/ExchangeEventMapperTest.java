@@ -290,8 +290,6 @@ class ExchangeEventMapperTest {
     assertThat(actual).isEqualTo(placeOrderCommand(SOME_EXCHANGE_ID, 1, "0.5"));
   }
 
-  // The fill moves the amount sold to the Venue and the proceeds back, the fee is an expense, and the leftover no
-  // further order can sell is kept as Margin.
   @Test
   void shouldPostTheFillTheFeeAndTheLeftoverOfAVenueOrder() {
     // given
@@ -350,8 +348,6 @@ class ExchangeEventMapperTest {
     assertThat(actual).isEqualTo(releaseDepositAddressCommand(SOME_EXCHANGE_ID));
   }
 
-  // What the Guest received and the network fee leave the Venue; the network fee and the Venue fees the Guest bears
-  // are withheld from what is owed to the Guest into their fee accounts; the rest owed to the Guest is Margin (#126).
   @Test
   void shouldPostWhatTheGuestReceivedTheFeesPaidAndWithheldAndTheMargin() {
     // given
@@ -387,7 +383,6 @@ class ExchangeEventMapperTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
-  // The refund is sent from custody to the Refund Address, the fee on top (#30).
   @Test
   void shouldAskCustodyServiceToRefundTheAmountToTheRefundAddress() {
     // given
@@ -401,8 +396,6 @@ class ExchangeEventMapperTest {
     assertThat(actual).isEqualTo(refundRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.4999", SOME_REFUND_ADDRESS));
   }
 
-  // The deposit leaves what is owed to the Guest, the amount sent leaves custody, the amount withheld is kept against
-  // the fee, and the fee reported is paid from custody; no Margin is taken (#30).
   @Test
   void shouldPostTheRefundTheAmountWithheldAndTheFeeReportedWithNoMargin() {
     // given
@@ -440,7 +433,6 @@ class ExchangeEventMapperTest {
       .isEqualTo(expected);
   }
 
-  // An unclaimed deposit moves to the holding wallet custody-service knows, so no destination is sent (#34).
   @Test
   void shouldAskCustodyServiceToMoveTheDepositToTheHoldingWallet() {
     // given
@@ -453,8 +445,6 @@ class ExchangeEventMapperTest {
     assertThat(actual).isEqualTo(holdingMoveRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.4999"));
   }
 
-  // The amount moved goes from custody to the holding wallet, still owed to the Guest; the amount withheld is no longer
-  // owed and is kept against the fee; the fee reported is paid from custody (#34).
   @Test
   void shouldPostTheMoveTheAmountWithheldAndTheFeeReported() {
     // given
@@ -491,7 +481,6 @@ class ExchangeEventMapperTest {
       .isEqualTo(expected);
   }
 
-  // A claim after the move is refunded from the holding wallet (#34).
   @Test
   void shouldAskCustodyServiceToRefundFromTheHoldingWallet() {
     // given
@@ -506,8 +495,6 @@ class ExchangeEventMapperTest {
       SOME_REFUND_ADDRESS));
   }
 
-  // The amount moved is no longer owed; the amount sent and the fee leave the holding wallet in place of custody, so
-  // with the move's Posting nothing stays owed to the Guest (design.md's ledger check, #34).
   @Test
   void shouldPostARefundFromTheHoldingWalletAgainstTheAmountMoved() {
     // given
@@ -532,8 +519,6 @@ class ExchangeEventMapperTest {
       .isEqualTo(expected);
   }
 
-  // The deposit's, the move's and the refund's Postings together leave nothing owed to the Guest (design.md's ledger
-  // check, #34).
   @Test
   void shouldOweTheGuestNothingOnceAClaimFromTheHoldingWalletIsPosted() {
     // given
@@ -577,9 +562,6 @@ class ExchangeEventMapperTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
-  // The fixtures' Exchange sold in two Venue Orders and paid out, each Posting mapped from the event the aggregate
-  // publishes: across both fill Postings and the payout Posting, nothing is left owed to the Guest in ETH, and the
-  // fees the Guest bore leave nothing in the fee accounts (#126).
   @Test
   void shouldLeaveNothingOwedToTheGuestNorInTheFeeAccountsAcrossTheFillAndPayoutPostings() {
     // given
@@ -604,8 +586,6 @@ class ExchangeEventMapperTest {
         Account.NETWORK_FEES, BigDecimal.ZERO));
   }
 
-  // An unassigned deposit's requests name no Exchange, only its Deposit Address (#44). Each event is the one the
-  // aggregate publishes, so the entries are the ones it computes.
   @Nested
   class UnassignedDepositTests {
 
@@ -633,7 +613,6 @@ class ExchangeEventMapperTest {
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
-    // The design's worked case: 0.01 BTC sent back as 0.00995 less an estimate of 0.00005, at a fee of 0.00004.
     @Test
     void shouldMapABtcReturnToFiveEntriesInBtc() {
       // given
@@ -740,7 +719,6 @@ class ExchangeEventMapperTest {
     }
   }
 
-  // Each account's debits less its credits in ETH across the Postings.
   private static Map<Account, BigDecimal> ethBalances(List<PostingRequestedEvent> postings, Account... accounts) {
     return balances(LedgerAsset.ETH, postings, accounts);
   }

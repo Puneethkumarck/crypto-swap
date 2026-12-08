@@ -5,8 +5,6 @@ import com.cryptoswap.ledger.domain.common.model.CryptoAmount;
 import java.math.BigDecimal;
 import java.util.Objects;
 
-// The balance of one account in one Asset, on the account's normal side and written with the Asset's decimals: a
-// positive custody or Venue balance is what we hold, and compares digit for digit with the vendor's own balance.
 public record AccountBalance(Account account, CryptoAmount balance) {
 
   public AccountBalance {

@@ -38,13 +38,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 
-// A clear deposit is swept to the Venue (#24, ADR-0002): exchange-service asks custody-service for the sweep, then
-// venue-service for the Venue's credit, then ledger-service to record the move, each on its request topic, and the
-// test plays their results on their result topics. venue-service's funding address is a WireMock stub. Once the
-// sweep is recorded, conversion starts with the first Venue Order (#26).
 class ExchangeSweepBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach its topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
@@ -147,7 +142,6 @@ class ExchangeSweepBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // A failed sweep stops the Exchange for an operator (#40), and the Guest is told it is taking longer (ADR-0024).
   @Test
   void shouldAnswerDelayedAndAskForNoCreditWhenTheSweepFails() {
     // given
@@ -162,8 +156,6 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     assertThat(watchTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
-  // A refused funding-address read is our configuration, which no retry fixes (ADR-0019): the Exchange stops for an
-  // operator at once, with no sweep requested (ADR-0024).
   @Test
   void shouldAnswerDelayedAndRequestNoSweepWhenVenueServiceRefusesTheFundingAddressRead() {
     // given
@@ -187,7 +179,6 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     assertThat(venueService.fundingAddressQueries(com.cryptoswap.venue.api.model.Asset.BTC)).isEqualTo(1);
   }
 
-  // custody-service and venue-service publish at least once, so a result can arrive twice.
   @Test
   void shouldAskForTheCreditAndTheSweepPostingOnceWhenResultsAreRedelivered() {
     // given
@@ -203,7 +194,6 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     assertThat(postingTopic.readFor(sweepPostingOf(created), QUIET)).hasSize(1);
   }
 
-  // An Exchange whose clear deposit's sweep request custody-service has received.
   private ExchangeResponse sweepRequested() {
     givenEveryCheckPasses();
     givenTheVenueGivesItsFundingAddress();
@@ -217,7 +207,6 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     return created;
   }
 
-  // An Exchange whose completed sweep's watch request venue-service has received.
   private ExchangeResponse creditRequested() {
     var created = sweepRequested();
     helper.publishSweepCompleted(created);

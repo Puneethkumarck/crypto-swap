@@ -10,9 +10,6 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
-// The Idempotency-Key header of a Guest's creation or Refund Address (Coding standard, REST controllers): required,
-// and a random (version 4) UUID (ADR-0012), or IdempotencyKey.parse refuses it with a 400. A missing header is
-// answered as Spring's own missing header.
 public class IdempotencyKeyArgumentResolver implements HandlerMethodArgumentResolver {
 
   @Override

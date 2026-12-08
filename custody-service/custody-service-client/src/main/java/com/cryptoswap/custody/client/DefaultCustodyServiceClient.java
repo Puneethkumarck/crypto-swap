@@ -14,7 +14,6 @@ import java.util.regex.Pattern;
 
 public class DefaultCustodyServiceClient implements CustodyServiceClient {
 
-  // The ApiError's code field; read without a JSON library, which this module does not carry.
   private static final Pattern UNAVAILABLE_CODE = codePattern(CustodyServiceErrorCodes.CUSTODY_VENDOR_UNAVAILABLE);
   private static final Pattern POOL_EMPTY_CODE = codePattern(CustodyServiceErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY);
 
@@ -55,8 +54,6 @@ public class DefaultCustodyServiceClient implements CustodyServiceClient {
     return Pattern.compile("\"code\"\\s*:\\s*\"" + Pattern.quote(code) + "\"");
   }
 
-  // ADR-0019: a 503 with CSW-CUS-0006 becomes CustodyServiceUnavailableException; every other
-  // refusal stays a FeignException for the consumer's adapter to translate.
   private static <T> T call(Supplier<T> request) {
     try {
       return request.get();

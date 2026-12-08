@@ -3,7 +3,6 @@ package com.cryptoswap.custody.domain.exceptions;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import java.util.UUID;
 
-// The same idempotency key with a different payload; answered as 422.
 public class IdempotencyException extends RuntimeException {
 
   private IdempotencyException(String message) {

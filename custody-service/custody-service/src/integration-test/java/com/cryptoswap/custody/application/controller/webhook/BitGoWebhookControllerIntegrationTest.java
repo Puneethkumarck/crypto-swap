@@ -27,8 +27,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-// How the webhook route answers the custody vendor. The deposits it records and publishes are
-// covered by DepositNotificationBusinessTest.
 class BitGoWebhookControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final String PATH = "/webhooks/bitgo/transfers";
@@ -145,8 +143,6 @@ class BitGoWebhookControllerIntegrationTest extends RestControllerAbstractTest {
     assertApiError(result, 503, expected);
   }
 
-  // ADR-0019: an answer we cannot use (a body that cannot be read, the transfer's ID missing, a redirect) is
-  // unavailable, so BitGo delivers the webhook again.
   @ParameterizedTest
   @CsvSource({"200, not json", "200, {}", "302, ''"})
   void shouldAnswerUnavailableWhenTheVendorsTransferCannotBeUsed(int status, String answer) throws Exception {

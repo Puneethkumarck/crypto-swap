@@ -19,9 +19,6 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDep
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 
-// Unassigned deposits walked through their real lifecycle (#44): a 0.01 BTC deposit to an address no Exchange
-// held, seen at the fixtures' deposit time, confirmed and recorded in the Ledger, returned by ops-alice less a fee
-// estimate of 0.00005 BTC, completed with a fee of 0.00004 BTC, and its return recorded.
 @NoArgsConstructor(access = PRIVATE)
 public final class UnassignedDepositFixtures {
 
@@ -38,23 +35,19 @@ public final class UnassignedDepositFixtures {
   public static final ReturnOrder SOME_RETURN_ORDER = new ReturnOrder(SOME_RETURN_KEY, RETURN_ADDRESS, SOME_REASON,
     ALICE_USER);
 
-  // The fixtures' deposit with this many confirmations.
   public static SeenDeposit unassignedSeenDeposit(int confirmations) {
     return new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, DEPOSIT_AMOUNT, confirmations);
   }
 
-  // A deposit of this amount, from this transfer, with this many confirmations.
   public static SeenDeposit unassignedSeenDeposit(String transferId, CryptoAmount amount, int confirmations) {
     return new SeenDeposit(transferId, SOME_TRANSACTION_HASH, amount, confirmations);
   }
 
-  // The fixtures' deposit first seen with 1 of its 2 confirmations.
   public static UnassignedDeposit confirmingDeposit() {
     return UnassignedDeposit.createNew(UNASSIGNED_ADDRESS, unassignedSeenDeposit(1), 2, SOME_DEPOSIT_CLOCK)
       .unassignedDeposit();
   }
 
-  // A deposit of this amount first seen with none of its confirmations.
   public static UnassignedDeposit confirmingDeposit(CryptoAmount amount, int requiredConfirmations) {
     return UnassignedDeposit.createNew(UNASSIGNED_ADDRESS, unassignedSeenDeposit(SOME_TRANSFER_ID, amount, 0),
       requiredConfirmations, SOME_DEPOSIT_CLOCK).unassignedDeposit();
@@ -64,7 +57,6 @@ public final class UnassignedDepositFixtures {
     return confirmingDeposit().dropped(SOME_DROP_CLOCK).unassignedDeposit();
   }
 
-  // The fixtures' deposit with its 2 confirmations, its Posting requested.
   public static UnassignedDeposit depositPostingTriggered() {
     return depositPostingTriggered(confirmingDeposit());
   }
@@ -75,19 +67,15 @@ public final class UnassignedDepositFixtures {
     return new UnassignedDepositStateUpdater().apply(confirming, steps).getLast().unassignedDeposit();
   }
 
-  // The fixtures' deposit recorded in the Ledger: it can be returned.
   public static UnassignedDeposit depositPostingCompleted() {
     return depositPostingTriggered().depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
   }
 
-  // A deposit of this amount recorded in the Ledger.
   public static UnassignedDeposit depositPostingCompleted(CryptoAmount amount) {
     return depositPostingTriggered(confirmingDeposit(amount, 1)).depositPosted(PostingOutcome.POSTED,
       SOME_DEPOSIT_CLOCK).unassignedDeposit();
   }
 
-  // A deposit of this transfer, address and amount recorded in the Ledger, so tests that share a database each have
-  // their own.
   public static UnassignedDeposit depositPostingCompleted(String transferId, String depositAddress,
     CryptoAmount amount) {
     var confirming = UnassignedDeposit.createNew(depositAddress, unassignedSeenDeposit(transferId, amount, 0), 1,
@@ -96,7 +84,6 @@ public final class UnassignedDepositFixtures {
       .unassignedDeposit();
   }
 
-  // The fixtures' deposit whose return ops-alice asked for with SOME_RETURN_ORDER, less FEE_ESTIMATE.
   public static UnassignedDeposit returnTriggered() {
     return depositPostingCompleted().returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK)
       .unassignedDeposit();
@@ -110,7 +97,6 @@ public final class UnassignedDepositFixtures {
     return returnTriggered().returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit();
   }
 
-  // The fixtures' deposit returned, its return's Posting requested.
   public static UnassignedDeposit returnPostingTriggered() {
     return returnCompleted().returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit();
   }

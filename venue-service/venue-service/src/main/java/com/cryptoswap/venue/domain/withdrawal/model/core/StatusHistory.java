@@ -8,8 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// One entry of a withdrawal's status history: the status it moved to, when, by whom and why. Time
-// comes from the injected Clock (ADR-0011), in UTC, to the microsecond the database keeps.
 public record StatusHistory(
   Withdrawal.Status status,
   ZonedDateTime changedAt,

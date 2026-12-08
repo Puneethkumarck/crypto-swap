@@ -134,7 +134,6 @@ class ComplianceServiceRecordAdapterIntegrationTest extends FullContextIntegrati
       .hasMessage("compliance-service gave an answer that cannot be used: the record of another Exchange");
   }
 
-  // ADR-0019: an answer that cannot be used is compliance-service being unavailable, so it is retried, then 503.
   @Test
   void shouldBeUnavailableWhenTheRecordLacksAList() {
     // given

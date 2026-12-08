@@ -9,9 +9,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-// Writes the notification to the outbox in the caller's transaction, beside the deposit it
-// announces; CustodyOutboxHandler sends it after commit. The key is the Exchange ID, or the
-// Deposit Address when there is none (ADR-0014).
 @Component
 @RequiredArgsConstructor
 class OutboxEventPublisher implements EventPublisher<DepositNotified> {

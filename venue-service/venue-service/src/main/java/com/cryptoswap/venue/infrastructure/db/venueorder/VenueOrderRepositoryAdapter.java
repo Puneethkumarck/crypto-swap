@@ -31,8 +31,6 @@ public class VenueOrderRepositoryAdapter implements VenueOrderRepository {
     return orders.findByIdempotencyReference(idempotencyReference).map(mapper::toDomain);
   }
 
-  // Only the reference's constraint is translated: a second delivery of the same request recorded
-  // its order first, and the retry will find it.
   @Override
   public VenueOrder save(VenueOrder order) {
     try {

@@ -6,8 +6,6 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 
-// ledger-service as exchange-service sees it: the read of an Exchange's Postings for the Ops Console (#36),
-// answered from ledger-service-api's own contract types.
 public class LedgerServiceStubs {
 
   private final PostingsStubDefinition postings;

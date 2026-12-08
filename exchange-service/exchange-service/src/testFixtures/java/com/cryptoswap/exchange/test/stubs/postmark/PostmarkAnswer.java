@@ -3,7 +3,6 @@ package com.cryptoswap.exchange.test.stubs.postmark;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
 
-// Postmark's answer to a send, and the body of its error answers.
 public record PostmarkAnswer(
   @JsonProperty("ErrorCode") int errorCode,
   @JsonProperty("Message") String message,

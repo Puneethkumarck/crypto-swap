@@ -2,9 +2,6 @@ package com.cryptoswap.venue.domain.exceptions;
 
 import org.jspecify.annotations.Nullable;
 
-// Another delivery of the same request recorded its withdrawal first, or holds its claim while it
-// asks the Venue, or kept it after a send whose outcome is unknown. Trying again finds the withdrawal
-// accepted, settled or free to claim.
 public class WithdrawalRaceException extends RuntimeException implements RetryableException {
 
   private WithdrawalRaceException(String message, @Nullable Throwable cause) {

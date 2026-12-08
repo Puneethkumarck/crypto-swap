@@ -60,7 +60,6 @@ public class VenueOrderEntity {
   @Column(name = "receive_asset", nullable = false, length = 16)
   private @Nullable Asset receiveAsset;
 
-  // The last entry of the history, kept in its own column.
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 16)
   private VenueOrder.@Nullable Status status;

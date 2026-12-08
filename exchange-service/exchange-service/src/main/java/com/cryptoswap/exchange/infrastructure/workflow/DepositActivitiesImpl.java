@@ -8,8 +8,6 @@ import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-// The deposit Activities on the service's worker: the domain records the deposit or expires the Exchange, reading
-// the configuration and the time, which Workflow code may not (ADR-0011, ADR-0024).
 @Component
 @RequiredArgsConstructor
 class DepositActivitiesImpl implements DepositActivities {

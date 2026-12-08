@@ -20,7 +20,6 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.UUID;
 
-// The domain side of the api module's DepositScreeningFixtures: the same deposit of 250.125 USDT.
 @NoArgsConstructor(access = PRIVATE)
 public final class DepositScreeningRecordFixtures {
 
@@ -32,7 +31,6 @@ public final class DepositScreeningRecordFixtures {
 
   public static final DepositScreening SOME_DEPOSIT_SCREENING = depositScreeningBuilder().build();
 
-  // A flagged deposit, held; each build has ids of its own.
   public static DepositScreeningBuilder depositScreeningBuilder() {
     return newDepositScreening()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -43,7 +41,6 @@ public final class DepositScreeningRecordFixtures {
       .screenedAt(SOME_SCREENED_AT);
   }
 
-  // The aggregate's own builder is package-private, so a fixture builds through its public factory.
   @Builder(builderMethodName = "newDepositScreening", builderClassName = "DepositScreeningBuilder")
   private static DepositScreening depositScreening(UUID exchangeId, String reference, DepositTransaction transaction,
     ScreeningResult result, Decision decision, Instant screenedAt) {

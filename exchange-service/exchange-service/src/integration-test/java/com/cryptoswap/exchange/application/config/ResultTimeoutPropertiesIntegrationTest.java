@@ -28,11 +28,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
-// How long the Exchange Workflow waits for ledger-service's Posting result, a deposit screening decision, the sweep's
-// result, the Venue's credit, a Venue Order's result, the payout's result and the refund's result is configuration
-// (ADR-0024): 30 minutes, 30 minutes, 2 hours, 2 hours, 30 minutes, 2 hours and 2 hours by default, and the service
-// starts only with positive timeouts. So is the most Venue Orders
-// an Exchange places (#26): 5 by default, and between 1 and 99.
 class ResultTimeoutPropertiesIntegrationTest {
 
   private static final String POSTING_TIMEOUT = "application.exchange.posting-timeout";
@@ -144,7 +139,6 @@ class ResultTimeoutPropertiesIntegrationTest {
     return TIMEOUTS.stream();
   }
 
-  // Every timeout but the one named, each at a valid value.
   private static String[] allTimeoutsBut(String property) {
     return TIMEOUTS.stream().filter(timeout -> !timeout.equals(property)).map(timeout -> timeout + "=PT30M")
       .toArray(String[]::new);

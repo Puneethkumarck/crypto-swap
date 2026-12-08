@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-// An Exchange's compliance record as compliance-service holds it (#3, story 109), each list oldest first.
 public record OpsComplianceRecordResponse(
   UUID exchangeId,
   List<RecipientAddressScreening> recipientAddressScreenings,

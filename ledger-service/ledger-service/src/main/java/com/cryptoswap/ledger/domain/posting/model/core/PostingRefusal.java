@@ -9,7 +9,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// The record of a Posting request the Ledger refused, so that a redelivery is recognised and reported once.
 @Builder(toBuilder = true, access = PACKAGE)
 public record PostingRefusal(
   UUID id,

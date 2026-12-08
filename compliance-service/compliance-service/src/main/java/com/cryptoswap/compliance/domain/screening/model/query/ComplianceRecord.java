@@ -7,7 +7,6 @@ import com.cryptoswap.compliance.domain.screening.model.core.DepositScreening;
 import java.util.List;
 import java.util.UUID;
 
-// Everything on record for one Exchange, each list oldest first.
 public record ComplianceRecord(UUID exchangeId, List<AddressScreening> recipientAddressScreenings,
   List<DepositScreening> depositScreenings, List<ReviewDecision> reviewDecisions,
   List<KycDocumentLink> kycDocuments) {

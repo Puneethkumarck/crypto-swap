@@ -13,7 +13,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// GET /internal/v1/network-fees/{asset}, matched on the Asset, with no credential (ADR-0017).
 public class NetworkFeeStubDefinition extends StubDefinition<AssetCode, NetworkFeeResponse> {
 
   static final String PATH = "/internal/v1/network-fees/";

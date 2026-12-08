@@ -15,10 +15,8 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 
-// GET /api/v3/order?symbol=&origClientOrderId=, signed.
 public class QueryOrderStubDefinition extends StubDefinition<QueryOrderRequest, OrderResponse> {
 
-  // Binance's NO_SUCH_ORDER.
   public static final int NO_SUCH_ORDER = -2013;
   private static final int OTHER_ORDERS_PRIORITY = 10;
 
@@ -38,7 +36,6 @@ public class QueryOrderStubDefinition extends StubDefinition<QueryOrderRequest, 
       .withQueryParam("origClientOrderId", equalTo(request.origClientOrderId())));
   }
 
-  // Below the request stubs: an order no stub names does not exist, as Binance answers it.
   public void findsNothingForOtherOrders() {
     server.stubFor(signed(get(urlPathEqualTo(path()))).atPriority(OTHER_ORDERS_PRIORITY)
       .willReturn(aResponse().withStatus(HttpStatus.BAD_REQUEST.value())

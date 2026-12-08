@@ -10,7 +10,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.jspecify.annotations.Nullable;
 
-// A reference the Ledger has handled, posted or refused.
 @Entity
 @Table(name = "posting_reference")
 @Getter

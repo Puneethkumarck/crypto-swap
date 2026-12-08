@@ -20,7 +20,6 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// A withdrawal result goes to the Exchange's Workflow (#28); one that breaks the contract is not retried.
 @ExtendWith(MockitoExtension.class)
 class WithdrawalResultConsumerTest {
 

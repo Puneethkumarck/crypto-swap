@@ -29,8 +29,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
-// Each test rolls back. The flows that need committed state across threads are in
-// DepositAddressServiceIntegrationTest.
 @Transactional
 class DepositAddressRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
 
@@ -45,7 +43,6 @@ class DepositAddressRepositoryAdapterIntegrationTest extends FullContextIntegrat
     this.jdbcTemplate = jdbcTemplate;
   }
 
-  // Inside the test's transaction, so rows other test classes committed come back on rollback.
   @BeforeEach
   void startFromEmptyPools() {
     jdbcTemplate.update("DELETE FROM deposit_address");
@@ -127,8 +124,6 @@ class DepositAddressRepositoryAdapterIntegrationTest extends FullContextIntegrat
     assertThat(repository.countSlots(Asset.ETH)).isZero();
   }
 
-  // A row read before the lock must not be served again from the persistence context: the
-  // assignment's second lookup has to see what a concurrent request committed meanwhile.
   @Test
   void shouldReadRowsAgainOnceThePoolIsLocked() {
     // given

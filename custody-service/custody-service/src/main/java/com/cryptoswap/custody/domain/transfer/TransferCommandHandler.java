@@ -21,11 +21,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// The transactional steps of a transfer. None calls the custody vendor: TransferService does,
-// between them, with no transaction open. A step that changes a transfer this delivery holds is
-// given the transfer as the delivery last saved it, so the save fails on its version when another
-// delivery took the transfer since. A transfer settles and its result is written to the outbox in
-// one commit.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -36,10 +31,6 @@ public class TransferCommandHandler {
   private final TransferClaim claim;
   private final Clock clock;
 
-  // The transfer, recorded and claimed by this delivery when it is new; claimed again when it is
-  // still in flight and no other delivery holds it; as it is when it has settled. A reference
-  // reused for another transfer is refused, and one claimed by another delivery throws a retryable
-  // TransferRaceException.
   @Transactional
   public Transfer record(RequestTransfer request) {
     var existing = repository.findByReference(request.idempotencyReference());
@@ -69,12 +60,6 @@ public class TransferCommandHandler {
     return repository.save(transfer.claim(clock, claim.duration()).transfer());
   }
 
-  // Records the vendor's answer to this delivery's send or look-up on the transfer as this delivery
-  // last saved it, so the save fails on its version when another delivery took the claim since: the
-  // send accepted, and completed too when the vendor reports it confirmed already. A transfer a
-  // webhook took from the vendor meanwhile is left as it is. A send the vendor accepted for a
-  // transfer already published as failed is logged at ERROR: coins left custody after its failed
-  // result.
   @Transactional
   public void accept(Transfer held, SentTransfer sent) {
     settle(held, transfer -> transfer.report(sent, clock), true);
@@ -85,15 +70,6 @@ public class TransferCommandHandler {
     settle(held, transfer -> transfer.fail(reason, clock), false);
   }
 
-  // Records what the vendor reports about the transfer's send, in a webhook about the vendor's send
-  // sendId (hash sendHash), on the transfer as it is now, saved under its version: a webhook takes
-  // no claim, so a delivery that holds one finds its own save refused and tries again. Sent accepts
-  // or completes it, or records the transfer that replaced its send; MovedNoCoins fails it, on
-  // chain once it was accepted, and then only when sendId or sendHash names the send it records: a
-  // send it no longer records was replaced, and the replacement may still confirm. Once its result
-  // is published nothing more is, and a report that contradicts the result is logged at ERROR for
-  // an operator, as are a replaced send whose replacement cannot be read and a dead send the
-  // transfer no longer records.
   @Transactional
   public void report(UUID publicId, String sendId, @Nullable String sendHash, VendorSend report) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
@@ -143,10 +119,6 @@ public class TransferCommandHandler {
     }
   }
 
-  // Records that an operator was alerted that the accepted send has not confirmed in time, and
-  // alerts: an ERROR, logged once the record is saved. The transfer is read as it is now, so one
-  // a webhook settled, or another run alerted on, since the job read it is left alone. Whether it
-  // alerted.
   @Transactional
   public boolean alertOverdue(UUID publicId) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
@@ -163,8 +135,6 @@ public class TransferCommandHandler {
     return true;
   }
 
-  // Counts a failed attempt to record the overdue alert on a transfer still accepted. At
-  // maxAttempts the job gives the alert up, and this ERROR is the operator's alert instead.
   @Transactional
   public void countFailedOverdueAlert(UUID publicId, int maxAttempts) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
@@ -180,16 +150,11 @@ public class TransferCommandHandler {
     }
   }
 
-  // Holds the deposit a return will send back. Throws DepositReturnedException when another return
-  // holds it; this transaction then rolls back, so the caller settles the transfer in a new one.
   @Transactional
   public Transfer holdDeposit(Transfer held) {
     return repository.save(held.holdDeposit().transfer());
   }
 
-  // Commits, just before the vendor is asked to send, that a send may be made, and claims the
-  // transfer again for the whole send. From then on a refusal of a later send is not proof that
-  // nothing was sent.
   @Transactional
   public Transfer recordSendAttempt(Transfer held) {
     var attempted = repository.save(held.recordSendAttempt(clock, claim.duration()).transfer());
@@ -198,7 +163,6 @@ public class TransferCommandHandler {
     return attempted;
   }
 
-  // The vendor holds the send for an approval: it is never asked to send it again.
   @Transactional
   public Transfer recordAwaitingApproval(Transfer held, String approvalId) {
     var awaiting = repository.save(held.recordAwaitingApproval(approvalId).transfer());
@@ -207,10 +171,6 @@ public class TransferCommandHandler {
     return awaiting;
   }
 
-  // Lets the next delivery take the transfer at once, after a vendor call that did not settle it.
-  // Only the claim this delivery holds is given up: one another delivery took since is left alone.
-  // When the vendor did not take this delivery's send and no earlier one was attempted, the send
-  // attempt is forgotten too, so the next delivery's send is a first attempt.
   @Transactional
   public void unclaim(Transfer held, boolean forgetSendAttempt) {
     repository.findByPublicId(held.publicId())
@@ -238,7 +198,6 @@ public class TransferCommandHandler {
     save(current, change.apply(held));
   }
 
-  // Saves the change and publishes its event in the same commit, logging the transition.
   private Transfer save(Transfer before, TransferChangeResult result) {
     var saved = repository.save(result.transfer());
     if (result.event() instanceof TransferSettled settled) {
@@ -262,7 +221,6 @@ public class TransferCommandHandler {
           + "vendorTransferId={} transactionHash={}", saved.publicId(), saved.idempotencyReference(),
           saved.exchangeId(), from, to, saved.vendorTransferId(), saved.transactionHash());
         if (saved.networkFee() == null) {
-          // Published without a fee rather than held back: the coins have moved.
           log.warn("Transfer confirmed without a network fee from the vendor transferId={} reference={} "
             + "vendorTransferId={}", saved.publicId(), saved.idempotencyReference(), saved.vendorTransferId());
         }

@@ -20,11 +20,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.springframework.http.HttpStatus;
 
-// POST /sapi/v1/capital/withdraw/apply?coin=&network=&address=&amount=&withdrawOrderId=, signed.
 public class WithdrawStubDefinition extends StubDefinition<WithdrawRequest, WithdrawResponse> {
 
   public static final String PATH = "/sapi/v1/capital/withdraw/apply";
-  // A withdrawOrderId is venue-service's public ID of the withdrawal: a UUID.
   static final String WITHDRAW_ORDER_ID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   private static final int ANY_REQUEST_PRIORITY = 1;
 
@@ -47,12 +45,10 @@ public class WithdrawStubDefinition extends StubDefinition<WithdrawRequest, With
       .withQueryParam("withdrawOrderId", matching(WITHDRAW_ORDER_ID_PATTERN)));
   }
 
-  // Binance's refusal: 400 with its error code.
   public void refuses(WithdrawRequest request, int code, String message) {
     server.stubFor(requestMatcher(request).willReturn(refusal(code, message)));
   }
 
-  // Answers the first send late, past the client's read timeout, then every later one as given.
   public void answersLateOnceThenRespondsWith(WithdrawRequest request, Duration delay, WithdrawResponse response) {
     var scenario = "withdrawal of " + request;
     server.stubFor(requestMatcher(request).inScenario(scenario).whenScenarioStateIs(Scenario.STARTED)

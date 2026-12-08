@@ -12,7 +12,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// A notice's key: its Exchange's internal id and its kind, one notice of each kind per Exchange.
 @Embeddable
 @Getter
 @EqualsAndHashCode

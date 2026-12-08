@@ -10,9 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.openfeign.FeignClientFactory;
 
-// The BitGo client runs on the JDK HTTP client, which sends a POST once. Feign's default client
-// sends a request again by itself when the connection ends without an answer, unless it streamed
-// the body; nothing pins that it does. DeadlineClient around it bounds the answer's body.
 class BitGoFeignConfigurationIntegrationTest extends FullContextIntegrationTest {
 
   private final FeignClientFactory feignClients;

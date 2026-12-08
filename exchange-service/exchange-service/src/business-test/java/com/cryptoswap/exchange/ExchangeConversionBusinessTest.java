@@ -49,13 +49,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 
-// The swept amount is converted on the Venue with Venue Orders (#26): exchange-service asks venue-service to sell it,
-// records each order's fill in the Ledger, re-prices the part of the remainder that can still sell and keeps the part
-// that cannot as Margin. Once the conversion has ended the payout is requested (#28). The test plays venue-service and
-// ledger-service on their topics.
 class ExchangeConversionBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach its topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
@@ -133,7 +128,6 @@ class ExchangeConversionBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // The net proceeds, 7.84 ETH less 0.00784 ETH of Venue fees, times one less the Margin of 0.005: 7.7929992 ETH.
   @Test
   void shouldEndTheConversionOnceNothingIsLeftToSellAndRequestThePayout() {
     // given
@@ -185,7 +179,6 @@ class ExchangeConversionBusinessTest extends BusinessTest {
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // An Exchange whose swept amount the Ledger recorded and whose first Venue Order venue-service has received.
   private ExchangeResponse firstOrderRequested() {
     givenEveryCheckPasses();
     givenTheVenueGivesItsFundingAddress();
@@ -204,7 +197,6 @@ class ExchangeConversionBusinessTest extends BusinessTest {
     return created;
   }
 
-  // The Posting request of the Exchange's Venue Order number n, once ledger-service has received it.
   private PostingRequestedEvent postingOf(ExchangeResponse created, int number) {
     return postingWith(created, venueOrderPostingReference(created.exchangeId(), number));
   }

@@ -7,9 +7,6 @@ import com.cryptoswap.venue.domain.withdrawal.model.events.RequestWithdrawal;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The withdraw binding: WithdrawCommand from exchange-service (ADR-0014). A command whose amount is
-// finer than its Asset cannot become a domain request, so it is dead-lettered at once like any other
-// invalid payload.
 @Component("withdraw")
 class WithdrawConsumer extends PayloadValidatingConsumer<WithdrawCommand> {
 

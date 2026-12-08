@@ -14,11 +14,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.async.WebAsyncTask;
 
-// Internal route (ADR-0017): exchange-service asks here for what an Estimate needs. A quote takes
-// up to four Venue calls, each tried up to three times, so it answers within the quote budget
-// whatever the Venue does: past it, the Venue counts as unavailable (ADR-0019) and the caller, whose
-// client reads for longer (13 s; Tomcat checks the budget once a second), gets the 503 rather than
-// its own timeout.
 @RestController
 class InternalQuoteController {
 

@@ -12,7 +12,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 
-// GET /sapi/v1/asset/tradeFee?symbol=, signed: the request is the symbol.
 public class TradeFeeStubDefinition extends StubDefinition<String, List<TradeFeeResponse>> {
 
   public TradeFeeStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

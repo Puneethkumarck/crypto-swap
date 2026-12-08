@@ -3,10 +3,6 @@ package com.cryptoswap.exchange.domain.exceptions;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 
-// A crypto-swap service a request needs (creation, or an Ops Console read, #36) could not be reached, timed
-// out, answered 5xx, gave an answer that cannot be used or reported its own vendor unavailable, or creation ran
-// past its budget. The caller may retry, a Guest with the same Idempotency-Key (ADR-0019, #80). It is not an
-// InternalException, which always answers 500.
 public class DependencyUnavailableException extends RuntimeException implements RetryableException {
 
   private DependencyUnavailableException(String message, @Nullable Throwable cause) {
@@ -19,8 +15,6 @@ public class DependencyUnavailableException extends RuntimeException implements 
       : "%s answered %d".formatted(service, status), cause);
   }
 
-  // An answer that cannot be used, such as a body that is not JSON or lacks a field, is the called service being
-  // unavailable (ADR-0019).
   public static DependencyUnavailableException unusableAnswer(String service, String reason,
     @Nullable Throwable cause) {
     return new DependencyUnavailableException("%s gave an answer that cannot be used: %s".formatted(service, reason),

@@ -10,7 +10,6 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// Keyed by the wallet's coin, whose fee estimate is asked.
 public class FeeEstimateStubDefinition extends StubDefinition<String, BitGoFeeEstimateResponse> {
 
   public FeeEstimateStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

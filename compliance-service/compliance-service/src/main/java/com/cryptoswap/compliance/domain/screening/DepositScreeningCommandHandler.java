@@ -11,8 +11,6 @@ import java.time.Clock;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Records a deposit screening with the Compliance policy's decision and writes its result to the outbox, in one
-// transaction: the result is published only if the record is committed.
 @Component
 @RequiredArgsConstructor
 public class DepositScreeningCommandHandler {

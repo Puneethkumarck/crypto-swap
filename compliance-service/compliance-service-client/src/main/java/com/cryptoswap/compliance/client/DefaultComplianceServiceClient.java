@@ -28,8 +28,6 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.cloud.openfeign.support.SpringMvcContract;
 
-// Translates every failure of the Feign client into a ComplianceServiceException. A screening is not
-// retried here: exchange-service retries the creation, with the same Exchange ID.
 public class DefaultComplianceServiceClient implements ComplianceServiceClient {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -40,10 +38,8 @@ public class DefaultComplianceServiceClient implements ComplianceServiceClient {
     this.feignClient = feignClient;
   }
 
-  // The Feign client for compliance-service at a base URL, which may carry a path prefix.
   public static ComplianceServiceFeignClient feignClient(String baseUrl, Duration connectTimeout,
     Duration readTimeout) {
-    // HTTP/1.1: the JDK client's cleartext HTTP/2 upgrade is reset by some servers.
     var httpClient = HttpClient.newBuilder()
       .version(HttpClient.Version.HTTP_1_1)
       .connectTimeout(connectTimeout)

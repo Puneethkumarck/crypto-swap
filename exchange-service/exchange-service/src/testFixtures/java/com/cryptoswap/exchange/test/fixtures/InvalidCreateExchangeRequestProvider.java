@@ -11,9 +11,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// Creation requests refused for their shape, each with the field at fault and the messages details.errors
-// gives it, sorted: a missing field, an action secret that is not 43 to 128 base64url characters, an
-// email that is empty or not one, and an address or amount too long.
 public class InvalidCreateExchangeRequestProvider implements ArgumentsProvider {
 
   private static final String NOT_NULL = "must not be null";

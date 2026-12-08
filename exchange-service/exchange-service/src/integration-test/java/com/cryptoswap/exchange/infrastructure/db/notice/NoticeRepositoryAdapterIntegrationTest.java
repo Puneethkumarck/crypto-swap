@@ -19,10 +19,8 @@ import jakarta.persistence.PersistenceException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// At most one notice of each kind per Exchange (#41).
 class NoticeRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
 
-  // A time with odd microseconds, as a real clock gives (learnings, #32).
   private static final Instant SOME_TIME = Instant.parse("2026-12-05T10:15:30.946765Z");
 
   private final NoticeRepository notices;

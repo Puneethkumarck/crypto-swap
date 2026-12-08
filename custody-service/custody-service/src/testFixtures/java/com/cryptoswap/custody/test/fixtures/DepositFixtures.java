@@ -43,13 +43,11 @@ public final class DepositFixtures {
     return new Credit(address, amount);
   }
 
-  // A live transfer into our wallet.
   public static IncomingTransfer deposit(int confirmations, Credit... credits) {
     return new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, confirmations, true, ReceiveState.LIVE,
       confirmations == 0 ? "unconfirmed" : "confirmed", List.of(credits));
   }
 
-  // The same transfer once the vendor reports it removed, failed or replaced: it lists no credits.
   public static IncomingTransfer droppedTransfer() {
     return new IncomingTransfer(SOME_TRANSFER_ID, SOME_TX_HASH, 0, true, ReceiveState.DROPPED, "removed",
       List.of());
@@ -64,7 +62,6 @@ public final class DepositFixtures {
     return seenDeposit(address, amount, exchangeId, confirmations, SEEN_CLOCK);
   }
 
-  // A deposit first seen on the clock; compare it ignoring its random ID.
   public static Deposit seenDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
     int confirmations, Clock clock) {
     return Deposit.createNew(deposit(confirmations, credit(address, amount)), credit(address, amount), exchangeId,

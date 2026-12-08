@@ -45,10 +45,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// An operator pauses and resumes the creation of new Exchanges over the Ops Console routes with the test
-// profile's keys, as the Ops Console would, while a Guest creates and reads Exchanges through
-// exchange-service-client (#35). exchange-service-client has no ops methods, so the ops routes are called
-// with the JDK's HTTP client.
 class CreationPauseBusinessTest extends BusinessTest {
 
   private static final String PAUSED_MESSAGE = "Creation of new Exchanges is paused for BTC to ETH; try again later";
@@ -58,7 +54,6 @@ class CreationPauseBusinessTest extends BusinessTest {
   private final HttpClient http = HttpClient.newHttpClient();
   private String key;
 
-  // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
 
     static Refusal of(ExchangeServiceException exception) {
@@ -66,7 +61,6 @@ class CreationPauseBusinessTest extends BusinessTest {
     }
   }
 
-  // What a page of operator actions says of itself, apart from its entries.
   private record PageMetadata(long size, long number, long totalElements, long totalPages) {
   }
 
@@ -80,7 +74,6 @@ class CreationPauseBusinessTest extends BusinessTest {
     this.jdbcTemplate = jdbcTemplate;
   }
 
-  // Every test starts with nothing paused and nothing recorded.
   @BeforeEach
   void clearPausesAndActions() {
     jdbcTemplate.update("delete from exchange_creation_pause");

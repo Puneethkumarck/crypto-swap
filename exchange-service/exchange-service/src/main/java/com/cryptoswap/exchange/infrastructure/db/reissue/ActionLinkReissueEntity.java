@@ -13,7 +13,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import org.jspecify.annotations.Nullable;
 
-// One reissue of an Exchange's action link (#43): inserted when ordered, its outcome written once.
 @Entity
 @Table(name = "exchange_action_link_reissue")
 @Getter

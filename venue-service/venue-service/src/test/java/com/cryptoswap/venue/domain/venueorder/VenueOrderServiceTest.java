@@ -194,8 +194,6 @@ class VenueOrderServiceTest {
       then(commandHandler).should().fail(order, SOME_REJECTION);
     }
 
-    // Binance takes a second market order under a client order ID once the first filled, and may not
-    // yet show an order it has just taken, so a miss is not proof that nothing was placed.
     @Test
     void shouldNeverPlaceAgainAnOrderTheVenueDoesNotShow() {
       // given

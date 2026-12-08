@@ -54,10 +54,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-// The fixtures' Exchange refunded to its Refund Address five minutes after its screening, because its 0.5 BTC deposit
-// is outside the pair's limits (#30): the fee estimate of 0.0001 BTC is withheld and 0.4999 BTC sent; custody-service
-// reports a fee of 0.00009 BTC. The refund and its Posting, each requested, completed and failed, and the Stages that
-// stop the Exchange with no transfer, and Refund Pending (#31). Each walks the real state machine, as ExchangeCommandHandler does.
 @NoArgsConstructor(access = PRIVATE)
 public final class RefundFixtures {
 
@@ -71,8 +67,6 @@ public final class RefundFixtures {
   public static final CryptoAmount SOME_REFUNDED_AMOUNT = new CryptoAmount(new BigDecimal("0.4999"), Asset.BTC);
   public static final CryptoAmount SOME_REFUND_NETWORK_FEE = new CryptoAmount(new BigDecimal("0.00009"), Asset.BTC);
   public static final String SOME_REFUND_REFERENCE = refundReference(SOME_EXCHANGE_ID);
-  // An operator's Refund Address orders (#42): the first puts OTHER_REFUND_ADDRESS on file, the second
-  // SOME_REFUND_ADDRESS, each under its own Idempotency-Key.
   public static final String SOME_OPERATOR_REFUND_REASON = "Guest lost the link";
   public static final RefundAddressOrder SOME_REFUND_ADDRESS_ORDER = new RefundAddressOrder("ops-refund-1",
     OTHER_REFUND_ADDRESS, SOME_OPERATOR_REFUND_REASON);
@@ -80,28 +74,23 @@ public final class RefundFixtures {
     SOME_REFUND_ADDRESS, SOME_OPERATOR_REFUND_REASON);
   public static final String SOME_REFUND_POSTING_REFERENCE = refundPostingReference(SOME_EXCHANGE_ID);
 
-  // custody-service's results for the fixtures' refund: confirmed with its hash and fee, or failed with nothing sent.
   public static final TransferResult COMPLETED_REFUND = new TransferResult(TransferOutcome.COMPLETED,
     SOME_REFUND_HASH, SOME_REFUND_NETWORK_FEE);
   public static final TransferResult FAILED_REFUND = new TransferResult(TransferOutcome.FAILED, null, null);
 
-  // The reference of an Exchange's refund request: the Exchange ID and the Stage that publishes it.
   public static String refundReference(UUID exchangeId) {
     return exchangeId + ":REFUND_TRIGGERED";
   }
 
-  // The reference of an Exchange's refund Posting request.
   public static String refundPostingReference(UUID exchangeId) {
     return exchangeId + ":REFUND_POSTING_TRIGGERED";
   }
 
-  // The transfer request custody-service receives to refund an Exchange's deposit to its Refund Address.
   public static RequestTransferCommand refundRequest(UUID exchangeId, AssetCode asset, String amount,
     String refundAddress) {
     return refundRequest(refundReference(exchangeId), exchangeId, asset, amount, refundAddress);
   }
 
-  // As above, under this reference: an unapproved refund's is {exchangeId}:UNAPPROVED_REFUND_TRIGGERED (#32).
   public static RequestTransferCommand refundRequest(String reference, UUID exchangeId, AssetCode asset, String amount,
     String refundAddress) {
     return requestTransferCommandBuilder()
@@ -114,9 +103,6 @@ public final class RefundFixtures {
       .build();
   }
 
-  // The Posting request ledger-service receives for an Exchange's confirmed BTC or ETH refund: the deposit leaves what
-  // is owed to the Guest, the amount sent leaves custody, the amount withheld is kept against the network fee, and the
-  // fee custody-service reported is paid from custody, all in the deposit's Asset.
   public static PostingRequestedEvent refundPosting(UUID exchangeId, com.cryptoswap.ledger.api.model.Asset asset,
     String deposit, String sent, String withheld, String fee) {
     return postingRequestedEventBuilder()
@@ -129,68 +115,52 @@ public final class RefundFixtures {
       .build();
   }
 
-  // Every change entering the refund makes to the Exchange at the fixtures' refund time, as the handler applies them.
   public static List<ExchangeChangeResult> refundEntered(Exchange exchange) {
     return new ExchangeStateUpdater().apply(exchange, exchange.refundSteps(SOME_REFUND_REASON,
       SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_CLOCK));
   }
 
-  // Every change custody-service's result makes to the Exchange at the fixtures' refund time.
   public static List<ExchangeChangeResult> refunded(Exchange exchange, TransferResult result) {
     return new ExchangeStateUpdater().apply(exchange, exchange.refundResultSteps(result, SOME_REFUND_CLOCK));
   }
 
-  // The fixtures' Exchange once its refund is requested, in Failed.
   public static Exchange refundingExchange() {
     return refundEntered(screenedExchange()).getLast().exchange();
   }
 
-  // The fixtures' Exchange once custody-service confirmed its refund, in Refunded.
   public static Exchange refundedExchange() {
     return refunded(refundingExchange(), COMPLETED_REFUND).getLast().exchange();
   }
 
-  // The fixtures' Exchange once custody-service reported its refund failed.
   public static Exchange refundRefusedExchange() {
     return refunded(refundingExchange(), FAILED_REFUND).getLast().exchange();
   }
 
-  // The fixtures' Exchange once no refund result came in time.
   public static Exchange refundTimedOutExchange() {
     return refundingExchange().failRefund(SOME_REFUND_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange stopped for an operator because its refund could not be requested: the fee could not be
-  // read.
   public static Exchange refundUnrequestedExchange() {
     return screenedExchange().failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange whose deposit is no larger than the fee, so nothing is refunded.
   public static Exchange refundUnavailableExchange() {
     return screenedExchange().stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange created with no Refund Address, in Refund Pending until the Guest gives one (#31).
   public static Exchange refundAddressMissingExchange() {
     return screenedExchangeWithoutRefundAddress().stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK)
       .exchange();
   }
 
-  // The fixtures' Exchange in Refund Pending once the Guest gave the fixtures' Refund Address with the fixtures' key,
-  // before its refund is requested.
   public static Exchange refundAddressGivenExchange() {
     return refundAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
   }
 
-  // The fixtures' Exchange in Refund Pending once an operator gave SOME_REFUND_ADDRESS_ORDER for it (#42), before its
-  // refund is requested.
   public static Exchange operatorRefundAddressGivenExchange() {
     return refundAddressMissingExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
   }
 
-  // The fixtures' Exchange screened clear with no Refund Address on file (it is optional, #3): created without one and
-  // taken through the same deposit, Posting and screening as screenedExchange.
   public static Exchange screenedExchangeWithoutRefundAddress() {
     return screenedWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY);
   }
@@ -207,36 +177,30 @@ public final class RefundFixtures {
       .exchange();
   }
 
-  // An Exchange of its own, screened clear and its refund to the Refund Address requested, for tests that write it.
   public static Exchange uniqueRefundingExchange() {
     var screened = screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange();
     return refundEntered(screened).getLast().exchange();
   }
 
-  // An Exchange of its own, screened clear and stopped with nothing to refund, for tests that write it.
   public static Exchange uniqueRefundUnavailableExchange() {
     var screened = screened(uniqueScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange();
     return screened.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
-  // An Exchange of its own, created with no Refund Address and in Refund Pending, for tests that write it.
   public static Exchange uniqueRefundAddressMissingExchange() {
     return screenedWithoutRefundAddress(Exchange.newExchangeId(), new IdempotencyKey(UUID.randomUUID()))
       .stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange once its refund's Posting is requested.
   public static Exchange refundPostingExchange() {
     return refundedExchange().requestRefundPosting(SOME_REFUND_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange once ledger-service recorded its refund.
   public static Exchange refundPostedExchange() {
     return new ExchangeStateUpdater().apply(refundPostingExchange(), refundPostingExchange().refundPostingSteps(
       PostingOutcome.POSTED, SOME_REFUND_CLOCK)).getLast().exchange();
   }
 
-  // The fixtures' Exchange once its refund's Posting was refused or not answered in time.
   public static Exchange refundPostingFailedExchange() {
     return refundPostingExchange().failRefundPosting(SOME_REFUND_CLOCK).exchange();
   }

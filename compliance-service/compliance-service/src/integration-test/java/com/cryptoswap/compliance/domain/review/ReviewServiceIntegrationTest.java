@@ -19,8 +19,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.RepeatedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// Concurrent requests under one key: the database's unique key settles the race, the loser answers with the
-// winner's entry as one on record rather than created, and one entry is on record.
 class ReviewServiceIntegrationTest extends FullContextIntegrationTest {
 
   private record Outcome<T>(T first, T second, long created, int entriesOnRecord) {

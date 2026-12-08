@@ -14,8 +14,6 @@ import org.springframework.cloud.stream.binder.kafka.properties.KafkaConsumerPro
 import org.springframework.cloud.stream.binder.kafka.properties.KafkaProducerProperties;
 import org.springframework.messaging.MessageChannel;
 
-// The outbox counts a result as sent only once the broker has it: the Kafka binder, which lives in its own child
-// context, sends to the result topic synchronously.
 class ComplianceOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
 
   private final BinderFactory binderFactory;

@@ -11,8 +11,6 @@ import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.jspecify.annotations.Nullable;
 
-// Plays another service on the broker: sends a record with a string key and body, and waits for the broker to
-// take it.
 public final class KafkaTestProducer implements AutoCloseable {
 
   private final KafkaProducer<String, String> producer;
@@ -26,7 +24,6 @@ public final class KafkaTestProducer implements AutoCloseable {
     return send(topic, null, key, body);
   }
 
-  // A record on the given partition, or on the one its key selects when none is given.
   public RecordMetadata send(String topic, @Nullable Integer partition, String key, String body) {
     try {
       return producer.send(new ProducerRecord<>(topic, partition, key, body)).get(10, TimeUnit.SECONDS);

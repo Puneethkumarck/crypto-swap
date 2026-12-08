@@ -32,9 +32,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-// The service listens on a port chosen at start-up, so suites of several services can run at
-// the same time (ADR-0016). A subclass passes it in from @LocalServerPort, and the tests call
-// the service through its own client, built for that port the way a consumer's is.
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext
@@ -70,8 +67,6 @@ public abstract class BusinessTest {
     return objectMapper.readValue(refusal.contentUTF8(), ApiError.class);
   }
 
-  // Delivers a webhook to the BitGo route as BitGo does, signed when signature is not null; the
-  // status it is answered with.
   protected int deliverWebhook(String body, String signature) throws IOException, InterruptedException {
     var request = HttpRequest.newBuilder(URI.create(serviceUrl + "/webhooks/bitgo/transfers"))
       .POST(BodyPublishers.ofString(body))
@@ -84,8 +79,6 @@ public abstract class BusinessTest {
     }
   }
 
-  // Delivers BitGo's signed webhook about a transfer of the wallet that BitGo's API then reports as
-  // given; the status it was answered with.
   protected int webhookReports(BitGoTransferResponse transfer) throws IOException, InterruptedException {
     bitGo.stubGetTransfer(new GetTransferCall(transfer.coin(), transfer.wallet(), transfer.id()), transfer);
     var webhook = transferNotification(transfer.wallet(), transfer.coin(), transfer.id(), transfer.txid(),

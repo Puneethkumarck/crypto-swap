@@ -6,8 +6,6 @@ import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// compliance-service's compliance record as the domain reads it. A deposit screening's amount takes its Asset; one
-// with more decimal places than its Asset has is refused by CryptoAmount.
 @Mapper(imports = CryptoAmount.class)
 public interface ComplianceRecordMapper {
 

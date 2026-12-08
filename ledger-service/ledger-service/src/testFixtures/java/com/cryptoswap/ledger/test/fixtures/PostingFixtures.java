@@ -32,7 +32,6 @@ public final class PostingFixtures {
     return new RequestedEntry(account, Side.CREDIT, asset, new BigDecimal(amount));
   }
 
-  // A deposit of 0.5 BTC received at custody and owed to the Guest; a test changes only what matters to it.
   public static PostingRequestBuilder postingRequestBuilder() {
     return postingRequest()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -41,8 +40,6 @@ public final class PostingFixtures {
       .entries(List.of(debit(Account.CUSTODY, Asset.BTC, "0.5"), credit(Account.OWED_TO_GUESTS, Asset.BTC, "0.5")));
   }
 
-  // A deposit of 0.5 BTC to an address no Exchange holds, owed to its unknown sender: no Exchange ID, the Deposit
-  // Address instead.
   public static PostingRequestBuilder unassignedPostingRequestBuilder() {
     return postingRequest()
       .exchangeId(null)

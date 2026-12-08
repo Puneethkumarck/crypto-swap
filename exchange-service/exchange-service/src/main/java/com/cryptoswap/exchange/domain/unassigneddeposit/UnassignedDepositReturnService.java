@@ -12,11 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// An operator's return of an unassigned deposit (#44). The calls to custody-service run before any transaction, so
-// no lock is held while they wait: the deposit is read (404), a replay of the latest return is answered as it is,
-// a deposit that cannot be returned now is refused (409), the address is checked for the deposit's Asset (400), and
-// for BTC and ETH the network fee is estimated (503 when custody-service cannot answer). The change itself, under a
-// lock, is UnassignedDepositCommandHandler's.
 @Slf4j
 @Service
 @RequiredArgsConstructor

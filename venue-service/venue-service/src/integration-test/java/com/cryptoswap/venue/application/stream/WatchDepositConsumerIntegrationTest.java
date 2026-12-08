@@ -23,15 +23,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-// The watchDeposit binding's retries and dead letters (ADR-0014): a transient failure is tried three
-// times in all, then dead-lettered; an invalid command is dead-lettered without reaching the domain.
 class WatchDepositConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final String COMMANDS = "test-" + VenueTopics.WATCH_DEPOSIT_COMMANDS;
   private static final String DEAD_LETTERS = "test-" + VenueTopics.WATCH_DEPOSIT_COMMANDS_DLQ;
   private static final Duration WAIT = Duration.ofSeconds(30);
 
-  // The domain is replaced only here, to make it fail on demand; every other test runs it for real.
   @MockitoBean
   private DepositWatchCommandHandler handler;
 

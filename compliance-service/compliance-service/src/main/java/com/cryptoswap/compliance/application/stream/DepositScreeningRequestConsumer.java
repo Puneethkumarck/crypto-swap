@@ -7,9 +7,6 @@ import com.cryptoswap.compliance.domain.screening.model.events.DepositScreeningR
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The depositScreeningRequest binding: exchange-service's deposit screening requests (ADR-0014). The binder reads
-// the record's JSON into the contract before this consumer runs; a record that cannot be read goes to the
-// dead-letter topic without reaching it.
 @Component(DepositScreeningRequestConsumer.BINDING)
 class DepositScreeningRequestConsumer extends PayloadValidatingConsumer<DepositScreeningRequest> {
 

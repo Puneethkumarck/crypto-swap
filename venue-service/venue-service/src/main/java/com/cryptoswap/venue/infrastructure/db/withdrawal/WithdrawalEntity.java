@@ -59,7 +59,6 @@ public class WithdrawalEntity {
   @Column(name = "address", nullable = false, length = 128)
   private @Nullable String address;
 
-  // The last entry of the history, kept in its own column so the poll can select by it.
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 32)
   private Withdrawal.@Nullable Status status;

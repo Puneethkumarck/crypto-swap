@@ -10,12 +10,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// An operator's reissue requests with one field at fault, and the error each field gets (#43).
 public class InvalidReissueActionLinkRequestProvider implements ArgumentsProvider {
 
   private static final ReissueActionLinkRequest VALID = new ReissueActionLinkRequest(
     ReissueFixtures.SOME_REISSUE_EMAIL, ReissueFixtures.SOME_REISSUE_REASON);
-  // 260 characters, each part within its own bound.
   private static final String TOO_LONG = "a".repeat(64) + "@" + ("b".repeat(63) + ".").repeat(3) + "com";
 
   @Override

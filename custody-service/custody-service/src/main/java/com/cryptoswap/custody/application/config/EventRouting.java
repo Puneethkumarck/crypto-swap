@@ -8,10 +8,6 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-// Where each contract travels, by the contract class's simple name. inbound: the topic a consumed
-// contract is read from; the bindings read their destinations from it. outbound: the route a
-// published contract is sent on. Every route is a Kafka topic: v1 uses no SQS or SNS (ADR-0014).
-// A missing or blank entry fails at start-up.
 @Validated
 @ConfigurationProperties("application.event-routing")
 public record EventRouting(

@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 
-// An operator's order to reissue an action link (#43).
 class ActionLinkOrderTest {
 
   @Test

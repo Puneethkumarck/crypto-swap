@@ -23,8 +23,6 @@ public class TestcontainersConfiguration {
     return new KafkaContainer(image("kafkaImage"));
   }
 
-  // Spring Cloud Stream's Kafka binder reads its brokers from configuration, not from the
-  // connection details @ServiceConnection provides.
   @Bean
   DynamicPropertyRegistrar kafkaBinderBrokers(KafkaContainer kafkaContainer) {
     return registry -> registry.add("spring.cloud.stream.kafka.binder.brokers", kafkaContainer::getBootstrapServers);

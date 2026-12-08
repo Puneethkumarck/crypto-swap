@@ -29,16 +29,6 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Translates between the VenueOrderGateway port and Binance's spot order API (ADR-0002, ADR-0022). An order
-// is a MARKET order: selling the market's base Asset sends quantity, rounded down to the market's
-// step size; selling its quote Asset sends quoteOrderQty, which Binance spends up to. The client
-// order ID is the one the domain gives. No call is retried here (Architecture standard, retries on
-// writes). A placement is: Rejected for the codes that refuse the order itself; not taken
-// (PlacementNotTakenException) for the listed refusals given before anything executes (429, 418,
-// 401, 403, and 400 with a stale timestamp), a connection never made, or a failure before the
-// placement call; and otherwise unknown, since some 4xx answers (-1006, -1007) and every 5xx or
-// timeout leave the execution status unknown. The error codes and statuses are from Binance's
-// documentation, unverified until the vendor sandbox check (#47).
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -46,12 +36,9 @@ class BinanceOrderAdapter implements VenueOrderGateway {
 
   static final String MARKET = "MARKET";
   static final String FULL = "FULL";
-  // Binance's NEW_ORDER_REJECTED (such as an insufficient balance) and FILTER_FAILURE: the codes
-  // that refuse the order itself.
   static final int NEW_ORDER_REJECTED = -2010;
   static final int FILTER_FAILURE = -1013;
   private static final Set<Integer> ORDER_REFUSALS = Set.of(NEW_ORDER_REJECTED, FILTER_FAILURE);
-  // Binance's NO_SUCH_ORDER: no order under the client order ID.
   static final int NO_SUCH_ORDER = -2013;
   static final String REFUSED = "Binance refused the order with %d and code %s";
   static final String REPORTED_REJECTED = "Binance reported the order REJECTED";
@@ -60,7 +47,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
   private static final int BAD_REQUEST = 400;
   private static final String REJECTED = "REJECTED";
   private static final String FILLED = "FILLED";
-  // Statuses after which an order fills no more.
   private static final Set<String> FINAL = Set.of("FILLED", "EXPIRED", "EXPIRED_IN_MATCH", "CANCELED");
 
   private final BinanceClient binance;
@@ -125,7 +111,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return Optional.of(placementOf(found, market, order, () -> accountTrades(market, found)));
   }
 
-  // A trade's quantity, commission and the coin the commission is charged in.
   private record Trade(BigDecimal quantity, BigDecimal commission, @Nullable String commissionAsset) {
   }
 
@@ -162,16 +147,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
       tradableRemainderOf(answer, market, sellsBase, order)));
   }
 
-  // What the order offered and did not execute, as far as a further order can still sell it (#26):
-  // a whole number of the market's steps worth at least its minimum notional. A FILLED order leaves
-  // none: Binance sold all it offered, and when selling the quote Asset it spent what it could.
-  // Selling the base Asset, the order offered origQty, the amount rounded down to the market's step,
-  // so what was rounded off is never tradable; selling the quote Asset, it offered the amount. The
-  // limits are read only when something is left. The order exists by then, so a failure to read
-  // them leaves its outcome to a look-up. The price is the last one, while Binance applies the
-  // minimum to a MARKET order at its reference or average price, so the notional is an estimate: a
-  // remainder Binance refuses all the same fails the next order (unverified until the vendor sandbox
-  // check, #47).
   private BigDecimal tradableRemainderOf(Order answer, Market market, boolean sellsBase, MarketOrder order) {
     if (FILLED.equals(answer.status())) {
       return BigDecimal.ZERO;
@@ -198,7 +173,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return tradable;
   }
 
-  // The market's step and minimum notional.
   private record Limits(BigDecimal step, BigDecimal minNotional) {
   }
 
@@ -209,8 +183,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
       .filter(filter -> filter.minNotional() != null && filter.minNotional().signum() >= 0)
       .findFirst()
       .orElseThrow(() -> VenueUnavailableException.unexpectedAnswer("Binance gave no NOTIONAL minimum for " + symbol));
-    // Binance applies the minimum to a MARKET order only when applyMinToMarket is set; without the
-    // flag it is taken to apply.
     var minNotional = Boolean.FALSE.equals(notional.applyMinToMarket())
       ? BigDecimal.ZERO
       : Objects.requireNonNull(notional.minNotional());
@@ -231,8 +203,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return price;
   }
 
-  // The trades of an order that executed, when they are all of them: a trade list that lags the
-  // order, or holds more trades than one page, would understate the fee.
   private static List<Trade> tradesOf(BigDecimal executed, List<Trade> trades, MarketOrder order) {
     var traded = trades.stream().map(Trade::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
     if (traded.compareTo(executed) != 0) {
@@ -243,8 +213,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return trades;
   }
 
-  // The sum of the commissions, all in the Asset received. A commission in another coin (BNB) cannot
-  // be told in that Asset, so the answer cannot be used; a zero commission in any coin is none.
   private static BigDecimal feeOf(List<Trade> trades, Asset receive, MarketOrder order) {
     var fee = BigDecimal.ZERO;
     for (var trade : trades) {
@@ -261,7 +229,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return fee;
   }
 
-  // A FULL answer carries the order's fills; an order that executed has at least one.
   private static List<Trade> trades(@Nullable List<BinanceResponses.@Nullable Fill> fills, MarketOrder order) {
     var trades = present(fills)
       .map(fill -> new Trade(quantityOf(fill.qty()), commissionOf(fill.commission()), fill.commissionAsset()))
@@ -273,7 +240,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return trades;
   }
 
-  // Binance keeps an order's commissions on its trades, not on the order.
   private List<Trade> accountTrades(Market market, Order order) {
     var orderId = Objects.requireNonNull(order.orderId(), "orderId");
     List<BinanceResponses.@Nullable AccountTrade> answer;
@@ -316,7 +282,6 @@ class BinanceOrderAdapter implements VenueOrderGateway {
     return answer;
   }
 
-  // The step is read before the placement is sent, so a failure to read it placed nothing.
   private BigDecimal stepSizeBeforePlacing(String symbol, MarketOrder order) {
     try {
       return stepSize(symbol);

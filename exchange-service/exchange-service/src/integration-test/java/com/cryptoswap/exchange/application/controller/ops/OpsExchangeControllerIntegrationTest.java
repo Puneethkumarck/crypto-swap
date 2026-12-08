@@ -56,8 +56,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// The ops-console-exchanges spec: an operator finds an Exchange and sees where its coins are (#36). Exchanges are
-// saved through the repository; ledger-service and compliance-service are stubs.
 class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final Instant FIRST = Instant.parse("2026-12-01T09:00:00.000001Z");
@@ -84,7 +82,6 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
     this.jdbcTemplate = jdbcTemplate;
   }
 
-  // What a page says of itself, apart from its entries.
   private record PageMetadata(long size, long number, long totalElements, long totalPages) {
   }
 
@@ -94,7 +91,6 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
   private record PostingsPage(List<OpsPostingResponse> content, PageMetadata page) {
   }
 
-  // One Waiting Exchange, and one whose deposit was seen, in Confirming; nothing else.
   @BeforeEach
   void saveTwoExchanges() {
     jdbcTemplate.update("delete from exchange");

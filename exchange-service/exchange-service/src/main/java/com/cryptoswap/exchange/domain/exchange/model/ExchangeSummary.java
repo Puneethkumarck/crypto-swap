@@ -7,9 +7,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// One Exchange as the Ops Console's search reads it from the search view (#36): enough to tell which Exchange a
-// Guest is asking about, and never its action secret hash. transactionHash is the recorded deposit's, null before a
-// deposit is recorded.
 public record ExchangeSummary(
   UUID exchangeId,
   Exchange.Stage stage,

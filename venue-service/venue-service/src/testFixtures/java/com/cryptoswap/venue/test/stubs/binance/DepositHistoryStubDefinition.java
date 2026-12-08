@@ -17,12 +17,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 
-// GET /sapi/v1/capital/deposit/hisrec?coin=&txId=&startTime=&endTime=, signed. A script plays a
-// transaction's history over several polls, such as a late credit: each step answers for a number of
-// polls, and the last step is held for every poll after it.
 public class DepositHistoryStubDefinition extends StubDefinition<DepositHistoryRequest, List<DepositRecordResponse>> {
 
-  // What the history answers for a number of polls.
   public record Step(List<DepositRecordResponse> answer, int polls) {
 
     public Step {
@@ -52,8 +48,6 @@ public class DepositHistoryStubDefinition extends StubDefinition<DepositHistoryR
       .withQueryParam("endTime", matching("[0-9]{13}")));
   }
 
-  // Below the request stubs: a transaction no stub names is not in the history, as Binance answers
-  // for a deposit it has not seen, rather than WireMock's 404, which would read as a refusal.
   public void listsNothingForOtherTransactions() {
     server
       .stubFor(signed(get(urlPathEqualTo(path()))).atPriority(OTHER_TRANSACTIONS_PRIORITY).willReturn(okJson("[]")));

@@ -28,11 +28,6 @@ class DefaultVenueServiceClient implements VenueServiceClient {
     this.feignClient = feignClient;
   }
 
-  // A FeignException without an HTTP status is a timeout or a refused connection, and one whose body
-  // could not be read for an I/O failure (a reset, a broken chunk or a read timeout after the status
-  // line) is no answer either: Feign gives it the status of the headers that came. Any other with a
-  // status is an answer, read by its status and body whatever its type: Feign makes an error answer
-  // that carries Retry-After a RetryableException.
   @Override
   public VenueQuoteResponse quote(Asset send, Asset receive) {
     return call(QUOTE, () -> complete(feignClient.quote(send, receive)));
@@ -62,8 +57,6 @@ class DefaultVenueServiceClient implements VenueServiceClient {
     }
   }
 
-  // Jackson 3 reports a body that is not JSON with its own unchecked exceptions, so an IOException in
-  // the chain is the connection failing while the body was read.
   private static boolean brokenOff(FeignException exception) {
     for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
       if (cause instanceof IOException) {
@@ -73,7 +66,6 @@ class DefaultVenueServiceClient implements VenueServiceClient {
     return false;
   }
 
-  // A 200 whose body lacks a field, or an amount its value or Asset, is not a quote.
   private static VenueQuoteResponse complete(@Nullable VenueQuoteResponse quote) {
     if (quote == null
       || Stream.of(quote.send(), quote.receive(), quote.price(), quote.venueFeeRate()).anyMatch(field -> field == null)
@@ -83,7 +75,6 @@ class DefaultVenueServiceClient implements VenueServiceClient {
     return quote;
   }
 
-  // A 200 whose body lacks the Asset or the address is not a funding address.
   private static FundingAddressResponse complete(@Nullable FundingAddressResponse address) {
     if (address == null || address.asset() == null || address.address() == null || address.address().isBlank()) {
       throw VenueServiceException.without(FUNDING_ADDRESS, 200, null);
@@ -95,7 +86,6 @@ class DefaultVenueServiceClient implements VenueServiceClient {
     return amount != null && amount.value() != null && amount.asset() != null;
   }
 
-  // A RetryableException made from an answer keeps the answer's body on its cause.
   private static Optional<ApiError> errorOf(FeignException exception) {
     var body = exception.contentUTF8();
     if (body.isBlank() && exception.getCause() instanceof FeignException answer) {

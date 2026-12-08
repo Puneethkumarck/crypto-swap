@@ -12,11 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// An operator's Refund Address for a Guest who cannot give one (#42). Not transactional: before any transaction the
-// Exchange is read (404), a retry of an order already applied is answered as it is, an Exchange that takes no address
-// now is refused (409) and the address is checked with custody-service for the Asset sent (400, or its failure when it
-// cannot answer), so a refused request asks custody-service nothing and no lock waits on it. The change is
-// ExchangeOperatorCommandHandler's.
 @Slf4j
 @Service
 @RequiredArgsConstructor

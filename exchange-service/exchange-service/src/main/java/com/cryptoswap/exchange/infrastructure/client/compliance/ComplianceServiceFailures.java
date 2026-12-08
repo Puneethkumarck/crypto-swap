@@ -6,9 +6,6 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.infrastructure.client.BrokenOffAnswers;
 
-// A failed call to compliance-service, as ADR-0019 classes it, for every adapter over compliance-service-client: no
-// answer (a body that broke off after the headers included), a 5xx, or a 2xx or 3xx whose body cannot be read is
-// compliance-service unavailable, which the caller retries and then answers 503; a 4xx is our bug, a sanitised 500.
 final class ComplianceServiceFailures {
 
   static final String SERVICE = "compliance-service";

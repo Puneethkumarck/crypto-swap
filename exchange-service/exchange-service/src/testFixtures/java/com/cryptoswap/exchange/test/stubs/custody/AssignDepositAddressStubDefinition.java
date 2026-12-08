@@ -23,9 +23,6 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// PUT /internal/v1/exchanges/{exchangeId}/deposit-address, matched on the Exchange ID and the Asset,
-// with no credential (ADR-0017). A creation makes its Exchange ID at random, so a stub can also answer
-// for any Exchange ID, echoing it back as custody-service does.
 public class AssignDepositAddressStubDefinition
   extends
     StubDefinition<DepositAddressAssignment, DepositAddressResponse> {
@@ -56,23 +53,19 @@ public class AssignDepositAddressStubDefinition
       .withRequestBody(equalToJson(objectMapper.writeValueAsString(assignment.request())));
   }
 
-  // Assigns the address to whatever Exchange ID asks for the Asset.
   public void respondsForAnyExchange(AssetCode asset, String address) {
     server.stubFor(anyExchange(asset).willReturn(echoingTheExchangeId(asset, address)));
   }
 
-  // Answers every assignment for the Asset with the status and an empty error body.
   public void failsForAnyExchange(AssetCode asset, int status) {
     server.stubFor(anyExchange(asset).willReturn(aResponse().withStatus(status)
       .withHeader("Content-Type", "application/json").withBody("{}")));
   }
 
-  // Answers every assignment for the Asset as custody-service does when the pool is empty: 409 CSW-CUS-0002 (#46).
   public void poolEmptyForAnyExchange(AssetCode asset) {
     server.stubFor(anyExchange(asset).willReturn(poolEmpty(asset)));
   }
 
-  // Answers the first assignment for the Asset with an empty pool, then assigns the address.
   public void poolEmptyForAnyExchangeOnTheFirstTry(AssetCode asset, String address) {
     server.stubFor(anyExchange(asset).inScenario(RETRY_SCENARIO).whenScenarioStateIs(Scenario.STARTED)
       .willSetStateTo(FAILED_ONCE).willReturn(poolEmpty(asset)));
@@ -80,7 +73,6 @@ public class AssignDepositAddressStubDefinition
       .willReturn(echoingTheExchangeId(asset, address)));
   }
 
-  // Answers 500 to the first assignment for the Asset, then assigns the address.
   public void respondsForAnyExchangeOnTheSecondTry(AssetCode asset, String address) {
     server.stubFor(anyExchange(asset).inScenario(RETRY_SCENARIO).whenScenarioStateIs(Scenario.STARTED)
       .willSetStateTo(FAILED_ONCE)
@@ -95,7 +87,6 @@ public class AssignDepositAddressStubDefinition
         + "\"message\": \"No free Deposit Address for %s\"}").formatted(asset));
   }
 
-  // The Exchange IDs assignments were asked for, in the order they were asked.
   public List<UUID> exchangeIdsAsked() {
     return server.findAll(putRequestedFor(urlPathMatching(ANY_EXCHANGE_PATH))).stream()
       .map(request -> EXCHANGE_ID_IN_PATH.matcher(request.getUrl()))

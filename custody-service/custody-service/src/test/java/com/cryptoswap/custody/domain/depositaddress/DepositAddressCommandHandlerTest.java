@@ -56,8 +56,6 @@ class DepositAddressCommandHandlerTest {
     handler = new DepositAddressCommandHandler(repository, SOME_CAPACITIES, SOME_TIMINGS, ASSIGN_CLOCK);
   }
 
-  // reserve
-
   @Test
   void shouldReturnTheAddressAnExchangeAlreadyHoldsWithoutLockingThePool() {
     // given
@@ -250,8 +248,6 @@ class DepositAddressCommandHandlerTest {
     then(repository).shouldHaveNoMoreInteractions();
   }
 
-  // fillIn
-
   @Test
   void shouldFillTheIssuedAddressIntoTheReservationUnderThePoolLock() {
     // given
@@ -322,8 +318,6 @@ class DepositAddressCommandHandlerTest {
     then(repository).shouldHaveNoMoreInteractions();
   }
 
-  // release
-
   @Test
   void shouldReleaseAReservationThatIsStillTheExchanges() {
     // given
@@ -351,8 +345,6 @@ class DepositAddressCommandHandlerTest {
     then(repository).should().findById(reserved.id());
     then(repository).shouldHaveNoMoreInteractions();
   }
-
-  // handle (release)
 
   @Test
   void shouldReleaseTheAddressTheExchangeHoldsUnderThePoolLock() {
@@ -386,7 +378,6 @@ class DepositAddressCommandHandlerTest {
     then(repository).shouldHaveNoMoreInteractions();
   }
 
-  // Released already, or only a reservation waiting for its address.
   private static Stream<Arguments> slotsNotHeld() {
     return Stream.of(Arguments.of(Optional.empty()), Arguments.of(Optional.of(reservedSlot(Asset.ETH,
       SOME_EXCHANGE_ID))));
@@ -410,7 +401,6 @@ class DepositAddressCommandHandlerTest {
     then(repository).shouldHaveNoMoreInteractions();
   }
 
-  // Handed on to another Exchange, filled meanwhile, or already gone.
   private static Stream<Arguments> slotsNoLongerReserved() {
     var reserved = reservedSlot(Asset.ETH, SOME_EXCHANGE_ID);
     var handedOn = abandonedSlot(Asset.ETH, SOME_EXCHANGE_ID).claimFor(OTHER_EXCHANGE_ID, ASSIGN_CLOCK, CLAIM);

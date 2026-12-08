@@ -49,9 +49,6 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// What the Ops Console reads of an Exchange (#36): the search's summaries, and the Postings and compliance record
-// as exchange-service holds them once read from ledger-service and compliance-service. The values are those of
-// ledger-service-api's and compliance-service-api's fixtures.
 @NoArgsConstructor(access = PRIVATE)
 public final class OpsExchangeFixtures {
 
@@ -67,10 +64,8 @@ public final class OpsExchangeFixtures {
   public static final ListPostingsQuery SOME_POSTINGS_QUERY = new ListPostingsQuery(SOME_EXCHANGE_ID, 0,
     ListPostingsQuery.DEFAULT_SIZE);
 
-  // The fixtures' Exchange as the search lists it while Waiting.
   public static final ExchangeSummary SOME_EXCHANGE_SUMMARY = summaryOf(createdExchange());
 
-  // The Exchange as the search lists it: the view's columns, never its action secret hash.
   public static ExchangeSummary summaryOf(Exchange exchange) {
     var deposit = exchange.deposit();
     return new ExchangeSummary(exchange.publicId(), exchange.getCurrentState(), exchange.sendAmount(),
@@ -78,7 +73,6 @@ public final class OpsExchangeFixtures {
       deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
   }
 
-  // The Exchange as a row of exchange_search_view.
   public static ExchangeSearchViewEntity searchViewRowOf(Exchange exchange) {
     var deposit = exchange.deposit();
     return ExchangeSearchViewEntity.builder()
@@ -97,14 +91,11 @@ public final class OpsExchangeFixtures {
       .build();
   }
 
-  // A transaction hash of 64 hexadecimal characters that only this Exchange's deposit has, so a search by hash finds
-  // it alone among Exchanges that share a database.
   public static String transactionHashOf(UUID exchangeId) {
     var hex = exchangeId.toString().replace("-", "");
     return hex + hex;
   }
 
-  // The Exchange as the search answers it.
   public static OpsExchangeSummaryResponse summaryResponseOf(Exchange exchange) {
     var deposit = exchange.deposit();
     return new OpsExchangeSummaryResponse(exchange.publicId(), ExchangeStatus.valueOf(exchange.status().name()),
@@ -113,8 +104,6 @@ public final class OpsExchangeFixtures {
       exchange.refundAddress(), deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
   }
 
-  // An Exchange a Guest created, as the search lists it once in the Status and Stage given; when it was created is the
-  // service's own clock, so a business test ignores it.
   public static OpsExchangeSummaryResponse summaryResponseOf(ExchangeResponse created, ExchangeStatus status,
     ExchangeStage stage, String recipientAddress, @Nullable String refundAddress, @Nullable String transactionHash) {
     return new OpsExchangeSummaryResponse(created.exchangeId(), status, stage, created.sendAmount(),
@@ -122,13 +111,10 @@ public final class OpsExchangeFixtures {
       Instant.EPOCH);
   }
 
-  // A Stage the service moved the Exchange to by itself; when is the service's own clock, so a business test ignores
-  // it.
   public static StageHistoryResponse systemStageHistory(ExchangeStage stage) {
     return new StageHistoryResponse(stage, Instant.EPOCH, "system", null);
   }
 
-  // The Exchange as an operator views it.
   public static OpsExchangeResponse exchangeResponseOf(Exchange exchange) {
     var deposit = exchange.deposit();
     return new OpsExchangeResponse(exchange.publicId(), ExchangeStatus.valueOf(exchange.status().name()),
@@ -145,7 +131,6 @@ public final class OpsExchangeFixtures {
         entry.reason())).toList());
   }
 
-  // A Posting as the Ops Console answers it.
   public static OpsPostingResponse postingResponseOf(Posting posting) {
     return new OpsPostingResponse(posting.postingId(), posting.reference(), posting.description(), posting.postedAt(),
       posting.entries().stream().map(entry -> new OpsPostingEntryResponse(
@@ -153,7 +138,6 @@ public final class OpsExchangeFixtures {
         com.cryptoswap.exchange.api.model.EntrySide.valueOf(entry.side().name()), amountOf(entry.amount()))).toList());
   }
 
-  // fullComplianceRecord as the Ops Console answers it.
   public static OpsComplianceRecordResponse fullComplianceRecordResponse(UUID exchangeId) {
     var record = fullComplianceRecord(exchangeId);
     return new OpsComplianceRecordResponse(exchangeId,
@@ -181,8 +165,6 @@ public final class OpsExchangeFixtures {
       com.cryptoswap.exchange.api.model.Asset.valueOf(amount.asset().name()));
   }
 
-  // CREATE_EXCHANGE in Waiting under a new Exchange ID and key, created at the time given with these addresses, so
-  // a search can tell Exchanges apart.
   public static Exchange exchangeCreatedAt(Instant createdAt, String depositAddress, String recipientAddress,
     String refundAddress) {
     var request = createExchangeBuilder()
@@ -194,19 +176,16 @@ public final class OpsExchangeFixtures {
       depositAddress, SOME_IP_KEY), SOME_DEPOSIT_WINDOW, Clock.fixed(createdAt, ZoneOffset.UTC)).exchange();
   }
 
-  // The deposit's Posting, as ledger-service-api's PostingFixtures.postingResponse records it.
   public static Posting depositPosting(UUID postingId, String reference, Instant postedAt) {
     return new Posting(postingId, reference, "Deposit received", postedAt, List.of(
       new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, cryptoAmount("0.5", Asset.BTC)),
       new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, cryptoAmount("0.5", Asset.BTC))));
   }
 
-  // Two Postings of the fixtures' Exchange on the first page.
   public static final PostingPage SOME_POSTING_PAGE = new PostingPage(List.of(
     depositPosting(SOME_POSTING_ID, SOME_POSTING_REFERENCE, SOME_POSTED_AT),
     depositPosting(OTHER_POSTING_ID, OTHER_POSTING_REFERENCE, OTHER_POSTED_AT)), 0, 20, 2);
 
-  // compliance-service-api's ComplianceRecordFixtures.fullComplianceRecord, as exchange-service holds it.
   public static ComplianceRecord fullComplianceRecord(UUID exchangeId) {
     return new ComplianceRecord(exchangeId,
       List.of(new ComplianceRecord.RecipientAddressScreening(Asset.ETH, ComplianceRecordFixtures.SOME_SCREENED_ADDRESS,

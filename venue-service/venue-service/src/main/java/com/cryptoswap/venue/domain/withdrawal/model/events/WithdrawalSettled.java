@@ -8,9 +8,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// A withdrawal settled; publicId is the withdrawal's. completed: the Venue reports it confirmed,
-// with the transaction hash and the fee. Otherwise the Venue refused it or reports it failed, and
-// failureReason says why.
 public record WithdrawalSettled(
   UUID publicId,
   UUID exchangeId,
@@ -24,7 +21,6 @@ public record WithdrawalSettled(
   @Nullable String failureReason,
   Instant settledAt) implements StateChangedEvent {
 
-  // The action of the three settling transitions, built from the settled withdrawal.
   public static WithdrawalSettled of(Withdrawal withdrawal) {
     return new WithdrawalSettled(withdrawal.publicId(), withdrawal.exchangeId(), withdrawal.idempotencyReference(),
       withdrawal.amount(), withdrawal.address(),

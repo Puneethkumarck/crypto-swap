@@ -44,9 +44,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// Drives the deposit notification, drop, Posting result and transfer result bindings through a real broker for
-// deposits to an address no Exchange held (#44), playing custody-service and ledger-service on their topics. Each
-// test starts with no unassigned deposit.
 class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
@@ -243,14 +240,12 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
       AssetCode.BTC, "0.01", SOME_TIME);
   }
 
-  // The return the fixtures' deposit asks custody-service for, under this reference and purpose.
   private static RequestTransferCommand returnCommand(String reference, TransferPurpose purpose) {
     return requestTransferCommandBuilder().idempotencyReference(reference).purpose(purpose).exchangeId(null)
       .asset(AssetCode.BTC).amount(new BigDecimal("0.00995")).destinationAddress(RETURN_ADDRESS)
       .depositTransferId(SOME_TRANSFER_ID).depositAddress(UNASSIGNED_ADDRESS).build();
   }
 
-  // custody-service and ledger-service key a record with no Exchange by its Deposit Address (ADR-0014).
   private void send(String inbound, Object record) {
     producer.send(routing.inbound().get(inbound), UNASSIGNED_ADDRESS, objectMapper.writeValueAsString(record));
   }

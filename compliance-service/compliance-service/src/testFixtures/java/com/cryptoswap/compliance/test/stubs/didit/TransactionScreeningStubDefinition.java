@@ -15,8 +15,6 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.github.tomakehurst.wiremock.matching.StringValuePattern;
 import tools.jackson.databind.ObjectMapper;
 
-// POST /v3/transactions/, matched on the whole body and the API key header. The transaction id is new on every
-// call, so the body matches any string there.
 public class TransactionScreeningStubDefinition
   extends
     StubDefinition<TransactionScreeningRequest, TransactionScreeningAnswer> {

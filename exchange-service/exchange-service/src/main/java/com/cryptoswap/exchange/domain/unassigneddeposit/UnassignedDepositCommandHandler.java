@@ -19,10 +19,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Requests the return of an unassigned deposit in one transaction (ADR-0026): the deposit is locked, the replay and
-// its status are checked again under the lock, the return is applied and saved, the transfer request is written to
-// the outbox, and the operator action is recorded. So two returns at once run one after the other, and the second
-// meets a deposit it cannot return. Log lines name the deposit, never the operator.
 @Slf4j
 @Service
 @RequiredArgsConstructor

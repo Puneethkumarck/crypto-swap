@@ -7,9 +7,6 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
 
-// What an Estimate needs from the Venue for a pair. The price is the receive amount per one unit
-// of the send Asset; the minimum and maximum are send amounts; the network fee is the cost of
-// withdrawing the receive Asset.
 public record VenueQuote(
   Pair pair,
   BigDecimal price,
@@ -20,9 +17,6 @@ public record VenueQuote(
 
   private static final int INVERTED_PRICE_SCALE = 18;
 
-  // Limits round to the send Asset's decimals so that the Exchange stays inside the Venue's
-  // limits: the minimum up, the maximum down. The network fee is the withdrawal fee of the receive
-  // Asset.
   public static VenueQuote from(Pair pair, VenueMarket market, CryptoAmount withdrawalFee) {
     if (withdrawalFee.asset() != pair.receive()) {
       throw new IllegalArgumentException(
@@ -62,8 +56,6 @@ public record VenueQuote(
       withdrawalFee);
   }
 
-  // A fee the Venue reports more finely than its Asset allows is rounded up, so that it is never
-  // understated.
   public static CryptoAmount networkFee(BigDecimal reported, Asset asset) {
     return CryptoAmount.roundedUp(reported, asset);
   }

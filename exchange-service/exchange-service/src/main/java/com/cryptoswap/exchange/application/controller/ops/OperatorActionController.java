@@ -21,13 +21,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// The Ops Console route that reads a subject's operator actions, newest first, a page at a time (#3,
-// story 74). A page out of bounds is refused with 400 rather than clamped (Architecture standard).
 @RestController
 @RequiredArgsConstructor
 class OperatorActionController {
 
-  // ListOperatorActionsQuery.DEFAULT_SIZE, as the text an annotation needs.
   private static final String DEFAULT_SIZE = "20";
 
   private final OperatorActionQueryHandler queryHandler;

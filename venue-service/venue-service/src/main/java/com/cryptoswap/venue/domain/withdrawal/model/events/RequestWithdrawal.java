@@ -4,7 +4,6 @@ import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import java.util.Objects;
 import java.util.UUID;
 
-// A request to withdraw the amount from the Venue to the address, for an Exchange.
 public record RequestWithdrawal(UUID exchangeId, String idempotencyReference, CryptoAmount amount, String address) {
 
   public RequestWithdrawal {

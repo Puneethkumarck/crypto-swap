@@ -14,7 +14,6 @@ interface WithdrawalJpaRepository extends JpaRepository<WithdrawalEntity, UUID> 
 
   Optional<WithdrawalEntity> findByIdempotencyReference(String idempotencyReference);
 
-  // Ids are time-ordered, so their order is the order the withdrawals were requested in.
   @Query("""
     select w.id from WithdrawalEntity w
     where w.status = :status

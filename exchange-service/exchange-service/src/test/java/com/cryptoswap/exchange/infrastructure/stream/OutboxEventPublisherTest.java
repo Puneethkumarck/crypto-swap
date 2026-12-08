@@ -181,7 +181,6 @@ class OutboxEventPublisherTest {
     then(outbox).should().schedule(SOME_DEPOSIT_SCREENING_REQUEST, SOME_EXCHANGE_ID.toString());
   }
 
-  // An unassigned deposit has no Exchange: its requests are keyed by its Deposit Address (ADR-0014, #44).
   @Test
   void shouldAskLedgerServiceForAnUnassignedDepositsPostingKeyedByItsDepositAddress() {
     // given

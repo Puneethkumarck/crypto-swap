@@ -36,12 +36,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 
-// Drives the exchangeStatusNotice binding through a real broker, playing exchange-service's own outbox on the Status
-// topic, with Postmark a stub (#41). Each test uses an Exchange of its own, awaiting the Guest's answer now.
 class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
-  // Longer than a record's attempts in the test profile (0.5, 1, 2 and 4 s apart).
   private static final Duration QUIET = Duration.ofSeconds(9);
   private static final Pattern SECRET = Pattern.compile("#secret=([A-Za-z0-9_-]{43})");
 
@@ -119,7 +116,6 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
     assertThat(tokens.hashesIssuedAfter(exchange.id(), Instant.EPOCH)).isEmpty();
   }
 
-  // A failed send is retried with a new token; the old one stays valid, so two are stored and one notice recorded.
   @Test
   void shouldSendAgainWithANewTokenOncePostmarkIsBack() {
     // given
@@ -172,8 +168,6 @@ class ExchangeStatusNoticeConsumerIntegrationTest extends FullContextIntegration
     assertThat(postmark.sentAbout(exchangeId)).isEmpty();
   }
 
-  // Postmark down: each attempt makes a new token and sends again; no notice is recorded, and the record is
-  // dead-lettered once the attempts run out.
   @Test
   void shouldRetryAnUnavailableVendorThenDeadLetterAndCount() {
     // given

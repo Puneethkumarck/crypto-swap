@@ -73,7 +73,6 @@ public class UnassignedDepositEntity {
   @Column(name = "dropped_at")
   private @Nullable Instant droppedAt;
 
-  // The last entry of the history, kept in its own column for the list.
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 32)
   private UnassignedDeposit.@Nullable Status status;
@@ -82,7 +81,6 @@ public class UnassignedDepositEntity {
   @Column(name = "deposit_return")
   private @Nullable DepositReturnJson depositReturn;
 
-  // Every return asked for, in order, so a key keeps naming its request after a later attempt (#44).
   @ElementCollection(fetch = FetchType.EAGER)
   @CollectionTable(name = "exchange_unassigned_deposit_return_order", joinColumns = @JoinColumn(name = "unassigned_deposit_id"))
   @OrderColumn(name = "position")

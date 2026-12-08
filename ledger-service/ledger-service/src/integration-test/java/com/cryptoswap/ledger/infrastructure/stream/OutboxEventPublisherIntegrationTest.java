@@ -22,7 +22,6 @@ import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// A result written to the outbox reaches Kafka, keyed by the Exchange ID, only once its transaction commits.
 class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
 
   private final EventPublisher<PostingResult> publisher;

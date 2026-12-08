@@ -60,7 +60,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class ExchangeCreationServiceTest {
 
-  // The binding a creation asks for: CREATE_EXCHANGE under an Exchange ID made at random.
   private static final CreationRequest CANDIDATE = SOME_CREATION_REQUEST;
 
   @Mock

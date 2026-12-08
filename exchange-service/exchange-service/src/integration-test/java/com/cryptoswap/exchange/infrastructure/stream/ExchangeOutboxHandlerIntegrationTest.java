@@ -83,12 +83,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// The relay on the Temporal dev server and the broker: an Exchange whose record committed gets its Workflow, under
-// its Exchange ID, even when the first start fails, and the relay never stops trying (ADR-0024); a Status change
-// reaches the Status topic, and a request the topic of the service that acts on it, keyed by the Exchange ID
-// (ADR-0014). Until
-// the relay has run, Temporal knows no Workflow by that ID. The starter is spied on only to make a
-// start fail once; everything else runs for real.
 class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration RELAYED_WITHIN = Duration.ofSeconds(20);
@@ -150,7 +144,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   void shouldTryAFailedStartAgain() {
     // given
     var created = uniqueNewExchange();
-    // The deadline comes from the service's clock; the matcher ignores instants.
     var start = new ExchangeWorkflowStart(created.exchangeId(), Instant.EPOCH);
     willThrow(new IllegalStateException("Temporal unreachable")).willCallRealMethod().given(workflowStarter)
       .start(argThatIsEqualIgnoringTimestamps(start));
@@ -315,7 +308,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     }
   }
 
-  // With the service's Margin of 0.005: 8.1234 ETH less the 0.0081234 ETH Venue fee, times 0.995, rounded down.
   @Test
   void shouldPublishThePayoutOnVenueServicesWithdrawTopicKeyedByTheExchangeId() {
     // given
@@ -375,7 +367,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     }
   }
 
-  // 0.5 BTC received outside the limits: 0.4999 BTC sent back to the Refund Address, the 0.0001 BTC estimate withheld.
   @Test
   void shouldPublishTheRefundOnCustodyServicesRequestTopicKeyedByTheExchangeId() {
     // given
@@ -417,8 +408,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     }
   }
 
-  // The Guest gave the Refund Address of an Exchange in Refund Pending: its Workflow is signalled once the address
-  // commits (#31).
   @Test
   void shouldSignalTheWorkflowThatTheRefundAddressWasGiven() {
     // given
@@ -433,7 +422,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
       .untilAsserted(() -> assertThat(signalsTo(created)).contains("refundAddressGiven"));
   }
 
-  // An Exchange whose swept 0.5 BTC sold in full in one Venue Order, recorded in the Ledger.
   private UUID converted() {
     var created = sweepPosted();
     commandHandler.requestVenueOrder(created, 1);
@@ -443,7 +431,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     return created;
   }
 
-  // An Exchange screened clear whose 0.5 BTC was swept to the Venue, credited there and recorded in the Ledger.
   private UUID sweepPosted() {
     var created = screenedClear();
     commandHandler.requestSweep(created, SOME_FUNDING_ADDRESS);
@@ -461,8 +448,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     static final com.cryptoswap.ledger.api.model.Asset ETH = com.cryptoswap.ledger.api.model.Asset.ETH;
   }
 
-  // A created Exchange whose 0.5 BTC deposit is confirmed, recorded and screened clear, as the Workflow's Activities
-  // leave it.
   private UUID screenedClear() {
     return screenedClear(uniqueNewExchange());
   }
@@ -483,7 +468,6 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     var actual = new Retries(retryPolicy.maxRetries(),
       Math.round(retryPolicy.nextDelay(Integer.MAX_VALUE).toMillis() / 1000.0));
 
-    // then: as many tries as Namastack counts, a minute apart at most (the jitter is 200 ms)
     assertThat(actual).isEqualTo(new Retries(Integer.MAX_VALUE, 60));
   }
 

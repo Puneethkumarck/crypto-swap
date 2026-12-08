@@ -58,7 +58,6 @@ public class GlobalExceptionHandler {
     return clientError(HttpStatus.BAD_REQUEST, INVALID_REQUEST, "The request is not valid", errors, e);
   }
 
-  // A value Jackson cannot convert (an unsupported Asset) names its field; malformed JSON names none.
   @ExceptionHandler(HttpMessageNotReadableException.class)
   ResponseEntity<ApiError> unreadableBody(HttpMessageNotReadableException e) {
     if (e.getMostSpecificCause() instanceof InvalidFormatException invalid && !invalid.getPath().isEmpty()) {
@@ -88,7 +87,6 @@ public class GlobalExceptionHandler {
       e);
   }
 
-  // ADR-0012: an unsigned or forged webhook is refused before anything is fetched or recorded.
   @ExceptionHandler(WebhookSignatureException.class)
   ResponseEntity<ApiError> webhookSignatureInvalid(WebhookSignatureException e) {
     return clientError(HttpStatus.UNAUTHORIZED, WEBHOOK_SIGNATURE_INVALID,
@@ -100,8 +98,6 @@ public class GlobalExceptionHandler {
     return clientError(HttpStatus.BAD_REQUEST, INVALID_REQUEST, String.valueOf(e.getMessage()), Map.of(), e);
   }
 
-  // A change that lost the race on its record's version, such as a webhook a concurrent one got to
-  // first. Nothing of it was saved, and the caller may send it again.
   @ExceptionHandler(OptimisticLockingFailureException.class)
   ResponseEntity<ApiError> changedConcurrently(OptimisticLockingFailureException e) {
     return clientError(HttpStatus.CONFLICT, CHANGED_CONCURRENTLY, "The record was changed by another request; try "
@@ -117,8 +113,6 @@ public class GlobalExceptionHandler {
     return clientError(status, ROUTE_NOT_SUPPORTED, "This route does not support the request", Map.of(), e);
   }
 
-  // ADR-0019: the custody vendor is down, slow or failing, or sent an answer we cannot use. The
-  // caller may retry; the body names no vendor and carries none of its text.
   @ExceptionHandler({WalletServerException.class, WalletResponseException.class})
   ResponseEntity<ApiError> custodyVendorUnavailable(RuntimeException e) {
     log.error("Custody vendor unavailable", e);
@@ -127,8 +121,6 @@ public class GlobalExceptionHandler {
       "A service custody-service depends on is unavailable; try again later", Map.of()));
   }
 
-  // Internal failures, and a vendor that refuses our own configuration (ADR-0019): the caller
-  // learns only that it failed (no vendor detail).
   @ExceptionHandler(Exception.class)
   ResponseEntity<ApiError> internalError(Exception e) {
     log.error("Request failed", e);

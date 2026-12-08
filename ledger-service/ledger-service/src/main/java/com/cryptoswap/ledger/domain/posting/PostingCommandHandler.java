@@ -13,9 +13,6 @@ import java.time.Clock;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Posts or refuses one Posting request and reports the result, in one transaction. A request whose reference was
-// already handled with the same content changes nothing and reports nothing; one that reuses a reference with
-// different content is refused as a fault.
 @Slf4j
 @Component
 @RequiredArgsConstructor

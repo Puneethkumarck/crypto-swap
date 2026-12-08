@@ -24,7 +24,6 @@ class DiditScreeningAdapterTest {
       new DiditProperties(URL, Set.of(severity))));
   }
 
-  // A severity the adapter never sees from Didit would let HIGH and CRITICAL through as clear.
   @ParameterizedTest
   @ValueSource(strings = {"CRITCAL", "critical", "high", ""})
   void shouldRefuseToStartWithASeverityDiditDoesNotList(String severity) {

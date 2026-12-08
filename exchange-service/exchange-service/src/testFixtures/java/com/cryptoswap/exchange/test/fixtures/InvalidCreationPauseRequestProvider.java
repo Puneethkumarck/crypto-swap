@@ -11,8 +11,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// Pause and resume requests that break one rule, each with the field at fault and its messages. A reason
-// that is not well-formed Unicode is tested apart: serialized, its lone surrogate does not survive.
 public class InvalidCreationPauseRequestProvider implements ArgumentsProvider {
 
   public static final String ONE_PAIR_OR_ALL = "send and receive must both be given, for one pair, or both left out, for all pairs";

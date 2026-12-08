@@ -29,20 +29,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
 
-// A Guest's view before creating an Exchange, through exchange-service-client, with venue-service
-// a stub quoting the guest-estimate spec's worked example and the test profile's Margin of 0.005.
-// venue-service-client keeps the timeouts it ships.
 class GuestEstimateBusinessTest extends BusinessTest {
 
-  // The sanitised 500: the reason phrase and nothing of venue-service's answer.
   private static final Refusal SANITISED_ERROR = new Refusal(500, Optional.of(apiError(
     HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, "Internal Server Error")));
 
-  // The retryable 503: the reason phrase and nothing of the Venue or venue-service.
   private static final ApiError UNAVAILABLE_ERROR = apiError(HttpStatus.SERVICE_UNAVAILABLE,
     VenueUnavailableException.CODE, "Service Unavailable");
 
-  // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
 
     static Refusal of(ExchangeServiceException exception) {
@@ -140,7 +134,6 @@ class GuestEstimateBusinessTest extends BusinessTest {
     assertThat(venueService.quoteQueries()).isZero();
   }
 
-  // The client's own Venue-unavailable code and the service's agree (ADR-0019).
   @Test
   void shouldReportAnUnavailableVenueTheGuestMayRetry() {
     // given
@@ -155,8 +148,6 @@ class GuestEstimateBusinessTest extends BusinessTest {
     assertThat(VenueUnavailableException.CODE).isEqualTo(ErrorCodes.VENUE_UNAVAILABLE);
   }
 
-  // ADR-0019: venue-service refusing the query is our bug, so the Guest gets the sanitised 500 with
-  // nothing of venue-service's answer, never a 400 and never the retryable Venue-unavailable error.
   @ParameterizedTest
   @ArgumentsSource(VenueServiceRefusalProvider.class)
   void shouldAnswerASanitisedErrorWhenVenueServiceRefusesTheEstimateQuery(int status,
@@ -187,9 +178,6 @@ class GuestEstimateBusinessTest extends BusinessTest {
     assertThat(Refusal.of(actual)).isEqualTo(SANITISED_ERROR);
   }
 
-  // venue-service slower than venue-service-client reads (13 s): exchange-service answers its
-  // retryable 503 (ADR-0019) before exchange-service-client stops reading, so the caller learns what
-  // happened rather than timing out. Neither client's timeouts are shortened here.
   @Test
   void shouldAnswerASlowVenueServiceBeforeTheClientTimesOut() {
     // given

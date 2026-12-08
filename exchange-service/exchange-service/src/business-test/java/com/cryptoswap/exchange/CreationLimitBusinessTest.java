@@ -27,8 +27,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
-// A Guest creates Exchanges through exchange-service-client, with the address the ingress gives in X-Client-IP
-// (#46, ADR-0027). The test profile allows 3 attempts an hour and 2 Exchanges waiting for a deposit per address.
 class CreationLimitBusinessTest extends BusinessTest {
 
   private final ObjectMapper objectMapper;
@@ -40,7 +38,6 @@ class CreationLimitBusinessTest extends BusinessTest {
     this.objectMapper = objectMapper;
   }
 
-  // What a refused call carries.
   private record Refusal(int httpStatus, Optional<ApiError> error) {
 
     static Refusal of(ExchangeServiceException exception) {
@@ -68,7 +65,6 @@ class CreationLimitBusinessTest extends BusinessTest {
 
   @Test
   void shouldRefuseTheFourthAttemptFromOneAddressWithinTheWindow() {
-    // given: the third attempt is already refused by the cap, and still counts
     givenEveryCheckPasses();
     var address = uniqueClientIp();
     for (var attempt = 0; attempt < 3; attempt++) {
@@ -102,7 +98,6 @@ class CreationLimitBusinessTest extends BusinessTest {
     assertThat(actual).isEqualTo(exchangeResponse(actual.exchangeId(), actual.depositDeadline()));
   }
 
-  // exchange-service-client always sends the header, so the request is made as a caller that forgot it would make it.
   @Test
   void shouldRefuseACreationWithoutTheClientAddress() throws Exception {
     // given
@@ -139,7 +134,6 @@ class CreationLimitBusinessTest extends BusinessTest {
       ErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY, "No Deposit Address for BTC is free right now; try again later"))));
   }
 
-  // The first try finds the pool empty; by the retry, with the same Idempotency-Key and payload, an address is free.
   @Test
   void shouldCreateTheExchangeWhenARetryFindsADepositAddressFree() {
     // given
@@ -160,7 +154,6 @@ class CreationLimitBusinessTest extends BusinessTest {
     assertThat(custodyService.assignedExchangeIds()).containsExactly(actual.exchangeId(), actual.exchangeId());
   }
 
-  // One creation from the address, whether it is admitted or refused.
   private void attempt(String address) {
     try {
       exchangeServiceClient.createExchange(UUID.randomUUID().toString(), address, CREATE_EXCHANGE_REQUEST);

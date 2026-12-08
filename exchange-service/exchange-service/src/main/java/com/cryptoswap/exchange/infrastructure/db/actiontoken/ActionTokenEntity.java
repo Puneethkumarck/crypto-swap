@@ -13,7 +13,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// The hash of one action token made for an Exchange (ADR-0009, #41); written once, never the token.
 @Entity
 @Table(name = "exchange_action_token")
 @Getter

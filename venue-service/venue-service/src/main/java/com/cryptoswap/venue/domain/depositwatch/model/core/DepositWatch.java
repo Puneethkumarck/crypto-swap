@@ -22,10 +22,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// One swept deposit that exchange-service asked about, until the Venue credits it (ADR-0002). The
-// idempotent reference names the request that opened it. WATCHING until the Venue credits the
-// deposit, which publishes DepositCredited; FAILED, publishing nothing, only after maxFailedChecks
-// failures specific to the watch. A watch has no deadline (ADR-0021).
 @Builder(toBuilder = true, access = PACKAGE)
 public record DepositWatch(
   UUID id,
@@ -45,7 +41,6 @@ public record DepositWatch(
 
     WATCHING, CREDITED, FAILED;
 
-    // The status shown outside venue-service; derived, never stored.
     public ExternalStatus external() {
       return switch (this) {
         case WATCHING -> ExternalStatus.PROCESSING;
@@ -65,7 +60,6 @@ public record DepositWatch(
       this.finalState = finalState;
     }
 
-    // Whether the watch can change no more.
     public boolean isFinalState() {
       return finalState;
     }
@@ -91,7 +85,6 @@ public record DepositWatch(
     }
   }
 
-  // Ids are time-ordered, so the order of internal ids is the order watches were opened in.
   public static DepositWatch createNew(WatchDeposit request, Clock clock) {
     return DepositWatch.builder()
       .id(UuidCreator.getTimeOrderedEpoch())
@@ -107,8 +100,6 @@ public record DepositWatch(
       .build();
   }
 
-  // Whether the request asks about the same deposit for the same Exchange. Transaction hashes are
-  // hexadecimal, so letter case does not tell two apart.
   public boolean watches(WatchDeposit request) {
     return exchangeId.equals(request.exchangeId()) && asset == request.asset()
       && transactionHash.equalsIgnoreCase(request.transactionHash());
@@ -118,8 +109,6 @@ public record DepositWatch(
     return getCurrentState() == Status.WATCHING;
   }
 
-  // Closes the watch with the amount the Venue reports, which must be a positive amount of the
-  // watch's Asset; any other figure throws UnusableCreditException.
   public DepositWatchChangeResult credit(BigDecimal reported, Clock clock) {
     STATE_MACHINE.getTransitionAction(this, Status.CREDITED);
     if (reported.signum() <= 0 || reported.stripTrailingZeros().scale() > asset.decimals()) {
@@ -129,8 +118,6 @@ public record DepositWatch(
       .changeState(Status.CREDITED, clock, null);
   }
 
-  // Counts a failure specific to this watch. Below the limit only the count changes; at the limit
-  // the watch is FAILED with the reason.
   public DepositWatchChangeResult recordFailedCheck(int maxFailedChecks, String reason, Clock clock) {
     STATE_MACHINE.getTransitionAction(this, Status.FAILED);
     var counted = toBuilder().failedChecks(failedChecks + 1).build();

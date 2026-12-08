@@ -2,8 +2,6 @@ package com.cryptoswap.compliance.domain.exceptions;
 
 import java.util.UUID;
 
-// A request names a reference already on record for another deposit. Only a bug in the caller reuses a reference,
-// and no redelivery fixes it, so the request goes to the dead-letter topic, which raises the alert.
 public final class ReusedScreeningReferenceException extends RuntimeException {
 
   private static final long serialVersionUID = 1L;

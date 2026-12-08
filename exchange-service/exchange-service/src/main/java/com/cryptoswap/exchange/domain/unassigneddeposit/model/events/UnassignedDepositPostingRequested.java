@@ -6,8 +6,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-// An unassigned deposit asks ledger-service to record a movement: the confirmed deposit, or its completed return.
-// It names no Exchange but the Deposit Address, by which it is keyed (ADR-0014). Published as a Posting request.
 public record UnassignedDepositPostingRequested(
   UUID publicId,
   String depositAddress,

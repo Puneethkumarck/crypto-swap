@@ -18,7 +18,6 @@ public interface DepositScreeningEntityMapper {
   @Mapping(target = "amount", source = "transaction.amount.value")
   DepositScreeningEntity toEntity(DepositScreening screening);
 
-  // The column keeps 18 decimals; the amount comes back with only the digits it has.
   default DepositScreening toDomain(DepositScreeningEntity entity) {
     var amount = new CryptoAmount(normalised(Objects.requireNonNull(entity.getAmount(), "amount")),
       Objects.requireNonNull(entity.getAsset(), "asset"));

@@ -184,7 +184,6 @@ class DepositWatchTest {
       .hasMessage("Deposit watch %s cannot move from FAILED to FAILED", failed.publicId());
   }
 
-  // ADR-0011: the state machine allows exactly its listed transitions.
   @Test
   void shouldAllowExactlyTheListedTransitions() {
     // when
@@ -204,7 +203,6 @@ class DepositWatchTest {
     assertThat(finals).containsExactly(ExternalStatus.COMPLETED, ExternalStatus.FAILED);
   }
 
-  // ADR-0011: every internal status maps to exactly one external status.
   @Test
   void shouldMapEachStatusToOneExternalStatus() {
     // when

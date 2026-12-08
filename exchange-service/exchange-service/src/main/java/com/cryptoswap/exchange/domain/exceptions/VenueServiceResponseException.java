@@ -2,8 +2,6 @@ package com.cryptoswap.exchange.domain.exceptions;
 
 import org.jspecify.annotations.Nullable;
 
-// venue-service answered with something that is not a usable quote or funding address: a body that cannot be read,
-// a field missing, another pair or Asset than asked for, or terms the domain refuses.
 public class VenueServiceResponseException extends InternalException {
 
   private VenueServiceResponseException(String message, @Nullable Throwable cause) {

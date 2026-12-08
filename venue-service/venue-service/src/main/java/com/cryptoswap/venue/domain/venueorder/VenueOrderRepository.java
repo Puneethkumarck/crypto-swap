@@ -10,7 +10,5 @@ public interface VenueOrderRepository {
 
   Optional<VenueOrder> findByReference(String idempotencyReference);
 
-  // Throws VenueOrderRaceException when another order took the reference meanwhile, and Spring's
-  // OptimisticLockingFailureException when the order changed since it was read.
   VenueOrder save(VenueOrder order);
 }

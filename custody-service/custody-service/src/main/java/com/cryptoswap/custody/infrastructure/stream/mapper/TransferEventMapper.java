@@ -6,7 +6,6 @@ import com.cryptoswap.custody.domain.transfer.model.events.TransferSettled;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The transfer result to its contract in custody-service-api; a domain record is never serialised.
 @Mapper
 public interface TransferEventMapper {
 

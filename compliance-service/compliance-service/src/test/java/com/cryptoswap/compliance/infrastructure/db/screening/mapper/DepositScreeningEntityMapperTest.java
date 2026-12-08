@@ -53,7 +53,6 @@ class DepositScreeningEntityMapperTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(SOME_DEPOSIT_SCREENING);
   }
 
-  // The column has 18 decimals, so MySQL gives back trailing zeros that the amount never had.
   @ParameterizedTest
   @CsvSource({
     "250.125000000000000000, 250.125",

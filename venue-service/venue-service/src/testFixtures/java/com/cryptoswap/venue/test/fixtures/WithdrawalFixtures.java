@@ -22,9 +22,7 @@ public final class WithdrawalFixtures {
   public static final Instant REQUESTED_AT = Instant.parse("2026-12-01T10:00:00Z");
   public static final Clock REQUEST_CLOCK = Clock.fixed(REQUESTED_AT, ZoneOffset.UTC);
   public static final Duration CLAIM = Duration.ofSeconds(30);
-  // A moment after a claim taken at REQUESTED_AT has ended.
   public static final Clock CLAIM_ENDED_CLOCK = Clock.fixed(REQUESTED_AT.plus(CLAIM).plusSeconds(1), ZoneOffset.UTC);
-  // A moment past the resend horizon of a first send at REQUESTED_AT.
   public static final Clock TOO_LATE_CLOCK = Clock.fixed(REQUESTED_AT.plus(Withdrawal.RESEND_HORIZON),
     ZoneOffset.UTC);
   public static final Instant SETTLED_AT = Instant.parse("2026-12-01T10:30:00Z");
@@ -44,7 +42,6 @@ public final class WithdrawalFixtures {
     return new RequestWithdrawal(exchangeId, idempotencyReference, amount, address);
   }
 
-  // Withdraws 0.5 ETH to RECIPIENT_ADDRESS.
   public static RequestWithdrawalBuilder aRequestWithdrawal() {
     return requestWithdrawalBuilder().exchangeId(EXCHANGE_ID).idempotencyReference(REFERENCE)
       .amount(new CryptoAmount(new BigDecimal("0.5"), Asset.ETH)).address(RECIPIENT_ADDRESS);
@@ -52,13 +49,11 @@ public final class WithdrawalFixtures {
 
   public static final RequestWithdrawal WITHDRAW_ETH = aRequestWithdrawal().build();
 
-  // A withdrawal order under a new withdrawOrderId.
   public static WithdrawalOrder withdrawalOrder(Asset asset, String amount) {
     return new WithdrawalOrder(UUID.randomUUID().toString(), new CryptoAmount(new BigDecimal(amount), asset),
       RECIPIENT_ADDRESS);
   }
 
-  // A withdrawal recorded and claimed at REQUESTED_AT.
   public static Withdrawal newWithdrawal(RequestWithdrawal request) {
     return Withdrawal.createNew(request, REQUEST_CLOCK, CLAIM);
   }
@@ -67,12 +62,10 @@ public final class WithdrawalFixtures {
     return newWithdrawal(WITHDRAW_ETH);
   }
 
-  // A withdrawal whose send an earlier delivery attempted at REQUESTED_AT.
   public static Withdrawal attemptedWithdrawal() {
     return newWithdrawal().recordSendAttempt(REQUEST_CLOCK, CLAIM).withdrawal();
   }
 
-  // A withdrawal the Venue accepted, awaiting its confirmation.
   public static Withdrawal acceptedWithdrawal() {
     return attemptedWithdrawal().accept(VENUE_WITHDRAWAL_REFERENCE, REQUEST_CLOCK).withdrawal();
   }
