@@ -2,32 +2,32 @@
 
 ## 1. Domain
 
-- [ ] 1.1 In `UnassignedDepositTest`, test-first, add the `DROP_POSTING_*` statuses, their transitions and the mirror Posting request:
+- [x] 1.1 In `UnassignedDepositTest`, test-first, add the `DROP_POSTING_*` statuses, their transitions and the mirror Posting request:
   - a drop of a `DEPOSIT_POSTING_COMPLETED` deposit gives `DROP_POSTING_TRIGGERED`, with reference `{key}:DEPOSIT_DROPPED`, `DEBIT OWED_TO_UNKNOWN_SENDERS` and `CREDIT CUSTODY` for the full amount;
   - `POSTED` and `REFUSED` give `DROP_POSTING_COMPLETED` and `DROP_POSTING_FAILED`;
   - the `DROP_POSTING_*` statuses are not returnable, and `awaitedReference()` covers `DROP_POSTING_TRIGGERED`.
 
   Verify with `test --tests '*UnassignedDepositTest'`.
-- [ ] 1.2 In `UnassignedDepositTest`, test-first: `returnFailed` with a fee above zero publishes the fee Posting request (`{key}:RETURN_FAILED:{attempt}`, `DEBIT NETWORK_FEES`, `CREDIT CUSTODY`, in BTC, and in ETH for a USDT deposit), and without a fee publishes nothing. Verify with the same test class.
-- [ ] 1.3 Add `DROP_POSTING_TRIGGERED`, `DROP_POSTING_COMPLETED` and `DROP_POSTING_FAILED` to `UnassignedDepositStatus` in `exchange-service-api`, and verify that `compileJava` passes.
+- [x] 1.2 In `UnassignedDepositTest`, test-first: `returnFailed` with a fee above zero publishes the fee Posting request (`{key}:RETURN_FAILED:{attempt}`, `DEBIT NETWORK_FEES`, `CREDIT CUSTODY`, in BTC, and in ETH for a USDT deposit), and without a fee publishes nothing. Verify with the same test class.
+- [x] 1.3 Add `DROP_POSTING_TRIGGERED`, `DROP_POSTING_COMPLETED` and `DROP_POSTING_FAILED` to `UnassignedDepositStatus` in `exchange-service-api`, and verify that `compileJava` passes.
 
 ## 2. Handlers
 
-- [ ] 2.1 In `UnassignedDepositDroppedHandlerTest`, test-first:
+- [x] 2.1 In `UnassignedDepositDroppedHandlerTest`, test-first:
   - a drop of a `DEPOSIT_POSTING_COMPLETED` deposit saves `DROP_POSTING_TRIGGERED` and publishes the mirror;
   - a drop of a `DEPOSIT_POSTING_TRIGGERED` deposit records `droppedAt` and publishes nothing;
   - a drop of `DEPOSIT_POSTING_FAILED` or a returned deposit keeps today's ERROR behaviour;
   - a redelivered drop does nothing.
 
   Verify the class passes.
-- [ ] 2.2 In `UnassignedDepositPostedHandlerTest`, test-first:
+- [x] 2.2 In `UnassignedDepositPostedHandlerTest`, test-first:
   - `POSTED` for a dropped deposit in `DEPOSIT_POSTING_TRIGGERED` saves `DEPOSIT_POSTING_COMPLETED` then `DROP_POSTING_TRIGGERED`, and publishes the mirror;
   - `REFUSED` gives `DEPOSIT_POSTING_FAILED` and publishes nothing;
   - the mirror's `POSTED` and `REFUSED` give `DROP_POSTING_COMPLETED` and `DROP_POSTING_FAILED`;
   - a `{key}:RETURN_FAILED:{n}` result changes nothing in any status.
 
   Verify the class passes.
-- [ ] 2.3 In `UnassignedDepositReturnSettledHandlerTest`, test-first: a `FAILED` result with a fee publishes the fee Posting and no longer logs it as unrecorded. Verify the class passes.
+- [x] 2.3 In `UnassignedDepositReturnSettledHandlerTest`, test-first: a `FAILED` result with a fee publishes the fee Posting and no longer logs it as unrecorded. Verify the class passes.
 
 ## 3. Adapters and business test
 

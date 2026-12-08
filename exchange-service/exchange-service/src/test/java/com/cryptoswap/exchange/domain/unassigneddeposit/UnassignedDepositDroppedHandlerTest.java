@@ -4,17 +4,28 @@ import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimes
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.DEPOSIT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedDeposit;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
+import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositDropped;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,13 +44,15 @@ class UnassignedDepositDroppedHandlerTest {
 
   @Mock
   private UnassignedDepositRepository deposits;
+  @Mock
+  private EventPublisher<StateChangedEvent> publisher;
 
   private UnassignedDepositDroppedHandler handler;
 
   @BeforeEach
   void setUp() {
     handler = new UnassignedDepositDroppedHandler(deposits, REQUIRED_CONFIRMATIONS, new UnassignedDepositStateUpdater(),
-      SOME_DEPOSIT_CLOCK);
+      publisher, SOME_DEPOSIT_CLOCK);
   }
 
   @Test
@@ -83,9 +96,9 @@ class UnassignedDepositDroppedHandlerTest {
 
   @Test
   @ExtendWith(OutputCaptureExtension.class)
-  void shouldKeepADropAfterTheConfirmationsSoTheDepositIsNotReturned(CapturedOutput output) {
+  void shouldKeepADropAfterAReturnWasAskedSoTheDepositIsNotReturned(CapturedOutput output) {
     // given
-    var deposit = depositPostingCompleted();
+    var deposit = returnFailed();
     given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
 
     // when
@@ -93,17 +106,52 @@ class UnassignedDepositDroppedHandlerTest {
 
     // then
     then(deposits).should().save(deposit.droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit());
-    assertThat(deposit.droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit().isReturnable()).isFalse();
+    then(publisher).shouldHaveNoInteractions();
     assertThat(output.getAll()).containsPattern("ERROR .*Unassigned deposit dropped after its confirmations, it "
       + "cannot be returned and waits for an operator publicId=" + deposit.publicId() + " transferId="
-      + deposit.transferId() + " status=DEPOSIT_POSTING_COMPLETED");
+      + deposit.transferId() + " status=RETURN_FAILED");
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldReverseADepositDroppedAfterItsPosting(CapturedOutput output) {
+    // given
+    var deposit = depositPostingCompleted();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    var expected = new UnassignedDepositStateUpdater().apply(deposit, deposit.dropSteps(SOME_DEPOSIT_CLOCK))
+      .getLast().unassignedDeposit();
+
+    // when
+    handler.handle(DROPPED);
+
+    // then
+    then(deposits).should().save(expected);
+    then(publisher).should().publish(new UnassignedDepositPostingRequested(deposit.publicId(), UNASSIGNED_ADDRESS,
+      KEY + ":DEPOSIT_DROPPED", UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, DEPOSIT_AMOUNT))));
+    assertThat(output.getAll()).containsPattern("INFO .*Unassigned deposit dropped after its Posting, its Posting "
+      + "is reversed publicId=" + deposit.publicId() + " transferId=" + deposit.transferId());
+  }
+
+  @Test
+  void shouldRecordADropWhileThePostingIsInFlight() {
+    // given
+    var deposit = depositPostingTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(DROPPED);
+
+    // then
+    then(deposits).should().save(deposit.droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    then(publisher).shouldHaveNoInteractions();
   }
 
   @Test
   void shouldChangeNothingForADropAlreadyKept() {
     // given
-    var deposit = depositPostingCompleted().droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit();
-    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(dropPostingTriggered()));
 
     // when
     handler.handle(DROPPED);

@@ -22,14 +22,18 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedDeposit;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedWhilePostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailedPayingAFee;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
@@ -43,6 +47,8 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
+import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositStateUpdater;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.UnassignedDepositChangeResult;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import java.math.BigDecimal;
@@ -51,8 +57,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class UnassignedDepositTest {
 
@@ -254,6 +266,124 @@ class UnassignedDepositTest {
   }
 
   @Nested
+  class WhenDroppedAfterItsConfirmations {
+
+    @Test
+    void shouldReverseAPostedDepositWithAMirrorPosting() {
+      // given
+      var posted = depositPostingCompleted();
+
+      // when
+      var actual = new UnassignedDepositStateUpdater().apply(posted, posted.dropSteps(SOME_DROP_CLOCK));
+
+      // then
+      assertThat(actual).extracting(UnassignedDepositChangeResult::event).containsExactly(null,
+        new UnassignedDepositPostingRequested(posted.publicId(), UNASSIGNED_ADDRESS, KEY + ":DEPOSIT_DROPPED",
+          UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+            new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+            new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, DEPOSIT_AMOUNT))));
+    }
+
+    @Test
+    void shouldAwaitTheMirrorPostingOnceReversing() {
+      // when
+      var actual = dropPostingTriggered();
+
+      // then
+      assertThat(actual.statusHistory()).extracting(StatusHistory::status).endsWith(
+        UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED, UnassignedDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.awaitedReference()).contains(KEY + ":DEPOSIT_DROPPED");
+      assertThat(actual.droppedAt()).isEqualTo(SOME_DROP_CLOCK.instant());
+    }
+
+    @Test
+    void shouldOnlyRecordTheDropWhileItsPostingIsInFlight() {
+      // given
+      var triggered = depositPostingTriggered();
+
+      // when
+      var actual = new UnassignedDepositStateUpdater().apply(triggered, triggered.dropSteps(SOME_DROP_CLOCK));
+
+      // then
+      assertThat(actual).containsExactly(new UnassignedDepositChangeResult(triggered.toBuilder()
+        .droppedAt(SOME_DROP_CLOCK.instant()).build(), null));
+    }
+
+    static Stream<UnassignedDeposit> depositsADropDoesNotReverse() {
+      return Stream.of(depositPostingTriggered().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit(), returnTriggered(), returnFailed(), returnCompleted(), returnPostingTriggered());
+    }
+
+    @ParameterizedTest
+    @MethodSource("depositsADropDoesNotReverse")
+    void shouldOnlyRecordTheDropOfARefusedPostingOrAReturnedDeposit(UnassignedDeposit deposit) {
+      // when
+      var actual = new UnassignedDepositStateUpdater().apply(deposit, deposit.dropSteps(SOME_DROP_CLOCK));
+
+      // then
+      assertThat(actual).containsExactly(new UnassignedDepositChangeResult(deposit.toBuilder()
+        .droppedAt(SOME_DROP_CLOCK.instant()).build(), null));
+    }
+
+    @Test
+    void shouldChangeNothingForADropAlreadyRecorded() {
+      // when
+      var actual = List.of(droppedDeposit().dropSteps(SOME_DROP_CLOCK), dropPostingTriggered()
+        .dropSteps(SOME_DROP_CLOCK), droppedWhilePostingTriggered().dropSteps(SOME_DROP_CLOCK));
+
+      // then
+      assertThat(actual).containsOnly(List.of());
+    }
+
+    @Test
+    void shouldReverseOnceTheInFlightPostingIsPosted() {
+      // given
+      var dropped = droppedWhilePostingTriggered();
+
+      // when
+      var actual = new UnassignedDepositStateUpdater().apply(dropped,
+        dropped.postedSteps(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.getLast().unassignedDeposit().statusHistory()).extracting(StatusHistory::status).endsWith(
+        UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED, UnassignedDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.getLast().event()).isEqualTo(new UnassignedDepositPostingRequested(dropped.publicId(),
+        UNASSIGNED_ADDRESS, KEY + ":DEPOSIT_DROPPED", UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+          new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, DEPOSIT_AMOUNT))));
+    }
+
+    @Test
+    void shouldNotReverseARefusedInFlightPosting() {
+      // given
+      var dropped = droppedWhilePostingTriggered();
+
+      // when
+      var actual = new UnassignedDepositStateUpdater().apply(dropped,
+        dropped.postedSteps(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).extracting(result -> result.unassignedDeposit().getCurrentState(),
+        UnassignedDepositChangeResult::event).containsExactly(
+          tuple(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED, null));
+    }
+
+    @Test
+    void shouldCompleteOrFailTheMirrorPosting() {
+      // when
+      var actual = List.of(
+        dropPostingTriggered().dropPosted(PostingOutcome.POSTED, SOME_DROP_CLOCK).unassignedDeposit()
+          .getCurrentState(),
+        dropPostingTriggered().dropPosted(PostingOutcome.REFUSED, SOME_DROP_CLOCK).unassignedDeposit()
+          .getCurrentState());
+
+      // then
+      assertThat(actual).containsExactly(UnassignedDeposit.Status.DROP_POSTING_COMPLETED,
+        UnassignedDeposit.Status.DROP_POSTING_FAILED);
+    }
+  }
+
+  @Nested
   class WhenReturnRequested {
 
     @Test
@@ -322,7 +452,9 @@ class UnassignedDepositTest {
     void shouldRefuseADepositThatCannotBeReturnedNow() {
       // given
       var deposits = List.of(confirmingDeposit(), droppedDeposit(), depositPostingTriggered(), returnTriggered(),
-        returnCompleted(), returnPostingTriggered());
+        returnCompleted(), returnPostingTriggered(), dropPostingTriggered(),
+        dropPostingTriggered().dropPosted(PostingOutcome.POSTED, SOME_DROP_CLOCK).unassignedDeposit(),
+        dropPostingTriggered().dropPosted(PostingOutcome.REFUSED, SOME_DROP_CLOCK).unassignedDeposit());
 
       // when
       var refused = deposits.stream().filter(deposit -> {
@@ -429,6 +561,75 @@ class UnassignedDepositTest {
     }
 
     @Test
+    void shouldRequestTheFeePostingOfAReturnThatFailedAfterItWasSent() {
+      // given
+      var triggered = returnTriggered();
+
+      // when
+      var actual = triggered.returnFailed(RETURN_HASH, FAILURE_REASON, FEE_PAID, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual.event()).isEqualTo(new UnassignedDepositPostingRequested(triggered.publicId(),
+        UNASSIGNED_ADDRESS, KEY + ":RETURN_FAILED:1", UnassignedDeposit.DEPOSIT_RETURN_FAILED, List.of(
+          new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, FEE_PAID),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, FEE_PAID))));
+    }
+
+    @Test
+    void shouldRequestTheEthFeePostingOfAFailedTokenReturn() {
+      // given
+      var usdt = new CryptoAmount(new BigDecimal("100"), Asset.USDT);
+      var ethFee = new CryptoAmount(new BigDecimal("0.002"), Asset.ETH);
+      var triggered = depositPostingCompleted(usdt).returnRequested(SOME_RETURN_ORDER, null, SOME_ACTION_CLOCK)
+        .unassignedDeposit();
+
+      // when
+      var actual = triggered.returnFailed(RETURN_HASH, FAILURE_REASON, ethFee, SOME_DEPOSIT_CLOCK).event();
+
+      // then
+      assertThat(actual).isEqualTo(new UnassignedDepositPostingRequested(triggered.publicId(), UNASSIGNED_ADDRESS,
+        KEY + ":RETURN_FAILED:1", UnassignedDeposit.DEPOSIT_RETURN_FAILED, List.of(
+          new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, ethFee),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, ethFee))));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "0")
+    void shouldRequestNoPostingForAFailedReturnThatPaidNoFee(@Nullable String fee) {
+      // given
+      var triggered = returnTriggered();
+      var paid = fee == null ? null : btc(fee);
+
+      // when
+      var actual = triggered.returnFailed(null, FAILURE_REASON, paid, SOME_DEPOSIT_CLOCK).event();
+
+      // then
+      assertThat(actual).isNull();
+    }
+
+    @Test
+    void shouldStayReturnableAfterAFailedReturnPaidAFee() {
+      // when
+      var actual = returnFailedPayingAFee();
+
+      // then
+      assertThat(actual.isReturnable()).isTrue();
+      assertThat(actual.awaitedReference()).isEmpty();
+    }
+
+    @Test
+    void shouldKnowTheReferenceOfAFailedReturnsFeePosting() {
+      // when
+      var actual = List.of(UnassignedDeposit.isFailedReturnFeeReference(KEY + ":RETURN_FAILED:3"),
+        UnassignedDeposit.isFailedReturnFeeReference(KEY + ":RETURN_POSTING_TRIGGERED:1"),
+        UnassignedDeposit.isFailedReturnFeeReference(KEY + ":DEPOSIT_DROPPED"));
+
+      // then
+      assertThat(actual).containsExactly(true, false, false);
+    }
+
+    @Test
     void shouldCutAFailureReasonLongerThanItsColumn() {
       // when
       var actual = returnTriggered().returnFailed(null, "x".repeat(2000), null, SOME_DEPOSIT_CLOCK)
@@ -528,6 +729,9 @@ class UnassignedDepositTest {
         UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED),
       transition(UnassignedDeposit.Status.DEPOSIT_POSTING_TRIGGERED, UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED),
       transition(UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED, UnassignedDeposit.Status.RETURN_TRIGGERED),
+      transition(UnassignedDeposit.Status.DEPOSIT_POSTING_COMPLETED, UnassignedDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(UnassignedDeposit.Status.DROP_POSTING_TRIGGERED, UnassignedDeposit.Status.DROP_POSTING_COMPLETED),
+      transition(UnassignedDeposit.Status.DROP_POSTING_TRIGGERED, UnassignedDeposit.Status.DROP_POSTING_FAILED),
       transition(UnassignedDeposit.Status.RETURN_FAILED, UnassignedDeposit.Status.RETURN_TRIGGERED),
       transition(UnassignedDeposit.Status.RETURN_TRIGGERED, UnassignedDeposit.Status.RETURN_COMPLETED),
       transition(UnassignedDeposit.Status.RETURN_TRIGGERED, UnassignedDeposit.Status.RETURN_FAILED),

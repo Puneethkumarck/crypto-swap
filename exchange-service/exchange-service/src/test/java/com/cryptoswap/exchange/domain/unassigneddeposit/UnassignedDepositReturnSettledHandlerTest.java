@@ -18,9 +18,14 @@ import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundException;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnSettled;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,8 +118,7 @@ class UnassignedDepositReturnSettledHandlerTest {
   }
 
   @Test
-  @ExtendWith(OutputCaptureExtension.class)
-  void shouldAlertAnOperatorOfAFeeAFailedReturnPaid(CapturedOutput output) {
+  void shouldRequestTheFeePostingOfAFailedReturnThatPaidAFee() {
     // given
     var deposit = returnTriggered();
     given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
@@ -125,9 +129,10 @@ class UnassignedDepositReturnSettledHandlerTest {
     // then
     then(deposits).should().save(deposit.returnFailed(RETURN_HASH, FAILURE_REASON, FEE_PAID, SOME_DEPOSIT_CLOCK)
       .unassignedDeposit());
-    assertThat(output.getAll()).containsPattern("ERROR .*Failed return of an unassigned deposit paid a network fee "
-      + "the Ledger does not record publicId=" + deposit.publicId() + " reference=" + REFERENCE
-      + " networkFee=0.00004 BTC");
+    then(publisher).should().publish(new UnassignedDepositPostingRequested(deposit.publicId(), UNASSIGNED_ADDRESS,
+      KEY + ":RETURN_FAILED:1", UnassignedDeposit.DEPOSIT_RETURN_FAILED, List.of(
+        new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, FEE_PAID),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, FEE_PAID))));
   }
 
   @Test
