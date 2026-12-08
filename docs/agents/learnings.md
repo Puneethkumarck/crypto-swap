@@ -353,3 +353,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Measure `make check` with `--continue`, and compare PIT runs by detected or not, not by status
 
 #143, 2026-12-06. Without `--continue`, one failed task stops Gradle from starting the others, so a profile of a failed run covers only part of the build (#143's first baseline left out venue-service's container suites). Under load PIT moves a mutation between `TIMED_OUT` and `KILLED` from run to run on the same tree and settings (custody-service `DepositAddressService.assignOrWait`); both count as detected, so compare the mutation list and the score, not each status. Under the worker cap every task holds a slot, so "off the critical path" does not show that a shorter task saves nothing: PIT's threads saved about 2 minutes that way. Measure before you drop a candidate.
+
+### A Stage that admits a write of a field must also be a Stage whose Workflow is told of it
+
+#34, 2026-12-08. `refundAddressSettable` (the operator's route) and `awaitsRefundAddress` (which decides whether `RefundAddressGiven` is published) are two predicates over the same Stages; widening one without the other let an operator save an address in `HOLDING_MOVE_FAILED` with no signal, so the later claim waited for ever. Both reviewers found it. When a change adds Stages to a write's guard, list each admitted Stage beside the event or signal it emits, and test the emitted event per Stage (`ExchangeTest.shouldTellTheWorkflowOfAnOperatorsAddressInEachHoldingStageWantingOne`).
+
+### Checkstyle reads a comment line ending in `;`, `{` or `}` as commented-out code
+
+#34, 2026-12-08. The rule in `config/checkstyle` matches `^\s*//.*[;{}]\s*$`, so a wrapped prose comment whose line ends in a semicolon fails `make fast` with "Commented-out code". End wrapped comment lines with a comma or a word instead.
+
+### On the time-skipping environment, an Activity's retry backoff passes only while the test sleeps
+
+#34, 2026-12-08. A test that waits with `await()` for a fallback Activity (such as `moveUnrequested`) after a request Activity fails every attempt never sees it unless the Workflow completes (`getResult` skips time) or the test calls `environment.sleep` past the backoff (ten attempts up to a minute apart: sleep 15 minutes, under any result timeout that follows).
