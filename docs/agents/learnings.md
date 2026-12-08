@@ -381,3 +381,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### `QrScanner.test.tsx` can fail once under `make fast` and pass alone
 
 #38, 2026-12-08. The website's `QrScanner.test.tsx` failed once in a full `make fast` on a branch that did not touch it, and passed 8/8 when run alone with `npx vitest run src/...`. Rerun it alone before treating it as caused by the change.
+
+### A column generated from a JSON key reads a JSON `null` as the text `null`
+
+#45, 2026-12-08. The JSON columns store an unset field as `"transactionHash": null`, and MySQL's `col ->> '$.key'` turns that into the four-letter string `null`, so a search column built on it matches a search for `null`. Guard the expression with `CASE WHEN JSON_TYPE(col -> '$.key') = 'STRING' THEN ... END` (`V19__45_search_transfer_hashes.sql`), and test it in the repository adapter's integration test by searching for `null` against a saved row whose field is unset.
