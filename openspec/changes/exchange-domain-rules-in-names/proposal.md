@@ -14,7 +14,7 @@
 <!-- none -->
 
 ### Modified Capabilities
-- `build-harness`: the requirement that Java sources carry no explanatory comments now also says where an explanation goes instead: into names.
+- `build-harness`: adds that a business rule reads from names, beside the rule that Java sources carry no explanatory comments.
 
 ## Impact
 
