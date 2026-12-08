@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 85 1000 365" width="1000" height="365" font-family="'Roboto Condensed','Arial Narrow','Liberation Sans Narrow',Arial,sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#111"/>
+    </marker>
+  </defs>
+  <rect y="85" width="1000" height="365" fill="#ffffff"/>
+
+  <!-- Guest -->
+  <text x="115" y="135" text-anchor="middle" font-size="20" font-weight="700" fill="#111">Guest</text>
+  <rect x="30" y="150" width="170" height="80" rx="8" fill="#f2f2f2" stroke="#111" stroke-width="2.5"/>
+  <text x="115" y="185" text-anchor="middle" font-size="18" fill="#111">own wallet</text>
+  <text x="115" y="210" text-anchor="middle" font-size="15" fill="#555">no account, no sign-up</text>
+
+  <!-- Deposit Address -->
+  <text x="380" y="135" text-anchor="middle" font-size="20" font-weight="700" fill="#e8702a">Deposit Address</text>
+  <rect x="290" y="150" width="180" height="80" rx="8" fill="#f8d5c2" stroke="#111" stroke-width="2.5"/>
+  <text x="380" y="185" text-anchor="middle" font-size="18" fill="#111">held by BitGo</text>
+  <text x="380" y="210" text-anchor="middle" font-size="15" fill="#555">confirmed · screened</text>
+
+  <!-- Venue -->
+  <text x="650" y="108" text-anchor="middle" font-size="20" font-weight="700" fill="#5560b0">Venue</text>
+  <rect x="560" y="120" width="180" height="110" rx="4" fill="#dfe0f2" stroke="#111" stroke-width="3"/>
+  <text x="650" y="172" text-anchor="middle" font-size="28" font-weight="700" fill="#5560b0">Binance</text>
+  <text x="650" y="202" text-anchor="middle" font-size="16" fill="#111">③ convert</text>
+  <rect x="560" y="242" width="85" height="30" rx="6" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="602" y="262" text-anchor="middle" font-size="14" fill="#111">Order #1</text>
+  <rect x="655" y="242" width="85" height="30" rx="6" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="697" y="262" text-anchor="middle" font-size="14" fill="#111">Order #2</text>
+
+  <!-- Recipient Address -->
+  <text x="900" y="135" text-anchor="middle" font-size="20" font-weight="700" fill="#1f78c1">Recipient Address</text>
+  <rect x="820" y="150" width="160" height="80" rx="8" fill="#bcdcee" stroke="#111" stroke-width="2.5"/>
+  <text x="900" y="185" text-anchor="middle" font-size="18" fill="#111">Guest's wallet</text>
+  <text x="900" y="210" text-anchor="middle" font-size="15" fill="#555">receives USDT</text>
+
+  <!-- flow arrows -->
+  <line x1="202" y1="190" x2="286" y2="190" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="245" y="178" text-anchor="middle" font-size="15" fill="#111">① send BTC</text>
+  <line x1="472" y1="190" x2="556" y2="190" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="515" y="178" text-anchor="middle" font-size="15" fill="#111">② sweep</text>
+  <line x1="742" y1="190" x2="816" y2="190" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="780" y="178" text-anchor="middle" font-size="15" fill="#111">④ payout</text>
+
+  <!-- refund -->
+  <path d="M 380 232 C 380 305, 115 305, 115 235" fill="none" stroke="#111" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <text x="248" y="322" text-anchor="middle" font-size="15" fill="#e8702a" font-weight="700">refund if it can't complete</text>
+  <text x="248" y="340" text-anchor="middle" font-size="14" fill="#555">to the Refund Address, no Margin taken</text>
+
+  <!-- Ledger postings -->
+  <rect x="455" y="350" width="120" height="30" rx="4" fill="#f4c2c4" stroke="#111" stroke-width="2"/>
+  <text x="515" y="370" text-anchor="middle" font-size="14" fill="#111">sweep</text>
+  <rect x="590" y="350" width="120" height="30" rx="4" fill="#f4c2c4" stroke="#111" stroke-width="2"/>
+  <text x="650" y="370" text-anchor="middle" font-size="14" fill="#111">venue order</text>
+  <rect x="725" y="350" width="110" height="30" rx="4" fill="#f4c2c4" stroke="#111" stroke-width="2"/>
+  <text x="780" y="370" text-anchor="middle" font-size="14" fill="#111">payout</text>
+  <rect x="320" y="350" width="120" height="30" rx="4" fill="#f4c2c4" stroke="#111" stroke-width="2"/>
+  <text x="380" y="370" text-anchor="middle" font-size="14" fill="#111">deposit received</text>
+
+  <path d="M 30 388 L 30 400 L 980 400 L 980 388" fill="none" stroke="#111" stroke-width="2" stroke-dasharray="4 4"/>
+  <text x="30" y="432" font-size="20" font-weight="700" fill="#111">Ledger</text>
+  <text x="96" y="432" font-size="16" fill="#555">every movement of funds is a balanced, double-entry Posting</text>
+</svg>

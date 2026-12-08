@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 590" width="1000" height="590" font-family="'Roboto Condensed','Arial Narrow','Liberation Sans Narrow',Arial,sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#111"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="590" fill="#ffffff"/>
+
+  <!-- top row: people and externals -->
+  <rect x="40" y="28" width="110" height="44" rx="8" fill="#f2f2f2" stroke="#111" stroke-width="2.5"/>
+  <text x="95" y="56" text-anchor="middle" font-size="18" font-weight="700" fill="#111">Guest</text>
+  <line x1="152" y1="50" x2="206" y2="50" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="210" y="24" width="190" height="52" rx="8" fill="#bcdcee" stroke="#111" stroke-width="2.5"/>
+  <text x="305" y="48" text-anchor="middle" font-size="18" font-weight="700" fill="#111">website</text>
+  <text x="305" y="67" text-anchor="middle" font-size="14" fill="#333">Next.js · TypeScript</text>
+
+  <rect x="470" y="28" width="120" height="44" rx="8" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="530" y="56" text-anchor="middle" font-size="17" fill="#111">Temporal</text>
+  <rect x="620" y="28" width="120" height="44" rx="8" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="680" y="56" text-anchor="middle" font-size="17" fill="#111">Postmark</text>
+  <rect x="830" y="28" width="120" height="44" rx="8" fill="#f2f2f2" stroke="#111" stroke-width="2.5"/>
+  <text x="890" y="56" text-anchor="middle" font-size="18" font-weight="700" fill="#111">Operator</text>
+
+  <!-- exchange-service -->
+  <rect x="40" y="118" width="920" height="132" rx="10" fill="#ffffff" stroke="#111" stroke-width="2.5"/>
+  <text x="60" y="147" font-size="22" font-weight="700" fill="#5560b0">exchange-service</text>
+
+  <rect x="60" y="170" width="135" height="50" rx="6" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="127" y="200" text-anchor="middle" font-size="16" fill="#111">Estimator</text>
+  <rect x="207" y="170" width="135" height="50" rx="6" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="274" y="200" text-anchor="middle" font-size="16" fill="#111">Guest API</text>
+  <rect x="354" y="170" width="175" height="50" rx="4" fill="#dfe0f2" stroke="#111" stroke-width="3"/>
+  <text x="441" y="201" text-anchor="middle" font-size="17" font-weight="700" fill="#5560b0">Exchange Workflow</text>
+  <rect x="541" y="170" width="120" height="50" rx="6" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="601" y="200" text-anchor="middle" font-size="16" fill="#111">Notifier</text>
+  <rect x="673" y="170" width="120" height="50" rx="6" fill="#f8d5c2" stroke="#111" stroke-width="2"/>
+  <text x="733" y="200" text-anchor="middle" font-size="16" fill="#111">Outbox</text>
+  <rect x="805" y="170" width="135" height="50" rx="6" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <text x="872" y="200" text-anchor="middle" font-size="16" fill="#111">Ops Console API</text>
+
+  <!-- arrows from the top row -->
+  <line x1="274" y1="78" x2="274" y2="166" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="441" y1="166" x2="520" y2="76" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="610" y1="166" x2="670" y2="76" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="890" y1="74" x2="875" y2="166" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+
+  <!-- HTTP calls (behind the Kafka bar) -->
+  <line x1="190" y1="252" x2="190" y2="386" stroke="#111" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <line x1="430" y1="252" x2="430" y2="386" stroke="#111" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <line x1="670" y1="252" x2="670" y2="386" stroke="#111" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <line x1="910" y1="252" x2="910" y2="386" stroke="#111" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+
+  <!-- Kafka -->
+  <line x1="500" y1="252" x2="500" y2="290" stroke="#111" stroke-width="2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <rect x="40" y="294" width="920" height="44" rx="4" fill="#9a00d0" stroke="#111" stroke-width="2.5"/>
+  <text x="500" y="322" text-anchor="middle" font-size="18" font-weight="700" fill="#ffffff">Kafka · events through each service's outbox, keyed by Exchange ID</text>
+  <line x1="110" y1="342" x2="110" y2="386" stroke="#111" stroke-width="2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <line x1="350" y1="342" x2="350" y2="386" stroke="#111" stroke-width="2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <line x1="590" y1="342" x2="590" y2="386" stroke="#111" stroke-width="2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <line x1="830" y1="342" x2="830" y2="386" stroke="#111" stroke-width="2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+
+  <!-- services -->
+  <rect x="40" y="390" width="200" height="120" rx="8" fill="#f7f7f7" stroke="#111" stroke-width="2.5"/>
+  <text x="140" y="418" text-anchor="middle" font-size="19" font-weight="700" fill="#e8702a">custody-service</text>
+  <rect x="70" y="430" width="140" height="36" rx="4" fill="#f8d5c2" stroke="#111" stroke-width="2"/>
+  <text x="140" y="454" text-anchor="middle" font-size="17" font-weight="700" fill="#111">BitGo</text>
+  <text x="140" y="492" text-anchor="middle" font-size="15" fill="#555">Deposit Addresses · transfers</text>
+
+  <rect x="280" y="390" width="200" height="120" rx="8" fill="#f7f7f7" stroke="#111" stroke-width="2.5"/>
+  <text x="380" y="418" text-anchor="middle" font-size="19" font-weight="700" fill="#1f78c1">venue-service</text>
+  <rect x="310" y="430" width="140" height="36" rx="4" fill="#bcdcee" stroke="#111" stroke-width="2"/>
+  <text x="380" y="454" text-anchor="middle" font-size="17" font-weight="700" fill="#111">Binance</text>
+  <text x="380" y="492" text-anchor="middle" font-size="15" fill="#555">quotes · orders · withdrawals</text>
+
+  <rect x="520" y="390" width="200" height="120" rx="8" fill="#f7f7f7" stroke="#111" stroke-width="2.5"/>
+  <text x="620" y="418" text-anchor="middle" font-size="19" font-weight="700" fill="#c0392b">ledger-service</text>
+  <rect x="550" y="430" width="140" height="36" rx="4" fill="#f4c2c4" stroke="#111" stroke-width="2"/>
+  <text x="620" y="454" text-anchor="middle" font-size="17" font-weight="700" fill="#111">Postings</text>
+  <text x="620" y="492" text-anchor="middle" font-size="15" fill="#555">double-entry balances</text>
+
+  <rect x="760" y="390" width="200" height="120" rx="8" fill="#f7f7f7" stroke="#111" stroke-width="2.5"/>
+  <text x="860" y="418" text-anchor="middle" font-size="19" font-weight="700" fill="#2e8b57">compliance-service</text>
+  <rect x="790" y="430" width="140" height="36" rx="4" fill="#d3ecd2" stroke="#111" stroke-width="2"/>
+  <text x="860" y="454" text-anchor="middle" font-size="17" font-weight="700" fill="#111">Screening</text>
+  <text x="860" y="492" text-anchor="middle" font-size="15" fill="#555">proceed · hold · refuse</text>
+
+  <!-- legend -->
+  <line x1="40" y1="545" x2="80" y2="545" stroke="#111" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="90" y="550" font-size="15" fill="#111">Kafka events</text>
+  <line x1="200" y1="545" x2="240" y2="545" stroke="#111" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <text x="250" y="550" font-size="15" fill="#111">HTTP, each call with an idempotent reference</text>
+  <text x="40" y="578" font-size="15" fill="#555">each service owns its database · hexagonal: domain code depends on no framework or vendor</text>
+</svg>
