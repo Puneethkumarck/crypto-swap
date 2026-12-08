@@ -68,6 +68,18 @@ public class ExchangeSearchViewEntity {
   @Column(name = "deposit_transaction_hash", length = 128)
   private @Nullable String depositTransactionHash;
 
+  @Column(name = "sweep_transaction_hash", length = 128)
+  private @Nullable String sweepTransactionHash;
+
+  @Column(name = "payout_transaction_hash", length = 128)
+  private @Nullable String payoutTransactionHash;
+
+  @Column(name = "refund_transaction_hash", length = 128)
+  private @Nullable String refundTransactionHash;
+
+  @Column(name = "holding_move_transaction_hash", length = 128)
+  private @Nullable String holdingMoveTransactionHash;
+
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;
 }

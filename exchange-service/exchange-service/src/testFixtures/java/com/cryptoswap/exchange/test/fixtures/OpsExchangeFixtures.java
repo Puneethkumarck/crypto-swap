@@ -38,6 +38,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
@@ -93,8 +94,21 @@ public final class OpsExchangeFixtures {
       .recipientAddress(exchange.recipientAddress())
       .refundAddress(exchange.refundAddress())
       .depositTransactionHash(deposit == null ? null : deposit.transactionHash())
+      .sweepTransactionHash(hashOf(exchange, TransferKind.SWEEP))
+      .payoutTransactionHash(hashOf(exchange, TransferKind.PAYOUT))
+      .refundTransactionHash(exchange.refund() == null
+        ? null
+        : hashOf(exchange, exchange.holdingMove() == null
+          ? TransferKind.REFUND
+          : TransferKind.REFUND_FROM_HOLDING))
+      .holdingMoveTransactionHash(hashOf(exchange, TransferKind.HOLDING_MOVE))
       .createdAt(exchange.createdAt())
       .build();
+  }
+
+  private static @Nullable String hashOf(Exchange exchange, TransferKind kind) {
+    return exchange.transfers().stream().filter(transfer -> transfer.kind() == kind).findFirst()
+      .map(ExchangeTransfer::transactionHash).orElse(null);
   }
 
   public static String transactionHashOf(UUID exchangeId) {

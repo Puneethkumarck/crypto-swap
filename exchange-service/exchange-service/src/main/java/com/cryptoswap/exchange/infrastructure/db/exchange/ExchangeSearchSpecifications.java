@@ -3,12 +3,16 @@ package com.cryptoswap.exchange.infrastructure.db.exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import jakarta.persistence.criteria.Predicate;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.domain.Specification;
 
 final class ExchangeSearchSpecifications {
+
+  private static final List<String> TRANSACTION_HASH_FIELDS = List.of("depositTransactionHash",
+    "sweepTransactionHash", "payoutTransactionHash", "refundTransactionHash", "holdingMoveTransactionHash");
 
   private ExchangeSearchSpecifications() {
   }
@@ -30,8 +34,11 @@ final class ExchangeSearchSpecifications {
           builder.equal(root.get("recipientAddress"), address),
           builder.equal(root.get("refundAddress"), address)));
       }
-      if (query.transactionHash() != null) {
-        predicates.add(builder.equal(root.get("depositTransactionHash"), query.transactionHash()));
+      var transactionHash = query.transactionHash();
+      if (transactionHash != null) {
+        predicates.add(builder.or(TRANSACTION_HASH_FIELDS.stream()
+          .map(field -> builder.equal(root.get(field), transactionHash))
+          .toArray(Predicate[]::new)));
       }
       return builder.and(predicates.toArray(Predicate[]::new));
     };
