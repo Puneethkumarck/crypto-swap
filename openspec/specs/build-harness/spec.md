@@ -389,6 +389,10 @@ Where a comment would have explained a business rule, the code SHALL say it with
 - **WHEN** venue-service's `VenueOrder`, `Withdrawal`, `WithdrawalService` and `WithdrawalCommandHandler` are read beside the comments #149 deleted from them
 - **THEN** every business rule one of those comments stated reads from a method, variable or constant name
 
+#### Scenario: Rules of custody-service's core classes
+- **WHEN** custody-service's `Transfer`, `TransferCommandHandler`, `TransferService`, `Wallet` and `Deposit` are read beside the comments #149 deleted from them
+- **THEN** every business rule one of those comments stated reads from a method, variable or constant name
+
 #### Scenario: Behaviour unchanged
 - **WHEN** those classes are refactored for their names
 - **THEN** the unit, integration, Workflow and business tests pass with no change to any test source, and no public method is added, removed or renamed

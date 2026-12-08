@@ -85,7 +85,7 @@ public record Deposit(
 
   public static DepositChangeResult createNew(IncomingTransfer transfer, Credit credit, @Nullable UUID exchangeId,
     Clock clock) {
-    var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    var now = nowAsStored(clock);
     var deposit = Deposit.builder()
       .id(UuidCreator.getTimeOrderedEpoch())
       .publicId(UuidCreator.getTimeOrderedEpoch())
@@ -104,20 +104,24 @@ public record Deposit(
   }
 
   public Optional<DepositChangeResult> confirmedFurther(IncomingTransfer transfer, Credit credit, Clock clock) {
-    if (isDropped() || transfer.confirmations() <= confirmations) {
+    if (isDropped() || !reportsMoreConfirmations(transfer)) {
       return Optional.empty();
     }
     var changed = toBuilder()
       .amount(credit.amount())
       .transactionHash(transfer.transactionHash())
       .confirmations(transfer.confirmations())
-      .updatedAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
+      .updatedAt(nowAsStored(clock))
       .build();
     return Optional.of(new DepositChangeResult(changed, changed.notified()));
   }
 
+  private boolean reportsMoreConfirmations(IncomingTransfer transfer) {
+    return transfer.confirmations() > confirmations;
+  }
+
   public DepositChangeResult drop(IncomingTransfer dropped, Clock clock) {
-    var changed = toBuilder().updatedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build();
+    var changed = toBuilder().updatedAt(nowAsStored(clock)).build();
     return changed.changeState(Status.DROPPED, clock, dropped.dropReason());
   }
 
@@ -146,5 +150,9 @@ public record Deposit(
     history.add(StatusHistory.newStatus(next, clock, reason));
     var changed = toBuilder().statusHistory(List.copyOf(history)).build();
     return new DepositChangeResult(changed, action.apply(changed));
+  }
+
+  private static Instant nowAsStored(Clock clock) {
+    return clock.instant().truncatedTo(ChronoUnit.MICROS);
   }
 }

@@ -108,7 +108,7 @@ public record Transfer(
   }
 
   public static Transfer createNew(RequestTransfer request, Clock clock, Duration claim) {
-    var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    var now = nowAsStored(clock);
     return Transfer.builder()
       .id(UuidCreator.getTimeOrderedEpoch())
       .publicId(UuidCreator.getTimeOrderedEpoch())
@@ -136,10 +136,14 @@ public record Transfer(
 
   public boolean matches(RequestTransfer request) {
     return purpose == request.purpose() && Objects.equals(exchangeId, request.exchangeId())
-      && asset() == request.amount().asset() && amount.value().compareTo(request.amount().value()) == 0
+      && isEqualInValueTo(request.amount())
       && Objects.equals(destinationAddress, request.destinationAddress())
       && Objects.equals(depositTransferId, request.depositTransferId())
       && Objects.equals(depositAddress, request.depositAddress());
+  }
+
+  private boolean isEqualInValueTo(CryptoAmount other) {
+    return asset() == other.asset() && amount.value().compareTo(other.value()) == 0;
   }
 
   public boolean awaitsSend() {
@@ -168,7 +172,7 @@ public record Transfer(
 
   public TransferChangeResult claim(Clock clock, Duration claim) {
     refuseUnlessAwaitingSend();
-    return withoutEvent(toBuilder().claimedUntil(clock.instant().truncatedTo(ChronoUnit.MICROS).plus(claim)).build());
+    return withoutEvent(toBuilder().claimedUntil(nowAsStored(clock).plus(claim)).build());
   }
 
   public TransferChangeResult unclaim() {
@@ -200,9 +204,9 @@ public record Transfer(
 
   public TransferChangeResult recordSendAttempt(Clock clock, Duration claim) {
     refuseUnlessAwaitingSend();
-    var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-    return withoutEvent(toBuilder().sendAttemptedAt(sendAttemptedAt != null ? sendAttemptedAt : now)
-      .claimedUntil(now.plus(claim)).build());
+    var now = nowAsStored(clock);
+    var firstAttemptAt = sendAttemptedAt != null ? sendAttemptedAt : now;
+    return withoutEvent(toBuilder().sendAttemptedAt(firstAttemptAt).claimedUntil(now.plus(claim)).build());
   }
 
   public @Nullable String reportedDestination() {
@@ -215,7 +219,7 @@ public record Transfer(
 
   public TransferChangeResult report(SentTransfer sent, Clock clock) {
     if (awaitsSend()) {
-      var accepted = sent(sent).acceptedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).claimedUntil(null).build()
+      var accepted = sent(sent).acceptedAt(nowAsStored(clock)).claimedUntil(null).build()
         .changeState(Status.SEND_COMPLETED, clock, null);
       return sent.confirmed() ? accepted.transfer().report(sent, clock) : accepted;
     }
@@ -223,13 +227,14 @@ public record Transfer(
       throw TransferRuleViolationException.notAccepted(this);
     }
     if (sent.confirmed()) {
-      return sent(sent).settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build()
+      return sent(sent).settledAt(nowAsStored(clock)).build()
         .changeState(Status.CONFIRMATION_COMPLETED, clock, null);
     }
     if (recorded(sent)) {
       return withoutEvent(this);
     }
-    return withoutEvent(sent(sent).build());
+    var withReplacedSend = sent(sent).build();
+    return withoutEvent(withReplacedSend);
   }
 
   public boolean recordedSend(String sendId, @Nullable String sendHash) {
@@ -261,7 +266,7 @@ public record Transfer(
     return toBuilder()
       .failureReason(bounded)
       .returnedDepositTransferId(null)
-      .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
+      .settledAt(nowAsStored(clock))
       .claimedUntil(null)
       .build()
       .changeState(next, clock, bounded);
@@ -271,7 +276,7 @@ public record Transfer(
     if (!isAccepted()) {
       throw TransferRuleViolationException.notAccepted(this);
     }
-    return withoutEvent(toBuilder().overdueAlertedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build());
+    return withoutEvent(toBuilder().overdueAlertedAt(nowAsStored(clock)).build());
   }
 
   public TransferChangeResult countFailedOverdueAlert() {
@@ -322,5 +327,9 @@ public record Transfer(
     history.add(StatusHistory.newStatus(next, clock, reason));
     var changed = toBuilder().statusHistory(List.copyOf(history)).build();
     return new TransferChangeResult(changed, action.apply(changed));
+  }
+
+  private static Instant nowAsStored(Clock clock) {
+    return clock.instant().truncatedTo(ChronoUnit.MICROS);
   }
 }
