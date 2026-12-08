@@ -2,8 +2,8 @@
 
 ## 1. Domain: an Exchange lists its transfers
 
-- [ ] 1.1 Add `TransferKind` and `ExchangeTransfer` to `domain.exchange.model.core`, with a test class `ExchangeTransferTest` for its guards (positive amount, withheld in the amount's Asset). Verify the test passes
-- [ ] 1.2 Add `Exchange.transfers()` (sweep, payout, holding move, then refund or refund from holding) test-first in `ExchangeTest` as a `@Nested` group. Cover: waiting (empty), sweeping (sweep `REQUESTED`, no hash), paid out (sweep then payout `COMPLETED` with withdrawal reference, fee and amount received), payout refused (`FAILED` with reason), refunded (`REFUND` with withheld and hash), and holding moved with a refund requested (`HOLDING_MOVE` then `REFUND_FROM_HOLDING`). Verify the tests pass
+- [x] 1.1 Add `TransferKind` and `ExchangeTransfer` to `domain.exchange.model.core`, with a test class `ExchangeTransferTest` for its guards (positive amount, withheld in the amount's Asset). Verify the test passes
+- [x] 1.2 Add `Exchange.transfers()` (sweep, payout, holding move, then refund or refund from holding) test-first in `ExchangeTest` as a `@Nested` group. Cover: waiting (empty), sweeping (sweep `REQUESTED`, no hash), paid out (sweep then payout `COMPLETED` with withdrawal reference, fee and amount received), payout refused (`FAILED` with reason), refunded (`REFUND` with withheld and hash), and holding moved with a refund requested (`HOLDING_MOVE` then `REFUND_FROM_HOLDING`). Verify the tests pass
 
 ## 2. API and view mapping
 

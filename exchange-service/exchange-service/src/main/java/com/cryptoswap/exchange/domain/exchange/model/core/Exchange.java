@@ -1158,6 +1158,23 @@ public record Exchange(
     return venueOrders.stream().filter(order -> order.state() == VenueOrderState.COMPLETED).toList();
   }
 
+  public List<ExchangeTransfer> transfers() {
+    var transfers = new ArrayList<ExchangeTransfer>();
+    if (sweep != null) {
+      transfers.add(ExchangeTransfer.of(sweep));
+    }
+    if (payout != null) {
+      transfers.add(ExchangeTransfer.of(payout));
+    }
+    if (holdingMove != null) {
+      transfers.add(ExchangeTransfer.of(holdingMove));
+    }
+    if (refund != null) {
+      transfers.add(ExchangeTransfer.of(refund, holdingMove != null));
+    }
+    return List.copyOf(transfers);
+  }
+
   public @Nullable VenueOrder lastVenueOrder() {
     return venueOrders.isEmpty() ? null : venueOrders.getLast();
   }
