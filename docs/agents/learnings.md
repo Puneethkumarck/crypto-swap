@@ -361,3 +361,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### On the time-skipping environment, an Activity's retry backoff passes only while the test sleeps
 
 #34, 2026-12-08. A test that waits with `await()` for a fallback Activity (such as `moveUnrequested`) after a request Activity fails every attempt never sees it unless the Workflow completes (`getResult` skips time) or the test calls `environment.sleep` past the backoff (ten attempts up to a minute apart: sleep 15 minutes, under any result timeout that follows).
+
+### A mechanical edit across the tree is checked by counting what must survive, in every spelling the standards use
+
+#149, 2026-12-08. The comment removal kept the test markers by matching `// when / then`, and its before-and-after count used the same pattern, so it agreed with itself while 31 tests lost markers: the Testing Standard spells `// when/then`, and some markers carried text (`// then: ...`). The code review found it. Count survivors per file with a pattern looser than the edit's (any marker word that starts a comment), compare per file, and read the standards for every spelling first. `git grep -E` does not know `\s`, so a count with it is silently zero: use Python or `git grep -P`.
+
+### Error Prone reads comments: a catch block that holds only a comment is not empty
+
+#149, 2026-12-08. Deleting the comment from `catch (IOException closed) { // ... }` made Error Prone's `EmptyCatch` fail compilation (warnings are errors). Deleting comments can change what a compiler check sees; compile every source set (`make fast`) before trusting a comment-only diff.
+
+### Checkstyle rules on comments read comment tokens; raw-line rules misread strings and text blocks
+
+#149, 2026-12-08. `RegexpSingleline` sees a text-block line as code or comment alike. Use `TodoComment` (its `format` runs over each line of a comment's text, including the empty piece after a line break, so let empty text through), `TrailingComment` for comments after code, and `IllegalToken` on `BLOCK_COMMENT_BEGIN`. `SuppressWithNearbyTextFilter` matches raw lines, so anchor its pattern to the line start (`^\s*@SuppressWarnings\s*\(`).
