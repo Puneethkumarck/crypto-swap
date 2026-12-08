@@ -110,7 +110,7 @@ make check GRADLE_ARGS="--no-build-cache --no-configuration-cache --rerun-tasks"
 - **Warnings are errors.** Every Error Prone and javac warning fails compilation, in tests too. Fix the code; suppress one finding with `@SuppressWarnings("CheckName")` and a comment that says why.
 - **To-dos** name their GitHub issue: `// TODO(#123): ...`. Checkstyle rejects any other `TODO`.
 - **No Javadoc.** No `/** ... */` on a class, method, field or `package-info.java`. Class and method names say what the code does; rename instead of documenting. Checkstyle rejects a line that starts with `/**`.
-- **No commented-out code.** A line comment that ends in `;`, `{` or `}` is treated as code. If it flags prose, reword the comment.
+- **No comments (#149).** Checkstyle rejects every comment except `// given`, `// when`, `// then` and `// when / then` alone on their line, `// @formatter:off` and `// @formatter:on`, `// TODO(#123): ...`, one reason on the line of a `@SuppressWarnings` or the line above it, and a `// fixed-port-ok: <reason>`. Say it with a class, method, variable or test name instead. The rule proves itself on `config/checkstyle/comment-samples/` (`verifyCommentRule`, part of `make fast`).
 - **No field injection, also in test fixtures.** The architecture rules see the test fixtures. A test takes its beans through an `@Autowired` constructor (see `FullContextIntegrationTest`).
 - **No AWS, LocalStack or OAuth2 library** on any classpath of any module (ADR-0015). No build check enforces this. The standards' build files still list these; do not copy them back.
 - **Failed tests print their message** in the build output, so read the output before opening a report.

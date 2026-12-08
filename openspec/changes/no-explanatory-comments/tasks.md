@@ -8,10 +8,10 @@
 
 ## 2. The removal
 
-- [ ] 2.1 Run the throwaway lexer over every tracked `.java` file: delete comments outside the allow-list, join multi-line suppression reasons, collapse blank lines; record lines removed per service and the marker count before and after (equal)
-- [ ] 2.2 Run `make fmt`, then check `git diff` holds only comment and blank-line removals (`git diff -w --stat` and a scan of non-comment deletions)
+- [x] 2.1 Run the throwaway lexer over every tracked `.java` file: delete comments outside the allow-list, join multi-line suppression reasons, collapse blank lines; record lines removed per service and the marker count before and after (equal)
+- [x] 2.2 Run `make fmt`, then check `git diff` holds only comment and blank-line removals (`git diff -w --stat` and a scan of non-comment deletions)
 
 ## 3. Docs
 
-- [ ] 3.1 Update `docs/agents/harness.md` (rules list), `docs/agents/standards/coding-standards.md` (Enforcement line, the TODO and comment rules) and `docs/agents/learnings.md` (remove or rewrite entries about wording or wrapping comments, including #34's)
-- [ ] 3.2 Run `make fast` and verify it exits 0
+- [x] 3.1 Update `docs/agents/harness.md` (rules list), `docs/agents/standards/coding-standards.md` (Enforcement line, the TODO and comment rules) and `docs/agents/learnings.md` (remove or rewrite entries about wording or wrapping comments, including #34's)
+- [x] 3.2 Run `make fast` and verify it exits 0
