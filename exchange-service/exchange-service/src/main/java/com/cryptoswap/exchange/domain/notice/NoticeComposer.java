@@ -13,10 +13,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Writes the plain text email of a notice (#41): what the Exchange needs, the figures of this Exchange from its record
-// and the link to its status page, with the action token in the link of a notice that asks for an answer. No figure
-// that is configuration is stated (the threshold, the answer timeout), since an operator can change it. The deadline is
-// written to the minute, in UTC, never later than the real one.
 @Component
 @RequiredArgsConstructor
 public class NoticeComposer {
@@ -34,7 +30,6 @@ public class NoticeComposer {
 
   private final NoticeLinks links;
 
-  // Throws IllegalStateException when the Exchange has no email, or lacks what the notice states.
   public Email compose(Exchange exchange, NoticeKind kind, @Nullable ActionToken token) {
     var to = exchange.email();
     if (to == null) {
@@ -49,9 +44,6 @@ public class NoticeComposer {
     };
   }
 
-  // The email an operator sends a Guest with a new action link (#43), to the address the operator entered: the text of
-  // the notice for what the Exchange waits for, opening with why it came and closing with what the address was used
-  // for, since it is not the Exchange's email. Throws IllegalStateException when the Exchange waits for no answer.
   public Email composeReissue(Exchange exchange, String recipient, ActionToken token) {
     if (exchange.getCurrentState() == Exchange.Stage.AWAITING_APPROVAL && exchange.approval() != null) {
       return new Email(recipient, "A new link to answer for your Exchange",

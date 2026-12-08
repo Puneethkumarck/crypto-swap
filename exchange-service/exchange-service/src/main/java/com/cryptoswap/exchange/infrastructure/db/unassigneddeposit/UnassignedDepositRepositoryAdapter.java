@@ -48,8 +48,6 @@ public class UnassignedDepositRepositoryAdapter implements UnassignedDepositRepo
       query.size(), page.getTotalElements());
   }
 
-  // Two changes to one deposit at once: the first is kept, and the other meets either the version it read gone
-  // stale or, for two first notifications, the deposit's unique key.
   @Override
   public UnassignedDeposit save(UnassignedDeposit deposit) {
     try {
@@ -64,7 +62,6 @@ public class UnassignedDepositRepositoryAdapter implements UnassignedDepositRepo
     }
   }
 
-  // MySQL may prefix the constraint's name with the table's.
   private static boolean violatesKey(DataIntegrityViolationException e) {
     return e.getCause() instanceof ConstraintViolationException violation
       && violation.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE

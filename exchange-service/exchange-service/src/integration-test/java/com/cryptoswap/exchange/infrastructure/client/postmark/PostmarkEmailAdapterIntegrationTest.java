@@ -18,8 +18,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// Postmark's answers classed as ADR-0019 classes a vendor's (ADR-0028, #41). Postmark has no idempotency key, so a
-// send is never resent: each test sees one call.
 class PostmarkEmailAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String SOME_MESSAGE_ID = "b7bc2f4a-e38e-4336-af7d-e6c392c2f817";
@@ -110,8 +108,6 @@ class PostmarkEmailAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("Postmark refused a send with status 422 and error code 400");
   }
 
-  // Postmark gives 300 for an invalid address and for a malformed request of ours alike, so it does not name the
-  // recipient as the fault: a refusal of ours, never a notice silently recorded as undeliverable.
   @Test
   void shouldBeRefusedOnAnInvalidEmailRequest() {
     // given

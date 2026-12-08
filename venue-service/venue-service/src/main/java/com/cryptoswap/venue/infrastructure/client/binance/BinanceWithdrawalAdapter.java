@@ -30,17 +30,6 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Translates between the VenueWithdrawals port and Binance's wallet withdrawal API (ADR-0002,
-// ADR-0021, ADR-0022). The withdrawOrderId is the one the domain gives. No call is retried here
-// (Architecture standard, retries on writes; the consumer and the poll ask again). A send is:
-// Accepted when Binance answers its withdrawal ID; Refused for a 400 with one of the listed codes that
-// refuse the withdrawal itself; not taken (SendNotTakenException) for the refusals given before Binance
-// acts (429, 418, 401, 403, and 400 with a stale timestamp, our signature or a rate limit) and a
-// connection never made; otherwise unknown. The
-// history is asked by withdrawOrderId in a window from a minute before the first attempt, under the
-// 7 days Binance allows for such a query, so a withdrawal pending for weeks is still found. The error
-// codes and statuses are from Binance's documentation, unverified until the vendor sandbox check
-// (#47).
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -48,26 +37,12 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
 
   static final String REFUSED = "Binance refused the withdrawal with %d and code %d";
   static final String NO_READABLE_HISTORY = "Binance gave no readable history for withdrawal %s";
-  // The codes of a 400 that refuse the withdrawal itself, from Binance's wallet error codes: a
-  // parameter it cannot read (-1100 ILLEGAL_CHARS, -1102 MANDATORY_PARAM_EMPTY_OR_MALFORMED, -1111
-  // BAD_PRECISION, -1130 INVALID_PARAMETER), an address it will not send to (-4007, -4008, -4033,
-  // -4034, -4035, -4036, -4106), an Asset it will not withdraw (-4018, -4019), an amount (-4021
-  // multiple, -4022 minimum, -4023 daily maximum, -4028 not more than the fee) or a balance (-4024,
-  // -4025, -4026, -4060) it refuses. Any other 400 leaves the outcome open.
   private static final Set<Integer> WITHDRAWAL_REFUSALS = Set.of(-1100, -1102, -1111, -1130, -4007, -4008, -4018,
     -4019, -4021, -4022, -4023, -4024, -4025, -4026, -4028, -4033, -4034, -4035, -4036, -4060, -4106);
-  // The codes of a 400 that say Binance acted on nothing beyond a stale timestamp: our signature
-  // (-1022 INVALID_SIGNATURE) or a rate limit (-1003 TOO_MANY_REQUESTS, -4005, -4015, -4041).
   private static final Set<Integer> NOT_TAKEN_CODES = Set.of(-1003, -1022, -4005, -4015, -4041);
-  // The codes of a 400 to a history query that are about that query's own parameters, so they count
-  // against its withdrawal alone: -1100, -1102, -1105 PARAM_EMPTY, -1127 MORE_THAN_XX_HOURS, -1128
-  // OPTIONAL_PARAMS_BAD_COMBO, -1130 and -4047 CAPITAL_DATE_INTERVAL_LIMIT. Any other refusal, such as
-  // our signature or credentials, is Venue-wide.
   private static final Set<Integer> QUERY_PARAMETER_FAULTS = Set.of(-1100, -1102, -1105, -1127, -1128, -1130,
     -4047);
-  // Clock differences between us and Binance: the window opens this long before the first attempt.
   static final Duration CLOCK_MARGIN = Duration.ofMinutes(1);
-  // Binance takes a window under 7 days for a query by withdrawOrderId.
   static final Duration WINDOW = Duration.ofDays(6);
 
   private static final Set<Integer> PENDING = Set.of(0, 2, 4);
@@ -109,10 +84,6 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
     return new VenueWithdrawalSend.Accepted(answer.id());
   }
 
-  // More than one withdrawal under one withdrawOrderId cannot be told apart, and a record that names
-  // another withdrawOrderId says the answer is not the one asked for, so either is unclear and nothing
-  // is sent. Only an answer that lists nothing ([]) says Binance has no record; an answer with no list
-  // or with a null entry says nothing, so nothing is sent either.
   @Override
   public Optional<String> find(WithdrawalOrder order, Instant firstAttemptAt) {
     Optional<List<WithdrawalRecord>> answer;
@@ -142,11 +113,6 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
     return Optional.of(id);
   }
 
-  // A 400 about this one query's parameters, and a record of this withdrawal that cannot be used,
-  // count against its withdrawal rather than stopping the poll. An answer that names no withdrawal
-  // (an empty body, null, a null entry, or a body that cannot be read as a list of records, such as a
-  // page put in front of Binance) says nothing about this one, so it is Venue-wide, as is any other
-  // refusal (ADR-0019, ADR-0021).
   @Override
   public VenueWithdrawalStatus status(WithdrawalOrder order, Instant firstAttemptAt) {
     Optional<List<WithdrawalRecord>> answer;
@@ -219,7 +185,6 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
     return field == null || field.isNull() || field.isMissingNode();
   }
 
-  // The status as Binance documents it, a whole number; anything else cannot be read.
   private static Optional<Integer> statusOf(@Nullable JsonNode status) {
     if (status == null || !status.isIntegralNumber() || !status.canConvertToInt()) {
       return Optional.empty();
@@ -227,7 +192,6 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
     return Optional.of(status.intValue());
   }
 
-  // The fee, which Binance gives as a decimal string; a number is read too, anything else is no fee.
   private static Optional<BigDecimal> feeOf(@Nullable JsonNode fee) {
     if (fee == null || !(fee.isNumber() || fee.isString())) {
       return Optional.empty();
@@ -243,9 +207,6 @@ class BinanceWithdrawalAdapter implements VenueWithdrawals {
     return new VenueWithdrawalStatus.Failed("Binance reported the withdrawal %s (status %d)".formatted(name, status));
   }
 
-  // What Binance lists for the order's withdrawOrderId, in the window anchored at the first attempt:
-  // from a minute before it, until now, at most WINDOW after its start. Empty when the answer has no
-  // list (an empty body or null) or has a null entry, which says nothing about any withdrawal.
   private Optional<List<WithdrawalRecord>> history(WithdrawalOrder order, Instant firstAttemptAt) {
     var start = firstAttemptAt.minus(CLOCK_MARGIN);
     var end = latest(start, earliest(clock.instant(), start.plus(WINDOW)));

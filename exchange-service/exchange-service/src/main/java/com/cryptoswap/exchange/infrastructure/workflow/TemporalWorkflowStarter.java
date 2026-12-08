@@ -8,9 +8,6 @@ import io.temporal.client.WorkflowOptions;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-// Starts an Exchange's Workflow under its Exchange ID (ADR-0005). A Workflow with that ID that was
-// ever started, running or closed, counts as started: the outbox relays a start at least once, and a
-// closed Exchange must not start again.
 @Slf4j
 @Component
 public class TemporalWorkflowStarter {

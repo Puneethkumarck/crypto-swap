@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-// An Exchange's compliance record as compliance-service holds it (#3, story 109), read for the Ops Console (#36):
-// its screenings, review decisions and KYC document links, each list oldest first.
 public record ComplianceRecord(
   UUID exchangeId,
   List<RecipientAddressScreening> recipientAddressScreenings,

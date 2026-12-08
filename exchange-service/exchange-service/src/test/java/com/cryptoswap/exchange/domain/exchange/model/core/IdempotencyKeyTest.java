@@ -24,15 +24,10 @@ class IdempotencyKeyTest {
   @ValueSource(strings = {
     "not-a-uuid",
     "",
-    // Shortened: UUID.fromString takes it, but it is not a UUID's text.
     "1-2-3-4-5",
-    // Time-based (version 1).
     "c232ab00-9414-11ec-b3c8-9f6bdeced846",
-    // Time-ordered (version 7).
     "01936b2e-1e3c-7a2b-9c4d-5e6f7a8b9c0d",
-    // Version 4 with the wrong variant.
     "8d6e4b2a-1f3c-4e5d-cb7a-9c0d1e2f3a4b",
-    // Surrounding space.
     " 8d6e4b2a-1f3c-4e5d-8b7a-9c0d1e2f3a4b"})
   void shouldRefuseAnythingButARandomUuid(String text) {
     // when / then

@@ -24,12 +24,10 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 
-// exchange-service's view: it asks through venue-service-client, as a real consumer would.
 class VenueQuoteBusinessTest extends BusinessTest {
 
   private final BinanceStubs binance;
 
-  // What every quote must hold, whatever the pair; the figures themselves are the domain tests'.
   private record QuoteShape(Asset send, Asset receive, boolean positivePrice, Asset minimumAsset,
     Asset maximumAsset, boolean minimumBelowMaximum, String venueFeeRate, Asset networkFeeAsset,
     boolean positiveNetworkFee) {
@@ -69,7 +67,6 @@ class VenueQuoteBusinessTest extends BusinessTest {
     assertThat(actual.stream().map(QuoteShape::of).toList()).hasSize(12).isEqualTo(expected);
   }
 
-  // The client's own Venue-unavailable code and the service's agree (ADR-0019).
   @Test
   void shouldReportAnUnavailableVenueAndNoPrice() {
     // given
@@ -82,7 +79,6 @@ class VenueQuoteBusinessTest extends BusinessTest {
         exception -> assertThat(exception.error().code()).isEqualTo(VenueUnavailableException.CODE));
   }
 
-  // ADR-0019: a Venue that refuses our credentials is not worth retrying, and names no vendor.
   @Test
   void shouldReportAVenueThatRefusesOurCredentialsAsAServerError() {
     // given
@@ -107,8 +103,6 @@ class VenueQuoteBusinessTest extends BusinessTest {
       .isInstanceOf(VenueUnavailableException.class);
   }
 
-  // Each Binance call answers in time, but the four together outlast the quote budget (2 s in the test
-  // profile): venue-service answers 503 at the budget, inside the client's own read timeout.
   @Test
   void shouldReportAVenueSlowerThanTheQuoteBudgetAsUnavailable() {
     // given

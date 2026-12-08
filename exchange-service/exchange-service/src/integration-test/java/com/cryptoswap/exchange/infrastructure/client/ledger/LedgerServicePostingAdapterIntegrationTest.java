@@ -146,7 +146,6 @@ class LedgerServicePostingAdapterIntegrationTest extends FullContextIntegrationT
       .hasMessage("ledger-service gave an answer that cannot be used: a Posting of another Exchange");
   }
 
-  // ADR-0019: an answer that cannot be used is ledger-service being unavailable, so it is retried, then 503.
   @Test
   void shouldBeUnavailableWhenAPostingLacksAField() {
     // given

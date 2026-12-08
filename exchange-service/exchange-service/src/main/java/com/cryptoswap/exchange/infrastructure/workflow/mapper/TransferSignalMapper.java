@@ -5,8 +5,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.exchange.infrastructure.workflow.TransferSignal;
 import org.mapstruct.Mapper;
 
-// A transfer's result as the Exchange Workflow's signal carries it, in plain values, and back (ADR-0024). The fee
-// travels as its value and its Asset, and is there only when both are.
 @Mapper
 public interface TransferSignalMapper {
 

@@ -51,10 +51,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// The creation-pause spec's routes, called as an operator with a key of the test profile (ADR-0025).
 class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest {
 
-  // What a page says of itself, apart from its entries.
   private record PageMetadata(long size, long number, long totalElements, long totalPages) {
   }
 
@@ -69,7 +67,6 @@ class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest 
     this.jdbcTemplate = jdbcTemplate;
   }
 
-  // Before and after, so no pause is left for another class that shares the context.
   @BeforeEach
   @AfterEach
   void clearPausesAndActions() {
@@ -144,7 +141,6 @@ class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(list()).isEmpty();
     }
 
-    // A raw JSON escape, so the lone surrogate is what the service reads (learnings, #37).
     @Test
     void shouldRefuseAReasonThatIsNotWellFormedUnicode() throws Exception {
       // when
@@ -330,8 +326,6 @@ class CreationPauseControllerIntegrationTest extends RestControllerAbstractTest 
   @Nested
   class WhenRacing {
 
-    // Both operators wait at the barrier, so their first pauses of the pair reach the service together.
-    // One is kept; the other is answered 204 (it found the pair paused) or 409 (it lost the race).
     @Test
     void shouldKeepOneOfTwoFirstPausesSentAtOnce() throws Exception {
       // given

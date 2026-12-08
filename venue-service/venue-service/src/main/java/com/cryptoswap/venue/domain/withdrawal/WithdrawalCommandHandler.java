@@ -20,10 +20,6 @@ import java.util.function.Function;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// The transactional steps of a withdrawal. None calls the Venue: WithdrawalService and
-// WithdrawalConfirmationService do, between them, with no transaction open. A step of the send is
-// given the withdrawal as its delivery last saved it, so the save fails on its version when another
-// delivery took it since. A withdrawal settles and its result is written to the outbox in one commit.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -35,10 +31,6 @@ public class WithdrawalCommandHandler {
   private final WithdrawalLimits limits;
   private final Clock clock;
 
-  // The withdrawal, recorded and claimed by this delivery when it is new; claimed again while it is
-  // being sent and no other delivery holds it; as it is once the Venue accepted or refused it. A
-  // reference reused for another withdrawal is refused, and one claimed by another delivery throws a
-  // retryable WithdrawalRaceException.
   @Transactional
   public Withdrawal record(RequestWithdrawal request) {
     var existing = repository.findByReference(request.idempotencyReference());
@@ -68,8 +60,6 @@ public class WithdrawalCommandHandler {
     return repository.save(withdrawal.claim(clock, claim.duration()).withdrawal());
   }
 
-  // Commits, just before the Venue is asked to send the withdrawal, that it may be sent, and claims
-  // it again for the whole send. From then on it is looked up before it is sent again.
   @Transactional
   public Withdrawal recordSendAttempt(Withdrawal held) {
     var attempted = repository.save(held.recordSendAttempt(clock, claim.duration()).withdrawal());
@@ -78,22 +68,16 @@ public class WithdrawalCommandHandler {
     return attempted;
   }
 
-  // The Venue took the withdrawal; the confirmation poll goes on from here.
   @Transactional
   public void accept(Withdrawal held, String venueReference) {
     changeHeld(held, withdrawal -> withdrawal.accept(venueReference, clock));
   }
 
-  // The Venue refused the first send; the failed result is published.
   @Transactional
   public void failSend(Withdrawal held, String reason) {
     changeHeld(held, withdrawal -> withdrawal.failSend(reason, clock));
   }
 
-  // Lets the next delivery take the withdrawal at once, after a delivery that sent nothing. Only the
-  // claim this delivery holds is given up: one another delivery took since is left alone. When the
-  // Venue did not take this delivery's first send, the attempt is forgotten too, so the next
-  // delivery's send is a first attempt.
   @Transactional
   public void unclaim(Withdrawal held, boolean forgetSendAttempt) {
     repository.findByPublicId(held.publicId())
@@ -105,20 +89,16 @@ public class WithdrawalCommandHandler {
       });
   }
 
-  // The Venue reports the withdrawal completed; the completed result is published.
   @Transactional
   public void complete(UUID withdrawalId, String transactionHash, BigDecimal fee) {
     changeAwaitingConfirmation(withdrawalId, withdrawal -> withdrawal.complete(transactionHash, fee, clock));
   }
 
-  // The Venue reports the withdrawal cancelled, rejected or failed; the failed result is published.
   @Transactional
   public void failConfirmation(UUID withdrawalId, String reason) {
     changeAwaitingConfirmation(withdrawalId, withdrawal -> withdrawal.failConfirmation(reason, clock));
   }
 
-  // Counts an answer of the Venue about this withdrawal that cannot be used against it; at the limit
-  // it is parked for an operator and publishes nothing.
   @Transactional
   public void recordFailedCheck(UUID withdrawalId, String detail) {
     var found = repository.findById(withdrawalId).filter(Withdrawal::isAwaitingConfirmation);

@@ -12,7 +12,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-// A token's hash commits in a transaction of its own, before the email that carries the token is sent (#41).
 @Component
 @RequiredArgsConstructor
 public class ActionTokenRepositoryAdapter implements ActionTokenRepository {

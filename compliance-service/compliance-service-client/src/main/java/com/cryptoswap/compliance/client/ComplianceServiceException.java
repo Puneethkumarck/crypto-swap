@@ -32,12 +32,10 @@ public class ComplianceServiceException extends RuntimeException {
     return new ComplianceServiceException("compliance-service could not be reached", 0, null, cause);
   }
 
-  // The HTTP status compliance-service answered with; 0 when it gave no answer.
   public int httpStatus() {
     return httpStatus;
   }
 
-  // The error body of a refused call, when the answer carried one.
   public Optional<ApiError> error() {
     return Optional.ofNullable(error);
   }

@@ -116,7 +116,6 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(upperCase, "BTC"));
   }
 
-  // ADR-0019: the contract has its own unavailable outcome, so a vendor that limits us gives the policy's decision.
   @Test
   void shouldRefuseAndRecordUnavailableWhenDiditLimitsUs() throws Exception {
     // given
@@ -124,7 +123,6 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
       HttpStatus.TOO_MANY_REQUESTS);
     var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
-    // The fixture's USDT payout to SOME_ETH_ADDRESS, refused.
     var expected = addressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE).build();
 
     // when
@@ -134,12 +132,10 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
       .usingRecursiveComparison()
       .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "REFUSE")));
-    // The ids are the service's own, and the time is its clock's.
     assertThat(complianceRecord.findByExchangeId(exchangeId)).usingRecursiveComparison()
       .ignoringFields("id", "publicId", "screenedAt").isEqualTo(List.of(expected));
   }
 
-  // ADR-0019: a vendor 4xx caused by our configuration is a sanitised 500 and never a recorded decision.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"UNAUTHORIZED", "FORBIDDEN", "BAD_REQUEST"})
   void shouldAnswerASanitisedServerErrorAndRecordNothingWhenDiditRefusesOurRequest(HttpStatus status,

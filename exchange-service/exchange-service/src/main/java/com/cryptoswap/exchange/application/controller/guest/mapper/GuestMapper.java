@@ -66,7 +66,6 @@ public interface GuestMapper {
   @Mapping(target = "maximum", source = "limits.maximum")
   EstimateResponse toResponse(Estimate estimate);
 
-  // An Asset's network and decimals are read through its own accessors, which are not bean getters.
   @Mapping(target = "asset", source = "asset")
   @Mapping(target = "network", expression = "java(toResponse(asset.network()))")
   @Mapping(target = "decimals", expression = "java(asset.decimals())")
@@ -86,8 +85,6 @@ public interface GuestMapper {
   @Mapping(target = "approval", expression = "java(toApprovalResponse(exchange))")
   ExchangeResponse toResponse(Exchange exchange);
 
-  // The new Estimate an Exchange in Awaiting Approval asks the Guest to answer (#32), and the answer once the Guest gave
-  // it; none outside Awaiting Approval. Time running out is no answer of the Guest's.
   default @Nullable ApprovalResponse toApprovalResponse(Exchange exchange) {
     var approval = exchange.approval();
     if (exchange.getCurrentState() != Exchange.Stage.AWAITING_APPROVAL || approval == null) {
@@ -108,7 +105,6 @@ public interface GuestMapper {
     };
   }
 
-  // A Guest approves or declines; time running out is never sent.
   default ApprovalAnswer toDomain(ApprovalDecision decision) {
     return switch (decision) {
       case APPROVE -> ApprovalAnswer.APPROVED;
@@ -116,10 +112,6 @@ public interface GuestMapper {
     };
   }
 
-  // Where the refund of an Exchange that cannot complete stands (#30), none before a refund is due: no Refund Address
-  // and nothing to refund send nothing; a refund transfer shows its amount once requested and its hash once confirmed.
-  // An Exchange in Refund Pending asks for a Refund Address only while none is on file; once the Guest gave one, the
-  // refund is under way with no amount yet (#31). The Refund Address is not shown.
   default @Nullable RefundResponse toRefundResponse(Exchange exchange) {
     if (exchange.refundReason() == null) {
       return null;
@@ -143,8 +135,6 @@ public interface GuestMapper {
 
   com.cryptoswap.exchange.api.model.@Nullable FailedReason toResponse(@Nullable RefundReason reason);
 
-  // The payout once the Venue confirmed it (#28): its hash and the amount the Guest received. Before, none: the
-  // amount requested is not what the Guest gets, and the Recipient Address is not shown.
   default @Nullable PayoutResponse toPayoutResponse(@Nullable PayoutTransfer payout) {
     if (payout == null || payout.state() != TransferState.COMPLETED) {
       return null;
@@ -157,12 +147,8 @@ public interface GuestMapper {
 
   ExchangeStatus toResponse(Exchange.Status status);
 
-  // The vendor's transfer ID stays ours.
   DepositResponse toResponse(Deposit deposit);
 
-  // The request as the domain takes it: a creation on the web channel (ADR-0006), its key the random
-  // UUID IdempotencyKeyArgumentResolver read (ADR-0012), its amount checked against its Asset, and the
-  // action secret replaced by its hash, so the secret goes no further than this method (ADR-0009).
   default CreateExchange toCommand(IdempotencyKey key, CreateExchangeRequest request) {
     var pair = new Pair(toDomain(request.send()), toDomain(request.receive()));
     return CreateExchange.builder()
@@ -177,7 +163,6 @@ public interface GuestMapper {
       .build();
   }
 
-  // MapStruct's own conversion uses toString(), which writes 6000 without trailing zeros as 6E+3.
   default String toDecimalString(BigDecimal value) {
     return value.toPlainString();
   }

@@ -6,8 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-// A consuming service gets a client once it names exchange-service's URL, and none before. The
-// client module has no integration-test source set, so this context test lives with its unit tests.
 class ExchangeServiceClientAutoConfigurationTest {
 
   private final ApplicationContextRunner runner = new ApplicationContextRunner()

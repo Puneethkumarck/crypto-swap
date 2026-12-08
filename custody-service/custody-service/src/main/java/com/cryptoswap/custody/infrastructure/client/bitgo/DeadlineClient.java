@@ -12,18 +12,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-// Ends a whole call, the answer's body included, within the client's connect and read timeouts
-// counted from its start, and never follows a redirect. The JDK client's request timeout
-// (Http2Client's read timeout) stops when the headers arrive, and Feign reads the body afterwards
-// with no limit, where HttpURLConnection timed every read. Http2Client also decodes a gzipped
-// answer's header before it returns. So the call and the body's read run together on a virtual
-// thread the caller waits for, and the body is handed to Feign whole. A failure is rethrown as it
-// was raised, a refused connection among them.
-//
-// Http2Client follows redirects whenever the Feign options say so (Spring Cloud OpenFeign's
-// default), whatever the HttpClient it was given: a 307 or 308 would send a POST again to its
-// Location, and a 301, 302 or 303 would read another request's answer as the POST's. The options
-// handed to it never follow one, so a redirect comes back as the answer it is.
 class DeadlineClient implements Client {
 
   private final Client delegate;
@@ -61,8 +49,6 @@ class DeadlineClient implements Client {
     }
   }
 
-  // The answer with its body read whole. Closing the answer in all cases ends a body read that the
-  // caller's cancel interrupted.
   private Response callAndRead(Request request, Request.Options options) throws IOException {
     try (var response = delegate.execute(request, options)) {
       if (response.body() == null) {

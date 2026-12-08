@@ -1,7 +1,5 @@
 package com.cryptoswap.custody.domain.address;
 
-// Keccak-256 as Ethereum uses it: the original Keccak padding (0x01), not the SHA3-256 padding
-// (0x06) the JDK's MessageDigest implements, so the JDK cannot compute it.
 final class Keccak256 {
 
   private static final int RATE_BYTES = 136;
@@ -52,7 +50,6 @@ final class Keccak256 {
     return value;
   }
 
-  // Keccak-f[1600]; lane (x, y) is state[x + 5 * y].
   private static void permute(long[] state) {
     var c = new long[5];
     var b = new long[25];

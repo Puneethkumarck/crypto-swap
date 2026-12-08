@@ -18,10 +18,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// The operator actions that change an Exchange, each in one transaction with its operator action record (ADR-0026).
-// The Exchange is read again, its replay and Stage checked again, then saved under its version, so a change the
-// Workflow or a Guest made meanwhile makes this one fail rather than be lost. Log lines name the Exchange, never the
-// operator or the address.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -32,8 +28,6 @@ public class ExchangeOperatorCommandHandler {
   private final EventPublisher<StateChangedEvent> publisher;
   private final Clock clock;
 
-  // Puts an operator's Refund Address on file (#42). A retry of an order already applied answers the Exchange as it
-  // is. Throws ExchangeNotFoundException, IdempotencyException and RefundAddressNotSettableException.
   @Transactional
   public Exchange setRefundAddress(UUID exchangeId, RefundAddressOrder order, UserDetails operator) {
     var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));

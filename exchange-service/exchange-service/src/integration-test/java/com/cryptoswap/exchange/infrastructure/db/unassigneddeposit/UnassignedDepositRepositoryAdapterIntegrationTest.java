@@ -42,7 +42,6 @@ class UnassignedDepositRepositoryAdapterIntegrationTest extends FullContextInteg
     this.transaction = transaction;
   }
 
-  // Before and after, so no deposit is left for another class that shares the context.
   @BeforeEach
   @AfterEach
   void clearDeposits() {

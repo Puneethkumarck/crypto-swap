@@ -17,8 +17,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// What lets a Guest act on an Exchange (ADR-0009, #41): its action secret, which does not expire, or an action token
-// made for it within the token lifetime, seven days before the fixtures' clock.
 @ExtendWith(MockitoExtension.class)
 class ActionCredentialsTest {
 
@@ -47,7 +45,6 @@ class ActionCredentialsTest {
     assertThat(actual).isTrue();
   }
 
-  // The secret has no lifetime: it is admitted when every token has expired, or none was made.
   @Test
   void shouldAdmitTheActionSecretOfAnExchangeWithNoTokenWithinTheLifetime() {
     // given
@@ -75,8 +72,6 @@ class ActionCredentialsTest {
     assertThat(actual).isTrue();
   }
 
-  // The repository answers only the Exchange's own tokens issued within the lifetime, so an expired token, or one
-  // made for another Exchange, is not among them.
   @Test
   void shouldRefuseATokenNotAmongThoseWithinTheLifetime() {
     // given

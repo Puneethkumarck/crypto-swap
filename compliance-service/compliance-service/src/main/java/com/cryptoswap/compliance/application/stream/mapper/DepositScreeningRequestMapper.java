@@ -12,7 +12,6 @@ public interface DepositScreeningRequestMapper {
 
   Asset toDomain(com.cryptoswap.compliance.api.model.Asset asset);
 
-  // CryptoAmount refuses more decimals than the Asset has (ADR-0013).
   default DepositScreeningRequestedEvent toDomain(DepositScreeningRequest request) {
     var amount = new CryptoAmount(request.amount(), toDomain(request.asset()));
     return new DepositScreeningRequestedEvent(request.exchangeId(), request.reference(),

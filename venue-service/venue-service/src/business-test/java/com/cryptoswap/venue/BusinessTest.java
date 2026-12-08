@@ -15,10 +15,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-// The service listens on a port chosen at start-up, so suites of several services can run at the
-// same time (ADR-0016). A subclass passes it in from @LocalServerPort, and the service's own client
-// is built from it. Binance is a stub on the shared WireMock server, whose URL reaches the service
-// at start-up.
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext

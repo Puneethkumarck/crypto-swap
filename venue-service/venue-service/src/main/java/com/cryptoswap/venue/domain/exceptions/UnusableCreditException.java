@@ -4,8 +4,6 @@ import com.cryptoswap.venue.domain.common.model.Asset;
 import java.math.BigDecimal;
 import java.util.UUID;
 
-// The Venue reported a credit for a watch that is not a positive amount of the watch's Asset. It
-// counts as a failed check of that watch.
 public class UnusableCreditException extends RuntimeException {
 
   private UnusableCreditException(String message) {

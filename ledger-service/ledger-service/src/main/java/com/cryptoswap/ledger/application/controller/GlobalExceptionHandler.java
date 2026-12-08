@@ -46,7 +46,6 @@ class GlobalExceptionHandler {
       "The request body cannot be read"));
   }
 
-  // A query parameter or path variable breaks its constraint, such as a page size above the maximum.
   @ExceptionHandler(HandlerMethodValidationException.class)
   ResponseEntity<ApiError> handleInvalidParameter(HandlerMethodValidationException exception) {
     log.info("Invalid request parameter: {}", exception.getMessage(), exception);
@@ -59,7 +58,6 @@ class GlobalExceptionHandler {
       "The request is invalid", Map.copyOf(errors)));
   }
 
-  // A query parameter or path variable cannot be read as its type, such as an Asset we do not support.
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   ResponseEntity<ApiError> handleUnreadableParameter(MethodArgumentTypeMismatchException exception) {
     log.info("Unreadable request parameter: {}", exception.getMessage(), exception);
@@ -69,7 +67,6 @@ class GlobalExceptionHandler {
 
   @ExceptionHandler(Exception.class)
   ResponseEntity<ApiError> handleUnexpected(Exception exception) {
-    // Spring's own request errors (unknown route, wrong method or media type) keep their 4xx status.
     if (exception instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
       log.info("Request not served: {}", exception.getMessage(), exception);
       var status = HttpStatus.valueOf(errorResponse.getStatusCode().value());

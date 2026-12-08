@@ -9,7 +9,6 @@ import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
-// Joins the transaction of the domain handler that calls it.
 @Component
 @RequiredArgsConstructor
 class PostingRefusalRepositoryAdapter implements PostingRefusalRepository {

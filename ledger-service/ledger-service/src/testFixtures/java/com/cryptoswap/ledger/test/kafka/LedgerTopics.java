@@ -4,7 +4,6 @@ import static lombok.AccessLevel.PRIVATE;
 
 import lombok.NoArgsConstructor;
 
-// The topics of the test profiles, whose resource-name prefix is "test-".
 @NoArgsConstructor(access = PRIVATE)
 public final class LedgerTopics {
 

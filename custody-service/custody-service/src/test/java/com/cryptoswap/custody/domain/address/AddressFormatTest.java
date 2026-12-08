@@ -62,7 +62,6 @@ class AddressFormatTest {
     assertThat(AddressFormat.ETHEREUM.matches(address)).isFalse();
   }
 
-  // EIP-55's own examples, and addresses in one case, which carry no checksum.
   @ParameterizedTest
   @ValueSource(strings = {
     "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
@@ -76,7 +75,6 @@ class AddressFormatTest {
     assertThat(AddressFormat.ETHEREUM.checksumHolds(address)).isTrue();
   }
 
-  // One letter's case flipped, and one hex character replaced, in mixed-case addresses.
   @ParameterizedTest
   @ValueSource(strings = {
     "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed",

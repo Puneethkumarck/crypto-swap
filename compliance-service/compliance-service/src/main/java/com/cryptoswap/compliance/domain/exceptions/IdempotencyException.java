@@ -2,8 +2,6 @@ package com.cryptoswap.compliance.domain.exceptions;
 
 import java.util.UUID;
 
-// The same idempotency key with a different payload; answered as 422 (Architecture standard), and nothing is
-// recorded.
 public final class IdempotencyException extends RuntimeException {
 
   private static final long serialVersionUID = 1L;

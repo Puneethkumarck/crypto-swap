@@ -11,8 +11,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Records a review entry at the time of the clock, in one transaction. The time is cut to the microsecond the
-// record keeps, so the first answer and a retry's answer read back from the record are the same.
 @Component
 @RequiredArgsConstructor
 public class ReviewCommandHandler {

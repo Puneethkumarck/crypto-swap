@@ -77,9 +77,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-// The unassigned-deposits spec's Ops Console routes (#44), called as an operator with a key of the test profile
-// (ADR-0025), with custody-service's address check and fee estimate stubbed and the transfer request read from its
-// topic. Each test keeps its own deposits, under a transfer ID of its own, so the records it reads are its own.
 class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractTest {
 
   private static final Duration RELAYED_WITHIN = Duration.ofSeconds(20);
@@ -94,7 +91,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
   private static final CryptoAmount ETH_DEPOSIT = new CryptoAmount(new BigDecimal("0.5"), Asset.ETH);
   private static final BigDecimal BTC_FEE = new BigDecimal("0.00005");
 
-  // What a page says of itself, apart from its entries.
   private record PageMetadata(long size, long number, long totalElements, long totalPages) {
   }
 
@@ -119,7 +115,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     this.transferTopic = routing.outputFor(RequestTransferCommand.class).destination();
   }
 
-  // Before and after, so no deposit or action is left for another class that shares the context.
   @BeforeEach
   @AfterEach
   void clearDepositsAndActions() {
@@ -322,7 +317,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertUnchanged(deposit);
     }
 
-    // The coins may never have reached custody: the deposit keeps its Ledger record for an operator (#44 review).
     @Test
     void shouldRefuseADepositDroppedAfterItsPosting() throws Exception {
       // given
@@ -418,7 +412,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertUnchanged(deposit);
     }
 
-    // A raw JSON escape, so the lone surrogate is what the service reads (learnings, #37).
     @Test
     void shouldRefuseAReasonThatIsNotWellFormedUnicode() throws Exception {
       // given
@@ -528,7 +521,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertThat(actionsOn(deposit)).hasSize(1);
     }
 
-    // A late retry of a first attempt's request, after a second attempt replaced its return, sends nothing more.
     @Test
     void shouldAnswerAReplayOfAnEarlierAttempt() throws Exception {
       // given
@@ -587,8 +579,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertThat(actionsOn(deposit)).hasSize(1);
     }
 
-    // Both operators wait at the barrier, so their returns reach the service together: the lock lets one in, and the
-    // other meets a deposit already being returned.
     @Test
     void shouldApplyOneOfTwoReturnsSentAtOnce() throws Exception {
       // given
@@ -628,7 +618,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
   @Nested
   class WhenTheActionCannotBeRecorded {
 
-    // The one reason the audit trail refuses while the constraint is in place.
     private static final String REFUSED_REASON = "The audit trail refuses this reason";
 
     @BeforeEach
@@ -658,12 +647,10 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     }
   }
 
-  // A deposit recorded in the Ledger under a transfer ID no other test uses.
   private static UnassignedDeposit postingCompleted(String depositAddress, CryptoAmount amount) {
     return depositPostingCompleted("transfer-" + UUID.randomUUID(), depositAddress, amount);
   }
 
-  // A BTC deposit walked to the status, under a transfer ID of its own.
   private static UnassignedDeposit inStatus(UnassignedDeposit.Status status) {
     var transferId = "transfer-" + UUID.randomUUID();
     var confirming = UnassignedDeposit.createNew(BTC_DEPOSIT_ADDRESS,
@@ -733,7 +720,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     return objectMapper.readValue(result.getResponse().getContentAsString(), ActionPage.class).content();
   }
 
-  // The deposit's transfer requests, once at least `count` have been relayed.
   private List<RequestTransferCommand> transferRequests(UnassignedDeposit deposit, int count) {
     try (var topic = new KafkaTestTopic(kafkaBrokers, transferTopic)) {
       return topic.await(record -> isFor(deposit, record.key(), record.value()), count, RELAYED_WITHIN).stream()
@@ -742,7 +728,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     }
   }
 
-  // The deposit's transfer requests: the first once it is relayed, then any more that come within a few seconds.
   private List<RequestTransferCommand> onlyTransferRequests(UnassignedDeposit deposit) {
     transferRequests(deposit, 1);
     try (var topic = new KafkaTestTopic(kafkaBrokers, transferTopic)) {
@@ -758,7 +743,6 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
         .startsWith(deposit.key() + ":");
   }
 
-  // As saved: same status and no return, no operator action, and no transfer request relayed.
   private void assertUnchanged(UnassignedDeposit deposit) throws Exception {
     var stored = deposits.findByPublicId(deposit.publicId()).orElseThrow();
     assertThat(stored.getCurrentState()).isEqualTo(deposit.getCurrentState());

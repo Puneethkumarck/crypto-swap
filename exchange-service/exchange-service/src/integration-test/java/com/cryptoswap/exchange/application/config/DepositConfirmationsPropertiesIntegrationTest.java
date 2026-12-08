@@ -19,8 +19,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 
-// The confirmations each Asset's deposit needs come from the variables custody-service reads, with its defaults
-// (#18); the service starts only with a count of at least 1 for every Asset.
 class DepositConfirmationsPropertiesIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)
@@ -72,7 +70,6 @@ class DepositConfirmationsPropertiesIntegrationTest {
     configured.run(context -> assertThat(context).hasFailed());
   }
 
-  // The base configuration reads custody-service's variables, with its defaults.
   @Test
   void shouldReadCustodyServicesVariablesWithItsDefaults() throws IOException {
     // given

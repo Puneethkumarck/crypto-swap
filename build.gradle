@@ -14,7 +14,7 @@ tasks.register('fast') {
   group = 'verification'
   description = 'Format check, compile checks, style, unit and architecture tests. Needs no containers.'
   dependsOn includedBuilds.collect { it.task(':fast') }
-  dependsOn 'verifyVersionPins', 'verifySharedArchitectureRules', 'verifyNoFixedTestPorts'
+  dependsOn 'verifyVersionPins', 'verifySharedArchitectureRules', 'verifyNoFixedTestPorts', 'verifyCommentRule'
 }
 
 tasks.register('check') {
@@ -228,6 +228,73 @@ tasks.register('verifyNoFixedTestPorts') {
     if (problems) {
       throw new GradleException("Fixed port in tests (ADR-0016):\n  " + problems.join('\n  ')
         + '\n  A line that names a local port nothing binds (a CORS origin) may end with the comment `// fixed-port-ok: <reason>`.')
+    }
+  }
+}
+
+// The comment rule in config/checkstyle/checkstyle.xml proves itself on every run, as the fixed-port
+// check does (#149): no line of AllowedComments.java may be reported, and every line of
+// ViolatingComments.java that holds a comment must be.
+repositories {
+  mavenCentral()
+}
+
+configurations {
+  commentRuleCheckstyle {
+    attributes {
+      attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+      attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+        objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+    }
+  }
+}
+
+dependencies {
+  commentRuleCheckstyle "com.puppycrawl.tools:checkstyle:${checkstyleVersion}"
+}
+
+tasks.register('verifyCommentRule', JavaExec) {
+  group = 'verification'
+  description = 'Fails when the Checkstyle comment rule no longer matches its kept samples.'
+
+  def samples = file('config/checkstyle/comment-samples')
+  def report = layout.buildDirectory.file('comment-rule/report.txt')
+  inputs.dir samples
+  inputs.file 'config/checkstyle/checkstyle.xml'
+  outputs.file report
+  classpath = configurations.commentRuleCheckstyle
+  mainClass = 'com.puppycrawl.tools.checkstyle.Main'
+  ignoreExitValue = true
+  def reportFile = report.get().asFile
+  def sampleDir = samples
+  args '-c', file('config/checkstyle/checkstyle.xml').path, '-f', 'plain', '-o', reportFile.path, samples.path
+  doFirst {
+    reportFile.parentFile.mkdirs()
+    reportFile.delete()
+  }
+
+  doLast {
+    if (!reportFile.exists() || !reportFile.text.contains('Audit done.')) {
+      throw new GradleException("Checkstyle did not audit the comment samples; see the output above.")
+    }
+    def reported = [:].withDefault { [] as Set }
+    reportFile.readLines().each { line ->
+      def match = line =~ /^\[\w+] .*?([A-Za-z]+Comments)\.java:(\d+):/
+      if (match.find()) {
+        reported[match.group(1)] << (match.group(2) as int)
+      }
+    }
+    def problems = []
+    reported['AllowedComments'].sort().each { number ->
+      problems << "config/checkstyle/comment-samples/AllowedComments.java:${number}: reported, but the sample allows it"
+    }
+    new File(sampleDir, 'ViolatingComments.java').readLines().eachWithIndex { line, index ->
+      if ((line.contains('//') || line.contains('/*')) && !reported['ViolatingComments'].contains(index + 1)) {
+        problems << "config/checkstyle/comment-samples/ViolatingComments.java:${index + 1}: not reported: ${line.trim()}"
+      }
+    }
+    if (problems) {
+      throw new GradleException("The Checkstyle comment rule no longer matches its samples:\n  " + problems.join('\n  '))
     }
   }
 }

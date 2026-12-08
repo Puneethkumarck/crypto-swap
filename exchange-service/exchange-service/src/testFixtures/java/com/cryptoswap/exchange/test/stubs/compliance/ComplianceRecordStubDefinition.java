@@ -13,8 +13,6 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 import java.util.UUID;
 
-// GET /internal/v1/compliance-records/{exchangeId}, matched on the Exchange ID and on carrying no credential
-// (ADR-0017).
 public class ComplianceRecordStubDefinition extends StubDefinition<UUID, ComplianceRecordResponse> {
 
   ComplianceRecordStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

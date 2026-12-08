@@ -95,8 +95,6 @@ class InternalQuoteControllerIntegrationTest extends RestControllerAbstractTest 
     assertApiError(mvcResult, HttpStatus.SERVICE_UNAVAILABLE, "CSW-VEN-0003", "Service Unavailable");
   }
 
-  // ADR-0019: a Venue that refuses a request built from our configuration is our fault, not the
-  // caller's, and not worth retrying; the answer names no vendor.
   @Test
   void shouldAnswerASanitisedServerErrorWhenTheVenueRefusesOurRequest() throws Exception {
     // given

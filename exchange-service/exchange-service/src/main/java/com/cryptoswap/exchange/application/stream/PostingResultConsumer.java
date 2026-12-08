@@ -8,11 +8,6 @@ import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The postingResult binding: ledger-service's results for Posting requests (ADR-0014), handed to the Exchange's
-// Workflow (ADR-0024), or, with no Exchange ID, to the unassigned deposit its Deposit Address and reference name
-// (#44). A record that cannot be read, or that lacks both IDs, its reference or outcome, goes to the
-// dead-letter topic without being retried. A Workflow not started yet, or a Temporal that cannot be reached, is
-// retried a bounded number of times.
 @Component(PostingResultConsumer.BINDING)
 class PostingResultConsumer extends PayloadValidatingConsumer<PostingProcessedEvent> {
 

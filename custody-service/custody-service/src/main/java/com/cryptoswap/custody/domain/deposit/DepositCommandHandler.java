@@ -23,15 +23,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-// Records the deposits of a transfer the vendor's API reported and publishes a notification for
-// each one first seen or gained confirmations, or, when the vendor reports the transfer removed,
-// failed or replaced, drops each deposit of it and publishes that (#76), in one transaction with
-// the records (ADR-0014). Every delivery takes the pool lock of each Asset it may touch before it
-// reads a deposit, so two deliveries of the same transfer run one after the other and the second
-// sees the first's records (ADR-0011): a live report credits only its own Assets, a drop names
-// none and locks every pool. READ_COMMITTED: once the lock is held, a lookup sees what a
-// concurrent delivery committed. A drop that runs first finds nothing to drop; a live report the
-// vendor answered before the drop and that runs after it then records the deposit as seen.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -61,9 +52,6 @@ public class DepositCommandHandler {
     return List.copyOf(published);
   }
 
-  // Drops each deposit of the transfer not dropped yet. The transfer lists no credits once dropped,
-  // so it names no Asset: every pool is locked, in the order record() locks them, before its
-  // deposits are found by its ID. Drops are rare, so the wider lock costs little.
   private List<StateChangedEvent> drop(IncomingTransfer transfer) {
     lockPools(List.of(Asset.values()));
     var known = deposits.findByTransferId(transfer.transferId());
@@ -110,7 +98,6 @@ public class DepositCommandHandler {
     if (known.isEmpty()) {
       var slot = depositAddresses.findByAddress(credit.address());
       var exchangeId = slot.map(DepositAddress::exchangeId).orElse(null);
-      // The pool's spelling of an address it holds, so one address is always one key.
       var address = slot.map(DepositAddress::address).orElse(credit.address());
       log.info("Deposit seen transferId={} address={} exchangeId={} asset={} confirmations={}",
         transfer.transferId(), address, exchangeId, credit.amount().asset(), transfer.confirmations());

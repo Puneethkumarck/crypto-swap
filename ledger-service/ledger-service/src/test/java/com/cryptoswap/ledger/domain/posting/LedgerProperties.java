@@ -27,8 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-// The Ledger's rule, tried on random Postings: a Posting is accepted exactly when it balances per Asset, and the
-// Ledger built from accepted Postings nets to zero in every Asset.
 class LedgerProperties {
 
   private static final Instant NOW = Instant.parse("2026-12-01T00:00:00Z");
@@ -104,7 +102,6 @@ class LedgerProperties {
     assertThat(heldMinusOwed.values()).allSatisfy(total -> assertThat(total).isEqualByComparingTo("0"));
   }
 
-  // Random entries, which seldom balance, and balanced ones, so that both outcomes are tried.
   @Provide
   Arbitrary<List<RequestedEntry>> anyEntries() {
     return Arbitraries.oneOf(entries(), balancedEntries());
@@ -119,7 +116,6 @@ class LedgerProperties {
     return entry.list().ofMinSize(2).ofMaxSize(8);
   }
 
-  // A movement of one or more Assets, each split into debits and credits that sum to the same amount.
   @Provide
   Arbitrary<List<RequestedEntry>> balancedEntries() {
     var movement = Combinators.combine(Arbitraries.of(Asset.values()), Arbitraries.integers().between(1, 1_000_000),
@@ -144,7 +140,6 @@ class LedgerProperties {
     return Arbitraries.of(Account.values());
   }
 
-  // Debits the debit accounts and credits the credit accounts, each side summing to the movement's amount.
   private static List<RequestedEntry> split(Asset asset, int units, List<Account> debited, List<Account> credited) {
     var entries = new ArrayList<RequestedEntry>();
     entries.addAll(spread(asset, units * debited.size() * credited.size(), debited, Side.DEBIT));
@@ -152,7 +147,6 @@ class LedgerProperties {
     return entries;
   }
 
-  // Spreads a whole number of the Asset's smallest units over the accounts in unequal, positive parts.
   private static List<RequestedEntry> spread(Asset asset, long total, List<Account> accounts, Side side) {
     var entries = new ArrayList<RequestedEntry>();
     var left = total;

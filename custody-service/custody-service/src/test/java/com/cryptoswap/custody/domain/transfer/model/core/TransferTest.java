@@ -242,8 +242,6 @@ class TransferTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
-  // The contract names no destination for a failed move to the holding wallet, though the vendor
-  // accepted it for the holding wallet's address.
   @Test
   void shouldReportNoDestinationForAMoveToTheHoldingWalletThatFailsOnChain() {
     // given
@@ -470,7 +468,6 @@ class TransferTest {
       Arguments.of(failedOnChainTransfer(SWEEP_REQUEST)));
   }
 
-  // The vendor answered the send, so no delivery may claim, hold or send it again.
   private static Stream<Arguments> answeredTransfers() {
     return Stream.concat(settledTransfers(), Stream.of(Arguments.of(acceptedTransfer(SWEEP_REQUEST))));
   }

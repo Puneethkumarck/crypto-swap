@@ -24,8 +24,6 @@ import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// The consumer through the real Kafka binder: a fault that can succeed is tried three times, then dead-lettered; a
-// request that can never succeed is dead-lettered on its first try.
 class PostingRequestedConsumerRetryIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration WAIT = Duration.ofSeconds(60);

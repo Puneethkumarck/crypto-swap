@@ -13,8 +13,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Internal routes are admitted by the private network (ADR-0017). The answer is the fixed grid of accounts by
-// Assets, so it is not paged.
 @RestController
 @RequestMapping("/internal/v1/balances")
 @RequiredArgsConstructor

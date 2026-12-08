@@ -6,9 +6,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-// Takes custody-service's deposit notifications to the Exchange's Workflow, which records them through an
-// Activity (ADR-0024); nothing is recorded here. A deposit to an address no Exchange held goes from the consumer
-// to UnassignedDepositNotifiedHandler (#44), and one that reaches here anyway is skipped.
 @Slf4j
 @Service
 @RequiredArgsConstructor

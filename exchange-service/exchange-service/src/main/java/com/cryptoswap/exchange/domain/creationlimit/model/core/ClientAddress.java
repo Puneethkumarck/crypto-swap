@@ -7,10 +7,6 @@ import java.util.Arrays;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
-// The address a Guest's creation came from, as the ingress wrote it in X-Client-IP (ADR-0027). Only a literal is
-// read, never a name to look up: IPv4 as four dotted decimals, or IPv6, an IPv4-mapped one counting as its IPv4
-// address. A list, a zone ID or brackets are refused. It is personal data, so it is never shown and never stored:
-// only its IpKey is.
 public final class ClientAddress {
 
   private static final Pattern DOTTED_QUAD = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
@@ -37,7 +33,6 @@ public final class ClientAddress {
     }
   }
 
-  // 4 bytes for IPv4, 16 for IPv6.
   public byte[] bytes() {
     return bytes.clone();
   }
@@ -56,7 +51,6 @@ public final class ClientAddress {
     return Arrays.hashCode(bytes);
   }
 
-  // Never the address itself, so a log line or an exception message cannot carry it.
   @Override
   public String toString() {
     return "ClientAddress[hidden]";

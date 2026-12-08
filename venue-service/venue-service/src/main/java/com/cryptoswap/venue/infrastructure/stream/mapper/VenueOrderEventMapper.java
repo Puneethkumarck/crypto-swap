@@ -23,7 +23,6 @@ public interface VenueOrderEventMapper {
     return completed ? VenueOrderOutcome.COMPLETED : VenueOrderOutcome.FAILED;
   }
 
-  // MapStruct's own conversion uses toString(), which can write an exponent.
   default @Nullable String toDecimalString(@Nullable BigDecimal value) {
     return value == null ? null : value.toPlainString();
   }

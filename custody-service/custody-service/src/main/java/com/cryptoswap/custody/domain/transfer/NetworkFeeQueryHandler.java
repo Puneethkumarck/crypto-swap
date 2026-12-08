@@ -6,8 +6,6 @@ import com.cryptoswap.custody.domain.wallet.Wallet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-// What one transfer of an Asset would cost in network fees now, so a refund's cost is known
-// before it is sent. Reads only the custody vendor.
 @Service
 @RequiredArgsConstructor
 public class NetworkFeeQueryHandler {

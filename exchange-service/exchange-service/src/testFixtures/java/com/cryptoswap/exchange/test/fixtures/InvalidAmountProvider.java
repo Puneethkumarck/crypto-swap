@@ -6,8 +6,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
-// Amounts that are not a positive plain decimal: zero, a sign, letters, an exponent, grouping, a
-// missing digit on either side of the point, spaces, two points, hex and a non-ASCII digit.
 public class InvalidAmountProvider implements ArgumentsProvider {
 
   @Override

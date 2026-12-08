@@ -6,9 +6,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// A notice an Exchange (its internal id) was sent, or could not be sent to its recipient (#41), and when: at most one
-// of each kind per Exchange. messageId is the email vendor's ID of a sent message; an undeliverable notice has none.
-// The time is kept to the microsecond a database column holds.
 public record Notice(UUID exchangeId, NoticeKind kind, NoticeOutcome outcome, @Nullable String messageId,
   Instant recordedAt) {
 

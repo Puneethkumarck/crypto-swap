@@ -25,7 +25,6 @@ public class DepositRepositoryAdapter implements DepositRepository {
     return deposits.findByTransferIdOrderByAddress(transferId).stream().map(mapper::toDomain).toList();
   }
 
-  // Flushed at once, as the pool lock clears the persistence context (DepositAddressRepositoryAdapter).
   @Override
   public Deposit save(Deposit deposit) {
     return mapper.toDomain(deposits.saveAndFlush(mapper.toEntity(deposit)));

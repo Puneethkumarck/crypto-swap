@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// Internal route (ADR-0017). A POST because the address travels in the body; it changes nothing.
 @RestController
 @RequestMapping("/internal/v1")
 @RequiredArgsConstructor

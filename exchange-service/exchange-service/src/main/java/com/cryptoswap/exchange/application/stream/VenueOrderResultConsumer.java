@@ -7,11 +7,6 @@ import com.cryptoswap.venue.api.model.VenueOrderSettledEvent;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The venueOrderResult binding: venue-service's Venue Order results (ADR-0014), handed to the Exchange's Workflow
-// (ADR-0024). A record that cannot be read, or that breaks the contract (no Exchange ID, reference or outcome, a
-// completed result missing a figure, a negative figure, one in the wrong Asset, or more tradable than unfilled), goes
-// to the dead-letter topic without being retried. A Workflow not started yet, or a Temporal that cannot be reached,
-// is retried a bounded number of times.
 @Component(VenueOrderResultConsumer.BINDING)
 class VenueOrderResultConsumer extends PayloadValidatingConsumer<VenueOrderSettledEvent> {
 

@@ -19,7 +19,6 @@ import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
-// The probes and the scrape answer on the management port, and only there (ADR-0018).
 class ServiceHealthBusinessTest extends BusinessTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -97,7 +96,6 @@ class ServiceHealthBusinessTest extends BusinessTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
-  // The same chain guards the management port: a path outside every list is refused there too.
   @Test
   void shouldRefuseAnUnlistedPathOnTheManagementPort() throws Exception {
     // given

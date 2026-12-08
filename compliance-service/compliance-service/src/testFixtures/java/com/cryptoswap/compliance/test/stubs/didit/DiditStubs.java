@@ -13,7 +13,6 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 
-// Didit's wallet screening and transaction APIs on the shared WireMock server.
 public class DiditStubs {
 
   public static final String API_KEY = "test-api-key";
@@ -31,7 +30,6 @@ public class DiditStubs {
   public record WalletScreeningRequest(@JsonProperty("wallet_address") String walletAddress, String blockchain) {
   }
 
-  // Didit's answer, with the fields the adapter ignores filled in as Didit sends them.
   public record WalletScreeningAnswer(
     String provider,
     @JsonProperty("screening_type") String screeningType,
@@ -81,12 +79,10 @@ public class DiditStubs {
     server.verify(0, postRequestedFor(urlEqualTo(WalletScreeningStubDefinition.PATH)));
   }
 
-  // What the adapter sends for a deposit: the amount as a plain decimal string, the coin, its chain.
   public record TransactionScreeningRequest(String exchangeId, String depositAddress, String transactionHash,
     String amount, String currency, String chain) {
   }
 
-  // Didit's answer to a created transaction, with the fields the adapter ignores filled in as Didit sends them.
   public record TransactionScreeningAnswer(
     String uuid,
     @JsonProperty("txn_id") String txnId,

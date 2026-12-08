@@ -18,7 +18,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.io.ClassPathResource;
 
-// The operators come from OPS_OPERATORS as one comma-separated text (ADR-0025, ADR-0015).
 class OpsPropertiesIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)
@@ -65,7 +64,6 @@ class OpsPropertiesIntegrationTest {
     configured.run(context -> assertThat(context).hasFailed());
   }
 
-  // The base configuration takes the operators from the environment, and lists none by default.
   @Test
   void shouldTakeTheOperatorsFromTheEnvironmentWithNoneByDefault() throws IOException {
     // given

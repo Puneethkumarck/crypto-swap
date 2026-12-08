@@ -35,12 +35,6 @@ import java.util.UUID;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
-// A deposit custody-service saw at a Deposit Address no Exchange held (#44), kept so that it is recorded in the
-// Ledger and an operator can return it to its sender. One per vendor transfer ID and Deposit Address: one transfer
-// can credit two of our addresses. Its lifecycle is a state machine with no timers (ADR-0011): it gains
-// confirmations, is recorded in the Ledger once its Asset's confirmations are reached, and is returned when an
-// operator asks, again after a failed return. Every request it publishes is keyed by its Deposit Address
-// (ADR-0014) and named by a reference derived from its key, which is derived from the transfer ID and the address.
 @Builder(toBuilder = true, access = PACKAGE)
 public record UnassignedDeposit(
   UUID id,
@@ -66,7 +60,6 @@ public record UnassignedDeposit(
     CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED
   }
 
-  // The statuses an operator may return a deposit from: its Posting is recorded, and no return holds it.
   private static final Set<Status> RETURNABLE = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED, Status.RETURN_FAILED);
 
   // @formatter:off
@@ -104,7 +97,6 @@ public record UnassignedDeposit(
     }
   }
 
-  // A deposit first seen at an address no Exchange held, with the confirmations its Asset needs now.
   public static UnassignedDepositChangeResult createNew(String depositAddress, SeenDeposit deposit,
     int requiredConfirmations, Clock clock) {
     var created = UnassignedDeposit.builder()
@@ -126,14 +118,11 @@ public record UnassignedDeposit(
     return new UnassignedDepositChangeResult(created, null);
   }
 
-  // The first 40 hexadecimal characters of SHA-256 over the transfer ID and the Deposit Address, each written with
-  // its length first, so no transfer ID can pass for part of an address.
   public static String keyOf(String transferId, String depositAddress) {
     return Sha256.hex(transferId.length() + ":" + transferId + depositAddress.length() + ":" + depositAddress)
       .substring(0, KEY_LENGTH);
   }
 
-  // The key a reference starts with, before its first ':'.
   public static String keyOfReference(String reference) {
     var end = reference.indexOf(':');
     return end < 0 ? reference : reference.substring(0, end);
@@ -147,7 +136,6 @@ public record UnassignedDeposit(
     return key() + ":" + Status.DEPOSIT_POSTING_TRIGGERED;
   }
 
-  // The reference of the latest return, under which custody-service sends it once: at most 64 characters.
   public String returnReference() {
     return key() + ":" + Status.RETURN_TRIGGERED + ":" + requireReturn().attempt();
   }
@@ -156,7 +144,6 @@ public record UnassignedDeposit(
     return key() + ":" + Status.RETURN_POSTING_TRIGGERED + ":" + requireReturn().attempt();
   }
 
-  // The reference of the request whose result the deposit waits on, if it waits on one.
   public Optional<String> awaitedReference() {
     return switch (getCurrentState()) {
       case DEPOSIT_POSTING_TRIGGERED -> Optional.of(depositPostingReference());
@@ -170,13 +157,10 @@ public record UnassignedDeposit(
     return confirmations >= requiredConfirmations;
   }
 
-  // A deposit custody-service reported dropped is never returned, whatever its status: its coins may not be ours.
   public boolean isReturnable() {
     return droppedAt == null && RETURNABLE.contains(getCurrentState());
   }
 
-  // Whether the operator's order was already applied, by this or an earlier return; the same key with another
-  // address or reason is refused, as a key never means two requests (Architecture standard, Idempotency keys).
   public boolean isReplayOf(ReturnOrder order) {
     var applied = returnOrders.stream()
       .filter(earlier -> earlier.idempotencyKey().equals(order.idempotencyKey()))
@@ -191,9 +175,6 @@ public record UnassignedDeposit(
     return true;
   }
 
-  // The steps a report of the deposit takes it through, for the UnassignedDepositStateUpdater: while it confirms,
-  // its confirmations rise to the report's, and once they reach its Asset's count it is confirmed and its Posting is
-  // requested. None once it is confirmed or dropped, so a redelivery or a later report changes nothing.
   public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> depositSteps(SeenDeposit seen,
     Clock clock) {
     var steps = new ArrayList<Function<UnassignedDeposit, UnassignedDepositChangeResult>>();
@@ -210,7 +191,6 @@ public record UnassignedDeposit(
     return List.copyOf(steps);
   }
 
-  // A later report of a deposit still confirming: only its confirmations rise. Nothing is announced.
   public UnassignedDepositChangeResult confirmationsRose(int reported) {
     if (getCurrentState() != Status.CONFIRMING || reported <= confirmations) {
       throw new IllegalStateException("Confirmations of unassigned deposit %s cannot move from %d to %d in %s"
@@ -229,8 +209,6 @@ public record UnassignedDeposit(
       clock);
   }
 
-  // A drop once the deposit has its confirmations: its status and Ledger record stay for an operator, but it can no
-  // longer be returned. Nothing is announced.
   public UnassignedDepositChangeResult droppedAfterConfirmations(Clock clock) {
     if (getCurrentState() == Status.CONFIRMING || droppedAt != null) {
       throw new IllegalStateException("Unassigned deposit %s cannot be dropped after its confirmations in %s"
@@ -251,8 +229,6 @@ public record UnassignedDeposit(
         clock);
   }
 
-  // An operator's return. A BTC or ETH deposit is sent less the network fee estimated for its Asset, which must be
-  // given and must be smaller than the deposit; a token is sent whole, its ETH fee ours, and takes no estimate.
   public UnassignedDepositChangeResult returnRequested(ReturnOrder order, @Nullable CryptoAmount feeEstimate,
     Clock clock) {
     if (!isReturnable()) {
@@ -316,7 +292,6 @@ public record UnassignedDeposit(
     return fee;
   }
 
-  // BTC and ETH pay their network fee in their own Asset; USDT and USDC pay it in ETH.
   public static boolean paysItsOwnFee(Asset asset) {
     return asset.paysItsOwnNetworkFee();
   }
@@ -325,7 +300,6 @@ public record UnassignedDeposit(
     return Objects.requireNonNull(depositReturn, "The unassigned deposit has no return");
   }
 
-  // The amount received is at custody (a debit) and owed to its unknown sender (a credit).
   private static UnassignedDepositPostingRequested depositPostingRequest(UnassignedDeposit deposit) {
     return new UnassignedDepositPostingRequested(deposit.publicId(), deposit.depositAddress(),
       deposit.depositPostingReference(), DEPOSIT_RECEIVED, List.of(
@@ -339,8 +313,6 @@ public record UnassignedDeposit(
       deposit.returnReference(), asked.destinationAddress(), asked.amount());
   }
 
-  // Nothing is owed to the sender any more: the amount sent left custody, the amount withheld paid toward the fee,
-  // and the fee the vendor reports left custody in its own Asset as a network fee we paid.
   private static UnassignedDepositPostingRequested returnPostingRequest(UnassignedDeposit deposit) {
     var returned = deposit.requireReturn();
     var entries = new ArrayList<PostingEntry>();

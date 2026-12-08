@@ -8,8 +8,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-// An entry of the compliance record for one deposit screening request, under the request's idempotent reference.
-// It is append-only: it has no lifecycle, so no state machine, status history or ChangeResult.
 @Builder(toBuilder = true, access = PACKAGE)
 public record DepositScreening(
   UUID id,
@@ -32,7 +30,6 @@ public record DepositScreening(
     Objects.requireNonNull(screenedAt, "screenedAt");
   }
 
-  // A new entry of the compliance record, with time-based ids of its own.
   public static DepositScreening createNew(UUID exchangeId, String reference, DepositTransaction transaction,
     ScreeningResult result, Decision decision, Instant screenedAt) {
     return DepositScreening.builder()

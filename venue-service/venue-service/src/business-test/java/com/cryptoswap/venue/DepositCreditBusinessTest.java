@@ -37,9 +37,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// exchange-service's view: it publishes WatchDepositCommand on Kafka and reads DepositCreditedEvent,
-// keyed by the Exchange ID (ADR-0014). Binance's deposit history is the WireMock stub, polled every
-// half second in the test profile.
 class DepositCreditBusinessTest extends BusinessTest {
 
   private static final String PREFIX = "test-";
@@ -67,7 +64,6 @@ class DepositCreditBusinessTest extends BusinessTest {
     this.managementPort = managementPort;
   }
 
-  // Watches left open by other tests are polled too; their transactions are simply not credited.
   @BeforeEach
   void listNothingForOtherTransactions() {
     binance.depositHistory().listsNothingForOtherTransactions();
@@ -195,8 +191,6 @@ class DepositCreditBusinessTest extends BusinessTest {
     assertThat(deadLettersFor(exchangeId)).hasSize(1);
   }
 
-  // Waits for the number of results for the command's Exchange, then reads a little longer, so a
-  // second result that should not come has its chance.
   private List<ConsumerRecord<String, String>> resultsFor(WatchDepositCommand command, int quietRounds) {
     var key = command.exchangeId().toString();
     kafka.recordsUntil(RESULTS, WAIT, found -> found.stream().anyMatch(record -> key.equals(record.key())));
@@ -230,7 +224,6 @@ class DepositCreditBusinessTest extends BusinessTest {
       "select count(*) from deposit_watch where idempotency_reference = ?", Integer.class, reference));
   }
 
-  // messaging.dlq.messages for the commands topic, from the Prometheus scrape, once it counts one.
   private double deadLettersCounted() {
     var line = "messaging_dlq_messages_total{queue=\"" + COMMANDS + "\"}";
     try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {

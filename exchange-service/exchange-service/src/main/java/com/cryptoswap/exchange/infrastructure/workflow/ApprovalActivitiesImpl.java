@@ -6,8 +6,6 @@ import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-// Closes Awaiting Approval through the command handler, which reads the time, which Workflow code may not (ADR-0011,
-// ADR-0024).
 @Component
 @RequiredArgsConstructor
 class ApprovalActivitiesImpl implements ApprovalActivities {

@@ -46,8 +46,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
-// The order adapter as the service wires it: its Feign client, request signing, timeouts and the
-// translation of Binance's answers.
 class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String ORDER_PATH = "/api/v3/order";
@@ -126,7 +124,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(new VenuePlacement.Placed(venueFill("600", "0.012", "0.000012", "400")));
     }
 
-    // Self-trade prevention expired the rest of the order: it fills no more.
     @Test
     void shouldReportAPartFillThatExpiredInMatch() {
       // given
@@ -142,7 +139,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(new VenuePlacement.Placed(venueFill("0.2", "600", "0.6", "0.3")));
     }
 
-    // What the step rounded off was never offered, so only what was offered and not executed is tradable.
     @Test
     void shouldReportOnlyWhatWasOfferedAsTradableWhenTheAmountIsFinerThanTheStep() {
       // given
@@ -157,7 +153,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(new VenuePlacement.Placed(venueFill("0.1", "300", "0.3", "0.0234")));
     }
 
-    // Binance spent what it could of quoteOrderQty: the change it could not spend is not tradable.
     @Test
     void shouldReportNothingTradableWhenAFilledOrderLeavesQuoteAssetUnspent() {
       // given
@@ -199,7 +194,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .hasMessage("Binance gave no offered quantity for order " + order.clientOrderId());
     }
 
-    // 0.0001 ETH at 3000 is worth 0.3 USDT, below the market's minimum notional of 5 USDT.
     @Test
     void shouldReportNothingTradableWhenTheRemainderIsWorthLessThanTheMinimumNotional() {
       // given
@@ -214,7 +208,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(new VenuePlacement.Placed(venueFill("0.4999", "1499.7", "1.4997", "0")));
     }
 
-    // Binance applies the minimum notional to a MARKET order only when the market says so.
     @Test
     void shouldReportTheRemainderAsTradableWhenTheMinimumNotionalDoesNotApplyToMarketOrders() {
       // given
@@ -230,7 +223,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(new VenuePlacement.Placed(venueFill("0.4999", "1499.7", "1.4997", "0.0001")));
     }
 
-    // 0.002 ETH at 2500 is worth 5 USDT, the market's minimum notional.
     @Test
     void shouldReportTheRemainderAsTradableWhenItIsWorthTheMinimumNotional() {
       // given
@@ -260,7 +252,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(new VenuePlacement.Placed(venueFill("996", "0.01992", "0.00001992", "0")));
     }
 
-    // 6 USDT at 1000000 buys 0.000006 BTC, less than the market's step of 0.00001.
     @Test
     void shouldReportNothingTradableWhenTheQuoteAssetLeftBuysLessThanOneStep() {
       // given
@@ -276,7 +267,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(new VenuePlacement.Placed(venueFill("994", "0.01988", "0.00001988", "0")));
     }
 
-    // The order exists, so a failure to read the price leaves its outcome to a look-up.
     @Test
     void shouldReportNoAnswerWhenThePriceCannotBeReadAfterAPartFill() {
       // given
@@ -303,8 +293,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .hasMessage("Binance lists trades of 0.25 for order %s, which executed 0.5".formatted(order.clientOrderId()));
     }
 
-    // The connection closed after the placement was sent: Binance may have executed it, so it is
-    // sent once and its outcome is unknown, never "not taken".
     @Test
     void shouldSendAPlacementOnceWhenTheConnectionClosesWithoutAnAnswer() {
       // given
@@ -394,7 +382,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
       assertThat(placement).isEqualTo(new VenuePlacement.Rejected("Binance refused the order with 400 and code -1013"));
     }
 
-    // A stale timestamp is refused before anything is executed, and is no decision about the order.
     @Test
     void shouldReportThatBinanceDidNotTakeARequestWithAStaleTimestamp() {
       // given
@@ -433,8 +420,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .hasMessage("The Venue did not take order " + order.clientOrderId());
     }
 
-    // Binance's TIMEOUT: the request reached it and whether the order executed is unknown, so the
-    // attempt is kept for a look-up.
     @Test
     void shouldReportABadRequestWithAnUnknownExecutionStatusAsNoDecision() {
       // given
@@ -609,7 +594,6 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
         .isEqualTo(Optional.of(new VenuePlacement.Placed(venueFill("1.9999", "5999.7", "5.9997", "0"))));
     }
 
-    // The trade list lags the order, or holds more trades than one page: the fee cannot be told.
     @Test
     void shouldRefuseAFoundOrderWhoseTradesDoNotAddUpToTheExecutedQuantity() {
       // given

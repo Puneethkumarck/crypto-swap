@@ -19,8 +19,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// custody-service's network fee estimate for the return of an unassigned deposit (#44), classified as the address
-// adapter classifies its answers (ADR-0019) and tried three times while custody-service is unavailable.
 class CustodyServiceNetworkFeeAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String UNUSABLE = "custody-service gave an answer that cannot be used: a network fee that is "
@@ -90,7 +88,6 @@ class CustodyServiceNetworkFeeAdapterIntegrationTest extends FullContextIntegrat
     assertThat(custodyService.networkFeeEstimates(AssetCode.BTC)).isEqualTo(3);
   }
 
-  // The HTTP client sends a GET again by itself after a reset connection, so the tries are not counted here.
   @Test
   void shouldBeUnavailableWhenTheConnectionBreaks() {
     // given

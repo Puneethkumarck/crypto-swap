@@ -6,8 +6,6 @@ import com.cryptoswap.venue.domain.exceptions.UnsupportedPairException;
 import java.util.Objects;
 import java.util.UUID;
 
-// A request to sell the amount for the receive Asset on the Venue, for an Exchange. The two Assets
-// differ: the same Asset on both sides throws UnsupportedPairException.
 public record PlaceVenueOrder(UUID exchangeId, String idempotencyReference, CryptoAmount amount,
   Asset receiveAsset) {
 

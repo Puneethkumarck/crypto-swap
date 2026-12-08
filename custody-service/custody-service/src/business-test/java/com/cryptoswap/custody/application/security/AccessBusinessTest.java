@@ -16,8 +16,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 
-// Over real HTTP, through the whole filter chain: only /internal/v1/** (ADR-0017) and the custody
-// vendor's webhook route (ADR-0012) are admitted.
 class AccessBusinessTest extends BusinessTest {
 
   private record Answer(String method, String path, int status) {
@@ -72,7 +70,7 @@ class AccessBusinessTest extends BusinessTest {
       answer = call(client, "POST", "/webhooks/bitgo/transfers");
     }
 
-    // then: admitted, and refused by the route itself for its missing signature
+    // then
     assertThat(answer).isEqualTo(new Answer("POST", "/webhooks/bitgo/transfers", 401));
   }
 

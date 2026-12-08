@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-// Compliance records as compliance-service answers them on GET /internal/v1/compliance-records/{exchangeId}.
 @NoArgsConstructor(access = PRIVATE)
 public final class ComplianceRecordFixtures {
 
@@ -21,13 +20,10 @@ public final class ComplianceRecordFixtures {
   public static final Instant SOME_DECIDED_AT = Instant.parse("2026-12-02T12:00:00.000003Z");
   public static final Instant SOME_LINKED_AT = Instant.parse("2026-12-02T11:45:00.000004Z");
 
-  // Nothing on record for the Exchange.
   public static ComplianceRecordResponse emptyComplianceRecord(UUID exchangeId) {
     return new ComplianceRecordResponse(exchangeId, List.of(), List.of(), List.of(), List.of());
   }
 
-  // A record with one of each: the Recipient Address cleared at creation, the 0.5 BTC deposit flagged and held, a
-  // KYC document linked and a release by ops-alice.
   public static ComplianceRecordResponse fullComplianceRecord(UUID exchangeId) {
     return new ComplianceRecordResponse(exchangeId,
       List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.ETH, SOME_SCREENED_ADDRESS,

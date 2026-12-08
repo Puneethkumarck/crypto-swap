@@ -68,7 +68,6 @@ class AddressValidatorTest {
     then(wallet).shouldHaveNoInteractions();
   }
 
-  // BitGo checks an Ethereum address's shape only, so a broken EIP-55 checksum is refused here.
   @ParameterizedTest
   @EnumSource(value = Asset.class, names = {"ETH", "USDT_ERC20", "USDC_ERC20"})
   void shouldRefuseAnEthereumAddressWithABrokenChecksumWithoutAskingTheVendor(Asset asset) {

@@ -8,18 +8,12 @@ import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-// operators: the operators admitted to the Ops Console routes (ADR-0025), each written
-// <name>:<sha256-hex of the key>, comma-separated, from OPS_OPERATORS. Only the hash of a key is ever
-// configured. The service does not start with an entry it cannot read; an error names the entry's
-// position, never its hash. No entries admits no one.
 @ConfigurationProperties("application.ops")
 public record OpsProperties(@DefaultValue List<String> operators) {
 
-  // Fits the changed_by and operator columns, and reads safely in an audit record.
   private static final Pattern NAME = Pattern.compile("[A-Za-z0-9._@-]{1,64}");
   private static final Pattern KEY_HASH = Pattern.compile("[0-9a-f]{64}");
 
-  // An operator's name and the SHA-256 of their key, as 64 lower-case hexadecimal characters.
   public record OperatorEntry(String name, String keyHash) {
 
     public OperatorEntry {
@@ -27,7 +21,6 @@ public record OpsProperties(@DefaultValue List<String> operators) {
       Objects.requireNonNull(keyHash, "keyHash");
     }
 
-    // Never the hash, so a log line cannot carry it.
     @Override
     public String toString() {
       return "OperatorEntry[name=%s]".formatted(name);

@@ -27,11 +27,9 @@ import org.springframework.http.HttpStatus;
 
 class RecipientAddressScreeningBusinessTest extends BusinessTest {
 
-  // What exchange-service is answered, and what the compliance record then holds for the Exchange.
   private record Outcome(List<ScreeningDecisionResponse> answers, List<RecordedScreening> record) {
   }
 
-  // A compliance record entry without its time, which the service takes from its own clock.
   private record RecordedScreening(UUID exchangeId, String asset, String address, String result, String decision) {
 
     static RecordedScreening of(AddressScreening screening) {
@@ -114,8 +112,6 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
     diditStubs.verifyWalletScreeningCalls(2, didit);
   }
 
-  // Didit's connect and read timeouts together stay under the client's read timeout, so the caller gets the
-  // policy's decision rather than a timeout of its own (ADR-0019).
   @Test
   void shouldRefuseAndRecordUnavailableWhenDiditIsTooSlow() {
     // given

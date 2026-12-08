@@ -8,8 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// One entry of an Exchange's Stage history: the Stage it moved to, when, by whom and why. Time comes
-// from the injected Clock (ADR-0011), in UTC, to the microsecond a TIMESTAMP(6) column keeps.
 public record StageHistory(
   Exchange.Stage stage,
   ZonedDateTime changedAt,

@@ -47,8 +47,6 @@ public class CreationPauseRepositoryAdapter implements CreationPauseRepository {
       query.size(), page.getTotalElements());
   }
 
-  // Two operators changing one scope at once: the first change is kept, and the other meets either the
-  // version it read gone stale or, for two first pauses, the scope's unique key.
   @Override
   public CreationPause save(CreationPause pause) {
     try {
@@ -63,7 +61,6 @@ public class CreationPauseRepositoryAdapter implements CreationPauseRepository {
     }
   }
 
-  // MySQL may prefix the constraint's name with the table's.
   private static boolean violatesScope(DataIntegrityViolationException e) {
     return e.getCause() instanceof ConstraintViolationException violation
       && violation.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE

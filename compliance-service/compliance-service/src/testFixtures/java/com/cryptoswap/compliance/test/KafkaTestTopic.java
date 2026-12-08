@@ -14,8 +14,6 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.awaitility.Awaitility;
 
-// Reads one topic from its beginning, in a consumer group of its own, so a test sees every record on it whatever
-// the service's own consumers do.
 public final class KafkaTestTopic implements AutoCloseable {
 
   private static final Duration POLL = Duration.ofMillis(200);
@@ -36,7 +34,6 @@ public final class KafkaTestTopic implements AutoCloseable {
     consumer.seekToBeginning(partitions);
   }
 
-  // The records that match, once at least `count` of them have arrived.
   public List<ConsumerRecord<String, String>> await(Predicate<ConsumerRecord<String, String>> matching, int count,
     Duration atMost) {
     Awaitility.await().atMost(atMost).pollInterval(Duration.ZERO).until(() -> {
@@ -46,8 +43,6 @@ public final class KafkaTestTopic implements AutoCloseable {
     return matching(matching);
   }
 
-  // The records that match after the topic has been read for the given time; for asserting that none, or no more,
-  // arrive.
   public List<ConsumerRecord<String, String>> readFor(Predicate<ConsumerRecord<String, String>> matching,
     Duration duration) {
     var end = System.nanoTime() + duration.toNanos();

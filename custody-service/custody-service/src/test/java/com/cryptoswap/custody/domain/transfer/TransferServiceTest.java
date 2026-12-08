@@ -120,8 +120,6 @@ class TransferServiceTest {
       then(commandHandler).should().fail(attempted, SOME_REFUSAL);
     }
 
-    // An earlier delivery stopped before sending (the address check or the deposit hold failed), so
-    // the refusal of this delivery's send is the first and proves nothing was sent.
     @Test
     void shouldFailItWhenTheVendorRefusesTheFirstSendOfAResumedTransfer() {
       // given
@@ -235,7 +233,6 @@ class TransferServiceTest {
       then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
-    // ADR-0019: a check the vendor answered with something we cannot use is unavailable, not a refusal.
     @Test
     void shouldLeaveItInFlightWithoutSendingWhenTheAddressChecksAnswerCannotBeUsed() {
       // given
@@ -330,8 +327,6 @@ class TransferServiceTest {
       then(commandHandler).should().fail(transfer, DEAD_SEND);
     }
 
-    // ADR-0019 and ADR-0022: an answer about the send that cannot be used (the read of its replacement) says
-    // nothing about whether coins moved, so the transfer stays in flight and the request is tried again.
     @Test
     void shouldLeaveItInFlightWithoutSendingWhenTheLookUpsAnswerCannotBeUsed() {
       // given
@@ -348,8 +343,6 @@ class TransferServiceTest {
       then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
-    // ADR-0022: the vendor refusing the read of the send's replacement says nothing about whether coins moved, so
-    // the transfer stays in flight and the request goes on to an operator.
     @Test
     void shouldLeaveItInFlightWithoutSendingWhenTheVendorRefusesTheLookUp() {
       // given
@@ -366,7 +359,6 @@ class TransferServiceTest {
       then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
-    // The vendor has no send under the key and refused this one naming another error: nothing was sent.
     @Test
     void shouldFailItWhenTheVendorRefusesTheResendForAnotherReason() {
       // given
@@ -473,8 +465,6 @@ class TransferServiceTest {
       then(commandHandler).should(inOrder).accept(attempted, SOME_SENT);
     }
 
-    // The checks here passed before the earlier send; one that fails now (the address check
-    // changed its answer) is no proof that send did not go out.
     @Test
     void shouldLeaveItInFlightWhenACheckHereRefusesItNow() {
       // given
@@ -496,8 +486,6 @@ class TransferServiceTest {
     }
   }
 
-  // A send the vendor accepted is waiting for its confirmation; a redelivered request looks it up,
-  // so a confirmation whose webhook never came still completes it.
   @Nested
   class WhenTheVendorAcceptedTheSend {
 
@@ -520,8 +508,6 @@ class TransferServiceTest {
       then(commandHandler).shouldHaveNoMoreInteractions();
     }
 
-    // Only the webhook about the send it records may fail an accepted transfer: a look-up under
-    // the dedupe key cannot tell that the send it finds is that one.
     @ParameterizedTest
     @MethodSource("com.cryptoswap.custody.domain.transfer.TransferServiceTest#lookUpsThatSettleNothing")
     void shouldLeaveItAsItIsWhenTheLookUpReportsNoSentTransfer(Optional<VendorSend> found) {
@@ -666,8 +652,6 @@ class TransferServiceTest {
       then(wallet).shouldHaveNoInteractions();
     }
 
-    // Another return in flight since this one's send was attempted does not prove this one was
-    // not sent, so the deposit stays held and an operator decides.
     @Test
     void shouldLeaveAnAttemptedReturnInFlightWhenAnotherReturnOfTheDepositIsFound() {
       // given

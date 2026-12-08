@@ -7,8 +7,6 @@ import java.util.Map;
 import jakarta.validation.constraints.NotNull;
 import org.jspecify.annotations.Nullable;
 
-// The error body of every venue-service route: `code` is a CSW-VEN-NNNN error code, `status` the
-// HTTP reason phrase, and `details` is null when absent.
 @Builder
 @Jacksonized
 public record ApiError(@NotNull String code, @NotNull String status, @NotNull String message,

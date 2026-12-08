@@ -44,7 +44,6 @@ class DepositDroppedMapperTest {
     assertThat(actual).isEqualTo(new DepositDropped(null, SOME_TRANSFER_ID));
   }
 
-  // A drop with no Exchange names its deposit with no confirmations, so it can be kept before its notification (#44).
   @Test
   void shouldMapADropWithNoExchangeToTheUnassignedDepositItDrops() {
     // when

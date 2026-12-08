@@ -12,10 +12,6 @@ import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// One slot of an Asset's pool (ADR-0004). Reserved: an Exchange and a claim, no address yet,
-// while a request asks the custody vendor for one. Free: an address no Exchange holds. Held: an
-// address and its Exchange. A reservation whose claim has ended is abandoned and may be claimed
-// again. A held address is released back to free when its Exchange is done with it.
 @Builder(toBuilder = true, access = PACKAGE)
 public record DepositAddress(
   UUID id,
@@ -60,7 +56,6 @@ public record DepositAddress(
     return toBuilder().exchangeId(exchangeId).assignedAt(clock.instant()).build();
   }
 
-  // Claims an abandoned reservation, for its own Exchange again or for another one.
   public DepositAddress claimFor(UUID exchangeId, Clock clock, Duration claim) {
     refuseIfFilled();
     var now = clock.instant();
@@ -80,7 +75,6 @@ public record DepositAddress(
     return isFilled() && exchangeId.equals(this.exchangeId);
   }
 
-  // Returns a held address to the pool: it names no Exchange and is free for the next assignment.
   public DepositAddress release() {
     if (!isFilled() || !isHeld()) {
       throw DepositAddressTransitionException.notHeld(id);

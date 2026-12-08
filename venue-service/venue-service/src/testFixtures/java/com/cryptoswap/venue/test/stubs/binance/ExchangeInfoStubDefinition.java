@@ -10,7 +10,6 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// GET /api/v3/exchangeInfo?symbol=, public: the request is the symbol.
 public class ExchangeInfoStubDefinition extends StubDefinition<String, ExchangeInfoResponse> {
 
   public ExchangeInfoStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

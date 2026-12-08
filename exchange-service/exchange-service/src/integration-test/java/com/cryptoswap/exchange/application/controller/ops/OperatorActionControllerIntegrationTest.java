@@ -50,7 +50,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// The operator-audit-trail spec's read route, with actions recorded through the creation-pause routes.
 class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest {
 
   private final JdbcTemplate jdbcTemplate;
@@ -64,14 +63,12 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
     this.operatorActions = operatorActions;
   }
 
-  // What a page says of itself, apart from its entries.
   private record PageMetadata(long size, long number, long totalElements, long totalPages) {
   }
 
   private record ReadPage(List<OperatorActionResponse> content, PageMetadata page) {
   }
 
-  // Before and after, so no pause is left for another class that shares the context.
   @BeforeEach
   @AfterEach
   void clearPausesAndActions() {
@@ -123,8 +120,6 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
     assertThat(actual).usingRecursiveComparison().isEqualTo(new ReadPage(List.of(), new PageMetadata(20, 0, 0, 0)));
   }
 
-  // No Ops Console action on one Exchange exists yet (#36 only reads), so the action is recorded through the
-  // repository, under the subject type and reference such an action uses.
   @Test
   void shouldReadTheActionsOfAnExchangeByItsExchangeId() throws Exception {
     // given
@@ -181,7 +176,6 @@ class OperatorActionControllerIntegrationTest extends RestControllerAbstractTest
     assertInvalid(result);
   }
 
-  // The last page whose first entry Spring Data can still address with the largest size.
   @Test
   void shouldReadTheLastPageAsEmpty() throws Exception {
     // when

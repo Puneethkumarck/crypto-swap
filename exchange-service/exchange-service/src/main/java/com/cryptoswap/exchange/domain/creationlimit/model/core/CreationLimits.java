@@ -3,8 +3,6 @@ package com.cryptoswap.exchange.domain.creationlimit.model.core;
 import java.time.Duration;
 import java.util.Objects;
 
-// How many Exchanges one IP key may create (#46): at most maxAttempts creation attempts within window, and at most
-// maxOpen Exchanges waiting for their first deposit at once.
 public record CreationLimits(int maxAttempts, Duration window, int maxOpen) {
 
   public CreationLimits {

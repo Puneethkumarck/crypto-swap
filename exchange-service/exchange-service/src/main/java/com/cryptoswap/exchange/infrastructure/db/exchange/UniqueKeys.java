@@ -7,8 +7,6 @@ import java.util.Locale;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 
-// Under JPA a duplicate key reaches the adapter as Spring's DataIntegrityViolationException, whose cause
-// names the MySQL constraint; MySQL may prefix the name with the table's.
 @NoArgsConstructor(access = PRIVATE)
 final class UniqueKeys {
 

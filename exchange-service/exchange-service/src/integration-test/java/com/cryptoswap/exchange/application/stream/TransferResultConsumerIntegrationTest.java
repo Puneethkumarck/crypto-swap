@@ -50,9 +50,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// Drives the transferResult binding through a real broker and the Temporal dev server, playing custody-service on
-// its result topic, with venue-service's funding address a WireMock stub. Each test uses an Exchange of its own. The
-// Workflow signals are spied on only to see a delivery attempted; they run for real.
 class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
@@ -109,9 +106,6 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
       .isEqualTo(Exchange.Stage.VENUE_CREDIT_TRIGGERED));
   }
 
-  // A result with no Exchange ID that is not a deposit return (which goes to its unassigned deposit, #44) is not this
-  // service's. A record that is not JSON, sent after it under the same key and so read after it, is dead-lettered
-  // alone.
   @Test
   void shouldSkipAResultOfNoExchangeThatIsNotADepositReturnWithoutDeadLetteringIt() {
     // given
@@ -162,8 +156,6 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
     producer.send(topic, key, objectMapper.writeValueAsString(result));
   }
 
-  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
-  // no test's count lands after the next test has read the counter.
   private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
     var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
@@ -179,9 +171,7 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
     return sweepRequest(exchangeId, AssetCode.BTC, "0.5", SOME_FUNDING_ADDRESS);
   }
 
-  // An Exchange whose clear deposit's Workflow waits for custody-service's result for its sweep.
   private UUID sweepingWithRunningWorkflow() {
-    // The pair's limits, read again before the sweep (#30), admit the 0.5 BTC deposit.
     venueService.stubQuote(BTC_ETH_QUOTE);
     venueService.stubFundingAddress(new FundingAddressResponse(Asset.BTC, SOME_FUNDING_ADDRESS));
     var created = uniqueNewExchange();

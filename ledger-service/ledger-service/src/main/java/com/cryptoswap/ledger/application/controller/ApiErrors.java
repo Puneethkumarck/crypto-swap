@@ -7,7 +7,6 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-// Builds every error body the service answers with, each linked to the documentation of its code.
 @Component
 public class ApiErrors {
 

@@ -8,8 +8,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-// An operator's review decision in the compliance record, under the Exchange and the caller's idempotency key.
-// It is append-only: it has no lifecycle, so no state machine, status history or ChangeResult.
 @Builder(toBuilder = true, access = PACKAGE)
 public record ReviewDecision(
   UUID id,
@@ -30,7 +28,6 @@ public record ReviewDecision(
     Objects.requireNonNull(decidedAt, "decidedAt");
   }
 
-  // A new entry of the compliance record, with time-based ids of its own.
   public static ReviewDecision createNew(UUID exchangeId, String idempotencyKey, ReviewOutcome outcome,
     String operator, Instant decidedAt) {
     return ReviewDecision.builder()
@@ -44,7 +41,6 @@ public record ReviewDecision(
       .build();
   }
 
-  // Whether a request under the same key asks for this very decision.
   public boolean isSameDecision(ReviewOutcome requestedOutcome, String requestedOperator) {
     return outcome == requestedOutcome && operator.equals(requestedOperator);
   }

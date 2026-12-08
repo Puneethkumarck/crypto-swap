@@ -4,9 +4,6 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// The latest return of an unassigned deposit: its attempt (1 for the first, one more after each failure), the
-// operator's order, the amount sent and the amount withheld toward the network fee (zero for a token, whose ETH fee
-// we pay), then custody-service's result: the hash and fee of a completed send, or why it failed.
 public record DepositReturn(
   int attempt,
   String idempotencyKey,

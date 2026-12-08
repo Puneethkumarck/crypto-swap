@@ -16,8 +16,6 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import tools.jackson.databind.ObjectMapper;
 
-// GET /internal/v1/exchanges/{exchangeId}/postings?page=&size=, matched on the Exchange ID, the page and on
-// carrying no credential (ADR-0017).
 public class PostingsStubDefinition extends StubDefinition<PostingsQuery, PostingPageResponse> {
 
   private static final String RECOVERY = "ledger-service recovers";
@@ -42,7 +40,6 @@ public class PostingsStubDefinition extends StubDefinition<PostingsQuery, Postin
       .withQueryParam("size", equalTo(String.valueOf(query.size())));
   }
 
-  // Answers the status once with an empty body, then the page.
   public void failsOnceThenRespondsWith(PostingsQuery query, int status, PostingPageResponse response) {
     server.stubFor(requestMatcher(query).inScenario(RECOVERY).whenScenarioStateIs(Scenario.STARTED)
       .willReturn(aResponse().withStatus(status))

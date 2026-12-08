@@ -4,9 +4,6 @@ import feign.RequestInterceptor;
 import feign.RequestTemplate;
 import java.util.Set;
 
-// Signs every call under /sapi/ (Binance's USER_DATA endpoints) and the spot order calls (TRADE and
-// USER_DATA): the API key goes in a header, and the timestamp and the signature of the query string
-// are appended to it. The secret is not sent.
 class BinanceSigningInterceptor implements RequestInterceptor {
 
   static final String SIGNED_PREFIX = "/sapi/";

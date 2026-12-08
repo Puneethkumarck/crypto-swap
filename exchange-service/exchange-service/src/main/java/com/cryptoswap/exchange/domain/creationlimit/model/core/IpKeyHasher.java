@@ -7,9 +7,6 @@ import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-// Makes the IpKey of a Guest's address (ADR-0027): an HMAC-SHA256 under a secret, since every IPv4 address can be
-// hashed in minutes and a plain hash would give the address back. An IPv6 address is reduced to its /64 prefix
-// first, because one host may use any address within its /64.
 public final class IpKeyHasher {
 
   private static final String ALGORITHM = "HmacSHA256";
@@ -37,7 +34,6 @@ public final class IpKeyHasher {
     }
   }
 
-  // Never the secret.
   @Override
   public String toString() {
     return "IpKeyHasher[hidden]";

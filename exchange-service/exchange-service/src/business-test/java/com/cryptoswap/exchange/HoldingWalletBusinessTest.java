@@ -60,13 +60,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestPropertySource;
 
-// An unclaimed deposit moves to the holding wallet (#34, ADR-0004): a deposit outside the limits with no Refund
-// Address waits in Refund Pending for the holding-move delay, a few seconds here, so the Workflow's timer fires on the
-// Temporal dev server while the test waits. exchange-service then asks custody-service to move the deposit less the
-// fee estimate to the holding wallet, records the move in the Ledger once custody-service confirms it, and releases
-// the Deposit Address after its cooldown, while the Guest's claim stays open: a Refund Address given later is refunded
-// from the holding wallet. The test plays the other services' results on their result topics; venue-service and
-// custody-service's reads are WireMock stubs.
 @TestPropertySource(properties = {
   "application.exchange.holding-move-delay=PT5S",
   "application.exchange.deposit-address-cooldown=PT3S"})
@@ -75,7 +68,6 @@ class HoldingWalletBusinessTest extends BusinessTest {
   private static final Duration QUIET = Duration.ofSeconds(5);
   private static final Duration TIMERS = Duration.ofSeconds(60);
 
-  // The pair's terms once the Venue lowered its maximum to 0.1 BTC, below the deposit.
   private static final VenueQuoteResponse LOWER_MAXIMUM_QUOTE = new VenueQuoteResponse(
     com.cryptoswap.venue.api.model.Asset.BTC, com.cryptoswap.venue.api.model.Asset.ETH, "20",
     new CryptoAmountResponse("0.0001", com.cryptoswap.venue.api.model.Asset.BTC),
@@ -128,9 +120,6 @@ class HoldingWalletBusinessTest extends BusinessTest {
     otherServices.close();
   }
 
-  // The deposit less the fee estimate moves to the holding wallet once the delay ends, the move is recorded as still
-  // owed to the Guest, the address is released, and the Workflow keeps waiting; the Guest's later claim is refunded
-  // from the holding wallet, less a second fee, and the Exchange reads Refunded.
   @Test
   void shouldMoveAnUnclaimedDepositToTheHoldingWalletReleaseTheAddressAndRefundALaterClaimFromThere() {
     // given
@@ -160,7 +149,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
     assertThat(helper.workflowStatus(created.exchangeId()))
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
 
-    // when the Guest claims after the release
+    // when
     exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
       REFUND_ADDRESS_REQUEST);
     var refund = transferTopic.await(keyedBy(created), 2, PATIENCE).getLast();
@@ -170,7 +159,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
     helper.publishPosted(objectMapper.readValue(postingTopic.await(postingOf(created, "REFUND_POSTING_TRIGGERED"), 1,
       PATIENCE).getFirst().value(), PostingRequestedEvent.class));
 
-    // then it is refunded from the holding wallet, with no second release
+    // then
     assertThat(objectMapper.readValue(refund.value(), RequestTransferCommand.class))
       .isEqualTo(holdingRefundRequest(created.exchangeId(), AssetCode.BTC, "0.4998", SOME_REFUND_ADDRESS));
     helper.awaitAnswer(answer(created, ExchangeStatus.REFUNDED, refundResponse(RefundState.REFUNDED, "0.4998",
@@ -185,8 +174,6 @@ class HoldingWalletBusinessTest extends BusinessTest {
         refundedStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // A deposit no larger than twice the fee estimate is not moved: the Exchange reads Failed with nothing to refund, and
-  // its address is released.
   @Test
   void shouldMoveNothingAndReleaseTheAddressWhenTheDepositIsNoLargerThanBothFees() {
     // given
@@ -207,8 +194,6 @@ class HoldingWalletBusinessTest extends BusinessTest {
         failedStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // An Exchange whose deposit, outside the limits, is screened clear with no Refund Address on file, waiting in Refund
-  // Pending; its holding-move timer is running.
   private ExchangeResponse refundPending() {
     var created = helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS);
     venueService.stubQuote(LOWER_MAXIMUM_QUOTE);

@@ -4,8 +4,6 @@ import java.time.Instant;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// What the checks before the sweep answer the Workflow (#30, #32): the outcome and, when the Exchange waits in
-// Awaiting Approval, the deadline for the Guest's answer, which only a drift has.
 public record AmountCheckResult(AmountCheck check, @Nullable Instant approvalDeadline) {
 
   public AmountCheckResult {

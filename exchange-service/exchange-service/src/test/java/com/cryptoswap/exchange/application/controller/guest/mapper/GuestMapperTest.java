@@ -109,7 +109,6 @@ class GuestMapperTest {
     assertThat(actual).isEqualTo(BTC_ETH_SEND_ESTIMATE_RESPONSE);
   }
 
-  // A value without trailing zeros, such as 6000, is written in full, never as 6E+3.
   @Test
   void shouldWriteAnAmountWithoutAnExponent() {
     // when
@@ -215,7 +214,6 @@ class GuestMapperTest {
       sendingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH, true));
   }
 
-  // The Guest sees the amount they received, the amount withdrawn less the Venue's network fee.
   @Test
   void shouldMapAFinishedExchangeWithItsPayoutHashAndTheAmountReceived() {
     // given

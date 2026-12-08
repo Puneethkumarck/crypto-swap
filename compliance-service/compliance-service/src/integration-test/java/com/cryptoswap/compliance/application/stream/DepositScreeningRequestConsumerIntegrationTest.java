@@ -41,9 +41,6 @@ import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-// Drives the consumer binding, the outbox and the dead-letter topic through a real broker, with the vendor replaced
-// by a mock so that each failure can be chosen. Each test uses an Exchange and reference of its own. The request
-// topic, and so its dead-letter topic, have two partitions, so a dead letter's partition can be told from its key's.
 @TestPropertySource(properties = "spring.cloud.stream.kafka.binder.min-partition-count=" +
   DepositScreeningRequestConsumerIntegrationTest.PARTITIONS)
 class DepositScreeningRequestConsumerIntegrationTest extends FullContextIntegrationTest {
@@ -51,7 +48,6 @@ class DepositScreeningRequestConsumerIntegrationTest extends FullContextIntegrat
   static final int PARTITIONS = 2;
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
-  // Longer than three attempts a second apart, so a request still being retried is not taken for one left alone.
   private static final Duration QUIET = Duration.ofSeconds(4);
 
   private static final class TransientVendorFailure extends RuntimeException implements RetryableException {
@@ -125,7 +121,6 @@ class DepositScreeningRequestConsumerIntegrationTest extends FullContextIntegrat
     // when
     send(request);
     send(request);
-    // Same key, same partition: once the later request's result is out, both deliveries above were processed.
     send(later);
 
     // then
@@ -298,7 +293,6 @@ class DepositScreeningRequestConsumerIntegrationTest extends FullContextIntegrat
       .build();
   }
 
-  // The deposit the vendor is asked to screen for a request: the contract's Asset is the domain's of the same name.
   private static DepositTransaction transactionOf(DepositScreeningRequest request) {
     return new DepositTransaction(request.depositAddress(), request.transactionHash(),
       new CryptoAmount(request.amount(),
@@ -309,7 +303,6 @@ class DepositScreeningRequestConsumerIntegrationTest extends FullContextIntegrat
     producer.send(requestTopic(), request.exchangeId().toString(), objectMapper.writeValueAsString(request));
   }
 
-  // The partition Kafka's default partitioner gives the key.
   private static int partitionOf(String key) {
     return Utils.toPositive(Utils.murmur2(key.getBytes(StandardCharsets.UTF_8))) % PARTITIONS;
   }
@@ -327,8 +320,6 @@ class DepositScreeningRequestConsumerIntegrationTest extends FullContextIntegrat
     return counter == null ? 0 : counter.count();
   }
 
-  // The count once it has caught up with every record already on the dead-letter topic: the dead-letter binding
-  // counts a record a moment after the binder writes it, so an earlier test's record may not be counted yet.
   private double deadLetteredSoFar() {
     var onTopic = deadLetters.readFor(record -> true, Duration.ofSeconds(1)).size();
     await().atMost(5, TimeUnit.SECONDS).until(() -> deadLettered() >= onTopic);

@@ -4,8 +4,6 @@ import static lombok.AccessLevel.PRIVATE;
 
 import lombok.NoArgsConstructor;
 
-// exchange-service's Ops Console routes (ADR-0025). Each needs `Authorization: Bearer <key>` with an
-// operator's key; the ingress does not forward them.
 @NoArgsConstructor(access = PRIVATE)
 public final class OpsRoutes {
 
@@ -21,7 +19,5 @@ public final class OpsRoutes {
   public static final String EXCHANGE_ACTION_LINK = "/ops/v1/exchanges/{exchangeId}/action-link";
   public static final String UNASSIGNED_DEPOSITS = "/ops/v1/unassigned-deposits";
   public static final String RETURN_UNASSIGNED_DEPOSIT = "/ops/v1/unassigned-deposits/{unassignedDepositId}/return";
-  // The header an operator's change (a return, a Refund Address) names its key in: 3 to 36 visible ASCII characters, so a retry of the same return changes
-  // nothing.
   public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 }

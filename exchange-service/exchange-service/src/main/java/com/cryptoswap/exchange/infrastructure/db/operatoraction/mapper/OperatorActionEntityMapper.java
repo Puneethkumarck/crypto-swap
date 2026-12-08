@@ -8,7 +8,6 @@ import java.util.Objects;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The subject is stored as its type and reference, the operator as their name.
 @Mapper(imports = {Objects.class, OperatorActionSubject.class})
 public interface OperatorActionEntityMapper {
 

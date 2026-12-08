@@ -47,8 +47,6 @@ class PostingTest {
     assertThat(actual).isEmpty();
   }
 
-  // The return of a BTC deposit no Exchange holds (#44): D 0.01 owed, 0.00995 sent, 0.00005 withheld toward the
-  // fee, and a fee of 0.00004 paid, so CUSTODY is credited twice and NETWORK_FEES both ways.
   @Test
   void shouldAcceptTheReturnOfABtcDepositWithItsWithheldAndPaidFee() {
     // given
@@ -66,7 +64,6 @@ class PostingTest {
     assertThat(actual).isEmpty();
   }
 
-  // The return of a USDT deposit no Exchange holds (#44): the whole amount sent, and its ETH fee ours.
   @Test
   void shouldAcceptTheReturnOfATokenDepositWithItsFeeInEth() {
     // given

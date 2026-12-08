@@ -58,10 +58,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-// The fixtures' Exchange in Refund Pending with no Refund Address, its 0.5 BTC deposit moved to the holding wallet
-// seven days after it entered Refund Pending (#34): the fee estimate of 0.0001 BTC is withheld and 0.4999 BTC moved,
-// and custody-service reports a fee of 0.00009 BTC. A Refund Address given later is refunded from the holding wallet,
-// 0.4998 BTC with the same fee estimate. Each walks the real state machine, as ExchangeCommandHandler does.
 @NoArgsConstructor(access = PRIVATE)
 public final class HoldingFixtures {
 
@@ -81,7 +77,6 @@ public final class HoldingFixtures {
   public static final String SOME_HOLDING_POSTING_REFERENCE = holdingPostingReference(SOME_EXCHANGE_ID);
   public static final String SOME_HOLDING_REFUND_REFERENCE = holdingRefundReference(SOME_EXCHANGE_ID);
 
-  // custody-service's results for the fixtures' move: confirmed with its hash and fee, or failed with nothing sent.
   public static final TransferResult COMPLETED_HOLDING_MOVE = new TransferResult(TransferOutcome.COMPLETED,
     SOME_HOLDING_MOVE_HASH, SOME_HOLDING_MOVE_NETWORK_FEE);
   public static final TransferResult FAILED_HOLDING_MOVE = new TransferResult(TransferOutcome.FAILED, null, null);
@@ -98,7 +93,6 @@ public final class HoldingFixtures {
     return exchangeId + ":HOLDING_REFUND_TRIGGERED";
   }
 
-  // The transfer request custody-service receives to move an Exchange's deposit to the holding wallet: no address.
   public static RequestTransferCommand holdingMoveRequest(UUID exchangeId, AssetCode asset, String amount) {
     return requestTransferCommandBuilder()
       .idempotencyReference(holdingMoveReference(exchangeId))
@@ -110,7 +104,6 @@ public final class HoldingFixtures {
       .build();
   }
 
-  // The transfer request custody-service receives to refund a moved deposit from the holding wallet.
   public static RequestTransferCommand holdingRefundRequest(UUID exchangeId, AssetCode asset, String amount,
     String refundAddress) {
     return requestTransferCommandBuilder()
@@ -123,9 +116,6 @@ public final class HoldingFixtures {
       .build();
   }
 
-  // The Posting request ledger-service receives for an Exchange's confirmed BTC or ETH move: the amount moved goes from
-  // custody to the holding wallet, the amount withheld leaves what is owed to the Guest against the network fee, and
-  // the fee custody-service reported is paid from custody, all in the deposit's Asset.
   public static PostingRequestedEvent holdingPosting(UUID exchangeId, com.cryptoswap.ledger.api.model.Asset asset,
     String moved, String withheld, String fee) {
     return postingRequestedEventBuilder()
@@ -138,55 +128,45 @@ public final class HoldingFixtures {
       .build();
   }
 
-  // The fixtures' Exchange once its move to the holding wallet is requested.
   public static Exchange holdingMovingExchange() {
     return refundAddressMissingExchange().requestHoldingMove(SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_CLOCK)
       .exchange();
   }
 
-  // The fixtures' Exchange once custody-service confirmed its move.
   public static Exchange holdingMovedExchange() {
     return moved(holdingMovingExchange(), COMPLETED_HOLDING_MOVE);
   }
 
-  // The fixtures' Exchange once custody-service reported its move failed.
   public static Exchange holdingMoveRefusedExchange() {
     return moved(holdingMovingExchange(), FAILED_HOLDING_MOVE);
   }
 
-  // The fixtures' Exchange once no result for its move came in time.
   public static Exchange holdingMoveTimedOutExchange() {
     return holdingMovingExchange().failHoldingMove(SOME_HOLDING_MOVE_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange stopped for an operator because its move could not be requested.
   public static Exchange holdingMoveUnrequestedExchange() {
     return refundAddressMissingExchange().failHoldingMoveRequest(SOME_HOLDING_MOVE_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange once its move's Posting is requested.
   public static Exchange holdingPostingExchange() {
     return holdingMovedExchange().requestHoldingPosting(SOME_HOLDING_MOVE_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange once ledger-service recorded its move.
   public static Exchange holdingPostedExchange() {
     var posting = holdingPostingExchange();
     return new ExchangeStateUpdater().apply(posting, posting.holdingPostingSteps(PostingOutcome.POSTED,
       SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
   }
 
-  // The fixtures' Exchange once its move's Posting was refused or not answered in time.
   public static Exchange holdingPostingFailedExchange() {
     return holdingPostingExchange().failHoldingPosting(SOME_HOLDING_MOVE_CLOCK).exchange();
   }
 
-  // The fixtures' Exchange whose deposit is in the holding wallet once the Guest gave the fixtures' Refund Address.
   public static Exchange holdingClaimedExchange() {
     return holdingPostedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
   }
 
-  // The fixtures' Exchange once its refund from the holding wallet is requested.
   public static Exchange holdingRefundingExchange() {
     var claimed = holdingClaimedExchange();
     return new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
@@ -198,20 +178,14 @@ public final class HoldingFixtures {
       SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
   }
 
-  // The fixtures' Exchange in Refund Pending with no Refund Address, as if its pair sent USDT and its deposit was the
-  // amount of USDT given (#34).
   public static Exchange tokenRefundAddressMissingExchange(String usdt) {
     return refundAddressMissingExchangeSending(new Pair(Asset.USDT, Asset.ETH), cryptoAmount(usdt, Asset.USDT));
   }
 
-  // The fixtures' Exchange in Refund Pending with no Refund Address, as if its pair sent ETH and its deposit was the
-  // amount of ETH given (#34).
   public static Exchange ethRefundAddressMissingExchange(String eth) {
     return refundAddressMissingExchangeSending(new Pair(Asset.ETH, Asset.BTC), cryptoAmount(eth, Asset.ETH));
   }
 
-  // An Exchange in Refund Pending with no Refund Address, as the fixtures' would be had it sent this Asset and its
-  // deposit been this amount, built through its lifecycle.
   private static Exchange refundAddressMissingExchangeSending(Pair pair, CryptoAmount amount) {
     var limits = new Limits(cryptoAmount("0.000001", pair.send()), cryptoAmount("1000000", pair.send()));
     var estimate = new Estimate(pair, Side.SEND, amount, cryptoAmount("1", pair.receive()), limits);

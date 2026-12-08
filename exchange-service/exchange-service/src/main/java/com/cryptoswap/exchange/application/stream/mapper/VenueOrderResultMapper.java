@@ -12,10 +12,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
 
-// venue-service's Venue Order result as the domain takes it (#26): the Exchange, the reference and the result. A
-// completed result needs every figure, tradableRemainder included, those sold, left unfilled and still tradable in
-// the Asset sent and the proceeds and fee in the Asset received; VenueOrderResult refuses a negative figure and more
-// tradable than unfilled. Anything missing or wrong fails here, and the record is dead-lettered at once.
 @Mapper
 public interface VenueOrderResultMapper {
 

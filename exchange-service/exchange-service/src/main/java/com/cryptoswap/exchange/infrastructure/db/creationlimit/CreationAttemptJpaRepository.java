@@ -11,7 +11,6 @@ interface CreationAttemptJpaRepository extends JpaRepository<CreationAttemptEnti
 
   long countByIpKeyAndAttemptedAtAfter(String ipKey, Instant after);
 
-  // One statement, not a load and a delete per row.
   @Modifying
   @Query("delete from CreationAttemptEntity attempt where attempt.attemptedAt < :before")
   int deleteAttemptedBefore(@Param("before") Instant before);

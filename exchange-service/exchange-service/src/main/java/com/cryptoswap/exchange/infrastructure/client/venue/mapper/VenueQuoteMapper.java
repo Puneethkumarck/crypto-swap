@@ -9,9 +9,6 @@ import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// Between venue-service's quote contract and the domain's terms. A field the domain cannot accept (a
-// number that does not parse, an amount finer than its Asset, terms out of range) throws
-// IllegalArgumentException.
 @Mapper
 public interface VenueQuoteMapper {
 

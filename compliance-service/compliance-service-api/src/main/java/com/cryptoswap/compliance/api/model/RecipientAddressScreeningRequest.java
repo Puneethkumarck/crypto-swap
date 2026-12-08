@@ -5,7 +5,6 @@ import java.util.UUID;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
-// The address must have the shape of an address on the Asset's network, which also bounds its length.
 @Builder(toBuilder = true)
 @RecipientAddressFormat
 public record RecipientAddressScreeningRequest(

@@ -14,7 +14,6 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.UUID;
 
-// The domain side of the api module's ReviewFixtures: a release by ops-alice and a passport scan she linked.
 @NoArgsConstructor(access = PRIVATE)
 public final class ReviewRecordFixtures {
 
@@ -23,7 +22,6 @@ public final class ReviewRecordFixtures {
   public static final ReviewDecision SOME_REVIEW_DECISION = reviewDecisionBuilder().build();
   public static final KycDocumentLink SOME_KYC_DOCUMENT_LINK = kycDocumentLinkBuilder().build();
 
-  // Each build has ids of its own.
   public static ReviewDecisionBuilder reviewDecisionBuilder() {
     return newReviewDecision()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -33,7 +31,6 @@ public final class ReviewRecordFixtures {
       .decidedAt(SOME_RECORDED_AT);
   }
 
-  // Each build has ids of its own.
   public static KycDocumentLinkBuilder kycDocumentLinkBuilder() {
     return newKycDocumentLink()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -43,7 +40,6 @@ public final class ReviewRecordFixtures {
       .linkedAt(SOME_RECORDED_AT);
   }
 
-  // The entries' own builders are package-private, so a fixture builds through their public factories.
   @Builder(builderMethodName = "newReviewDecision", builderClassName = "ReviewDecisionBuilder")
   private static ReviewDecision reviewDecision(UUID exchangeId, String idempotencyKey, ReviewOutcome outcome,
     String operator, Instant decidedAt) {

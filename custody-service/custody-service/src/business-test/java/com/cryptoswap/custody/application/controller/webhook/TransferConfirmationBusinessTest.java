@@ -63,14 +63,10 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// BitGo's signed webhooks about sends out of our wallets, over real HTTP, to the transfer results on
-// Kafka (#85). Each transfer is requested through Kafka and accepted by the BitGo stub first; the
-// webhook then says what happened to the send on chain, as BitGo's API reports it (ADR-0012).
 @ExtendWith(OutputCaptureExtension.class)
 class TransferConfirmationBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(30);
-  // Long enough for the outbox to have sent anything a test must show was not sent.
   private static final Duration QUIET = Duration.ofSeconds(4);
   private static final String SWEEP_FEE = "420000000000000";
   private static final String REPLACEMENT_ID = "7c3e0a2f1d9b8c7e6f5a4b3c2d1e0f9a";
@@ -139,7 +135,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         + "transferId=" + transferId);
   }
 
-  // The deposit is let go, so another return of it is sent.
   @Test
   void shouldSendAnotherReturnOfADepositWhoseAcceptedReturnFailedOnChain() throws Exception {
     // given
@@ -181,7 +176,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         new BigDecimal("0.00063")), REPLACEMENT_ID, REPLACEMENT_HASH));
   }
 
-  // The replacement names no sequenceId; it is matched through the send it replaces.
   @Test
   void shouldCompleteFromAReplacementWhoseWebhookComesFirst() throws Exception {
     // given
@@ -199,7 +193,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         new BigDecimal("0.00063")), REPLACEMENT_ID, REPLACEMENT_HASH));
   }
 
-  // The replacement reached through replacedBy moved no coins: the send it replaced may still.
   @Test
   void shouldLeaveTheTransferInFlightAndAlertWhenTheReplacementCannotBeResolved(CapturedOutput output)
     throws Exception {
@@ -223,8 +216,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         + "is for an operator transferId=" + transferId);
   }
 
-  // A failed read is answered as the webhook's own transfer read is (ADR-0019: a refusal with a
-  // sanitised 500, an answer that cannot be used with 503), so BitGo delivers it again.
   @ParameterizedTest
   @CsvSource({"404, , 500", "403, , 500", "200, not json, 503"})
   void shouldAnswerAnErrorAndChangeNothingWhenTheReplacementsReadFails(int status, String body, int expected)
@@ -245,7 +236,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
   }
 
-  // ADR-0019: BitGo delivers a webhook answered 503 again, and the redelivery settles the transfer once.
   @Test
   void shouldAnswerUnavailableForAnUnreadableReplacementAndCompleteOnceOnRedelivery() throws Exception {
     // given
@@ -290,7 +280,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(statusOf(command)).isEqualTo("SEND_COMPLETED");
   }
 
-  // The replacement's own webhook reports it dead: the send it replaced may still move the coins.
   @Test
   void shouldLeaveTheTransferInFlightAndAlertWhenItsReplacementMovedNoCoins(CapturedOutput output)
     throws Exception {
@@ -311,7 +300,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
         + "is for an operator transferId=" + transferId);
   }
 
-  // The transfer records the replacement; the send it replaced is then reported dead, not replaced.
   @Test
   void shouldLeaveTheTransferInFlightAndAlertWhenASendItNoLongerRecordsMovedNoCoins(CapturedOutput output)
     throws Exception {
@@ -369,8 +357,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(results.readFor(QUIET)).isEmpty();
   }
 
-  // The webhook whose change loses the race on the transfer's version is answered with an error, so
-  // BitGo delivers it again.
   @Test
   void shouldPublishOnceForTheSameConfirmationDeliveredTwiceAtOnce() throws Exception {
     // given
@@ -397,8 +383,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(results.readFor(QUIET)).isEmpty();
   }
 
-  // BitGo answers the send late: its webhook, matched by the sequenceId, completes the transfer
-  // first, and the delivery that then records BitGo's answer publishes nothing.
   @Test
   void shouldPublishOnceWhenTheSendConfirmsBeforeTheDeliveryRecordsItsAcceptance() throws Exception {
     // given
@@ -433,7 +417,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
     assertThat(results.readFor(QUIET)).isEmpty();
   }
 
-  // The sweep's send under its transfer's public ID as BitGo's sequenceId, in the given state.
   private static BitGoTransferResponse sweep(String state, String transferId) {
     return sentTransfer(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH, state, SWEEP_FEE,
       transferId);
@@ -446,8 +429,6 @@ class TransferConfirmationBusinessTest extends BusinessTest {
       .build();
   }
 
-  // Publishes the request, has BitGo accept its send, and waits until that is recorded; the
-  // transfer's public ID.
   private String accepted(RequestTransferCommand command) {
     bitGo.stubSendCoins(ethSweepCall(), sent(ETH_COIN, ETH_WALLET_ID, SOME_VENDOR_TRANSFER_ID, SOME_SEND_HASH,
       SWEEP_FEE));

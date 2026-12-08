@@ -25,8 +25,6 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.cloud.openfeign.support.SpringMvcContract;
 
-// Translates every failure of the Feign client into a LedgerServiceException. Reads are not retried here; the
-// caller decides.
 public class DefaultLedgerServiceClient implements LedgerServiceClient {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -37,9 +35,7 @@ public class DefaultLedgerServiceClient implements LedgerServiceClient {
     this.feignClient = feignClient;
   }
 
-  // The Feign client for ledger-service at a base URL, which may carry a path prefix.
   public static LedgerServiceFeignClient feignClient(String baseUrl, Duration connectTimeout, Duration readTimeout) {
-    // HTTP/1.1: the JDK client's cleartext HTTP/2 upgrade is reset by some servers.
     var httpClient = HttpClient.newBuilder()
       .version(HttpClient.Version.HTTP_1_1)
       .connectTimeout(connectTimeout)
@@ -71,8 +67,6 @@ public class DefaultLedgerServiceClient implements LedgerServiceClient {
     } catch (DecodeException e) {
       throw LedgerServiceException.unreadableAnswer(e.status(), e);
     } catch (FeignException e) {
-      // Classified by status first: Feign makes any answer with Retry-After a RetryableException, and a timeout or
-      // refused connection is one with no status.
       if (e.status() <= 0) {
         throw LedgerServiceException.unreachable(e);
       }
@@ -80,7 +74,6 @@ public class DefaultLedgerServiceClient implements LedgerServiceClient {
     }
   }
 
-  // A RetryableException keeps the answer's body on its cause.
   private static String bodyOf(FeignException e) {
     var body = e.contentUTF8();
     if (body.isEmpty() && e.getCause() instanceof FeignException cause) {

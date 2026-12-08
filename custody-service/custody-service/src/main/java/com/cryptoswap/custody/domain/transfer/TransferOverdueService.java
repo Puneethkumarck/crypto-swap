@@ -8,12 +8,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
 import org.springframework.stereotype.Service;
 
-// Alerts an operator, once each, of every send the custody vendor accepted longer ago than the
-// confirmation deadline that has not confirmed on chain (#85). It asks the vendor nothing and
-// changes no status: the transfer stays in flight, and a later webhook still settles it. Each
-// transfer is alerted on in its own transaction, and a failure is counted on it and the run goes
-// on; at max-attempts the job gives that alert up (the scheduled-job rule). Each page starts after
-// the last transfer of the one before, so a run tries each transfer once and none holds the head.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -27,7 +21,6 @@ public class TransferOverdueService {
   private final OverdueAlertAttempts attempts;
   private final Clock clock;
 
-  // The number of transfers alerted on.
   public int alertOverdue() {
     var acceptedBefore = clock.instant().minus(deadline.duration());
     var alerted = 0;
@@ -46,7 +39,6 @@ public class TransferOverdueService {
     return alerted;
   }
 
-  // Any failure is caught, so one transfer never stops the run for the others.
   private boolean alert(Transfer overdue) {
     var publicId = overdue.publicId();
     try {

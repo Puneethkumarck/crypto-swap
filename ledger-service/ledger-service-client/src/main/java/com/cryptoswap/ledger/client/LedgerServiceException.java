@@ -32,12 +32,10 @@ public class LedgerServiceException extends RuntimeException {
     return new LedgerServiceException("ledger-service could not be reached", 0, null, cause);
   }
 
-  // The HTTP status ledger-service answered with; 0 when it gave no answer.
   public int httpStatus() {
     return httpStatus;
   }
 
-  // The error body of a refused call, when the answer carried one.
   public Optional<ApiError> error() {
     return Optional.ofNullable(error);
   }

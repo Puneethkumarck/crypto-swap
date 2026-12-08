@@ -12,7 +12,6 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// GET /sapi/v1/capital/deposit/address?coin=&network=, signed.
 public class DepositAddressStubDefinition extends StubDefinition<DepositAddressRequest, DepositAddressResponse> {
 
   public DepositAddressStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

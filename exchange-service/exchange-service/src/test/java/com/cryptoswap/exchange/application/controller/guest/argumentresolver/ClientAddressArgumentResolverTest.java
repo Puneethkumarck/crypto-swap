@@ -17,7 +17,7 @@ class ClientAddressArgumentResolverTest {
   private final ClientAddressArgumentResolver resolver = new ClientAddressArgumentResolver();
   private final MockHttpServletRequest request = new MockHttpServletRequest();
 
-  // A route's parameters: the marked address, an unmarked address and a marked parameter of another type.
+  // Only read by reflection: the tests take its method's parameters, so nothing calls it.
   @SuppressWarnings("unused")
   static class Route {
 

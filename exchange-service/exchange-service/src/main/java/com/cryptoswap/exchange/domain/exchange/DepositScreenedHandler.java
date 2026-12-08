@@ -5,8 +5,6 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreened;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-// Takes compliance-service's deposit screening decisions to the Exchange's Workflow, which applies the one for the
-// reference it waits on, once, through an Activity (ADR-0024); nothing is recorded here.
 @Service
 @RequiredArgsConstructor
 public class DepositScreenedHandler implements EventHandler<DepositScreened> {

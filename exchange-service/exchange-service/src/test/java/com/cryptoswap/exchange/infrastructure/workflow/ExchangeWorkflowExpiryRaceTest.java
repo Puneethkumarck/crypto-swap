@@ -67,18 +67,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
-// A deposit that races the expiry timer, on Temporal's time-skipping test environment with the real Activities,
-// command handler and Exchange aggregate over an in-memory record (ADR-0024). The deposit already has the 2
-// confirmations a BTC deposit needs, and ledger-service's and compliance-service's results are signalled with it, so
-// the Workflow completes once it is applied, and the record shows the one Stage the Exchange ended in. A deposit
-// signalled exactly as the timer fires cannot be placed on this environment, so the closest race is played instead:
-// the timer has fired and the expiry is running when the deposit arrives.
 class ExchangeWorkflowExpiryRaceTest {
 
   private static final String TASK_QUEUE = "exchange-workflow-race-test";
   private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
-  // What follows a confirmed deposit once ledger-service records it and screening holds it, which ends the Workflow
-  // with no further request.
   private static final List<Exchange.Stage> RECORDED_AND_SCREENED = List.of(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED,
     Exchange.Stage.DEPOSIT_POSTING_COMPLETED, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED,
     Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD);
@@ -165,15 +157,11 @@ class ExchangeWorkflowExpiryRaceTest {
       Exchange.Status.VERIFYING), 1));
   }
 
-  // Signals the deposit, then reads the outcome once the Workflow has completed.
   private Outcome outcomeOfADeposit() {
     signal(seenDeposit(2));
     return outcomeOnceCompleted();
   }
 
-  // Plays ledger-service recording the deposit and compliance-service holding it, moves Workflow time on a
-  // minute and waits for the Workflow to complete, then reads what the record and the outbox hold. It does not wait
-  // on the Workflow's result, which would let time skip ahead of the Activities.
   private Outcome outcomeOnceCompleted() {
     var workflow = client.newWorkflowStub(ExchangeWorkflow.class, SOME_EXCHANGE_ID.toString());
     workflow.depositPosted(new PostingSignal(postingReference(SOME_EXCHANGE_ID), PostingOutcome.POSTED));
@@ -203,8 +191,6 @@ class ExchangeWorkflowExpiryRaceTest {
     int depositsRecorded) {
   }
 
-  // The service's Activities, which can signal the Workflow while the expiry runs, after the timer has fired and
-  // before the Exchange is expired.
   private static final class RacingActivities implements DepositActivities {
 
     private final DepositActivities activities;
@@ -236,7 +222,6 @@ class ExchangeWorkflowExpiryRaceTest {
     }
   }
 
-  // The record, kept in memory as the repository keeps it in MySQL, by Exchange ID.
   private static final class InMemoryExchanges implements ExchangeRepository {
 
     private final Map<UUID, Exchange> byPublicId = new ConcurrentHashMap<>();
@@ -251,13 +236,11 @@ class ExchangeWorkflowExpiryRaceTest {
       return byPublicId.containsKey(publicId);
     }
 
-    // Only creation counts Exchanges by IP key.
     @Override
     public long countByCreationIpKey(IpKey ipKey) {
       throw new UnsupportedOperationException("The Workflow never counts Exchanges by IP key");
     }
 
-    // The Workflow never searches.
     @Override
     public ExchangeSummaryPage search(ListExchangesQuery query, @Nullable Set<Exchange.Stage> stages) {
       throw new UnsupportedOperationException("The Workflow never searches Exchanges");
@@ -270,7 +253,6 @@ class ExchangeWorkflowExpiryRaceTest {
     }
   }
 
-  // The domain's injected clock reads the test environment's time, which the Workflow's timers run on.
   private static final class EnvironmentClock extends Clock {
 
     private final TestWorkflowEnvironment environment;

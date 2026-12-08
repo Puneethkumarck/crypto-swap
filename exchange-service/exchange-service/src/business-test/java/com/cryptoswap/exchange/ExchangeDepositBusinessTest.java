@@ -27,12 +27,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 
-// A Guest's 0.5 BTC deposit, played as custody-service publishes it on its deposit notification topic, moves the
-// Exchange to Confirming. The test reads only what a consumer of exchange-service can: its public API, through
-// exchange-service-client, and its Status topic. A BTC deposit needs the 2 confirmations the service ships with.
 class ExchangeDepositBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach the Status topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
@@ -82,7 +78,6 @@ class ExchangeDepositBusinessTest extends BusinessTest {
       .containsExactly(confirming(created));
   }
 
-  // Confirmed, the deposit is recorded and screened (ExchangeDepositScreeningBusinessTest) still in Confirming.
   @Test
   void shouldAnswerTheConfirmationsReachedOnceTheDepositHasThem() {
     // given
@@ -103,8 +98,6 @@ class ExchangeDepositBusinessTest extends BusinessTest {
       .containsExactly(confirming(created));
   }
 
-  // custody-service publishes at least once, so a notification can arrive twice. The next notification of the same
-  // Exchange is on the same partition, so once it is applied the redelivered one has been consumed before it.
   @Test
   void shouldApplyARedeliveredNotificationOnce() {
     // given
@@ -127,7 +120,6 @@ class ExchangeDepositBusinessTest extends BusinessTest {
       .containsExactly(confirming(created));
   }
 
-  // When the change happened is the service's own clock; the comparisons leave it out.
   private static ExchangeStatusChangedEvent confirming(ExchangeResponse created) {
     return confirmingStatusChanged(created.exchangeId(), Instant.EPOCH);
   }

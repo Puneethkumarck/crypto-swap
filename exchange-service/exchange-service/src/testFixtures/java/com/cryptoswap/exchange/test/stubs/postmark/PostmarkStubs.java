@@ -19,7 +19,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
 
-// Postmark as the Notifier sees it (ADR-0028): one endpoint, POST /email.
 public class PostmarkStubs {
 
   private final ObjectMapper objectMapper;
@@ -48,8 +47,6 @@ public class PostmarkStubs {
     send.respondsWithFault(email, Fault.CONNECTION_RESET_BY_PEER);
   }
 
-  // Postmark takes any email sent with the test profiles' token, all under one message ID. It matches no body on
-  // purpose: it stands in for Postmark under every test that takes an Exchange through a notified Status (#41).
   public void stubAnySend() {
     server.stubFor(post(urlPathEqualTo(PATH)).withHeader(TOKEN_HEADER, equalTo(TEST_SERVER_TOKEN))
       .willReturn(okJson(objectMapper.writeValueAsString(PostmarkAnswer.taken(UUID.randomUUID().toString())))));
@@ -59,14 +56,12 @@ public class PostmarkStubs {
     return send.calls(email);
   }
 
-  // Postmark answers the status with the answer to any email that mentions the text, such as an Exchange ID.
   public void stubSendErrorMentioning(String text, int status, PostmarkAnswer answer) {
     server.stubFor(post(urlPathEqualTo(PATH)).withRequestBody(matchingJsonPath("$.TextBody", containing(text)))
       .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json")
         .withBody(objectMapper.writeValueAsString(answer))));
   }
 
-  // Postmark is unavailable for the first email that mentions the text, then takes the next one.
   public void stubUnavailableOnceMentioning(String text, String messageId) {
     var scenario = "Postmark unavailable once for " + text;
     server.stubFor(post(urlPathEqualTo(PATH)).withRequestBody(matchingJsonPath("$.TextBody", containing(text)))
@@ -78,7 +73,6 @@ public class PostmarkStubs {
       .willReturn(okJson(objectMapper.writeValueAsString(PostmarkAnswer.taken(messageId)))));
   }
 
-  // Every email sent about the Exchange, oldest first: those whose text mentions its Exchange ID.
   public List<PostmarkEmail> sentAbout(UUID exchangeId) {
     return server.findAll(postRequestedFor(urlPathEqualTo(PATH))).stream()
       .map(request -> objectMapper.readValue(request.getBodyAsString(), PostmarkEmail.class))

@@ -28,15 +28,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// Ops Console routes for the deposits custody-service saw at addresses no Exchange held (#44; ADR-0025): the list,
-// a page at a time, newest first seen first, and an operator's return of one to its sender. A return takes an
-// Idempotency-Key of 3 to 36 visible ASCII characters: sent again with the same address and reason, it answers the deposit as it is and changes
-// nothing. The operator is the one whose key admitted the request. A page out of bounds is refused with 400.
 @RestController
 @RequiredArgsConstructor
 class UnassignedDepositController {
 
-  // ListUnassignedDepositsQuery.DEFAULT_SIZE, as the text an annotation needs.
   private static final String DEFAULT_SIZE = "20";
 
   private final UnassignedDepositQueryHandler queryHandler;

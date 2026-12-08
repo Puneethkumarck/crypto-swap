@@ -28,7 +28,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class CreationLimiterTest {
 
   private static final Instant NOW = Instant.parse("2026-12-05T10:00:00Z");
-  // SOME_CREATION_LIMITS: 3 attempts an hour, 2 Exchanges waiting for a deposit.
   private static final Instant WINDOW_START = NOW.minus(Duration.ofHours(1));
 
   @Mock

@@ -15,8 +15,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 
-// The pools' low levels as application.yml binds them from the DEPOSIT_ADDRESS_POOL_LOW_LEVEL_* environment variables
-// (#46), given here through a property source of the same kind.
 class DepositAddressPoolPropertiesTest {
 
   private final ApplicationContextRunner runner = new ApplicationContextRunner()

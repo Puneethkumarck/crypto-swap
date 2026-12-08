@@ -1,6 +1,5 @@
 package com.cryptoswap.venue.domain.exceptions;
 
-// Another delivery of the same request recorded its watch first. Trying again finds that watch.
 public class DepositWatchRaceException extends RuntimeException implements RetryableException {
 
   private DepositWatchRaceException(String message, Throwable cause) {

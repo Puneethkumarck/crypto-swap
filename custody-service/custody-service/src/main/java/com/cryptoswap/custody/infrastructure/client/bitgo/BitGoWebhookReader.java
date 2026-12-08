@@ -22,12 +22,6 @@ import javax.crypto.spec.SecretKeySpec;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// Reads a BitGo webhook (ADR-0012). BitGo signs each notification with the webhook's secret:
-// X-Signature-SHA256 is the hex HMAC-SHA256 of the raw body. The signature is checked over the
-// bytes as they arrived, before the body is parsed, and compared in constant time. A signed
-// body then only names a transfer: its wallet and coin must be those of one of our Assets, in the
-// wallet of its Deposit Addresses or in its holding wallet, and the fetch is built from our
-// configuration, never from the body's text.
 @Slf4j
 @Component
 class BitGoWebhookReader {
@@ -62,7 +56,6 @@ class BitGoWebhookReader {
     var source = sourceOf(wallet);
     var asset = assetOf(wallet, source, coin);
     if (asset.isEmpty()) {
-      // Coins we hold for someone but cannot express as an Asset: an operator must handle them.
       log.error("BitGo reported a transfer into our wallet in a coin no Asset uses; nothing is published wallet={} "
         + "coin={} transfer={}", wallet, coin, notification.transfer());
       return Optional.empty();
@@ -112,7 +105,6 @@ class BitGoWebhookReader {
       || configured.holding().walletId().equals(wallet));
   }
 
-  // A wallet that holds Deposit Addresses is never also taken for a holding wallet.
   private WalletSource sourceOf(String wallet) {
     return properties.wallets().values().stream().anyMatch(configured -> configured.walletId().equals(wallet))
       ? WalletSource.DEPOSITS

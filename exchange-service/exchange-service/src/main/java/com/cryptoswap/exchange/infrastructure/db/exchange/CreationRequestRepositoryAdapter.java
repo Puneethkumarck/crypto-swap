@@ -7,8 +7,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
-// The binding commits in a transaction of its own, before creation asks any other service; the key's
-// unique constraint settles two creations racing with the same key.
 @Component
 @RequiredArgsConstructor
 public class CreationRequestRepositoryAdapter implements CreationRequestRepository {

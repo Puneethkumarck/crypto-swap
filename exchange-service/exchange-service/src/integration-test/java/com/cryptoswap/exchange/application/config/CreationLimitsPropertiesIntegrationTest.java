@@ -18,8 +18,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 
-// The IP key secret has no default (#46, ADR-0027): the service starts only with one of at least 32 characters, and
-// with limits of at least 1.
 class CreationLimitsPropertiesIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)
@@ -71,7 +69,6 @@ class CreationLimitsPropertiesIntegrationTest {
     configured.run(context -> assertThat(context).hasFailed());
   }
 
-  // The base configuration takes the secret from the environment, with no default to fall back on.
   @Test
   void shouldTakeTheSecretFromTheEnvironmentWithNoDefault() throws IOException {
     // given

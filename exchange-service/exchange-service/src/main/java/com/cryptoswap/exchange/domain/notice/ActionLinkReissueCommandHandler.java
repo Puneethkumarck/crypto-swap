@@ -16,9 +16,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// The writes of an operator's reissue of an action link (#43), each in a short transaction and none across the email
-// vendor's call: the order with its operator action (ADR-0026), then its outcome. Log lines name the Exchange, never
-// the operator, the address or the token.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -28,8 +25,6 @@ public class ActionLinkReissueCommandHandler {
   private final OperatorActionRepository actions;
   private final Clock clock;
 
-  // Records the order of the Exchange of this internal id and public ID, and its operator action. Throws
-  // ConcurrentChangeException when another order took its key meanwhile.
   @Transactional
   public ActionLinkReissue order(UUID exchangeId, UUID publicId, ActionLinkOrder order, UserDetails operator) {
     var ordered = reissues.order(ActionLinkReissue.order(exchangeId, order, clock));
@@ -39,7 +34,6 @@ public class ActionLinkReissueCommandHandler {
     return ordered;
   }
 
-  // Records what the vendor said of the reissue's email.
   @Transactional
   public ActionLinkReissue settle(ActionLinkReissue reissue, EmailReceipt receipt) {
     return reissues.settle(reissue.settle(receipt, clock));

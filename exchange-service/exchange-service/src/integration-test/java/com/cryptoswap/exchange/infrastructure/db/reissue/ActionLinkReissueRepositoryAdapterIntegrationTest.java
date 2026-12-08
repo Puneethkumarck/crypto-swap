@@ -23,10 +23,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// One reissue per Exchange and key, its outcome written once (#43).
 class ActionLinkReissueRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
 
-  // A time with odd microseconds, as a real clock gives (learnings, #32).
   private static final Clock SOME_CLOCK = Clock.fixed(Instant.parse("2026-12-05T10:15:30.946765Z"), ZoneOffset.UTC);
 
   private final ActionLinkReissueRepository reissues;
@@ -93,7 +91,6 @@ class ActionLinkReissueRepositoryAdapterIntegrationTest extends FullContextInteg
       .hasMessage("A link was reissued with the Idempotency-Key ops-link-1 at the same moment; send the change again");
   }
 
-  // Keys compare as sent: another case is another key.
   @Test
   void shouldFindNoOrderWithTheKeyInAnotherCase() {
     // given
@@ -107,7 +104,6 @@ class ActionLinkReissueRepositoryAdapterIntegrationTest extends FullContextInteg
     assertThat(actual).isEqualTo(Optional.empty());
   }
 
-  // Two retries that both sent settle it once: the second answers the first's outcome.
   @Test
   void shouldKeepTheFirstOutcome() {
     // given

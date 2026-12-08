@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// What a creation pause covers: all pairs, or one ordered pair. Its reference, ALL or BTC-ETH, names
-// it in storage and in the audit trail.
 public record CreationScope(@Nullable Pair pair) {
 
   public static final CreationScope ALL = new CreationScope(null);
@@ -20,12 +18,10 @@ public record CreationScope(@Nullable Pair pair) {
     return new CreationScope(Objects.requireNonNull(pair, "pair"));
   }
 
-  // The scopes whose pause refuses a creation of the pair: all pairs, and the pair itself.
   public static List<CreationScope> covering(Pair pair) {
     return List.of(ALL, of(pair));
   }
 
-  // Reads a reference back; throws IllegalArgumentException for one no scope has.
   public static CreationScope parse(String reference) {
     if (ALL_REFERENCE.equals(reference)) {
       return ALL;

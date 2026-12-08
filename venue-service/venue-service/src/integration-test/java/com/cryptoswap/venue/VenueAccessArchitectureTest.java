@@ -7,8 +7,6 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
 
-// All Venue access goes through the Venue port: no domain or application class may call out over
-// HTTP or reach the Venue's adapter. Only infrastructure.client holds HTTP clients.
 class VenueAccessArchitectureTest {
 
   private static final String BASE = "com.cryptoswap.venue";

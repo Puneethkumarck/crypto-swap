@@ -24,28 +24,17 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
-// Translates between the funding-address and deposit ports and Binance's wallet API (ADR-0002).
-// Both calls are reads, so a server error or a timeout is tried up to three times in all. The status
-// codes and network names are from Binance's documentation, unverified until the vendor sandbox check
-// (#47).
 @Component
 @RequiredArgsConstructor
 class BinanceWalletAdapter implements FundingAddressProvider, VenueDeposits {
 
-  // Binance's deposit statuses that mean the deposit is on our account: 1 success, 6 credited but
-  // not yet withdrawable.
   private static final Set<Integer> CREDITED = Set.of(1, 6);
-  // The history is asked from a week before the watch was requested, so a request consumed late
-  // still finds a deposit the Venue recorded before it, for less than the 90 days Binance allows in
-  // one request.
   private static final Duration BEFORE_REQUEST = Duration.ofDays(7);
   private static final Duration MAX_WINDOW = Duration.ofDays(89);
 
   private final BinanceClient binance;
   private final Clock clock;
 
-  // An address Binance gives with a tag (memo) needs it on every transfer; none of our Assets uses
-  // one, so such an address could not receive a sweep.
   @Override
   @Retryable(includes = VenueServerException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
   public FundingAddress fundingAddress(Asset asset) {
@@ -66,9 +55,6 @@ class BinanceWalletAdapter implements FundingAddressProvider, VenueDeposits {
     return new FundingAddress(asset, answer.address());
   }
 
-  // Pending until Binance lists the transaction for the Asset's coin and network and every such
-  // entry is credited; the credited amount is their sum. Hashes are compared ignoring case. A
-  // credited entry with no amount is unusable for this deposit only.
   @Override
   @Retryable(includes = VenueServerException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
   public VenueDeposit deposit(Asset asset, String transactionHash, Instant requestedAt) {

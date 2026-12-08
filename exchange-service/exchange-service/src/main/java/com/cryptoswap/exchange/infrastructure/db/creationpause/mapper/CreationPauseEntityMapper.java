@@ -15,9 +15,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The pause's builder is package-private; MapStruct uses its canonical constructor. The scope is stored
-// as its reference; the status column holds the current status, and reading back, the history alone
-// gives it.
 @Mapper(builder = @Builder(disableBuilder = true))
 public interface CreationPauseEntityMapper {
 

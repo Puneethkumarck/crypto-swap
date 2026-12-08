@@ -13,15 +13,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-// Asks the Venue about open watches, with no transaction open, and hands a credit to the command
-// handler. A Venue that cannot answer, limits us or refuses our configuration fails every watch
-// alike, so it counts against none, and the poll stops until its next run.
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class DepositCreditService {
 
-  // What a check found out: the Venue answered about the watch, or the Venue answers nobody now.
   public enum CheckOutcome {
     CHECKED, VENUE_DOWN
   }
@@ -30,10 +26,6 @@ public class DepositCreditService {
   private final VenueDeposits venue;
   private final DepositWatchCommandHandler commandHandler;
   private final DepositWatchLimits limits;
-  // The last watch the Venue answered about. Each poll goes on after it and starts again from the
-  // oldest watch once none is left, so every open watch is asked about in turn, however many never
-  // credit, and a poll the Venue stops goes on from the watch it could not ask about. The poll runs
-  // on one replica at a time; another replica starts from the oldest watch.
   private final AtomicReference<@Nullable UUID> cursor = new AtomicReference<>();
 
   public List<UUID> openWatches() {
@@ -64,8 +56,6 @@ public class DepositCreditService {
       log.error("Deposit watches not checked, the Venue refused our request watchId={}", watch.publicId(), e);
       return CheckOutcome.VENUE_DOWN;
     }
-    // The Venue answered about this watch: the next poll goes on after it, even if handling the
-    // answer fails, so a watch whose handling keeps failing cannot hold the head of the queue.
     cursor.set(watchId);
     switch (deposit) {
       case VenueDeposit.Pending() -> log.debug("Deposit not yet credited watchId={} exchangeId={}", watch.publicId(),

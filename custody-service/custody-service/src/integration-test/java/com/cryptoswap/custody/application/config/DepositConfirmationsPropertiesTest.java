@@ -15,8 +15,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 
-// The required confirmations as application.yml binds them from the DEPOSIT_CONFIRMATIONS_*
-// environment variables, given here through a property source of the same kind.
 class DepositConfirmationsPropertiesTest {
 
   private final ApplicationContextRunner runner = new ApplicationContextRunner()

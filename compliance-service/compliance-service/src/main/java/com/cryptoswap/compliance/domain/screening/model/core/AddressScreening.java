@@ -9,8 +9,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-// An entry of the compliance record. It is append-only: it has no lifecycle, so no state machine, status history
-// or ChangeResult.
 @Builder(toBuilder = true, access = PACKAGE)
 public record AddressScreening(
   UUID id,
@@ -33,7 +31,6 @@ public record AddressScreening(
     Objects.requireNonNull(screenedAt, "screenedAt");
   }
 
-  // A new entry of the compliance record, with time-based ids of its own.
   public static AddressScreening createNew(UUID exchangeId, Asset asset, String address, ScreeningResult result,
     Decision decision, Instant screenedAt) {
     return AddressScreening.builder()

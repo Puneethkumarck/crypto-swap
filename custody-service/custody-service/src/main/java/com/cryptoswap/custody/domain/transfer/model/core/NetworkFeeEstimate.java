@@ -4,7 +4,6 @@ import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
 import java.util.Objects;
 
-// The network fee one transfer of asset would cost now, in the Asset the fee is paid in.
 public record NetworkFeeEstimate(Asset asset, CryptoAmount fee) {
 
   public NetworkFeeEstimate {

@@ -9,7 +9,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Reads an Exchange's whole compliance record, and deposit screenings by their reference.
 @Component
 @RequiredArgsConstructor
 public class ComplianceRecordQueryHandler {

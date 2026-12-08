@@ -34,7 +34,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
-// The wallet adapter as the service wires it: its Feign client, request signing, timeouts and retries.
 class BinanceWalletAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final String ADDRESS_PATH = "/sapi/v1/capital/deposit/address";

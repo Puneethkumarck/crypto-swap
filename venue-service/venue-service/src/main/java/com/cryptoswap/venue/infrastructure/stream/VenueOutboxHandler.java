@@ -15,9 +15,6 @@ import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 
-// The one sender of venue-service's outbound messages. Namastack calls it after the outbox record's
-// transaction commits; a failed send throws, so the record is retried with backoff and, when the
-// retries are spent, counted and logged by the fallback.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -35,8 +32,6 @@ class VenueOutboxHandler {
     switch (route.channel()) {
       case KAFKA -> {
         var message = MessageBuilder.withPayload(payload)
-          // The binder writes keys as bytes, as it does when it dead-letters a record; the key is
-          // the Exchange ID's text in UTF-8.
           .setHeader(KafkaHeaders.KEY, metadata.getKey().getBytes(StandardCharsets.UTF_8))
           .build();
         if (!streamBridge.send(route.destination(), message)) {

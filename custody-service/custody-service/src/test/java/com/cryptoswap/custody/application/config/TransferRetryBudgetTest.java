@@ -12,14 +12,8 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
-// The production figures of application.yml, with each environment variable at its default. A
-// delivery holds a transfer for the claim; the claim must outlast every BitGo call one delivery
-// makes, and the requestTransfer binding's retries must span longer than the claim, so a
-// redelivery after a delivery died holding it reaches BitGo's record instead of the dead-letter
-// topic (ADR-0022).
 class TransferRetryBudgetTest {
 
-  // The look-up of an earlier send, the address check and the send.
   private static final int BITGO_CALLS_PER_DELIVERY = 3;
   private static final Duration MAX_POLL_INTERVAL = Duration.ofMinutes(5);
   private static final String CONSUMER = "spring.cloud.stream.bindings.requestTransfer-in-0.consumer.";
@@ -77,7 +71,6 @@ class TransferRetryBudgetTest {
     return DurationStyle.detectAndParse(value("application.transfer.claim", String.class));
   }
 
-  // The binder's back-off: initial, times the multiplier after each attempt, capped at the maximum.
   private static Duration waitsBetweenAttempts() {
     var attempts = value(CONSUMER + "max-attempts", Integer.class);
     var wait = (double) value(CONSUMER + "back-off-initial-interval", Long.class);
@@ -91,7 +84,6 @@ class TransferRetryBudgetTest {
     return Duration.ofMillis(total);
   }
 
-  // The value, with each environment variable at its default.
   private static <T> T value(String name, Class<T> type) {
     return Objects.requireNonNull(environment.getProperty(name, type), name);
   }

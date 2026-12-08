@@ -9,12 +9,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-// Screens each deposit screening request once per idempotent reference. A reference on record for the same deposit
-// has had its result published, whatever it was, so a redelivery changes nothing; an unavailable result is not
-// screened again under the same reference. A reference on record for another deposit is refused, so the request
-// reaches the dead-letter topic. Unlike the standard's event handlers it holds no transaction itself: the vendor
-// call sits between reading the record and writing it, so no transaction or connection is held during the call,
-// and DepositScreeningCommandHandler owns the one transaction that records and publishes (docs/agents/harness.md).
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -39,7 +33,6 @@ public class DepositScreeningRequestedEventHandler implements EventHandler<Depos
       log.info("Deposit screening {} of Exchange {} screened {}: {}", request.reference(), request.exchangeId(),
         result, screening.decision());
     } catch (DuplicateScreeningReferenceException e) {
-      // Another delivery recorded the reference first; it must have been for this same deposit.
       queryHandler.findDepositByReference(request.reference())
         .ifPresent(winner -> requireSameDeposit(request, winner));
       log.info("Deposit screening {} of Exchange {} was recorded by another delivery; this one changes nothing",

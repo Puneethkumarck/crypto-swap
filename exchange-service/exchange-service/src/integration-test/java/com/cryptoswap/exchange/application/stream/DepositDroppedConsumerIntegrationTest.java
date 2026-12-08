@@ -36,14 +36,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// Drives the depositDropped binding through a real broker and the Temporal dev server, playing custody-service on
-// the deposit notification and deposit-dropped topics (#76). Each test uses an Exchange of its own. The Workflow
-// signals are spied on only to see a delivery attempted; they run for real.
 class DepositDroppedConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
-  // Longer than a record's attempts in the test profile (0.5, 1, 2 and 4 s apart), so a record still being retried
-  // is not taken for one left alone.
   private static final Duration QUIET = Duration.ofSeconds(9);
 
   @MockitoSpyBean

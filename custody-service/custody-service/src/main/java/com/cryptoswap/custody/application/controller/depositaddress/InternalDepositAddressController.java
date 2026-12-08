@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// Internal routes (ADR-0017). Assignment is idempotent on the Exchange ID in the path (ADR-0010).
 @RestController
 @RequestMapping("/internal/v1")
 @RequiredArgsConstructor

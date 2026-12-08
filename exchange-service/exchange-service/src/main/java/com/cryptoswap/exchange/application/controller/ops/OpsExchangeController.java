@@ -40,20 +40,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// The Ops Console routes that find an Exchange and show where its coins are (#36; #3, stories 71 and 72): the
-// search, one Exchange with its Stage history and deposit, and its Postings and compliance record as ledger-service
-// and compliance-service hold them, and an operator's Refund Address for a Guest who cannot give one (#42). The
-// operator actions on an Exchange are read through OperatorActionController
-// with subject type EXCHANGE. Reads record no operator action. A page or value out of bounds is refused with 400
-// rather than clamped (Architecture standard).
 @RestController
 @RequiredArgsConstructor
 class OpsExchangeController {
 
-  // ListExchangesQuery.DEFAULT_SIZE and ListPostingsQuery.DEFAULT_SIZE, as the text an annotation needs.
   private static final String DEFAULT_SIZE = "20";
-  // At least one character that is not white space as String.isBlank sees it, so the query never refuses what the
-  // validation let through.
   private static final String NOT_BLANK = "(?s).*\\P{javaWhitespace}.*";
 
   private final ExchangeQueryHandler queryHandler;
@@ -98,8 +89,6 @@ class OpsExchangeController {
     return mapper.toResponse(queryHandler.complianceRecordOf(exchangeId));
   }
 
-  // An operator's Refund Address for a Guest who cannot give one (#42). The Idempotency-Key is 3 to 36 visible ASCII
-  // characters: sent again with the same address and reason, it answers the Exchange as it is and changes nothing.
   @Secured(Roles.OPERATOR)
   @PostMapping(path = OpsRoutes.EXCHANGE_REFUND_ADDRESS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   OpsExchangeResponse setRefundAddress(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
@@ -109,9 +98,6 @@ class OpsExchangeController {
     return mapper.toResponse(exchange);
   }
 
-  // An operator emails a Guest a new action link (#43), to the address entered, once the deposit is checked to be the
-  // Guest's. The answer says whether the email was sent; it never carries the token. Sent again with the same key,
-  // address and reason, it answers the outcome on file and sends nothing, or sends again if none is on file.
   @Secured(Roles.OPERATOR)
   @PostMapping(path = OpsRoutes.EXCHANGE_ACTION_LINK, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   ActionLinkReissueResponse reissueActionLink(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,

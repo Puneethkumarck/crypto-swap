@@ -18,8 +18,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 
-// The holding-move delay comes from EXCHANGE_HOLDING_MOVE_DELAY, 7 days by default (#34); the service starts only
-// with a positive one.
 class HoldingMoveDelayPropertiesIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)

@@ -62,9 +62,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// Drives the withdrawalResult binding through a real broker and the Temporal dev server, playing venue-service on its
-// withdrawal result topic (#28). Each test uses an Exchange of its own. The Workflow signals are spied on only to see a
-// delivery attempted; they run for real.
 class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
@@ -107,7 +104,6 @@ class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest
     producer.close();
   }
 
-  // A completed payout moves the Exchange to Finished, and the Workflow goes on to request its Posting.
   @Test
   void shouldHaveTheExchangesWorkflowApplyACompletedPayout() {
     // given
@@ -205,6 +201,7 @@ class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest
     return Arguments.of(broken, breaking);
   }
 
+  // A failed or pending result leaves its hash and fee out, so the test builds one with nulls.
   @SuppressWarnings("NullAway")
   private static WithdrawalSettledEvent with(WithdrawalSettledEvent result, String reference,
     CryptoAmountResponse amount, WithdrawalOutcome outcome, String transactionHash, CryptoAmountResponse fee) {
@@ -216,8 +213,6 @@ class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest
     producer.send(topic, result.exchangeId().toString(), objectMapper.writeValueAsString(result));
   }
 
-  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
-  // no test's count lands after the next test has read the counter.
   private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
     var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));
@@ -229,9 +224,7 @@ class WithdrawalResultConsumerIntegrationTest extends FullContextIntegrationTest
       .count();
   }
 
-  // An Exchange whose deposit is converted in one Venue Order and whose Workflow waits for its payout's result.
   private UUID payingOutWithRunningWorkflow() {
-    // The pair's limits, read again before the sweep (#30), admit the 0.5 BTC deposit.
     venueService.stubQuote(BTC_ETH_QUOTE);
     venueService.stubFundingAddress(new FundingAddressResponse(Asset.BTC, SOME_FUNDING_ADDRESS));
     var created = uniqueNewExchange();

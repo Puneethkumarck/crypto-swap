@@ -14,8 +14,6 @@ import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 
-// The only class that sends to Kafka. Namastack calls it after the outbox record's transaction has committed and
-// retries it with backoff when the send fails.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -31,7 +29,6 @@ class LedgerOutboxHandler {
   public void handle(Object payload, OutboxRecordMetadata metadata) {
     var route = routing.outputFor(payload.getClass());
     var message = MessageBuilder.withPayload(payload)
-      // The Kafka key is the Exchange ID, or the Deposit Address of a Posting with no Exchange (ADR-0014).
       .setHeader(KafkaHeaders.KEY, metadata.getKey())
       .build();
     if (!streamBridge.send(route.destination(), message)) {

@@ -52,11 +52,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-// Every error is written here, so none goes through the container's /error page, which the
-// deny-by-default chain refuses. A Guest's mistake is a 400 with its own code (Architecture
-// standard: validation and business rules); an unavailable Venue or venue-service a 503 the Guest
-// may retry (ADR-0019); anything else a 500 that tells the caller only the reason phrase. @ResponseStatus on a
-// handler only names its status for the OpenAPI document; the ResponseEntity sets it.
 @Slf4j
 @RestControllerAdvice
 @RequiredArgsConstructor
@@ -94,7 +89,6 @@ class GlobalExceptionHandler {
     return refused(ErrorCodes.ABOVE_MAXIMUM, exception);
   }
 
-  // ADR-0027: the X-Client-IP header the ingress sets is not one IP address. The message never repeats the value.
   @ExceptionHandler(InvalidClientAddressException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleInvalidClientAddress(InvalidClientAddressException exception) {
@@ -147,8 +141,6 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.NOT_FOUND, ErrorCodes.UNASSIGNED_DEPOSIT_NOT_FOUND, message);
   }
 
-  // Architecture standard: not eligible now. The deposit's Posting is not recorded, it was dropped, or a return
-  // holds it or is done (#44).
   @ExceptionHandler(DepositNotReturnableException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleDepositNotReturnable(DepositNotReturnableException exception) {
@@ -161,48 +153,36 @@ class GlobalExceptionHandler {
     return refused(ErrorCodes.DEPOSIT_BELOW_NETWORK_FEE, exception);
   }
 
-  // Architecture standard: not eligible now. An operator paused creation for the pair (#35); the Guest may
-  // try again later.
   @ExceptionHandler(CreationPausedException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleCreationPaused(CreationPausedException exception) {
     return conflict(ErrorCodes.CREATION_PAUSED, exception);
   }
 
-  // Architecture standard: not eligible now. Too many creation attempts came from the Guest's address recently
-  // (#46, ADR-0027); the Guest may try again once the window has passed.
   @ExceptionHandler(CreationRateLimitedException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleCreationRateLimited(CreationRateLimitedException exception) {
     return conflict(ErrorCodes.CREATION_RATE_LIMITED, exception);
   }
 
-  // Architecture standard: not eligible now. Too many Exchanges created from the Guest's address wait for a deposit
-  // (#46, ADR-0027).
   @ExceptionHandler(TooManyOpenExchangesException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleTooManyOpenExchanges(TooManyOpenExchangesException exception) {
     return conflict(ErrorCodes.TOO_MANY_OPEN_EXCHANGES, exception);
   }
 
-  // Architecture standard: not eligible now. No Deposit Address is free for the send Asset (#46); custody-service's
-  // 409 CSW-CUS-0002, the one refusal of custody-service a Guest is told about.
   @ExceptionHandler(DepositAddressPoolEmptyException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleDepositAddressPoolEmpty(DepositAddressPoolEmptyException exception) {
     return conflict(ErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY, exception);
   }
 
-  // Architecture standard: a conflicting concurrent change is a 409: two operators, or a Guest's two Refund Addresses
-  // sent at the same moment (#31).
   @ExceptionHandler(ConcurrentChangeException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleConcurrentChange(ConcurrentChangeException exception) {
     return conflict(ErrorCodes.CONCURRENT_CHANGE, exception);
   }
 
-  // ADR-0009: the action secret is not the Exchange's. The answer is the same whatever the Exchange's Stage, so a
-  // caller without the secret learns nothing of it (#31).
   @ExceptionHandler(ActionSecretRefusedException.class)
   @ResponseStatus(HttpStatus.FORBIDDEN)
   ResponseEntity<ApiError> handleActionSecretRefused(ActionSecretRefusedException exception) {
@@ -211,32 +191,24 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED, message);
   }
 
-  // Architecture standard: not eligible now. The Exchange is not in Refund Pending, or its Refund Address is already
-  // on file (#31).
   @ExceptionHandler(RefundAddressNotWantedException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleRefundAddressNotWanted(RefundAddressNotWantedException exception) {
     return conflict(ErrorCodes.REFUND_ADDRESS_NOT_WANTED, exception);
   }
 
-  // Architecture standard: not eligible now. An operator's Refund Address came too late: the refund is requested or
-  // being requested, or nothing will be refunded (#42).
   @ExceptionHandler(RefundAddressNotSettableException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleRefundAddressNotSettable(RefundAddressNotSettableException exception) {
     return conflict(ErrorCodes.REFUND_ADDRESS_NOT_SETTABLE, exception);
   }
 
-  // Architecture standard: not eligible now. The Exchange waits for no answer from the Guest, so a new action link
-  // would be of no use (#43).
   @ExceptionHandler(ActionLinkNotWantedException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleActionLinkNotWanted(ActionLinkNotWantedException exception) {
     return conflict(ErrorCodes.ACTION_LINK_NOT_WANTED, exception);
   }
 
-  // ADR-0019, ADR-0028: the email vendor could not be reached for an operator's reissued link (#43). The operator may
-  // send the same Idempotency-Key again; the body names no vendor and no address.
   @ExceptionHandler(EmailUnavailableException.class)
   @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
   ResponseEntity<ApiError> handleEmailUnavailable(EmailUnavailableException exception) {
@@ -246,16 +218,12 @@ class GlobalExceptionHandler {
     return answer(status, ErrorCodes.EMAIL_UNAVAILABLE, status.getReasonPhrase());
   }
 
-  // Architecture standard: not eligible now. The Exchange is not in Awaiting Approval, its answer is on file, or the
-  // deadline for it has passed (#32).
   @ExceptionHandler(ApprovalNotWantedException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleApprovalNotWanted(ApprovalNotWantedException exception) {
     return conflict(ErrorCodes.APPROVAL_NOT_WANTED, exception);
   }
 
-  // ADR-0019, #80, #36: a crypto-swap service the request needs is unavailable, or creation ran past its budget.
-  // The caller may retry (a Guest with the same key); the body names no service and carries none of its text.
   @ExceptionHandler(DependencyUnavailableException.class)
   @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
   ResponseEntity<ApiError> handleDependencyUnavailable(DependencyUnavailableException exception) {
@@ -265,7 +233,6 @@ class GlobalExceptionHandler {
     return answer(status, ErrorCodes.SERVICE_UNAVAILABLE, status.getReasonPhrase());
   }
 
-  // A request body that breaks its constraints: each field at fault is named with its messages, sorted.
   @ExceptionHandler(MethodArgumentNotValidException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleInvalidBody(MethodArgumentNotValidException exception) {
@@ -280,7 +247,6 @@ class GlobalExceptionHandler {
       .body(apiErrors.of(ErrorCodes.INVALID_REQUEST, status, "The request is invalid", Map.copyOf(errors)));
   }
 
-  // A request body that is not JSON, or names an Asset, side or field type the contract does not have.
   @ExceptionHandler(HttpMessageNotReadableException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleUnreadableBody(HttpMessageNotReadableException exception) {
@@ -293,7 +259,6 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request body cannot be read");
   }
 
-  // A query parameter that names no Asset or side of the contract.
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
@@ -307,9 +272,6 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, message);
   }
 
-  // ADR-0019: the Venue is unavailable, or venue-service gave no answer or a 5xx (another crypto-swap
-  // service is treated as a vendor); the Guest may retry later. The cause stays in the log; the
-  // caller learns only that there are no terms now, and nothing of the Venue or venue-service.
   @ExceptionHandler({VenueUnavailableException.class, VenueServiceServerException.class})
   @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
   ResponseEntity<ApiError> handleVenueUnavailable(RuntimeException exception) {
@@ -318,20 +280,15 @@ class GlobalExceptionHandler {
     return answer(status, ErrorCodes.VENUE_UNAVAILABLE, status.getReasonPhrase());
   }
 
-  // Ours or venue-service's failure, never the Guest's: venue-service refusing the query (ADR-0019:
-  // another service's 4xx is our bug, not a 400) or answering no usable quote.
   @ExceptionHandler(InternalException.class)
   @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
   ResponseEntity<ApiError> handleInternal(InternalException exception) {
-    // The reason, venue-service's answer included, is on the ERROR line itself; the body never has it.
     log.error("Internal error code={} reason={}", ErrorCodes.INTERNAL_ERROR, exception.getMessage(), exception);
     return sanitised();
   }
 
   @ExceptionHandler(Exception.class)
   ResponseEntity<ApiError> handleUnexpected(Exception exception) {
-    // Spring's own request errors (missing parameter, unknown route, wrong method) keep their 4xx
-    // status, each kind with its own code.
     if (exception instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
       var status = HttpStatus.valueOf(errorResponse.getStatusCode().value());
       var code = codeOf(exception, status);
@@ -374,9 +331,6 @@ class GlobalExceptionHandler {
   }
 
   private ResponseEntity<ApiError> answer(HttpStatus status, String code, String message) {
-    // The content type is set here, so that the body is written as JSON whatever the request's Accept
-    // header: an error that cannot be written would go to the container's /error page, which the
-    // security chain refuses.
     return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
       .body(apiErrors.of(code, status, message));
   }

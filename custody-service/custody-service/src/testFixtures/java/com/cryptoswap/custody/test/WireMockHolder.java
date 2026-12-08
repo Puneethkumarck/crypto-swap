@@ -6,8 +6,6 @@ import static lombok.AccessLevel.PRIVATE;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import lombok.NoArgsConstructor;
 
-// One WireMock server per test JVM on a dynamic port (ADR-0016). It is started on first use
-// and never stopped by a test class, so a cached Spring context keeps a URL that still works.
 @NoArgsConstructor(access = PRIVATE)
 public final class WireMockHolder {
 

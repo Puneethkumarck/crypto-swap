@@ -13,8 +13,6 @@ import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 
-// venue-service as exchange-service sees it: the quote and funding-address routes of venue-service-api, answered from
-// venue-service's own contract types.
 public class VenueServiceStubs {
 
   private final WireMockServer server;
@@ -31,7 +29,6 @@ public class VenueServiceStubs {
     fundingAddress.respondsWith(response.asset(), response);
   }
 
-  // Any status and body for the funding address of the Asset: an error, or a 200 for another Asset.
   public void stubFundingAddressBody(Asset asset, int status, String body) {
     fundingAddress.respondsWithBody(asset, status, body);
   }
@@ -64,7 +61,6 @@ public class VenueServiceStubs {
     quote.respondsWithFault(query, fault);
   }
 
-  // Every quote query, whatever the pair.
   public int quoteQueries() {
     return server.findAll(getRequestedFor(urlPathEqualTo(VenueRoutes.QUOTES))).size();
   }

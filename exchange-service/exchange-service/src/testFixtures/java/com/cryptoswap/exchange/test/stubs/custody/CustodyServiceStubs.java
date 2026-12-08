@@ -16,8 +16,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
-// custody-service as exchange-service sees it: address validation, Deposit Address assignment and the network fee
-// estimate of a return (#44), answered from custody-service-api's own contract types.
 public class CustodyServiceStubs {
 
   private final WireMockServer server;
@@ -56,7 +54,6 @@ public class CustodyServiceStubs {
     assignment.respondsWith(DepositAddressAssignment.of(response.exchangeId(), response.asset()), response);
   }
 
-  // A creation makes its Exchange ID at random: assign the address to whichever Exchange asks.
   public void stubAssignmentForAnyExchange(AssetCode asset, String address) {
     assignment.respondsForAnyExchange(asset, address);
   }
@@ -77,7 +74,6 @@ public class CustodyServiceStubs {
     assignment.respondsForAnyExchangeOnTheSecondTry(asset, address);
   }
 
-  // The Exchange IDs assignments were asked for, in order.
   public List<UUID> assignedExchangeIds() {
     return assignment.exchangeIdsAsked();
   }
@@ -114,7 +110,6 @@ public class CustodyServiceStubs {
     return networkFee.calls(asset);
   }
 
-  // Every network fee estimate, whatever the Asset.
   public int networkFeeEstimates() {
     return server.findAll(anyRequestedFor(urlPathMatching(NetworkFeeStubDefinition.PATH + ".*"))).size();
   }
@@ -127,12 +122,10 @@ public class CustodyServiceStubs {
     return assignment.calls(request);
   }
 
-  // Every Deposit Address assignment, whatever the Exchange.
   public int assignments() {
     return server.findAll(anyRequestedFor(urlPathMatching("/internal/v1/exchanges/.*/deposit-address"))).size();
   }
 
-  // Every address validation, whatever the address.
   public int validations() {
     return server.findAll(anyRequestedFor(urlPathMatching(ValidateAddressStubDefinition.PATH))).size();
   }

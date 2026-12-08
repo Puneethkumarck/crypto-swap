@@ -8,9 +8,6 @@ import java.util.Objects;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// compliance-service's deposit screening decision as the domain takes it, the decision by its name. Its contract
-// marks no field as required, so a missing one fails here or in DepositScreened, and the record is dead-lettered at
-// once.
 @Mapper(imports = Objects.class)
 public interface DepositScreeningResultMapper {
 

@@ -12,7 +12,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// A reissue's key: its Exchange's internal id and the operator's Idempotency-Key.
 @Embeddable
 @Getter
 @EqualsAndHashCode

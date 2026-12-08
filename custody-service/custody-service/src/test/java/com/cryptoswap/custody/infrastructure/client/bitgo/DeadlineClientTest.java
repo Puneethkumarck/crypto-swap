@@ -25,14 +25,10 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-// The BitGo client's whole call, the answer's body included, ends within its connect and read
-// timeouts: the JDK client's request timeout stops when the headers arrive.
 class DeadlineClientTest {
 
   private static final Request.Options STALL_OPTIONS = new Request.Options(200, MILLISECONDS, 500, MILLISECONDS, true);
 
-  // A server that answers at once gets deadlines a cold CI runner cannot miss; only the stall
-  // tests need short ones.
   private static final Request.Options OPTIONS = new Request.Options(5, SECONDS, 5, SECONDS, true);
 
   private final Client client = new DeadlineClient(
@@ -72,8 +68,6 @@ class DeadlineClientTest {
     }
   }
 
-  // OPTIONS ask for redirects to be followed, as Spring Cloud OpenFeign's default does; a POST
-  // followed to a 307's Location would be sent twice.
   @Test
   void shouldNeverFollowARedirect() throws IOException {
     var server = new WireMockServer(wireMockConfig().dynamicPort());
@@ -132,7 +126,6 @@ class DeadlineClientTest {
       .isInstanceOf(ConnectException.class);
   }
 
-  // What the caller reads of an answer: WireMock adds headers of its own, so only Content-Type.
   private record Answer(int status, List<String> contentType, String body) {
 
     static Answer of(Response response) throws IOException {

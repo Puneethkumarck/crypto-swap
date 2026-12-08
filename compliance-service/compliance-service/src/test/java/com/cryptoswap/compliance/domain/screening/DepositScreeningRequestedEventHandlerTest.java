@@ -81,7 +81,6 @@ class DepositScreeningRequestedEventHandlerTest {
     then(commandHandler).shouldHaveNoInteractions();
   }
 
-  // Another deposit under a known reference means the caller reused it: refused, so it is dead-lettered.
   @ParameterizedTest
   @MethodSource("otherDeposits")
   void shouldRefuseAReferenceOnRecordForAnotherDeposit(DepositScreening onRecord) {
@@ -111,7 +110,6 @@ class DepositScreeningRequestedEventHandlerTest {
         .build());
   }
 
-  // The same deposit delivered again, its amount written with another scale: nothing changes, nothing is refused.
   @Test
   void shouldChangeNothingWhenTheSameDepositIsDeliveredAgain() {
     // given

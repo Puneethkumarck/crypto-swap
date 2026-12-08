@@ -16,8 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// The pool gauges read from MySQL at each scrape (#46). The test profiles give ETH capacity 3 and low level 2, and BTC
-// capacity 2 and low level 0.
 class DepositAddressPoolGaugesIntegrationTest extends FullContextIntegrationTest {
 
   private final MeterRegistry registry;

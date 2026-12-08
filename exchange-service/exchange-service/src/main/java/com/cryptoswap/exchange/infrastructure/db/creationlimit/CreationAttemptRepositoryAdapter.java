@@ -10,8 +10,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-// Each attempt is written in a transaction of its own, which commits before the caller counts: that is what keeps
-// racing attempts from passing the rate limit together (CreationLimiter).
 @Component
 @RequiredArgsConstructor
 public class CreationAttemptRepositoryAdapter implements CreationAttemptRepository {

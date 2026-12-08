@@ -24,10 +24,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// An Exchange's compliance record, read by the Ops Console through exchange-service, and the operator's review,
-// recorded before exchange-service applies it (ADR-0014). Internal routes are admitted by the private network
-// (ADR-0017). A review entry is recorded once per Exchange and Idempotency-Key: the request that records it gets
-// 201, a retry gets the entry on record with 200.
 @RestController
 @RequestMapping("/internal/v1/compliance-records")
 @RequiredArgsConstructor

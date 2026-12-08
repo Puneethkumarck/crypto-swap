@@ -12,9 +12,6 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.ValueMapping;
 
-// custody-service's deposit notification as the domain takes it. Its contract marks no field as required, so a
-// missing one fails here, in SeenDeposit or CryptoAmount (which refuses more decimals than the Asset has), and the
-// record is dead-lettered at once.
 @Mapper(imports = {CryptoAmount.class, Objects.class})
 public interface DepositNotificationMapper {
 

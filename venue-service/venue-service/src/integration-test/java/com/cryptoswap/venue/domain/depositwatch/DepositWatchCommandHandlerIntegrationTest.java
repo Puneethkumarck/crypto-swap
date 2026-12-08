@@ -21,7 +21,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// The watch's change and its outbox record commit together, keyed by the Exchange ID.
 class DepositWatchCommandHandlerIntegrationTest extends FullContextIntegrationTest {
 
   @MockitoSpyBean

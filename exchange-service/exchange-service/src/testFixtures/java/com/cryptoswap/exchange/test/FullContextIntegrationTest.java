@@ -13,8 +13,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-// The whole service on MySQL, Kafka and Temporal containers, with venue-service, custody-service,
-// compliance-service and ledger-service stubs on the shared WireMock server (ADR-0016).
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
@@ -45,8 +43,6 @@ public abstract class FullContextIntegrationTest {
     registry.add("application.clients.postmark.url", () -> WireMockHolder.server().baseUrl());
   }
 
-  // Postmark takes any notice, so an Exchange a test takes through a notified Status is emailed (#41); a test
-  // stubs a send of its own to answer otherwise.
   @BeforeEach
   void resetStubs() {
     WireMockHolder.server().resetAll();

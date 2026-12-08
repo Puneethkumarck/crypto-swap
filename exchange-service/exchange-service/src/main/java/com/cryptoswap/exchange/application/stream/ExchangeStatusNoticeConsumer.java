@@ -7,10 +7,6 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The exchangeStatusNotice binding: exchange-service's own Status topic, read on a consumer group of its own by the
-// Notifier (ADR-0007, ADR-0014, #41). A record that cannot be read, that lacks a field or that names no Exchange, and
-// a refusal of our own configuration by the email vendor, go to the dead-letter topic without being retried. The
-// vendor being unavailable, or a database that cannot be reached for the moment, is retried a bounded number of times.
 @Component(ExchangeStatusNoticeConsumer.BINDING)
 class ExchangeStatusNoticeConsumer extends PayloadValidatingConsumer<ExchangeStatusChangedEvent> {
 

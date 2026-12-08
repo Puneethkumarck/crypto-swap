@@ -7,9 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-// Pins every route admitted without a credential on the application port (ADR-0012, ADR-0017).
-// Adding or widening one must change this test. The actuator is admitted only on the management
-// port (ADR-0018).
 class SecurityConfigurationTest {
 
   private record AdmittedRoutes(List<String> publicRoutes, List<String> internalRoutes) {
@@ -66,7 +63,6 @@ class SecurityConfigurationTest {
     assertThat(actual).isFalse();
   }
 
-  // The port the server would publish once started; here only an input to the matcher.
   private static MockEnvironment environmentWithManagementPort() {
     return new MockEnvironment().withProperty("local.management.port", "51001"); // fixed-port-ok: nothing binds it
   }

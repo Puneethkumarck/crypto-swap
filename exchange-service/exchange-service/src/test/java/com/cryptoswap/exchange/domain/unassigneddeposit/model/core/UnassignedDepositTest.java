@@ -373,8 +373,6 @@ class UnassignedDepositTest {
         .isInstanceOf(IdempotencyException.class)
         .hasMessage("The Idempotency-Key %s was already used for a different return".formatted(SOME_RETURN_KEY));
     }
-    // A key names one request for good: once a later attempt replaced its return, the key is still that request's
-    // (Architecture standard, Idempotency keys).
     @Test
     void shouldKnowAReplayOfAnEarlierAttempt() {
       // given

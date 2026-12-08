@@ -46,10 +46,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The Exchange's builder is package-private; MapStruct uses its canonical constructor. Amounts are
-// stored as numbers, each with the Asset of its side; the stage column holds the current Stage, and
-// reading back, the history alone gives it. A creation request's row id is made here: the domain has
-// no use for it.
 @Mapper(builder = @Builder(disableBuilder = true), imports = {BigDecimal.class, CryptoAmount.class, Objects.class,
   Pair.class,
   UuidCreator.class})
@@ -100,7 +96,6 @@ public interface ExchangeEntityMapper {
   @Mapping(target = "amount", expression = "java(new CryptoAmount(new BigDecimal(json.amount()), json.asset()))")
   Deposit toDeposit(DepositJson json);
 
-  // An Exchange has no sweep until it is requested.
   default @Nullable SweepJson toJson(@Nullable SweepTransfer sweep) {
     if (sweep == null) {
       return null;
@@ -122,7 +117,6 @@ public interface ExchangeEntityMapper {
       json.destinationAddress(), json.state(), json.transactionHash(), fee);
   }
 
-  // An Exchange has no payout until it is requested.
   default @Nullable PayoutJson toJson(@Nullable PayoutTransfer payout) {
     if (payout == null) {
       return null;
@@ -141,7 +135,6 @@ public interface ExchangeEntityMapper {
       amountOf(json.networkFee(), json.asset()), amountOf(json.paidOut(), json.asset()), json.failureReason());
   }
 
-  // An Exchange has no refund until it is requested (#30).
   default @Nullable RefundJson toJson(@Nullable RefundTransfer refund) {
     if (refund == null) {
       return null;
@@ -164,7 +157,6 @@ public interface ExchangeEntityMapper {
       json.transactionHash(), fee);
   }
 
-  // An Exchange has no move to the holding wallet until it is requested (#34).
   default @Nullable HoldingMoveJson toJson(@Nullable HoldingMove move) {
     if (move == null) {
       return null;
@@ -186,7 +178,6 @@ public interface ExchangeEntityMapper {
       new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.state(), json.transactionHash(), fee);
   }
 
-  // An Exchange waits on no approval until a fresh Estimate drifted (#32).
   default @Nullable ApprovalJson toJson(@Nullable Approval approval) {
     if (approval == null) {
       return null;
@@ -209,7 +200,6 @@ public interface ExchangeEntityMapper {
       answeredAt == null ? null : Instant.parse(answeredAt));
   }
 
-  // An Exchange has no cooldown until it is finished with its Deposit Address (#33).
   default @Nullable DepositAddressCooldownJson toJson(@Nullable DepositAddressCooldown cooldown) {
     if (cooldown == null) {
       return null;
@@ -231,7 +221,6 @@ public interface ExchangeEntityMapper {
       heldAt == null ? null : Instant.parse(heldAt));
   }
 
-  // An Exchange no operator gave a Refund Address keeps an empty list, stored as null (#42).
   default @Nullable List<RefundAddressOrderJson> toRefundAddressOrderJson(List<RefundAddressOrder> orders) {
     return orders.isEmpty()
       ? null
@@ -252,7 +241,6 @@ public interface ExchangeEntityMapper {
     return orders.stream().map(ExchangeEntityMapper::toJson).toList();
   }
 
-  // A row written before the first Venue Order has none.
   default List<VenueOrder> toVenueOrders(@Nullable List<VenueOrderJson> json) {
     return json == null ? List.of() : json.stream().map(ExchangeEntityMapper::toVenueOrder).toList();
   }
@@ -280,7 +268,6 @@ public interface ExchangeEntityMapper {
     return value == null ? null : new CryptoAmount(new BigDecimal(value), asset);
   }
 
-  // A creation's key is always there; the key of a Refund Address given in Refund Pending is null until one is (#31).
   default @Nullable IdempotencyKey toIdempotencyKey(@Nullable UUID value) {
     return value == null ? null : new IdempotencyKey(value);
   }

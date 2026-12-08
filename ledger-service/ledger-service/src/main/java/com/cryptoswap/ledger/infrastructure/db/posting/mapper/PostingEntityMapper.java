@@ -34,7 +34,6 @@ public interface PostingEntityMapper {
 
   Posting toDomain(PostingEntity entity);
 
-  // The database keeps 18 decimal places for every Asset; the domain writes each amount with its Asset's decimals.
   default Entry toDomain(PostingEntryEntity entity) {
     var amount = new CryptoAmount(Objects.requireNonNull(entity.getAmount()),
       Objects.requireNonNull(entity.getAsset()));

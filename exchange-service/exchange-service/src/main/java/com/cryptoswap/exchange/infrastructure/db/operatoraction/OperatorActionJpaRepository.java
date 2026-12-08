@@ -8,7 +8,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 interface OperatorActionJpaRepository extends JpaRepository<OperatorActionEntity, UUID> {
 
-  // Newest first; the id, time-ordered, settles actions recorded in the same microsecond.
   Page<OperatorActionEntity> findBySubjectTypeAndSubjectOrderByActedAtDescIdDesc(SubjectType subjectType,
     String subject, Pageable pageable);
 }

@@ -23,12 +23,6 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MimeTypeUtils;
 
-// The one relay of exchange-service's outbox. Namastack calls it after the entry's transaction commits, and a
-// failure throws, so the entry is tried again with backoff. A Workflow start goes to Temporal (ADR-0024: the relay
-// retries it until it succeeds), and so does the signal that a Refund Address was given (#31). Every other entry is a contract that goes through the Kafka binder, as JSON, to
-// the topic EventRouting names for it, with the entry's key; producer sends are synchronous, so a send the broker
-// does not acknowledge throws. max-retries is Integer.MAX_VALUE, so the fallback, which counts and logs an entry
-// whose retries are spent, is only a guard against a configuration that lowers it.
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -70,7 +64,6 @@ class ExchangeOutboxHandler {
   private void send(Object payload, String key) {
     var route = routing.outputFor(payload.getClass());
     var message = MessageBuilder.withPayload(jsonMapper.writeValueAsBytes(payload))
-      // The binder writes keys as bytes, as it does when it dead-letters a record: the key's text in UTF-8.
       .setHeader(KafkaHeaders.KEY, key.getBytes(StandardCharsets.UTF_8))
       .setHeader(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON_VALUE)
       .build();

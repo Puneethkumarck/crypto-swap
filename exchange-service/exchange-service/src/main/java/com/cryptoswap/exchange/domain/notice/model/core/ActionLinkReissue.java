@@ -7,10 +7,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// A reissue of an Exchange's action link (#43), for the Exchange of this internal id: ordered by an operator, then
-// settled once with what the email vendor said (SENT with its message ID, or UNDELIVERABLE). An order with no outcome
-// is one whose email may not have left, so a retry with its key sends again. The address is never printed; times are
-// kept to the microsecond a database column holds.
 public record ActionLinkReissue(UUID exchangeId, String idempotencyKey, String email, String reason,
   Instant requestedAt, @Nullable NoticeOutcome outcome, @Nullable String messageId, @Nullable Instant settledAt) {
 
@@ -34,7 +30,6 @@ public record ActionLinkReissue(UUID exchangeId, String idempotencyKey, String e
       null, null, null);
   }
 
-  // Whether this order was for the same address and reason as the one given with its key.
   public boolean isFor(ActionLinkOrder order) {
     return idempotencyKey.equals(order.idempotencyKey()) && email.equals(order.email())
       && reason.equals(order.reason());
@@ -44,7 +39,6 @@ public record ActionLinkReissue(UUID exchangeId, String idempotencyKey, String e
     return outcome != null;
   }
 
-  // Records what the vendor said. Throws IllegalStateException when the reissue is already settled.
   public ActionLinkReissue settle(EmailReceipt receipt, Clock clock) {
     if (settled()) {
       throw new IllegalStateException("The reissue %s is already settled".formatted(idempotencyKey));

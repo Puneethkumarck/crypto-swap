@@ -23,8 +23,6 @@ public class TestcontainersConfiguration {
     return new KafkaContainer(image("kafkaImage"));
   }
 
-  // The Spring Cloud Stream Kafka binder reads spring.kafka.bootstrap-servers, not the connection details that
-  // @ServiceConnection supplies, so it is given the container's address here.
   @Bean
   DynamicPropertyRegistrar kafkaBinderBrokers(KafkaContainer kafkaContainer) {
     return registry -> registry.add("spring.cloud.stream.kafka.binder.brokers", kafkaContainer::getBootstrapServers);

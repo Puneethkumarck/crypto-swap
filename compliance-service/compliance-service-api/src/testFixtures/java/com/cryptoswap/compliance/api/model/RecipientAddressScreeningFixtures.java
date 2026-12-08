@@ -15,7 +15,6 @@ public final class RecipientAddressScreeningFixtures {
   public static final RecipientAddressScreeningRequest SOME_RECIPIENT_ADDRESS_SCREENING_REQUEST = recipientAddressScreeningRequestBuilder()
     .build();
 
-  // A USDT payout to an Ethereum address; a test changes only what matters to it.
   public static RecipientAddressScreeningRequest.RecipientAddressScreeningRequestBuilder recipientAddressScreeningRequestBuilder() {
     return RecipientAddressScreeningRequest.builder()
       .exchangeId(SOME_EXCHANGE_ID)

@@ -16,7 +16,6 @@ public interface DepositEventMapper {
 
   CryptoAmountResponse toResponse(CryptoAmount amount);
 
-  // MapStruct's own conversion uses toString(), which can write an exponent.
   default String toDecimalString(BigDecimal value) {
     return value.toPlainString();
   }

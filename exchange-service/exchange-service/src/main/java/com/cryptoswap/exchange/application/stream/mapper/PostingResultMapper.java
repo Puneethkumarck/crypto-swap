@@ -8,9 +8,6 @@ import java.util.Objects;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// ledger-service's Posting result as the domain takes it, the outcome by its name; the Posting's ID and a refusal's
-// reason stay with ledger-service, which the Ops Console reads (#36). Its contract marks no field as required, so a
-// missing one fails here or in DepositPosted, and the record is dead-lettered at once.
 @Mapper(imports = Objects.class)
 public interface PostingResultMapper {
 

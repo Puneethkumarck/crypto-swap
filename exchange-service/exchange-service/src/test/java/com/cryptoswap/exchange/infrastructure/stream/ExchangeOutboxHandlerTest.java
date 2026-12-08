@@ -62,7 +62,6 @@ class ExchangeOutboxHandlerTest {
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private ExchangeOutboxHandler handler;
 
-  // What the handler puts on the wire, without the headers Spring adds to every message.
   private record Sent(String json, String key, Object contentType) {
 
     static Sent of(Message<?> message) {
@@ -210,7 +209,6 @@ class ExchangeOutboxHandlerTest {
     return argThat(TOPIC::equals);
   }
 
-  // Matches the message the handler builds for the status change: its JSON, keyed by the Exchange ID.
   private static Object theStatusChange() {
     var expected = new Sent(STATUS_CHANGED_JSON, SOME_EXCHANGE_ID.toString(), "application/json");
     return argThat((Object sent) -> sent instanceof Message<?> message && expected.equals(Sent.of(message)));

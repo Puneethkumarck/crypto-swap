@@ -26,8 +26,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// Signals on the Temporal dev server: a running Workflow records the deposit through its Activity, a closed one
-// takes nothing without failing, and one that has not started makes the caller try again (ADR-0024).
 class TemporalExchangeWorkflowSignalsIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration WITHIN = Duration.ofSeconds(20);
@@ -166,7 +164,6 @@ class TemporalExchangeWorkflowSignalsIntegrationTest extends FullContextIntegrat
       .isEqualTo(Exchange.Stage.DEPOSIT_HELD));
   }
 
-  // An Exchange whose confirmed deposit's Workflow waits for ledger-service's result.
   private UUID postingWithRunningWorkflow() {
     var exchangeId = createdWithRunningWorkflow();
     signals.depositSeen(exchangeId, seenDeposit(2));

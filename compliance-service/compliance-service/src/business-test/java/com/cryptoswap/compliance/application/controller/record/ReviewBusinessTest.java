@@ -27,8 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
-// exchange-service's Ops Console records an operator's review in compliance-service before it applies it, and reads
-// the compliance record back, all through compliance-service-client.
 class ReviewBusinessTest extends BusinessTest {
 
   private static final String REVIEW_KEY = "VERIFYING-1";
@@ -65,7 +63,6 @@ class ReviewBusinessTest extends BusinessTest {
     var actual = client.getComplianceRecord(exchangeId);
 
     // then
-    // The service takes the times from its own clock.
     assertThat(actual).usingRecursiveComparison().ignoringFieldsOfTypes(Instant.class).isEqualTo(expected);
   }
 

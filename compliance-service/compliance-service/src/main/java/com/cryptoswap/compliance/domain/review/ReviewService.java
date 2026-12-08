@@ -11,9 +11,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// Records each review entry once per Exchange and idempotency key (ADR-0014). An entry on record for the same
-// request is returned as it is, marked as on record rather than created; one for another request is refused. Not transactional: when a concurrent request
-// wins the race on the unique key, its entry is read in a transaction of its own, after the failed one ended.
 @Slf4j
 @Service
 @RequiredArgsConstructor

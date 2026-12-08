@@ -14,20 +14,6 @@ import java.time.Clock;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
-// Sends each withdrawal request to the Venue at most once, as far as our records and the Venue's
-// history can tell (ADR-0002, ADR-0022). It records and claims the request first, then asks the
-// Venue with no transaction open, then records the answer on the withdrawal as this delivery last
-// saved it. Just before the Venue is asked to send, it commits that a send was attempted. The Venue
-// does not say it refuses a repeated withdrawOrderId, so the last guard is a look-up: a delivery that
-// finds an earlier attempt asks the Venue's history first, and sends again only when the history has
-// none and the first attempt is recent enough for the history window to cover every send. A look-up
-// that fails sends nothing.
-//
-// The claim: a delivery that sent nothing gives it up, so the next one may start at once. A delivery
-// that asked the Venue to send keeps it until it ends, unless it recorded the Venue's answer or the
-// Venue provably took nothing, so the next delivery's look-up comes only after the Venue's history
-// has had that long to list the send (ADR-0022, Binance withdrawals). A refused first send publishes the failed result; a refused resend
-// may be the Venue refusing the repeated withdrawOrderId, so it stays in flight.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -71,9 +57,6 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
           + "sendAttemptedAt={}", recorded.publicId(), firstAttemptAt);
       }
       claim.update(commandHandler.recordSendAttempt(claim.withdrawal()));
-      // From here the Venue may have the withdrawal, so the claim is kept unless the Venue provably
-      // took nothing: whatever fails after the send, even our own save of its answer, leaves the
-      // next delivery to look it up only once the claim ends.
       claim.sending();
       VenueWithdrawalSend answer;
       try {
@@ -91,8 +74,6 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
           if (firstAttemptAt != null) {
             throw WithdrawalUnsettledException.of(order.withdrawOrderId(), RESEND_REFUSED.formatted(refused.reason()));
           }
-          // A refused first send sent nothing: should recording the failure fail, the next delivery
-          // sends again as a first attempt and is refused again.
           claim.nothingSent(true);
           commandHandler.failSend(claim.withdrawal(), refused.reason());
         }
@@ -101,10 +82,6 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
     }
   }
 
-  // The claim this delivery holds on a withdrawal, as it last saved it. Closed while held (an
-  // exception left the withdrawal unsent), it gives the claim up. Closed while kept (a send whose
-  // outcome is unknown), it leaves the claim to end on its own. A failure to give it up is added to
-  // the exception in flight as a suppressed one, so it masks nothing; the claim then ends on its own.
   private final class HeldClaim implements AutoCloseable {
 
     private enum State {
@@ -127,19 +104,15 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
       withdrawal = saved;
     }
 
-    // The Venue is about to be asked to send: the claim is kept from now on.
     void sending() {
       state = State.KEPT;
     }
 
-    // The Venue took nothing from this send; when it was the first attempt, the next delivery sends
-    // without a look-up.
     void nothingSent(boolean firstAttempt) {
       state = State.HELD;
       forgetSendAttempt = firstAttempt;
     }
 
-    // The answer is recorded, which clears the claim with it.
     void done() {
       state = State.DONE;
     }
@@ -148,7 +121,6 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
     public void close() {
       switch (state) {
         case DONE -> {
-          // the recorded answer cleared the claim
         }
         case KEPT -> log.warn("Withdrawal send outcome unknown, claim kept withdrawalId={} reference={} "
           + "claimedUntil={}", withdrawal.publicId(), withdrawal.idempotencyReference(), withdrawal.claimedUntil());

@@ -2,8 +2,6 @@ package com.cryptoswap.compliance.infrastructure.client.didit;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-// An inbound crypto deposit for Didit's transaction screening: the hash is screened as it reached our Deposit
-// Address. Didit requires a subject name, and a Guest has none.
 record DiditTransactionRequest(
   @JsonProperty("transaction_id") String transactionId,
   @JsonProperty("transaction_category") String transactionCategory,

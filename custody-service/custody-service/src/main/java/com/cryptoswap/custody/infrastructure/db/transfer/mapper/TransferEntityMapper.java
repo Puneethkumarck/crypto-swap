@@ -17,10 +17,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The domain record's builder is package-private; MapStruct uses its canonical constructor. Each
-// amount is stored as its value and Asset in two columns, with the column's 18 decimals, and read
-// back without the trailing zeros. The status column holds the current state; reading back, the
-// history alone gives it.
 @Mapper(builder = @Builder(disableBuilder = true))
 public interface TransferEntityMapper {
 

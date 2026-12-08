@@ -17,13 +17,11 @@ import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
-// Joins the transaction of the domain handler that calls it.
 @Component
 @RequiredArgsConstructor
 class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
 
   private static final Set<ScreeningResult> SETTLED = EnumSet.of(ScreeningResult.CLEAR, ScreeningResult.FLAGGED);
-  // The unique key on deposit_screening.reference (V2__20); MySQL names it in a duplicate-entry error.
   static final String REFERENCE_KEY = "uk_deposit_screening_reference";
 
   private final AddressScreeningJpaRepository repository;
@@ -49,8 +47,6 @@ class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
       .toList();
   }
 
-  // Flushed at once, so a second delivery of the same reference fails here on the unique key, before its result
-  // reaches the outbox. Only a breach of that key is a duplicate; any other integrity failure is rethrown.
   @Override
   public DepositScreening saveDeposit(DepositScreening screening) {
     try {

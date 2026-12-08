@@ -65,7 +65,6 @@ public class DepositEntity {
   @Column(name = "confirmations", nullable = false)
   private int confirmations;
 
-  // The last entry of the history, kept in its own column for queries by status.
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 16)
   private Deposit.@Nullable Status status;

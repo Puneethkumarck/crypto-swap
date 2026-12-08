@@ -36,12 +36,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 
-// A confirmed deposit is recorded in the Ledger and then screened before anything moves (#21): exchange-service asks
-// ledger-service and then compliance-service on their request topics, and the test plays their results on their
-// result topics, as custody-service's deposit notifications are played on theirs.
 class ExchangeDepositScreeningBusinessTest extends BusinessTest {
 
-  // Long enough for a record published after the last one awaited to reach the Status topic.
   private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
@@ -116,7 +112,6 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
         "0.5", com.cryptoswap.compliance.api.model.Asset.BTC));
   }
 
-  // A refused Posting stops the Exchange for an operator, and the Guest is told it is taking longer (ADR-0024).
   @Test
   void shouldAnswerDelayedAndNotScreenTheDepositWhenTheLedgerRefusesIt() {
     // given
@@ -131,8 +126,6 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
     assertThat(screeningTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
-  // custody-service and ledger-service publish at least once, so the notification that confirmed the deposit and the
-  // Posting result can arrive again.
   @Test
   void shouldAskTheLedgerAndForScreeningOnceWhenTheConfirmationAndThePostingResultAreRedelivered() {
     // given
@@ -162,7 +155,6 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
     assertThat(screeningTopic.readFor(keyedBy(created), QUIET)).isEmpty();
   }
 
-  // A clear deposit is swept to the Venue (#24), which moves the Exchange to Exchanging; it is never held.
   @Test
   void shouldSweepTheDepositWhenScreeningLetsItProceed() {
     // given
@@ -202,7 +194,6 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
         verifyingStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // compliance-service publishes at least once, so a decision can arrive twice.
   @Test
   void shouldApplyARedeliveredDecisionOnce() {
     // given
@@ -226,7 +217,6 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
     return helper.createdWithRunningWorkflow();
   }
 
-  // An Exchange whose deposit is confirmed and whose Posting request ledger-service has received.
   private ExchangeResponse postingRequested() {
     var created = createdWithRunningWorkflow();
     helper.publishDeposit(created, 2);
@@ -234,7 +224,6 @@ class ExchangeDepositScreeningBusinessTest extends BusinessTest {
     return created;
   }
 
-  // An Exchange whose deposit ledger-service recorded and whose screening request compliance-service has received.
   private ExchangeResponse screeningRequested() {
     var created = postingRequested();
     helper.publishPosted(created);

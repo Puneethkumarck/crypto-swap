@@ -22,9 +22,6 @@ import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 
-// POST /internal/v1/screenings/recipient-address, matched on the Exchange ID, the Asset and the
-// address, with no credential (ADR-0017). A creation makes its Exchange ID at random, so a stub can
-// also answer for any Exchange ID, echoing it back as compliance-service does.
 public class RecipientScreeningStubDefinition
   extends
     StubDefinition<RecipientAddressScreeningRequest, ScreeningDecisionResponse> {
@@ -50,7 +47,6 @@ public class RecipientScreeningStubDefinition
       .withRequestBody(equalToJson(objectMapper.writeValueAsString(request)));
   }
 
-  // Answers the status once with an empty body, then the decision.
   public void failsOnceThenRespondsWith(RecipientAddressScreeningRequest request, int status,
     ScreeningDecisionResponse response) {
     server.stubFor(requestMatcher(request).inScenario(RECOVERY).whenScenarioStateIs(Scenario.STARTED)
@@ -60,12 +56,10 @@ public class RecipientScreeningStubDefinition
       .willReturn(okJson(objectMapper.writeValueAsString(response))));
   }
 
-  // Answers every screening with the same answer, whichever Exchange asks.
   public void respondsToAnyExchangeWith(ScreeningDecisionResponse response) {
     server.stubFor(post(urlPathEqualTo(PATH)).willReturn(okJson(objectMapper.writeValueAsString(response))));
   }
 
-  // Answers every screening 200 with the Exchange ID that asked and no decision.
   public void respondsWithoutADecisionForAnyExchange() {
     server.stubFor(post(urlPathEqualTo(PATH)).willReturn(aResponse()
       .withHeader("Content-Type", "application/json")
@@ -73,18 +67,15 @@ public class RecipientScreeningStubDefinition
       .withTransformers("response-template")));
   }
 
-  // Answers every screening with the status and an empty error body.
   public void failsForAnyExchange(int status) {
     server.stubFor(post(urlPathEqualTo(PATH)).willReturn(aResponse().withStatus(status)
       .withHeader("Content-Type", "application/json").withBody("{}")));
   }
 
-  // Decides for the Asset and address, whichever Exchange asks.
   public void respondsForAnyExchange(Asset asset, String address, Decision decision) {
     respondsForAnyExchange(asset, address, decision, Duration.ZERO);
   }
 
-  // The same, answered after the delay.
   public void respondsForAnyExchange(Asset asset, String address, Decision decision, Duration delay) {
     server.stubFor(post(urlPathEqualTo(PATH))
       .withRequestBody(matchingJsonPath("$.asset", equalTo(asset.name())))

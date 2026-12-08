@@ -40,8 +40,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 
-// exchange-service's side of a deposit screening: it publishes a request, reads the decision from the result topic,
-// and the Ops Console reads the compliance record through compliance-service-client. Didit is a WireMock stub.
 class DepositScreeningBusinessTest extends BusinessTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
@@ -94,7 +92,6 @@ class DepositScreeningBusinessTest extends BusinessTest {
       .extracting(ComplianceRecordResponse.DepositScreening::result).containsExactly(result);
   }
 
-  // Didit has not finished screening the transaction: the deposit is held, never let through.
   @Test
   void shouldHoldADepositWhoseScreeningDiditHasNotFinished() {
     // given
@@ -129,7 +126,6 @@ class DepositScreeningBusinessTest extends BusinessTest {
     diditStubs.verifyTransactionScreeningCalls(2, diditRequestOf(request));
   }
 
-  // ADR-0019: Didit refusing our API key is no screening result; the request is dead-lettered, which alerts.
   @Test
   void shouldDeadLetterARequestDiditRefusesAndRecordNothing() {
     // given

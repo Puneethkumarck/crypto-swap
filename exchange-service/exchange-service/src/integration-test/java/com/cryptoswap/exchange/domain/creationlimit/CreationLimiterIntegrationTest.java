@@ -24,8 +24,6 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// The limits against MySQL (ADR-0027), with the test profiles' 3 attempts an hour and 2 Exchanges waiting for a
-// deposit.
 class CreationLimiterIntegrationTest extends FullContextIntegrationTest {
 
   private static final int RACERS = 10;
@@ -43,7 +41,6 @@ class CreationLimiterIntegrationTest extends FullContextIntegrationTest {
     this.attempts = attempts;
   }
 
-  // What CreationAttemptCleanupJob runs: the attempts older than the window go, the recent stay.
   @Test
   void shouldDeleteOnlyTheAttemptsPastTheWindow() {
     // given

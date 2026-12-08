@@ -11,7 +11,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.jspecify.annotations.Nullable;
 
-// One row per Asset, locked while an assignment of that Asset runs.
 @Entity
 @Table(name = "deposit_address_pool")
 @Getter

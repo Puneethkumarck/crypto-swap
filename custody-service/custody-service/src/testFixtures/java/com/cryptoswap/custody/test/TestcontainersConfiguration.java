@@ -8,8 +8,6 @@ import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.mysql.MySQLContainer;
 
-// MySQL for custody-service's records and its outbox; Kafka for the deposit notifications it
-// publishes (ADR-0014).
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
 
@@ -25,8 +23,6 @@ public class TestcontainersConfiguration {
     return new KafkaContainer(image("kafkaImage"));
   }
 
-  // Spring Cloud Stream's Kafka binder reads its brokers from its own setting, which the
-  // service connection above does not reach.
   @Bean
   DynamicPropertyRegistrar kafkaBinderBrokers(KafkaContainer kafka) {
     return registry -> registry.add("spring.cloud.stream.kafka.binder.brokers", kafka::getBootstrapServers);

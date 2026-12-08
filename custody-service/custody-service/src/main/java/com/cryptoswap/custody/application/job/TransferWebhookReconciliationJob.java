@@ -11,12 +11,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-// Makes sure the custody vendor holds each wallet's transfer webhooks, soon after start-up and then
-// periodically, on one replica at a time. It holds no logic: the domain reconciles every wallet.
-// Off the start-up path, so a vendor that is down never stops the service from starting. The
-// FAILED gauge reads 1 from the start of each run until the run succeeds, so a run that fails in
-// any way, an unexpected one included, leaves it at 1; an alert fires on it. Always on in
-// production; the test profiles and application-local.yml switch it off.
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "application.schedule.transfer-webhook-reconciliation.enabled", havingValue = "true", matchIfMissing = true)

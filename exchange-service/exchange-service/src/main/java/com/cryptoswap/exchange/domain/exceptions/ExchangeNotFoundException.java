@@ -2,7 +2,6 @@ package com.cryptoswap.exchange.domain.exceptions;
 
 import java.util.UUID;
 
-// No Exchange has this Exchange ID.
 public class ExchangeNotFoundException extends RuntimeException {
 
   private ExchangeNotFoundException(String message) {

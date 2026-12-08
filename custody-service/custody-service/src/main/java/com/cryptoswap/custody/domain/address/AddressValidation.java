@@ -3,7 +3,6 @@ package com.cryptoswap.custody.domain.address;
 import com.cryptoswap.custody.domain.common.model.Asset;
 import org.jspecify.annotations.Nullable;
 
-// The answer to "can this address receive this Asset?"; a refusal says why.
 public record AddressValidation(
   Asset asset,
   String address,

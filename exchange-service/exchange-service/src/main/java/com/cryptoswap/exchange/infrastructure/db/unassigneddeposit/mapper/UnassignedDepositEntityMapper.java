@@ -22,9 +22,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The deposit's builder is package-private; MapStruct uses its canonical constructor. The amount is stored as its
-// value and Asset; the status column holds the current status, and reading back, the history alone gives it. The
-// key column is derived from the transfer ID and the Deposit Address.
 @Mapper(builder = @Builder(disableBuilder = true), imports = {BigDecimal.class, CryptoAmount.class, Objects.class})
 public interface UnassignedDepositEntityMapper {
 

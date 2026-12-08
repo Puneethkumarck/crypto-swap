@@ -10,17 +10,12 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
-// A local HTTP server that answers every request with a status and headers promising a body, sends
-// the start of it, and then holds the connection open without sending the rest. WireMock cannot
-// stall a body after its headers.
 public final class StalledBodyServer implements AutoCloseable {
 
-  // One byte of a JSON body.
   private static final byte[] HEADERS_AND_ONE_BYTE = String.join("\r\n",
     "HTTP/1.1 200 OK", "Content-Type: application/json", "Content-Length: 100", "", "{")
     .getBytes(StandardCharsets.US_ASCII);
 
-  // A gzipped body, sent unasked, of which not even the gzip header comes.
   private static final byte[] GZIP_HEADERS = String.join("\r\n",
     "HTTP/1.1 200 OK", "Content-Type: application/json", "Content-Encoding: gzip", "Content-Length: 100", "", "")
     .getBytes(StandardCharsets.US_ASCII);
@@ -57,7 +52,6 @@ public final class StalledBodyServer implements AutoCloseable {
     return "http://localhost:" + server.getLocalPort();
   }
 
-  // The requests whose headers reached the server.
   public int requests() {
     return requests.get();
   }
@@ -82,6 +76,8 @@ public final class StalledBodyServer implements AutoCloseable {
     }
   }
 
+  // The client or close() ending the connection is how a stalled answer ends, so there is nothing to handle.
+  @SuppressWarnings("EmptyCatch")
   private void answer(Socket connection) {
     try {
       skipRequestHeaders(connection.getInputStream());
@@ -89,12 +85,9 @@ public final class StalledBodyServer implements AutoCloseable {
       var out = connection.getOutputStream();
       out.write(answer);
       out.flush();
-      // Holds the connection until the client or close() ends it.
       while (connection.getInputStream().read() >= 0) {
-        // discard
       }
     } catch (IOException closed) {
-      // the client or close() ended the connection
     }
   }
 

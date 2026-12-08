@@ -15,8 +15,6 @@ import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// Between the Ops Console's contract and the domain. The operator always comes from the key that
-// admitted the request, never from the body.
 @Mapper
 public interface OpsMapper {
 
@@ -24,7 +22,6 @@ public interface OpsMapper {
 
   SubjectType toDomain(com.cryptoswap.exchange.api.model.SubjectType subjectType);
 
-  // Both sides given name one pair, neither names all pairs; the request's validation refuses one side.
   default CreationScope toScope(CreationPauseRequest request) {
     var send = request.send();
     var receive = request.receive();

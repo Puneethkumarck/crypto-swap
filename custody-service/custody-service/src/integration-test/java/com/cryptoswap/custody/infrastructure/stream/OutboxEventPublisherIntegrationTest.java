@@ -116,9 +116,8 @@ class OutboxEventPublisherIntegrationTest extends FullContextIntegrationTest {
       .satisfies(record -> assertThat(objectMapper.readTree(record.value())).isEqualTo(expected));
   }
 
-  // Asks the Kafka binder itself, which lives in its own child context, for the producer settings
-  // it gives the topic StreamBridge sends to.
   @Test
+  // The binder factory answers a raw binder, so the cast to Kafka's properties binder is unchecked.
   @SuppressWarnings("unchecked")
   void shouldWaitForTheBrokerBeforeCountingASendAsDone() {
     // given

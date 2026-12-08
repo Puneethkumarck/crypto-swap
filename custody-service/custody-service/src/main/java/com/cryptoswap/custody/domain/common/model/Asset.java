@@ -1,6 +1,5 @@
 package com.cryptoswap.custody.domain.common.model;
 
-// A coin on a specific network, with the number of decimal places it can be sent in (ADR-0013).
 public enum Asset {
 
   BTC(Network.BITCOIN, 8), ETH(Network.ETHEREUM, 18), USDT_ERC20(Network.ETHEREUM, 6), USDC_ERC20(Network.ETHEREUM, 6);
@@ -21,8 +20,6 @@ public enum Asset {
     return decimals;
   }
 
-  // The Asset a transfer of this one pays its network fee in: Ethereum's gas is paid in ETH,
-  // also for an ERC-20 token.
   public Asset feeAsset() {
     return switch (network) {
       case BITCOIN -> BTC;

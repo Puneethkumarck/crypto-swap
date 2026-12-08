@@ -5,10 +5,6 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// venue-service's one result for a Venue Order request. A completed order has the Venue's order reference and every
-// figure: what it sold, left unfilled and could still sell (the tradable remainder), all in the Asset sent, and its
-// gross proceeds and the Venue's fee, in the Asset received. None is negative, and the tradable remainder is never
-// more than what was left unfilled. A failed order placed nothing, and has the reason.
 public record VenueOrderResult(
   VenueOrderOutcome outcome,
   @Nullable String venueOrderReference,
@@ -35,14 +31,12 @@ public record VenueOrderResult(
     }
   }
 
-  // A completed order's result.
   public static VenueOrderResult completed(String venueOrderReference, CryptoAmount sold, CryptoAmount unfilled,
     CryptoAmount tradableRemainder, CryptoAmount proceeds, CryptoAmount venueFee) {
     return new VenueOrderResult(VenueOrderOutcome.COMPLETED, venueOrderReference, sold, unfilled, tradableRemainder,
       proceeds, venueFee, null);
   }
 
-  // A failed order's result.
   public static VenueOrderResult failed(@Nullable String failureReason) {
     return new VenueOrderResult(VenueOrderOutcome.FAILED, null, null, null, null, null, null, failureReason);
   }

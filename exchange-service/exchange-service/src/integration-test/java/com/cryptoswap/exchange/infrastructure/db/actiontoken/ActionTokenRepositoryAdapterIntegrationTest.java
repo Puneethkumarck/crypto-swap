@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// Only an action token's hash is stored, with its Exchange, purpose and time (ADR-0009, #41).
 class ActionTokenRepositoryAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final Instant SOME_TIME = Instant.parse("2026-12-05T10:15:30.123457Z");
@@ -55,7 +54,6 @@ class ActionTokenRepositoryAdapterIntegrationTest extends FullContextIntegration
     assertThat(actual).containsExactly(token.hash());
   }
 
-  // A token issued exactly at the instant is not after it, so it has expired.
   @Test
   void shouldReadOnlyTheHashesOfTokensIssuedAfterTheInstant() {
     // given

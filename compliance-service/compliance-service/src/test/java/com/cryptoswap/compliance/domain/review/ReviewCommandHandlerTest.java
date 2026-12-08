@@ -19,12 +19,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// The handler stamps the entry from its clock, so what it saves is compared with the time; only the generated ids
-// are left out.
 @ExtendWith(MockitoExtension.class)
 class ReviewCommandHandlerTest {
 
-  // Nanoseconds the record cannot keep: the entry is stamped to the microsecond.
   private static final Instant NOW = Instant.parse("2026-12-01T09:30:00.123456789Z");
   private static final Instant RECORDED_AT = Instant.parse("2026-12-01T09:30:00.123456Z");
 

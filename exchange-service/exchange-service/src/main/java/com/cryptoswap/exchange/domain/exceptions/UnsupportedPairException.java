@@ -2,7 +2,6 @@ package com.cryptoswap.exchange.domain.exceptions;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 
-// A pair needs two different Assets.
 public class UnsupportedPairException extends RuntimeException {
 
   private UnsupportedPairException(String message) {

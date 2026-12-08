@@ -33,7 +33,6 @@ class CreationPauseTest {
     var actual = CreationPause.createNew(BTC_ETH_SCOPE, ALICE_USER, SOME_REASON, SOME_ACTION_CLOCK);
 
     // then
-    // The ids are generated; they are taken from the result.
     var expected = new CreationPauseChangeResult(CreationPause.builder()
       .id(actual.creationPause().id())
       .publicId(actual.creationPause().publicId())

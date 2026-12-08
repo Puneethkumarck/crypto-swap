@@ -87,7 +87,6 @@ class InternalNetworkFeeControllerIntegrationTest extends RestControllerAbstract
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0006", Map.of())));
   }
 
-  // ADR-0019: a vendor 4xx refuses our own configuration.
   @Test
   void shouldAnswerASanitised500WhenTheVendorRefusesTheEstimate() throws Exception {
     // given
@@ -101,7 +100,6 @@ class InternalNetworkFeeControllerIntegrationTest extends RestControllerAbstract
       new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0004", Map.of())));
   }
 
-  // ADR-0019: an estimate without the rate the Asset's network needs, or one that cannot be read, is unavailable.
   @ParameterizedTest
   @ValueSource(strings = {"{}", "not json"})
   void shouldAnswerUnavailableWhenTheVendorBreaksTheEstimate(String answer) throws Exception {

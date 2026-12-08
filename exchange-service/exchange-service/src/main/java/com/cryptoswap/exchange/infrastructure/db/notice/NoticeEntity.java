@@ -10,7 +10,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import org.jspecify.annotations.Nullable;
 
-// One notice an Exchange was sent, or could not be sent to its recipient (#41); written once.
 @Entity
 @Table(name = "exchange_notice")
 @Getter

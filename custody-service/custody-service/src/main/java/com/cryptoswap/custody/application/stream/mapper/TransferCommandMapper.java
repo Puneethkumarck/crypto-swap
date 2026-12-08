@@ -8,9 +8,6 @@ import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The consumed transfer request to its domain request. An amount with more decimal places than its
-// Asset, or a request whose fields do not fit its purpose, throws while mapping, which dead-letters
-// the record.
 @Mapper
 public interface TransferCommandMapper {
 

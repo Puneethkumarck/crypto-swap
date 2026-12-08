@@ -7,8 +7,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// Not transactional: it calls the screening vendor between reading the record and writing to it, so no transaction
-// or connection is held during the call.
 @Slf4j
 @Service
 @RequiredArgsConstructor

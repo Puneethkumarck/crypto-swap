@@ -24,7 +24,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// The writes of a reissue (#43): the order with its operator action, then its outcome.
 @ExtendWith(MockitoExtension.class)
 class ActionLinkReissueCommandHandlerTest {
 

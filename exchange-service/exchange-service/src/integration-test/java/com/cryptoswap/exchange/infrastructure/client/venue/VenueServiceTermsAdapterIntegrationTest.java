@@ -29,7 +29,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-// The adapter against a WireMock venue-service, through the real venue-service-client.
 class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -66,8 +65,6 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
       .hasMessage("venue-service reports the Venue unavailable");
   }
 
-  // ADR-0019: a refused call is our bug, so it is internal and not worth retrying. venue-service's
-  // answer is in the message, for the ERROR log; the Guest never sees it.
   @Test
   void shouldReportARefusedQueryAsInternal() {
     // given
@@ -93,8 +90,6 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
       .hasMessage("venue-service refused the quote query with 422");
   }
 
-  // ADR-0019: venue-service failing is an unavailable vendor, retryable and answered 503, so it is not
-  // an InternalException, which always answers 500.
   @Test
   void shouldReportAServerErrorAsRetryable() {
     // given
@@ -148,9 +143,6 @@ class VenueServiceTermsAdapterIntegrationTest extends FullContextIntegrationTest
       .map(JSON::writeValueAsString);
   }
 
-  // venue-service answered 200 with terms the domain cannot use: a number that does not parse, an
-  // amount finer than its Asset, a fee in the wrong Asset, a price that is not positive; or with a
-  // body that is not a quote at all.
   @ParameterizedTest
   @MethodSource("unusableQuotes")
   void shouldReportAnUnusableQuote(String body) {

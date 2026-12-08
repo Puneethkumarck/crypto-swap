@@ -14,8 +14,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 
-// Answers a path outside the admitted routes. It writes the body itself: an /error dispatch would
-// be refused as well.
 @Slf4j
 @RequiredArgsConstructor
 public class NotAdmittedEntryPoint implements AuthenticationEntryPoint {

@@ -15,8 +15,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// One balanced entry in the Ledger, recording a single movement of funds. It is append-only: it has no lifecycle,
-// so no state machine, status history or ChangeResult. Its debits equal its credits in every Asset it names.
 @Builder(toBuilder = true, access = PACKAGE)
 public record Posting(
   UUID id,
@@ -48,7 +46,6 @@ public record Posting(
     }
   }
 
-  // Why the Ledger would refuse this request, or empty when it can be posted.
   public static Optional<RefusalReason> refusalReasonOf(PostingRequest request) {
     if (request.entries().stream().anyMatch(entry -> !CryptoAmount.fitsDecimals(entry.amount(), entry.asset()))) {
       return Optional.of(RefusalReason.AMOUNT_EXCEEDS_ASSET_DECIMALS);
@@ -56,8 +53,6 @@ public record Posting(
     return balances(toEntries(request)) ? Optional.empty() : Optional.of(RefusalReason.UNBALANCED);
   }
 
-  // A new Posting for a request the Ledger accepts, with time-ordered ids of its own: their text sorts in the order
-  // they were made, so the id breaks a tie between Postings made in the same microsecond.
   public static Posting createNew(PostingRequest request, Instant postedAt) {
     refusalReasonOf(request).ifPresent(reason -> {
       throw new IllegalArgumentException("The Ledger refuses this request: " + reason);

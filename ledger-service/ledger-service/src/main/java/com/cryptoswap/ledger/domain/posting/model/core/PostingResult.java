@@ -4,8 +4,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// What the Ledger did with one Posting request: posted it, with the Posting's public ID, or refused it, with the
-// reason. It is reported to the requester through the outbox.
 public record PostingResult(
   @Nullable UUID exchangeId,
   @Nullable String depositAddress,
@@ -22,7 +20,6 @@ public record PostingResult(
     Objects.requireNonNull(outcome, "outcome");
   }
 
-  // The key the result is published under: the Exchange ID, else the Deposit Address (ADR-0014).
   public String key() {
     return exchangeId != null ? exchangeId.toString() : Objects.requireNonNull(depositAddress, "depositAddress");
   }

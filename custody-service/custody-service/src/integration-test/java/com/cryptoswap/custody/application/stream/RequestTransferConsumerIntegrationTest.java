@@ -31,15 +31,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-// The requestTransfer binding (ADR-0014): a valid command reaches the domain mapped; a transient
-// failure is tried five times in all, then dead-lettered; a failure that cannot pass and an
-// invalid command are dead-lettered at once.
 class RequestTransferConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration WAIT = Duration.ofSeconds(30);
 
-  // The domain is replaced only here and in ReleaseDepositAddressConsumerIntegrationTest, with the
-  // same mocks so both share one context, to make it fail on demand.
   @MockitoBean
   private TransferService transferService;
 

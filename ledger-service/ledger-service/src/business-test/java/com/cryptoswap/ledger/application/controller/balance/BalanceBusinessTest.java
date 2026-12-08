@@ -23,8 +23,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
-// A deposit, then its sweep to the Venue, read back as balances through ledger-service-client. The class has its
-// own context and database (BusinessTest is @DirtiesContext), so the balances start at zero.
 class BalanceBusinessTest extends BusinessTest {
 
   @Autowired

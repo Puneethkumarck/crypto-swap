@@ -7,8 +7,6 @@ import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The requestTransfer binding: RequestTransferCommand from exchange-service (ADR-0014). A request
-// whose send the custody vendor has not settled is thrown back and tried again.
 @Component("requestTransfer")
 class RequestTransferConsumer extends PayloadValidatingConsumer<RequestTransferCommand> {
 

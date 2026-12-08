@@ -17,9 +17,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// The domain record's builder is package-private; MapStruct uses its canonical constructor. The
-// amount and the fee are stored as numbers in the withdrawal's Asset. The status column holds the
-// withdrawal's current state; reading back, the history alone gives it.
 @Mapper(builder = @Builder(disableBuilder = true), imports = {Objects.class})
 public interface WithdrawalEntityMapper {
 

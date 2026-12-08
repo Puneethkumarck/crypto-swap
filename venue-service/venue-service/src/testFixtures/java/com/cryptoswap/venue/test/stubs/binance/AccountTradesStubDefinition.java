@@ -13,7 +13,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 
-// GET /api/v3/myTrades?symbol=&orderId=, signed: the trades of one order, with their commissions.
 public class AccountTradesStubDefinition extends StubDefinition<AccountTradesRequest, List<AccountTradeResponse>> {
 
   public AccountTradesStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

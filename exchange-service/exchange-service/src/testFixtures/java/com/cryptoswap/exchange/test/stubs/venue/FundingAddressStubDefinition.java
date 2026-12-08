@@ -15,7 +15,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// GET /internal/v1/funding-addresses?asset=, matched on the Asset and on carrying no credential (ADR-0017).
 public class FundingAddressStubDefinition extends StubDefinition<Asset, FundingAddressResponse> {
 
   FundingAddressStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

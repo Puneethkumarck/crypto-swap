@@ -5,9 +5,6 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import java.math.BigDecimal;
 import java.util.Objects;
 
-// The Venue's current terms for a pair, as venue-service quotes them: the price is the receive
-// amount per one unit of the send Asset, the limits are send amounts, the fee rate is a fraction of
-// the traded amount, and the network fee is the cost of sending the receive Asset to the Guest.
 public record VenueTerms(
   Pair pair,
   BigDecimal price,

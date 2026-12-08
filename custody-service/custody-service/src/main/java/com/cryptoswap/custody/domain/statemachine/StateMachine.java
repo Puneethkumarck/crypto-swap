@@ -8,12 +8,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
-// The table of an aggregate's lifecycle (Architecture standard): each declared pair of states maps to
-// the action that builds the event the transition publishes, or none. Each aggregate holds one static
-// instance; an undeclared pair throws the aggregate's own exception.
 public final class StateMachine<S extends Enum<?>, T extends StateProvider<S>> {
 
-  // A declared pair of states.
   public record Transition<S>(S from, S to) {
   }
 
@@ -30,13 +26,10 @@ public final class StateMachine<S extends Enum<?>, T extends StateProvider<S>> {
     return new Builder<>();
   }
 
-  // An action for a transition that publishes nothing.
   public static <T> Function<T, @Nullable StateChangedEvent> noAction() {
     return subject -> null;
   }
 
-  // The action of the transition from the subject's current state to toState; throws the provided
-  // exception when the pair is not declared.
   public Function<T, @Nullable StateChangedEvent> getTransitionAction(T subject, S toState) {
     var action = actions.get(new Transition<>(subject.getCurrentState(), toState));
     if (action == null) {
@@ -45,7 +38,6 @@ public final class StateMachine<S extends Enum<?>, T extends StateProvider<S>> {
     return action;
   }
 
-  // Every declared pair, so a test can prove the machine allows exactly its listed transitions.
   public Set<Transition<S>> transitions() {
     return actions.keySet();
   }
@@ -54,7 +46,6 @@ public final class StateMachine<S extends Enum<?>, T extends StateProvider<S>> {
 
     private final Map<Transition<S>, Function<T, @Nullable StateChangedEvent>> actions = new LinkedHashMap<>();
     private @Nullable BiFunction<T, S, RuntimeException> exceptionProvider;
-    // The first pair declared twice; build() refuses the table when there is one.
     private @Nullable Transition<S> duplicate;
 
     private Builder() {
@@ -78,7 +69,6 @@ public final class StateMachine<S extends Enum<?>, T extends StateProvider<S>> {
       return this;
     }
 
-    // Throws IllegalStateException when a pair was declared twice or no exception provider was given.
     public StateMachine<S, T> build() {
       if (duplicate != null) {
         throw new IllegalStateException(

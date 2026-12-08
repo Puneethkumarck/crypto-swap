@@ -14,8 +14,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// A Spring context is stopped and started again when a test pauses it, and a Temporal WorkerFactory cannot start
-// once shut down, so the worker only pauses its polling until the context closes.
 @ExtendWith(MockitoExtension.class)
 class TemporalWorkerLifecycleTest {
 

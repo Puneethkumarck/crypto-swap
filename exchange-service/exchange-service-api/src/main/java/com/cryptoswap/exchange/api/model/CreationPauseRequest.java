@@ -7,9 +7,6 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.jspecify.annotations.Nullable;
 
-// An operator's pause or resume of the creation of new Exchanges: for the ordered pair send to receive
-// when both are given, for all pairs when neither is. The reason goes into the audit trail; it must be
-// well-formed Unicode, or it could not be stored as sent.
 @Builder(toBuilder = true)
 @OnePairOrAll
 public record CreationPauseRequest(

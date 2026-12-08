@@ -21,8 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 
-// The record and its result commit together: the outbox row of a write that fails is rolled back with it, so
-// nothing is published for it.
 class DepositScreeningCommandHandlerIntegrationTest extends FullContextIntegrationTest {
 
   private final DepositScreeningCommandHandler commandHandler;

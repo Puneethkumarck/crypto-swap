@@ -36,7 +36,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// The fixtures' BTC Exchange in Refund Pending: its Refund Address is checked for BTC, the Asset sent.
 @ExtendWith(MockitoExtension.class)
 class RefundAddressServiceTest {
 
@@ -75,7 +74,6 @@ class RefundAddressServiceTest {
     assertThat(actual).isEqualTo(given);
   }
 
-  // An action token emailed to the Guest stands in for the secret (#41).
   @Test
   void shouldGiveACheckedRefundAddressWithOneOfTheExchangesActionTokens() {
     // given

@@ -16,10 +16,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// An operator's pause of the creation of new Exchanges for one scope, all pairs or one pair (#3,
-// story 81). One record per scope, born paused; operators then resume and pause it again. Its history
-// keeps who changed it, when and why. Nothing outside exchange-service follows it, so no change
-// publishes an event.
 @Builder(toBuilder = true, access = PACKAGE)
 public record CreationPause(
   UUID id,
@@ -50,7 +46,6 @@ public record CreationPause(
     }
   }
 
-  // The first pause of a scope.
   public static CreationPauseChangeResult createNew(CreationScope scope, UserDetails pausedBy, String reason,
     Clock clock) {
     var pause = CreationPause.builder()
@@ -75,7 +70,6 @@ public record CreationPause(
     return getCurrentState() == Status.PAUSED;
   }
 
-  // The entry that put the scope in its current status: while paused, who paused it, when and why.
   public StatusHistory lastChange() {
     return statusHistory.getLast();
   }

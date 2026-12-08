@@ -53,12 +53,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
-// A deposit to an address no Exchange held, driven to its return (#44): custody-service's notification, ledger-service's
-// results and custody-service's transfer result on Kafka, custody-service's address check and fee estimate stubbed,
-// and the operator's return and list called over HTTP.
 class UnassignedDepositBusinessTest extends BusinessTest {
 
-  // A Deposit Address and transfer no other test of the suite uses.
   private static final String DEPOSIT_ADDRESS = "bc1qunassigned0business0test0address0q8x7k2";
   private static final String TRANSFER_ID = "transfer-unassigned-business-" + UUID.randomUUID();
   private static final String DEPOSIT_HASH = "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b";
@@ -107,7 +103,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
 
-    // when: the deposit is confirmed and recorded in the Ledger
+    // when
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, unassignedDepositNotification(DEPOSIT_ADDRESS, TRANSFER_ID,
       DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
     var depositPosting = only(postingRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 1, PATIENCE),
@@ -115,7 +111,6 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     publish(context.postingResults(), posted(depositPosting));
     var recorded = awaitStatus(UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
 
-    // and: an operator returns it, and custody-service sends it
     var returned = requestReturn(recorded.id());
     var transfer = only(transferRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 1, PATIENCE),
       RequestTransferCommand.class);
@@ -143,7 +138,6 @@ class UnassignedDepositBusinessTest extends BusinessTest {
           credit(Account.NETWORK_FEES, Asset.BTC, "0.00005"),
           debit(Account.NETWORK_FEES, Asset.BTC, "0.00004"),
           credit(Account.CUSTODY, Asset.BTC, "0.00004"))));
-    // The first-seen and status-change times are the service's clock.
     assertThat(awaitStatus(UnassignedDepositStatus.RETURN_POSTING_COMPLETED)).usingRecursiveComparison()
       .ignoringFields("firstSeenAt", "statusChangedAt")
       .isEqualTo(new UnassignedDepositResponse(recorded.id(), TRANSFER_ID, DEPOSIT_ADDRESS, DEPOSIT_HASH,
@@ -156,7 +150,6 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     return new CryptoAmountResponse(value, com.cryptoswap.exchange.api.model.Asset.BTC);
   }
 
-  // Every record of this deposit, from any service, is keyed by its Deposit Address (ADR-0014).
   private static boolean keyedByTheAddress(ConsumerRecord<String, String> record) {
     return DEPOSIT_ADDRESS.equals(record.key());
   }

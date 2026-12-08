@@ -91,7 +91,7 @@ class DepositAddressAssignmentBusinessTest extends BusinessTest {
     var refusal = catchThrowableOfType(DepositAddressPoolEmptyException.class,
       () -> custodyService.assignDepositAddress(UUID.randomUUID(), BTC));
 
-    // then: the client names the empty pool and keeps the 409 it was told
+    // then
     assertThat(refusal).hasCauseInstanceOf(FeignException.Conflict.class);
     assertThat(apiErrorOf((FeignException) refusal.getCause())).isEqualTo(new ApiError("CSW-CUS-0002", "Conflict",
       "The BTC Deposit Address pool is empty", new ApiError.Detail(ERROR_DOCS + "CSW-CUS-0002", Map.of())));
@@ -121,8 +121,6 @@ class DepositAddressAssignmentBusinessTest extends BusinessTest {
       .isEqualTo(new DepositAddressPoolResponse(AssetCode.USDC_ERC20, 3, 2));
   }
 
-  // ADR-0019: the client turns custody-service's 503 into an exception the caller may retry, and
-  // the slot reserved for the failed call goes back to the pool.
   @Test
   void shouldTellTheCallerToRetryWhenTheVendorIsUnavailable() {
     // given

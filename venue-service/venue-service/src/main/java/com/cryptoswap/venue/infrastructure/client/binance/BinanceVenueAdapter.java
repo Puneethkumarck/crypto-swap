@@ -21,9 +21,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
-// Translates between the VenueTermsProvider port and Binance's spot and wallet APIs; what the
-// answers mean for a quote is the domain's. Every call is a read, so a server error or a timeout is
-// tried up to three times in all.
 @Component
 @RequiredArgsConstructor
 class BinanceVenueAdapter implements VenueTermsProvider {

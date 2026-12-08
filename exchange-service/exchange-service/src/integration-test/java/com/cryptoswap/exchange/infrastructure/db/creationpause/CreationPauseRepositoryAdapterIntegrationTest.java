@@ -41,7 +41,6 @@ class CreationPauseRepositoryAdapterIntegrationTest extends FullContextIntegrati
     this.jdbcTemplate = jdbcTemplate;
   }
 
-  // Before and after, so no pause is left for another class that shares the context.
   @BeforeEach
   @AfterEach
   void clearPauses() {

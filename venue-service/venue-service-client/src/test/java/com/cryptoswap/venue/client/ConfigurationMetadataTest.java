@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
-// A consuming service's IDE completes and documents the one property the client reads.
 class ConfigurationMetadataTest {
 
   @Test

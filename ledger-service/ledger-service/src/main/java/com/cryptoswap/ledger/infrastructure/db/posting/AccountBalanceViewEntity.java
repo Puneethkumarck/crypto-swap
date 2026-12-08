@@ -16,7 +16,6 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
 import org.jspecify.annotations.Nullable;
 
-// A row of account_balance_view: debits minus credits of one account in one Asset, over every Posting.
 @Entity
 @Immutable
 @Table(name = "account_balance_view")

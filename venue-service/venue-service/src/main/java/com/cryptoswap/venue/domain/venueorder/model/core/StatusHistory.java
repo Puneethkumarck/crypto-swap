@@ -7,8 +7,6 @@ import java.time.ZonedDateTime;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-// One entry of a Venue Order's status history: the status it moved to, when, by whom and why.
-// Time comes from the injected Clock (ADR-0011), in UTC.
 public record StatusHistory(
   VenueOrder.Status status,
   ZonedDateTime changedAt,

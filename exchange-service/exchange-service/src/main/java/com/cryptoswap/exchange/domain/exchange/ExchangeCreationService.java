@@ -26,14 +26,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// Creates an Exchange for a Guest. Not transactional: it asks other services first and opens one
-// transaction at the end (Architecture standard, transaction boundaries). The key is bound to the
-// Exchange ID before any other service is asked, so a retry reuses the Exchange ID and custody-service
-// returns the same Deposit Address. Every check that can refuse the creation runs before the
-// Deposit Address is taken; a pause of the pair (#35) is checked first, after a replay is answered, so
-// a paused pair asks no other service while an Exchange already created is still returned. The limits per IP key
-// (#46, ADR-0027) come next, before the Estimate; a paused or replayed creation is no attempt. An empty Deposit
-// Address pool refuses the creation, and like every refusal leaves no Exchange.
 @Slf4j
 @Service
 @RequiredArgsConstructor

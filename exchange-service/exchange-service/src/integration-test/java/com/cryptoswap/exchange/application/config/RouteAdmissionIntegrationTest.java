@@ -27,11 +27,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-// ADR-0012: only the guest routes are public, and they take no credential. ADR-0017 admits
-// /internal/v1/**, where exchange-service maps nothing yet. ADR-0025 admits /ops/v1/** with an
-// operator's key, and the key admits nothing else. Every other path, the actuator (ADR-0018) and
-// custody-service's webhook path among them, is refused before it reaches a controller. The routes
-// exchange-service maps are pinned, so adding or widening one is a visible change.
 class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
   private static final String OPS_LIST = "/ops/v1/creation-pauses";
@@ -120,8 +115,6 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     assertNotAdmitted(result);
   }
 
-  // The chain admits the whole of /internal/v1/** (ADR-0017); a path there that no controller maps
-  // finds no handler.
   @Test
   void shouldAnswerNotFoundForAnUnmappedInternalPath() throws Exception {
     // when
@@ -195,7 +188,6 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
       assertNotAdmitted(result);
     }
 
-    // /ops/v1/** matches /ops/v1 itself, so a key admits it and no controller maps it.
     @ParameterizedTest
     @ValueSource(strings = {"/ops/v1/unmapped", "/ops/v1"})
     void shouldAnswerNotFoundForAnUnmappedOpsPathWithAKey(String path) throws Exception {

@@ -87,7 +87,6 @@ class PostingResultMapperTest {
       .hasMessage("A Posting result has no outcome");
   }
 
-  // A result with no Exchange is for an unassigned deposit, named by its Deposit Address (#44).
   @ParameterizedTest
   @CsvSource({"POSTED,POSTED", "REFUSED,REFUSED"})
   void shouldMapAResultForADepositAddressToTheUnassignedDeposit(

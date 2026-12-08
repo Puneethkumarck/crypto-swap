@@ -117,9 +117,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-// The guest-estimate spec's worked example, 0.5 BTC for ETH: custody-service and compliance-service
-// are stubs that answer for whichever Exchange ID creation makes. Each test uses its own key, as the
-// database is shared by the tests of this context.
 class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest {
 
   private final JdbcTemplate jdbcTemplate;
@@ -234,7 +231,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         .doesNotContain(Sha256.hex(SOME_ACTION_SECRET));
     }
 
-    // A deposit not yet recorded is absent from the answer, not null.
     @Test
     void shouldLeaveTheDepositOutBeforeOneIsRecorded() throws Exception {
       // given
@@ -393,7 +389,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
   }
 
-  // ADR-0027: the Guest's address comes from X-Client-IP alone, which the ingress sets.
   @Nested
   class ClientAddressTests {
 
@@ -481,13 +476,12 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
   }
 
-  // #46, ADR-0027: the test profiles allow 3 attempts an hour and 2 Exchanges waiting for a deposit per address.
   @Nested
   class CreationLimitTests {
 
     @Test
     void shouldRefuseTheAttemptPastTheRateLimitAskingNoOtherService() throws Exception {
-      // given: three attempts refused for an invalid Recipient Address count too
+      // given
       venueService.stubQuote(BTC_ETH_QUOTE);
       custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, SOME_RECIPIENT_ADDRESS, false,
         AddressRefusalReason.WRONG_FORMAT, "Not an Ethereum address"));
@@ -638,7 +632,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
   }
 
-  // #35: an operator's pause refuses new creations of the pair, and only those.
   @Nested
   class WhenThePairIsPaused {
 
@@ -749,7 +742,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertNothingTakenOrRecorded();
     }
 
-    // ADR-0019, #115: an answer compliance-service gave without a decision is compliance-service unavailable.
     @Test
     void shouldAnswerUnavailableWhenTheScreeningAnswerHasNoDecision() throws Exception {
       // given
@@ -765,7 +757,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertNothingTakenOrRecorded();
     }
 
-    // ADR-0019: a decision about another Exchange is our bug, not compliance-service being unavailable.
     @Test
     void shouldAnswerASanitisedErrorWhenTheScreeningDecidesAboutAnotherExchange() throws Exception {
       // given
@@ -866,7 +857,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         failed.publicId(), failed.depositDeadline(), SOME_TRANSACTION_HASH));
     }
 
-    // The Guest sees the payout's hash and the amount received once the Venue confirmed it.
     @Test
     void shouldAnswerFinishedWithThePayout() throws Exception {
       // given
@@ -881,8 +871,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         paid.publicId(), paid.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
     }
 
-    // A deposit outside the limits is refunded: Failed with the reason and the amount sent, then Refunded with the
-    // refund's hash (#30).
     @Test
     void shouldAnswerRefundedWithTheReasonAndTheRefundsHash() throws Exception {
       // given
@@ -943,7 +931,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         refundResponse(RefundState.NO_REFUND_ADDRESS), false));
     }
 
-    // No refund is due before the check: neither field is in the answer.
     @Test
     void shouldLeaveTheRefundOutWhenNoneIsDue() throws Exception {
       // given
@@ -957,7 +944,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(result.getResponse().getContentAsString()).doesNotContain("refund").doesNotContain("failedReason");
     }
 
-    // A payout not yet confirmed is absent from the answer, not null.
     @Test
     void shouldLeaveThePayoutOutWhileSending() throws Exception {
       // given
@@ -971,7 +957,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(result.getResponse().getContentAsString()).contains("\"SENDING\"").doesNotContain("payout");
     }
 
-    // A reason only Verifying has is absent from the answer, not null.
     @Test
     void shouldLeaveTheVerifyingReasonOutOutsideVerifying() throws Exception {
       // given
@@ -1009,8 +994,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
   }
 
-  // An Exchange in Refund Pending, made with SOME_ACTION_SECRET, takes its Refund Address once custody-service judges
-  // it valid for BTC, the Asset sent (#31). Each request carries the test's own Idempotency-Key.
   @Nested
   class RefundAddressTests {
 
@@ -1160,7 +1143,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         .ignoringFields("version").isEqualTo(pending);
     }
 
-    // An action token emailed to the Guest stands in for the action secret (#41).
     @Test
     void shouldTakeTheRefundAddressGivenWithAnActionTokenOfTheExchange() throws Exception {
       // given
@@ -1179,7 +1161,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         refundResponse(RefundState.REFUNDING), false));
     }
 
-    // The token lifetime is the default seven days; the Exchange still waits for a Refund Address.
     @Test
     void shouldRefuseARefundAddressWithAnActionTokenPastItsLifetime() throws Exception {
       // given
@@ -1199,7 +1180,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         .ignoringFields("version").isEqualTo(pending);
     }
 
-    // The action secret has no lifetime (ADR-0004): it still works once every emailed token has expired.
     @Test
     void shouldTakeTheRefundAddressGivenWithTheActionSecretWhenEveryTokenHasExpired() throws Exception {
       // given
@@ -1326,13 +1306,10 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
   }
 
-  // An Exchange in Awaiting Approval, made with SOME_ACTION_SECRET, whose fresh Estimate drifted just now, so its
-  // deadline is 24 hours on (#32). Each request carries the test's own Idempotency-Key.
   @Nested
   class ApprovalTests {
 
     private static final String WRONG_SECRET = "x".repeat(43);
-    // The time now, to the microsecond MySQL keeps, so an Exchange saved reads back as it was.
     private static final Clock NOW_IN_MICROS = Clock.tick(Clock.systemUTC(), Duration.of(1, ChronoUnit.MICROS));
 
     @ParameterizedTest
@@ -1351,7 +1328,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
         awaiting.publicId(), awaiting.depositDeadline(), SOME_TRANSACTION_HASH, deadlineOf(awaiting), answer));
     }
 
-    // An action token emailed to the Guest stands in for the action secret (#41).
     @Test
     void shouldTakeAnAnswerGivenWithAnActionTokenOfTheExchange() throws Exception {
       // given
@@ -1658,7 +1634,6 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     return create(idempotencyKey, clientIp, request, Map.of());
   }
 
-  // headers: any other header to send, such as X-Forwarded-For.
   private MvcResult create(@Nullable String idempotencyKey, @Nullable String clientIpHeader,
     CreateExchangeRequest request, Map<String, String> headers) throws Exception {
     var builder = post(GuestRoutes.EXCHANGES).contentType(MediaType.APPLICATION_JSON)
@@ -1701,12 +1676,10 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     return count == null ? 0 : count;
   }
 
-  // A new action token stored for the Exchange of this internal id, as a notice stores it.
   private ActionToken tokenFor(UUID exchangeId, ActionTokenPurpose purpose) {
     return tokenFor(exchangeId, purpose, Instant.now());
   }
 
-  // As tokenFor, issued at the instant; the test profile's token lifetime is the default seven days.
   private ActionToken tokenFor(UUID exchangeId, ActionTokenPurpose purpose, Instant issuedAt) {
     var token = tokenGenerator.next();
     tokens.save(new IssuedActionToken(exchangeId, token.hash(), purpose, issuedAt));

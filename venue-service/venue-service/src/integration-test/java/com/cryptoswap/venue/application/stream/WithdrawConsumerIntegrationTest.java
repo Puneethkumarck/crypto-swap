@@ -26,16 +26,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-// The withdraw binding (ADR-0014): a valid command reaches the domain once; a transient failure is
-// tried five times in all, then dead-lettered; a command that breaks the contract is dead-lettered
-// without reaching the domain.
 class WithdrawConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final String COMMANDS = "test-" + VenueTopics.WITHDRAW_COMMANDS;
   private static final String DEAD_LETTERS = "test-" + VenueTopics.WITHDRAW_COMMANDS_DLQ;
   private static final Duration WAIT = Duration.ofSeconds(30);
 
-  // The domain is replaced only here, to make it fail on demand; every other test runs it for real.
   @MockitoBean
   private WithdrawalService service;
 

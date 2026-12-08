@@ -7,8 +7,6 @@ import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-// The holding Posting Activities on the service's worker: the domain changes the Exchange and writes the outbox,
-// reading the timeout and the time, which Workflow code may not (ADR-0011, ADR-0024).
 @Component
 @RequiredArgsConstructor
 class HoldingPostingActivitiesImpl implements HoldingPostingActivities {

@@ -9,9 +9,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-// Checks the address's shape for the Asset's network and any checksum the custody vendor does
-// not check, then asks the vendor about the addresses that pass, so a typo is explained without a
-// vendor call.
 @Slf4j
 @Service
 @RequiredArgsConstructor

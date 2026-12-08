@@ -13,12 +13,10 @@ import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
-// Joins the transaction of the domain handler that calls it.
 @Component
 @RequiredArgsConstructor
 class ReviewRecordRepositoryAdapter implements ReviewRecordRepository {
 
-  // The unique keys on (exchange_id, idempotency_key) (V3__37); MySQL names them in a duplicate-entry error.
   static final String DECISION_KEY = "uk_review_decision_exchange_key";
   static final String KYC_DOCUMENT_KEY = "uk_kyc_document_exchange_key";
 
@@ -26,8 +24,6 @@ class ReviewRecordRepositoryAdapter implements ReviewRecordRepository {
   private final KycDocumentJpaRepository kycDocumentRepository;
   private final ReviewEntityMapper mapper;
 
-  // Flushed at once, so a concurrent request under the same key fails here on the unique key. Only a breach of that
-  // key is a duplicate; any other integrity failure is rethrown.
   @Override
   public ReviewDecision saveDecision(ReviewDecision decision) {
     return saveOnce(DECISION_KEY, decision.exchangeId(), decision.idempotencyKey(),

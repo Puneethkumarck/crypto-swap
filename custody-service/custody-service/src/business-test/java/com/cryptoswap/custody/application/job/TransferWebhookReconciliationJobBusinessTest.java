@@ -28,9 +28,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
-// The job runs soon after this test's context has started, and every 200 ms after. BitGo is down
-// then: the static stub below is in place before the context, and a run after the base class
-// resets WireMock gets its 404, which fails it too. The test then lets BitGo recover.
 @TestPropertySource(properties = {
   "application.schedule.transfer-webhook-reconciliation.enabled=true",
   "application.schedule.transfer-webhook-reconciliation.initial-delay=PT0.2S",
@@ -48,8 +45,6 @@ class TransferWebhookReconciliationJobBusinessTest extends BusinessTest {
     this.jdbcTemplate = jdbcTemplate;
   }
 
-  // Every wallet has its webhooks and a run has succeeded since. The gauge reads 0 before the
-  // first run too, so the adds are waited for as well; under load the first run may come late.
   private boolean bothWalletsReconciled() {
     return bitGo.addedWebhooks(BTC_WEBHOOKS).size() == 2 && bitGo.addedWebhooks(ETH_WEBHOOKS).size() == 2
       && bitGo.addedWebhooks(BTC_HOLDING_WEBHOOKS).size() == 1 && bitGo.addedWebhooks(ETH_HOLDING_WEBHOOKS).size() == 1
@@ -68,8 +63,7 @@ class TransferWebhookReconciliationJobBusinessTest extends BusinessTest {
 
   @Test
   void shouldRegisterEachWalletsTransferWebhooksOnceBitGoRecovers() {
-    // given (the adds are stubbed before any listing answers, and each wallet lists what was added
-    // once its first listing has answered, as BitGo does)
+    // given
     bitGo.stubAddingTheNeededWebhooks();
     bitGo.stubListWebhooksReports(ETH_WEBHOOKS, List.of(List.of(), ethWebhooksNeeded()));
     bitGo.stubListWebhooksReports(BTC_WEBHOOKS, List.of(List.of(), btcWebhooksNeeded()));
@@ -84,11 +78,9 @@ class TransferWebhookReconciliationJobBusinessTest extends BusinessTest {
       .containsExactly(new AddWebhookCall(BTC_WEBHOOKS, 0, false), new AddWebhookCall(BTC_WEBHOOKS, 2, false));
     assertThat(bitGo.addedWebhooks(ETH_WEBHOOKS))
       .containsExactly(new AddWebhookCall(ETH_WEBHOOKS, 0, true), new AddWebhookCall(ETH_WEBHOOKS, 12, true));
-    // Each holding wallet gets one at first sight, which fires again when a send out of it confirms.
     assertThat(List.of(bitGo.addedWebhooks(BTC_HOLDING_WEBHOOKS), bitGo.addedWebhooks(ETH_HOLDING_WEBHOOKS)))
       .containsExactly(List.of(new AddWebhookCall(BTC_HOLDING_WEBHOOKS, 0, false)),
         List.of(new AddWebhookCall(ETH_HOLDING_WEBHOOKS, 0, true)));
-    // The run took its ShedLock lock, so another replica waits for it.
     assertThat(jdbcTemplate.queryForList("SELECT name FROM shedlock", String.class))
       .containsExactly("transferWebhookReconciliationTask");
   }

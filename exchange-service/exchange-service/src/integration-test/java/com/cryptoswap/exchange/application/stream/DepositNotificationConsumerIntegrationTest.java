@@ -45,14 +45,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// Drives the depositNotification binding through a real broker and the Temporal dev server, playing custody-service
-// on the deposit notification topic. Each test uses an Exchange of its own. The Workflow signals are spied on only
-// to see a delivery attempted; they run for real.
 class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
-  // Longer than a record's attempts in the test profile (0.5, 1, 2 and 4 s apart), so a record still being retried
-  // is not taken for one left alone.
   private static final Duration QUIET = Duration.ofSeconds(9);
 
   @MockitoSpyBean
@@ -116,7 +111,6 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
   @Test
   void shouldApplyANotificationThatArrivedBeforeItsWorkflowStarted() {
     // given
-    // An Exchange whose record committed but whose Workflow the relay has not started yet.
     var exchange = Exchange.createNew(uniqueNewExchange(), SOME_DEPOSIT_WINDOW, clock).exchange();
     exchanges.save(exchange);
     send(depositNotification(exchange.publicId(), 0));
@@ -210,8 +204,6 @@ class DepositNotificationConsumerIntegrationTest extends FullContextIntegrationT
     producer.send(topic, key, objectMapper.writeValueAsString(notification));
   }
 
-  // The records under the key once they are on the dead-letter topic and the dead-letter consumer has counted them, so
-  // no test's count lands after the next test has read the counter.
   private List<ConsumerRecord<String, String>> deadLetteredAndCounted(String key, double before) {
     var records = deadLetters.await(record -> key.equals(record.key()), 1, PATIENCE);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(deadLettersCounted()).isEqualTo(before + 1));

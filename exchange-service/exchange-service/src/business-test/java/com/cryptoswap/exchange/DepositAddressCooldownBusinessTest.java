@@ -33,12 +33,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestPropertySource;
 
-// An Exchange finished with its Deposit Address keeps it through the cooldown, then asks custody-service to release it
-// on its release topic, keyed by the Exchange ID, unless a transfer other than the deposit arrived meanwhile (#33).
-// The deposit and late-deposit windows and the cooldown are a few seconds here, so the Workflow's timers fire on the
-// Temporal dev server while the test waits; an Exchange that sees no deposit is Expired, then finished with its
-// address when its late-deposit window ends. The test reads only what a consumer of exchange-service can: its public
-// API, its Status topic and custody-service's release topic. ExchangePayoutBusinessTest proves the release of a Finished Exchange.
 @TestPropertySource(properties = {
   "application.exchange.deposit-window=PT5S",
   "application.exchange.late-deposit-window=PT3S",
@@ -122,8 +116,6 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
       .containsExactly(expiredStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
 
-  // An Exchange whose deposit window of a few seconds starts now; it does not wait for the Workflow, whose expiry
-  // timer may fire as soon as it starts.
   private ExchangeResponse created() {
     givenEveryCheckPasses();
     return create();

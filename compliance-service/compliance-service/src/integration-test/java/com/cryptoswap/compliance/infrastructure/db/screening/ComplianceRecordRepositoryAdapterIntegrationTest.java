@@ -52,7 +52,6 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
     var clear = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
       .decision(Decision.PROCEED)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(30)).build();
-    // A concurrent call whose vendor timed out lands after the clear result.
     var unavailableLate = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
       .decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(35)).build();
@@ -99,7 +98,6 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
     assertThat(actual).isEmpty();
   }
 
-  // utf8mb4_bin pads with spaces when it compares; utf8mb4_0900_bin does not.
   @Test
   void shouldTellAddressesApartByTrailingSpaces() {
     // given

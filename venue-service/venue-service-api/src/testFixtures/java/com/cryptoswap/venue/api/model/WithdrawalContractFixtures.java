@@ -22,7 +22,6 @@ public final class WithdrawalContractFixtures {
     return new WithdrawCommand(exchangeId, idempotencyReference, asset, amount, address);
   }
 
-  // Withdraws 0.5 ETH to SOME_RECIPIENT_ADDRESS; tests change what matters to them.
   public static WithdrawCommandBuilder withdrawCommandBuilder() {
     return newWithdrawCommand()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -32,8 +31,6 @@ public final class WithdrawalContractFixtures {
       .address(SOME_RECIPIENT_ADDRESS);
   }
 
-  // A withdrawal request for a new Exchange, so tests sharing a broker and a database never see each
-  // other's records.
   public static WithdrawCommand aNewWithdrawCommand(Asset asset, String amount) {
     var exchangeId = UUID.randomUUID();
     return new WithdrawCommand(exchangeId, "withdrawal-" + exchangeId, asset, new BigDecimal(amount),

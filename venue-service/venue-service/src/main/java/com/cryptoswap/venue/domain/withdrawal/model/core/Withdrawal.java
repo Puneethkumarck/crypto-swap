@@ -23,15 +23,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// One request to withdraw an Exchange's coins from the Venue to an address (ADR-0002), recorded
-// under its idempotent reference before the Venue is asked. Two asynchronous steps: the send, until
-// the Venue accepts the withdrawal (CONFIRMATION_TRIGGERED) or refuses it (SEND_FAILED); then the
-// confirmation, until the Venue reports it completed or failed, or the poll parks it after
-// maxFailedChecks failures specific to it (ADR-0021). The publicId is the withdrawOrderId the Venue is
-// given on every send and look-up. A delivery that sends holds a claim on it until claimedUntil
-// (ADR-0022). sendAttemptedAt is the first send's time, committed just before the Venue is asked:
-// from then on the withdrawal is looked up before it is sent again, and the Venue's history is asked
-// in a window anchored there.
 @Builder(toBuilder = true, access = PACKAGE)
 public record Withdrawal(
   UUID id,
@@ -56,8 +47,6 @@ public record Withdrawal(
 
     SEND_TRIGGERED, SEND_FAILED, CONFIRMATION_TRIGGERED, CONFIRMATION_COMPLETED, CONFIRMATION_FAILED, CONFIRMATION_PARKED;
 
-    // The status shown outside venue-service; derived, never stored. A parked withdrawal waits for an
-    // operator, who may still settle it either way.
     public ExternalStatus external() {
       return switch (this) {
         case SEND_TRIGGERED, CONFIRMATION_TRIGGERED, CONFIRMATION_PARKED -> ExternalStatus.PROCESSING;
@@ -77,16 +66,12 @@ public record Withdrawal(
       this.finalState = finalState;
     }
 
-    // Whether the withdrawal can change no more.
     public boolean isFinalState() {
       return finalState;
     }
   }
 
-  // The length of the failure_reason and status history reason columns.
   public static final int MAX_REASON_LENGTH = 255;
-  // How long after the first send a withdrawal the Venue does not list may be sent again. Every send
-  // then falls well inside the history window the look-up asks, so a miss means the Venue has none.
   public static final Duration RESEND_HORIZON = Duration.ofDays(1);
   private static final String CUT = "...";
 
@@ -113,8 +98,6 @@ public record Withdrawal(
     }
   }
 
-  // Recorded and claimed by the delivery that records it. Ids are time-ordered, so the order of
-  // internal ids is the order withdrawals were requested in.
   public static Withdrawal createNew(RequestWithdrawal request, Clock clock, Duration claim) {
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
     return Withdrawal.builder()
@@ -132,23 +115,19 @@ public record Withdrawal(
       .build();
   }
 
-  // What the Venue is asked to send, under the withdrawal's withdrawOrderId.
   public WithdrawalOrder order() {
     return new WithdrawalOrder(publicId.toString(), amount, address);
   }
 
-  // Whether the request asks for this same withdrawal. An amount equal in value is the same amount.
   public boolean matches(RequestWithdrawal request) {
     return exchangeId.equals(request.exchangeId()) && amount.asset() == request.amount().asset()
       && amount.value().compareTo(request.amount().value()) == 0 && address.equals(request.address());
   }
 
-  // Whether the Venue has not yet accepted or refused it.
   public boolean isSending() {
     return getCurrentState() == Status.SEND_TRIGGERED;
   }
 
-  // Whether the Venue accepted it and the poll waits for its confirmation.
   public boolean isAwaitingConfirmation() {
     return getCurrentState() == Status.CONFIRMATION_TRIGGERED;
   }
@@ -157,30 +136,24 @@ public record Withdrawal(
     return claimedUntil != null && now.isBefore(claimedUntil);
   }
 
-  // Whether an earlier delivery may have asked the Venue to send it.
   public boolean sendAttempted() {
     return sendAttemptedAt != null;
   }
 
-  // Whether a withdrawal the Venue does not list may still be sent again at this moment.
   public boolean mayResendAt(Instant now) {
     return sendAttemptedAt == null || now.isBefore(sendAttemptedAt.plus(RESEND_HORIZON));
   }
 
-  // Taken by a delivery that will ask the Venue about it, until now plus claim.
   public WithdrawalChangeResult claim(Clock clock, Duration claim) {
     refuseUnlessSending();
     return withoutEvent(toBuilder().claimedUntil(clock.instant().truncatedTo(ChronoUnit.MICROS).plus(claim)).build());
   }
 
-  // Given up by a delivery that sent nothing, so the next one may take it at once.
   public WithdrawalChangeResult unclaim() {
     refuseUnlessSending();
     return withoutEvent(toBuilder().claimedUntil(null).build());
   }
 
-  // Marked just before the Venue is asked to send it, and claimed again for the whole send. The
-  // first attempt's time is kept, since the history window is anchored there.
   public WithdrawalChangeResult recordSendAttempt(Clock clock, Duration claim) {
     refuseUnlessSending();
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -190,13 +163,11 @@ public record Withdrawal(
       .build());
   }
 
-  // The Venue did not take the first send: the next delivery's send is a first attempt again.
   public WithdrawalChangeResult forgetSendAttempt() {
     refuseUnlessSending();
     return withoutEvent(toBuilder().sendAttemptedAt(null).build());
   }
 
-  // The Venue took the withdrawal under its own withdrawal ID; the confirmation poll takes it over.
   public WithdrawalChangeResult accept(String venueReference, Clock clock) {
     Objects.requireNonNull(venueReference, "venueReference");
     refuseUnlessSending();
@@ -207,14 +178,11 @@ public record Withdrawal(
       .changeState(Status.CONFIRMATION_TRIGGERED, clock, null);
   }
 
-  // The Venue refused the first send, for the reason given, cut to MAX_REASON_LENGTH.
   public WithdrawalChangeResult failSend(String reason, Clock clock) {
     return settled(clock).failureReason(bounded(reason)).claimedUntil(null).build()
       .changeState(Status.SEND_FAILED, clock, bounded(reason));
   }
 
-  // The Venue reports the withdrawal completed with the transaction hash and its fee. The fee is
-  // rounded up to the Asset's decimals, never understating what was paid.
   public WithdrawalChangeResult complete(String hash, BigDecimal reportedFee, Clock clock) {
     Objects.requireNonNull(hash, "hash");
     if (reportedFee.signum() < 0) {
@@ -224,14 +192,11 @@ public record Withdrawal(
       .changeState(Status.CONFIRMATION_COMPLETED, clock, null);
   }
 
-  // The Venue reports the withdrawal cancelled, rejected or failed, for the reason given.
   public WithdrawalChangeResult failConfirmation(String reason, Clock clock) {
     return settled(clock).failureReason(bounded(reason)).build()
       .changeState(Status.CONFIRMATION_FAILED, clock, bounded(reason));
   }
 
-  // Counts a failure specific to this withdrawal. Below the limit only the count changes; at the
-  // limit it is parked for an operator with the reason, and publishes nothing.
   public WithdrawalChangeResult recordFailedCheck(int maxFailedChecks, String reason, Clock clock) {
     STATE_MACHINE.getTransitionAction(this, Status.CONFIRMATION_PARKED);
     var counted = toBuilder().failedChecks(failedChecks + 1).build();

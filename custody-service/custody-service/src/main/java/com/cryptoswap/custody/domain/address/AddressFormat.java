@@ -5,10 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-// The shape of a mainnet address on each network (BIP-173 allows bech32 in one case, lower or
-// upper), and the checksums the custody vendor does not check. BitGo verifies a Bitcoin
-// address's checksum, but for Ethereum it checks the shape only, so the EIP-55 checksum of a
-// mixed-case address is checked here.
 public enum AddressFormat {
 
   BITCOIN(Network.BITCOIN,
@@ -43,7 +39,6 @@ public enum AddressFormat {
     return pattern.matcher(address).matches();
   }
 
-  // For an address that matches. True where the vendor checks the checksum.
   public boolean checksumHolds(String address) {
     return this != ETHEREUM || eip55ChecksumHolds(address.substring(ETHEREUM_PREFIX_LENGTH));
   }
@@ -52,8 +47,6 @@ public enum AddressFormat {
     return description;
   }
 
-  // EIP-55: an address in one case carries no checksum. Otherwise each letter is upper case
-  // exactly when the matching hex digit of Keccak-256(lower-case address) is 8 or more.
   private static boolean eip55ChecksumHolds(String hex) {
     var lower = hex.toLowerCase(Locale.ROOT);
     if (hex.equals(lower) || hex.equals(hex.toUpperCase(Locale.ROOT))) {

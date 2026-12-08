@@ -12,8 +12,6 @@ import lombok.Builder;
 import java.util.Objects;
 import org.springframework.core.env.Environment;
 
-// What the Exchange's business tests share: the broker, and the topics on which exchange-service asks the other
-// services and on which they answer, as the service routes them.
 @Builder(toBuilder = true)
 public record TestContext(
   String kafkaBrokers,

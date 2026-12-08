@@ -9,14 +9,11 @@ import java.util.UUID;
 
 public interface PostingRepository {
 
-  // Saves the Posting at once. A Posting whose reference another transaction saved first throws
-  // DuplicateReferenceException.
   Posting save(Posting posting);
 
   Optional<Posting> findByReference(String reference);
 
   PostingPage findByExchangeId(UUID exchangeId, int page, int size);
 
-  // Debits minus credits per account and Asset, for every pair with at least one entry.
   List<NetBalance> findNetBalances();
 }

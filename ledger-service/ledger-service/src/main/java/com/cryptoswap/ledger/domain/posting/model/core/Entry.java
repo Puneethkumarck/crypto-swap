@@ -3,7 +3,6 @@ package com.cryptoswap.ledger.domain.posting.model.core;
 import com.cryptoswap.ledger.domain.common.model.CryptoAmount;
 import java.util.Objects;
 
-// One line of a Posting: a positive amount of one Asset on one side of one account.
 public record Entry(Account account, Side side, CryptoAmount amount) {
 
   public Entry {
@@ -15,7 +14,6 @@ public record Entry(Account account, Side side, CryptoAmount amount) {
     }
   }
 
-  // The entry's effect on debits minus credits of its account.
   public CryptoAmount debitMinusCredit() {
     return side == Side.DEBIT ? amount : amount.negate();
   }

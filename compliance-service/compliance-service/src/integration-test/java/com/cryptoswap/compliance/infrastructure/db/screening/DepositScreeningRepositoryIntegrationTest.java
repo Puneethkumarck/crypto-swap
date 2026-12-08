@@ -46,7 +46,6 @@ class DepositScreeningRepositoryIntegrationTest extends FullContextIntegrationTe
     assertThat(saved).usingRecursiveComparison().isEqualTo(screening);
   }
 
-  // DECIMAL(38, 18): an amount of 18 decimals keeps every digit, and an Ether amount reads back as it was written.
   @Test
   void shouldKeepEveryDigitOfAnEtherAmount() {
     // given
@@ -78,7 +77,6 @@ class DepositScreeningRepositoryIntegrationTest extends FullContextIntegrationTe
       .hasMessage("A screening is already on record under reference " + reference);
   }
 
-  // An amount the column cannot hold breaks no unique key: it is not taken for another delivery's record.
   @Test
   void shouldNotTakeAnotherIntegrityFailureForADuplicate() {
     // given

@@ -65,7 +65,6 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
   private final BitGoWalletAdapter adapter;
   private final BitGoStubs bitGo;
 
-  // The transfer of a receive: deposits are received, never sent.
   private IncomingTransfer received(TransferNotice notice) {
     var fetched = adapter.fetchTransfer(notice);
     assertThat(fetched).isInstanceOf(VendorTransfer.Receive.class);
@@ -279,7 +278,6 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         null, null, false)))));
   }
 
-  // ADR-0019: a refused read answers 500, so BitGo delivers the webhook again.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"NOT_FOUND", "FORBIDDEN", "UNAUTHORIZED"})
   void shouldReportBitGoRefusingToReadTheReplacement(HttpStatus status) {
@@ -292,7 +290,6 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
     assertThatThrownBy(() -> adapter.fetchTransfer(ETH_NOTICE)).isInstanceOf(WalletClientException.class);
   }
 
-  // ADR-0019: an answer we cannot use is unavailable, and answers 503.
   @ParameterizedTest
   @ValueSource(strings = {"not json", "", "null"})
   void shouldReportAnUnreadableReplacementAsAnUnexpectedResponse(String body) {
@@ -339,8 +336,6 @@ class BitGoTransferIntegrationTest extends FullContextIntegrationTest {
         "BitGo reports the send replaced, and the transfer that replaced it is failed"))));
   }
 
-  // The webhook names the replacement itself: it replaced a send, so its dead state is no proof
-  // that nothing moved.
   @ParameterizedTest
   @ValueSource(strings = {"failed", "rejected", "removed"})
   void shouldReportAReplacementNamedByItsOwnWebhookThatMovedNoCoinsAsUnresolved(String state) {

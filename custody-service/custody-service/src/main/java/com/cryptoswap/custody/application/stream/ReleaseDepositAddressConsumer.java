@@ -7,7 +7,6 @@ import com.cryptoswap.custody.domain.depositaddress.model.events.ReleaseDepositA
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The releaseDepositAddress binding: ReleaseDepositAddressCommand from exchange-service (ADR-0014).
 @Component("releaseDepositAddress")
 class ReleaseDepositAddressConsumer extends PayloadValidatingConsumer<ReleaseDepositAddressCommand> {
 

@@ -1480,7 +1480,6 @@ class ExchangeCommandHandlerTest {
     }
   }
 
-  // The handler on the fixtures' sweep clock.
   private ExchangeCommandHandler sweepHandler() {
     return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
       REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
@@ -1696,8 +1695,6 @@ class ExchangeCommandHandlerTest {
     }
   }
 
-  // The conversion of the swept amount with Venue Orders (#26): each step idempotent on the order's number, so the
-  // Workflow's Activities can run it again.
   @Nested
   class ConversionTests {
 
@@ -2224,7 +2221,6 @@ class ExchangeCommandHandlerTest {
     }
   }
 
-  // The payout of the converted proceeds and its Posting (#28).
   @Nested
   class PayoutTests {
 
@@ -2283,7 +2279,6 @@ class ExchangeCommandHandlerTest {
         then(eventPublisher).shouldHaveNoInteractions();
       }
 
-      // A Margin this close to 1 leaves less than the smallest unit to pay out.
       @Test
       @ExtendWith(OutputCaptureExtension.class)
       void shouldStopForAnOperatorWhenThereIsNothingToPayOut(CapturedOutput output) {
@@ -2788,7 +2783,6 @@ class ExchangeCommandHandlerTest {
       then(eventPublisher).should().publish(change.event());
     }
 
-    // An operator set the address after the Activity read the Exchange without one (#42).
     @Test
     void shouldTryTheRefundAgainWhenARefundAddressArrivedSinceItWasRead() {
       // given
@@ -3323,8 +3317,6 @@ class ExchangeCommandHandlerTest {
           + " cause=" + REFUND_CAUSE);
     }
 
-    // The check before the sweep falls back on sweepUnrequested when it fails for good, which can follow a drift it
-    // recorded: the Guest can still answer, so nothing changes until they do or the deadline passes.
     @Test
     void shouldWriteNothingWhenTheSweepCannotBeRequestedForAnExchangeStillAwaitingAnAnswer() {
       // given
@@ -3386,7 +3378,6 @@ class ExchangeCommandHandlerTest {
     }
   }
 
-  // The Deposit Address cooldown, its release, and a transfer that keeps the address (#33).
   @Nested
   class CooldownTests {
 

@@ -137,8 +137,6 @@ class CustodyServiceAddressAdapterIntegrationTest extends FullContextIntegration
         .hasMessage("custody-service gave no answer");
     }
 
-    // Headers that came, then a body that broke off: Feign gives the failure the 200 status of the
-    // headers, but custody-service gave no answer, as for a connection reset before them.
     @ParameterizedTest
     @EnumSource(value = Fault.class, names = {"MALFORMED_RESPONSE_CHUNK", "RANDOM_DATA_THEN_CLOSE"})
     void shouldBeUnavailableWhenTheAnswerBreaksOff(Fault fault) {

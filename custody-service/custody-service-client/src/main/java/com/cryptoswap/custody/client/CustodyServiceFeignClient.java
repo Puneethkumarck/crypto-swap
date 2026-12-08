@@ -15,8 +15,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
-// custody-service's internal routes. They are admitted by the private network, so no
-// Authorization header is sent (ADR-0017).
 @FeignClient(name = "custody-service", url = "${application.clients.custody-service.url}")
 public interface CustodyServiceFeignClient {
 

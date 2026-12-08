@@ -8,8 +8,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// An unassigned deposit as the Ops Console lists it: every field, its status and when it last changed, and its
-// latest return, if any.
 public record UnassignedDepositSummary(
   UUID publicId,
   String transferId,

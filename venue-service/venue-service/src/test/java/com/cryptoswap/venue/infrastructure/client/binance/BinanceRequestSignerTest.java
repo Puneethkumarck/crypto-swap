@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 
 class BinanceRequestSignerTest {
 
-  // The worked HMAC-SHA256 example of Binance's "Request security" documentation.
   private static final String DOCS_SECRET = "NhqPtmdSJYdKjVHjA7PZj4Mge3R5YNiP1e3UZjInClVN65XAbvqqM6A7H5fATj0j";
   private static final String DOCS_PARAMETERS = "symbol=LTCBTC&side=BUY&type=LIMIT&timeInForce=GTC&quantity=1&price=0.1"
     + "&recvWindow=5000";
@@ -33,7 +32,6 @@ class BinanceRequestSignerTest {
   void shouldSignTheTimestampAloneWhenThereAreNoParameters() {
     // given
     var signer = new BinanceRequestSigner(DOCS_SECRET, DOCS_CLOCK);
-    // printf 'timestamp=1499827319559' | openssl dgst -sha256 -hmac <DOCS_SECRET>
     var expected = new BinanceRequestSigner.Signature(DOCS_TIMESTAMP,
       "2222d49722f6af5da13f6da6bfc0d7de19ca2815ebc98bbc49e4942268472f3f");
 

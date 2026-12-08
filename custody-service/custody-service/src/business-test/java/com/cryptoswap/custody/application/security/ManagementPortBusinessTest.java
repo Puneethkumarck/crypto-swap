@@ -16,8 +16,6 @@ import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 
-// ADR-0018: the probes and the Prometheus scrape answer on the management port and are refused
-// on the application port, like every other route outside ADR-0017's lists.
 class ManagementPortBusinessTest extends BusinessTest {
 
   private static final List<String> ACTUATOR_PATHS = List.of("/actuator/health", "/actuator/health/liveness",

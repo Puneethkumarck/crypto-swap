@@ -7,8 +7,6 @@ import com.cryptoswap.venue.domain.depositwatch.model.events.WatchDeposit;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The watchDeposit binding: WatchDepositCommand from exchange-service (ADR-0014). It records the
-// watch only; the Venue is asked by the poll, so a slow Venue never holds a record.
 @Component("watchDeposit")
 class WatchDepositConsumer extends PayloadValidatingConsumer<WatchDepositCommand> {
 

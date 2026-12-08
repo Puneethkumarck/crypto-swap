@@ -75,11 +75,6 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
-// On Temporal's time-skipping test environment (ADR-0024): sleeping the environment moves Workflow time
-// on without waiting. The Activities are a mock, so a test decides how far each deposit has come; the expiry
-// answers that the late-deposit window ends 7 days after the deadline, as the service ships. A test that reaches
-// the expiry does not wait on the Workflow's result: while it waits, the environment skips time to the next timer
-// without waiting for the expiry Activity, and the Workflow does not end. It sleeps the environment instead.
 class ExchangeWorkflowImplTest {
 
   private static final String TASK_QUEUE = "exchange-workflow-test";
@@ -134,10 +129,8 @@ class ExchangeWorkflowImplTest {
     sweep = mock(SweepActivities.class, withSettings().withoutAnnotations());
     venueCredit = mock(VenueCreditActivities.class, withSettings().withoutAnnotations());
     sweepPosting = mock(SweepPostingActivities.class, withSettings().withoutAnnotations());
-    // With nothing stubbed, the first Venue Order is past the cap and the Workflow completes after the sweep Posting.
     venueOrders = mock(VenueOrderActivities.class, withSettings().withoutAnnotations());
     venueOrderPosting = mock(VenueOrderPostingActivities.class, withSettings().withoutAnnotations());
-    // With nothing stubbed, the payout is not requested and the Workflow completes after the conversion.
     payouts = mock(PayoutActivities.class, withSettings().withoutAnnotations());
     payoutPosting = mock(PayoutPostingActivities.class, withSettings().withoutAnnotations());
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
@@ -197,7 +190,6 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldRunItsTimerToTheExchangesDeadlineWhenTheStartLags() {
       // given
-      // The Exchange was created an hour before its Workflow starts.
       var deadline = now().plus(Duration.ofHours(24));
       environment.sleep(Duration.ofHours(1));
       start(deadline);
@@ -211,8 +203,6 @@ class ExchangeWorkflowImplTest {
       assertThat(new Expiries(beforeDeadline, expiries())).isEqualTo(new Expiries(0, 1));
     }
 
-    // Under load the worker may not have run the first Workflow task within the minute, so the test waits for
-    // the expiry in real time; Workflow time stays within the minute, far short of any 24-hour timer.
     @Test
     void shouldExpireTheExchangeAtOnceWhenTheDeadlineHasPassed() {
       // given
@@ -349,7 +339,6 @@ class ExchangeWorkflowImplTest {
       then(activities).shouldHaveNoMoreInteractions();
     }
 
-    // A deposit the Exchange does not take (another Asset, for now) leaves it Waiting, so the deadline applies.
     @Test
     void shouldStillExpireTheExchangeAtTheDeadlineWhenTheDepositChangedNothing() {
       // given
@@ -404,8 +393,6 @@ class ExchangeWorkflowImplTest {
       await().atMost(PATIENCE).untilAsserted(() -> then(posting).should().requestPosting(EXCHANGE_ID));
     }
 
-    // A late deposit the Exchange does not take leaves it Expired, so the window still ends; that transfer keeps the
-    // address, so the Workflow completes as soon as the cooldown starts.
     @Test
     void shouldStillStartTheCooldownWhenTheWindowEndsAfterALateDepositChangedNothing() {
       // given
@@ -429,7 +416,6 @@ class ExchangeWorkflowImplTest {
           new Ending(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED, 1, 1, 1));
     }
 
-    // A late transfer the Expired Exchange did not take, an Asset other than the pair's for one, keeps the address.
     @Test
     void shouldKeepTheAddressForALateTransferTheExpiredExchangeDidNotTake() {
       // given
@@ -473,7 +459,6 @@ class ExchangeWorkflowImplTest {
       assertThat(new Expiries(beforeDeadline, expiries())).isEqualTo(new Expiries(0, 1));
     }
 
-    // Under load the worker may not have run the Workflow task within the minute, so the test waits in real time.
     @Test
     void shouldExpireTheExchangeAtOnceWhenItsDepositIsDroppedAfterTheDeadline() {
       // given
@@ -602,7 +587,6 @@ class ExchangeWorkflowImplTest {
       given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
       start(now().plus(Duration.ofHours(24)));
       signal(seenDeposit(2));
-      // Under load the worker may reach the wait after a test has slept past its timeout, so the tests start from it.
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(posting).should().requestPosting(EXCHANGE_ID));
     }
@@ -705,7 +689,6 @@ class ExchangeWorkflowImplTest {
       start(now().plus(Duration.ofHours(24)));
       signal(seenDeposit(2));
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
-      // Under load the worker may reach the wait after a test has slept past its timeout, so the tests start from it.
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(screening).should().requestScreening(EXCHANGE_ID));
     }
@@ -820,7 +803,6 @@ class ExchangeWorkflowImplTest {
       signal(seenDeposit(2));
       posted(POSTING_REFERENCE, PostingOutcome.POSTED);
       screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
-      // Under load the worker may reach the wait after a test has slept past its timeout, so the tests start from it.
       await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
     }
 
@@ -960,8 +942,6 @@ class ExchangeWorkflowImplTest {
       then(venueCredit).should(inOrder).applyVenueCredit(EXCHANGE_ID);
     }
 
-    // The deposit's Posting result is already in the Workflow, under its own reference, and does not answer the
-    // sweep's.
     @Test
     void shouldNotTakeTheDepositPostingResultForTheSweepPostingResult() {
       // given
@@ -1012,8 +992,6 @@ class ExchangeWorkflowImplTest {
     }
   }
 
-  // The swept amount is converted with Venue Orders (#26): each requested and waited for, then posted when it has
-  // anything to record, and re-priced while a tradable remainder is left. Activities answer what follows each order.
   @Nested
   class WhenConverting {
 
@@ -1139,8 +1117,6 @@ class ExchangeWorkflowImplTest {
       then(cooldown).shouldHaveNoInteractions();
     }
 
-    // The payout's Activity stops the Exchange for an operator and answers no wait when the payout would not be
-    // positive (#28).
     @Test
     void shouldCompleteWithoutWaitingWhenThePayoutCannotBeRequested() {
       // given
@@ -1191,7 +1167,6 @@ class ExchangeWorkflowImplTest {
       then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, FIRST_FAILED);
     }
 
-    // A redelivery of the first order's result never answers the second order's wait.
     @Test
     void shouldNotTakeAnEarlierOrdersResultForTheNextOrders() {
       // given
@@ -1215,8 +1190,6 @@ class ExchangeWorkflowImplTest {
     }
   }
 
-  // The converted proceeds are paid out to the Recipient Address (#28), then the payout is posted: each requested and
-  // waited for. Activities answer how the payout stands.
   @Nested
   class WhenPayingOut {
 
@@ -1387,8 +1360,6 @@ class ExchangeWorkflowImplTest {
       then(payouts).should(never()).applyPayout(EXCHANGE_ID, other);
     }
 
-    // Once the payout's Posting result is applied, the Exchange keeps its Deposit Address through the cooldown, a
-    // durable timer, and then releases it, or keeps it for a transfer other than the deposit reported meanwhile (#33).
     @Nested
     class WhenCoolingDown {
 
@@ -1518,9 +1489,6 @@ class ExchangeWorkflowImplTest {
     }
   }
 
-  // The sweep's request reads the Venue's funding address from venue-service first (ADR-0024): a refusal or an
-  // unusable answer is not retried, other failures are retried a bounded number of times, and then the Exchange stops
-  // for an operator unless an earlier attempt requested the sweep after all.
   @Nested
   class WhenTheFundingAddressCannotBeRead {
 
@@ -1631,8 +1599,6 @@ class ExchangeWorkflowImplTest {
         .count();
     }
 
-    // The cause the Workflow passes on: the message of the ApplicationFailure Temporal wraps the Activity's exception
-    // in.
     private static String causeOf(RuntimeException exception) {
       return "message='" + exception.getMessage() + "', type='" + exception.getClass().getName()
         + "', nonRetryable=false";
@@ -1798,7 +1764,6 @@ class ExchangeWorkflowImplTest {
       then(cooldown).should(inOrder).releaseAddress(EXCHANGE_ID);
     }
 
-    // A transfer reported while the deposit gained its confirmations, and not reported again, still keeps the address.
     @Test
     void shouldKeepTheAddressForAnotherTransferReportedWhileTheDepositWasConfirming() {
       // given
@@ -1891,8 +1856,6 @@ class ExchangeWorkflowImplTest {
     }
   }
 
-  // The deposit is outside the limits and no Refund Address is on file, so the Exchange is in Refund Pending until the
-  // Guest gives one (#31), or until the holding-move delay ends (#34).
   @Nested
   class WhenNoRefundAddressIsOnFile {
 
@@ -2028,9 +1991,6 @@ class ExchangeWorkflowImplTest {
     }
   }
 
-  // The holding-move delay ended in Refund Pending with no Refund Address signalled (#34, ADR-0004): the deposit moves
-  // to the holding wallet, is recorded in the Ledger, its Deposit Address cools down alongside, and the Workflow waits
-  // with no deadline for the Guest's claim, refunded from the holding wallet.
   @Nested
   class WhenTheHoldingMoveIsDue {
 
@@ -2151,7 +2111,6 @@ class ExchangeWorkflowImplTest {
       then(cooldown).shouldHaveNoInteractions();
     }
 
-    // An earlier attempt published the move before its answer was lost: the move's wait is read back from the record.
     @Test
     void shouldWaitForTheMoveAnEarlierAttemptRequested() {
       // given
@@ -2324,7 +2283,6 @@ class ExchangeWorkflowImplTest {
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     }
 
-    // The deposit moved and its Posting recorded, the cooldown of 7 days started.
     private void moveAndPost() {
       given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(MOVE_WAIT));
       given(holding.applyMove(EXCHANGE_ID, MOVED)).willReturn(true);
@@ -2348,9 +2306,6 @@ class ExchangeWorkflowImplTest {
     }
   }
 
-  // The fresh Estimate before the sweep drifted beyond the threshold, so the Exchange waits in Awaiting Approval for
-  // the Guest's answer until its deadline, 24 hours on (#32). The check answers the deadline; closing the wait answers
-  // the answer on file, or that the time ran out.
   @Nested
   class WhenTheEstimateDrifted {
 
@@ -2598,13 +2553,11 @@ class ExchangeWorkflowImplTest {
       .count();
   }
 
-  // The cause the Workflow passes on: the message of the ApplicationFailure Temporal wraps the Activity's exception in.
   private static String causeOf(RuntimeException exception) {
     return "message='" + exception.getMessage() + "', type='" + exception.getClass().getName()
       + "', nonRetryable=false";
   }
 
-  // Results that reach the Workflow before it asks for them are kept and applied once it waits for them.
   @Test
   void shouldApplyResultsThatArriveBeforeTheirWait() {
     // given
@@ -2635,7 +2588,6 @@ class ExchangeWorkflowImplTest {
     then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, orderFailed);
   }
 
-  // The cooldown ends as it starts, so a Workflow that reaches it releases the Deposit Address and completes (#33).
   private void endTheCooldownAtOnce() {
     given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
   }
@@ -2667,7 +2619,6 @@ class ExchangeWorkflowImplTest {
     client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(MAPPER.toSignal(deposit));
   }
 
-  // The expiry answers the end of the late-deposit window, from the deadline, as the service does.
   private void start(Instant deadline) {
     given(activities.expire(EXCHANGE_ID)).willReturn(deadline.plus(LATE_DEPOSIT_WINDOW));
     var workflow = client.newWorkflowStub(ExchangeWorkflow.class,

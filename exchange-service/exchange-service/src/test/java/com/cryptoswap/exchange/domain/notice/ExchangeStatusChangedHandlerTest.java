@@ -40,8 +40,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// The Notifier (#41) on the fixtures' Exchange, which has an email, at the time the Guest could answer its new
-// Estimate. The composer is the real one, so each test expects the email it writes.
 @ExtendWith(MockitoExtension.class)
 class ExchangeStatusChangedHandlerTest {
 
@@ -140,8 +138,6 @@ class ExchangeStatusChangedHandlerTest {
       SOME_ANSWER_TIME));
   }
 
-  // Another delivery of the same change recorded its notice while this one sent: the email went twice, as ADR-0028
-  // accepts, and the change is not dead-lettered.
   @Test
   void shouldEndQuietlyWhenAnotherDeliveryRecordedTheNoticeFirst() {
     // given
@@ -209,7 +205,6 @@ class ExchangeStatusChangedHandlerTest {
     then(notices).shouldHaveNoInteractions();
   }
 
-  // A decline refunds the deposit to the Refund Address on file, in Refund Pending while in flight: nothing is asked.
   @Test
   void shouldSendNothingForRefundPendingWithARefundInFlight() {
     // given
@@ -251,7 +246,6 @@ class ExchangeStatusChangedHandlerTest {
     then(notices).shouldHaveNoInteractions();
   }
 
-  // The token's hash is kept, since the email may have gone out; no notice is recorded, so a retry sends again.
   @Test
   void shouldKeepTheTokenAndRecordNoNoticeWhenTheVendorIsUnavailable() {
     // given

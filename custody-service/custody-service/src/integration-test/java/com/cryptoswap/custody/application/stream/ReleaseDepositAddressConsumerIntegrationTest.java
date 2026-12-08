@@ -25,14 +25,10 @@ import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-// The releaseDepositAddress binding (ADR-0014): a valid command reaches the domain mapped; a
-// transient failure is tried three times in all, then dead-lettered; an invalid command is
-// dead-lettered without reaching the domain.
 class ReleaseDepositAddressConsumerIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration WAIT = Duration.ofSeconds(30);
 
-  // The same mocks as RequestTransferConsumerIntegrationTest, so both share one context.
   @MockitoBean
   private TransferService transferService;
 

@@ -28,7 +28,6 @@ class OperatorKeyFilterTest {
     PathPatternRequestMatcher.withDefaults().matcher("/ops/v1/**"),
     new OperatorKeys(new OpsProperties(List.of(ALICE + ":" + ALICE_KEY_HASH))));
 
-  // What the rest of the chain saw, and that it ran.
   private @Nullable Authentication seen;
   private boolean passedOn;
   private final FilterChain chain = (request, response) -> {

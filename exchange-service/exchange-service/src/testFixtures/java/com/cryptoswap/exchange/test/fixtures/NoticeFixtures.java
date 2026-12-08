@@ -16,8 +16,6 @@ import lombok.NoArgsConstructor;
 import java.net.URI;
 import java.time.Duration;
 
-// The Notifier's links on the test profiles' website origin, and two action tokens of the shape the website's secret
-// has (#41).
 @NoArgsConstructor(access = PRIVATE)
 public final class NoticeFixtures {
 
@@ -27,12 +25,10 @@ public final class NoticeFixtures {
   public static final ActionTokenLifetime SOME_ACTION_TOKEN_LIFETIME = new ActionTokenLifetime(Duration.ofDays(7));
   public static final ActionToken OTHER_ACTION_TOKEN = new ActionToken("tokn-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");
 
-  // An Exchange of its own, paid out and Finished, for tests that write it.
   public static Exchange uniqueFinishedExchange() {
     return paidOut(uniquePayingOutExchange(), COMPLETED_PAYOUT).getLast().exchange();
   }
 
-  // The fixtures' Exchange with no Refund Address, its new Estimate declined, in Refund Pending for an address.
   public static Exchange declinedExchangeAwaitingRefundAddress() {
     return declinedExchangeWithoutRefundAddress().stopWithoutRefundAddress(RefundReason.ESTIMATE_DECLINED,
       SOME_ANSWER_CLOCK).exchange();

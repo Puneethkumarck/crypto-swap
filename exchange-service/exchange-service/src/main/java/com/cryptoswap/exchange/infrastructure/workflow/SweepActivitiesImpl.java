@@ -11,8 +11,6 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-// The sweep Activities on the service's worker: the domain reads the funding address, changes the Exchange and
-// writes the outbox, reading the timeout and the time, which Workflow code may not (ADR-0011, ADR-0024).
 @Component
 @RequiredArgsConstructor
 class SweepActivitiesImpl implements SweepActivities {

@@ -73,7 +73,6 @@ class PayloadValidatingConsumerTest {
     assertThatThrownBy(() -> consumer.accept(new Payload("watch"))).isSameAs(failure);
   }
 
-  // ADR-0019: a vendor answer we cannot use is unavailable, so the request is tried again.
   @Test
   void shouldRethrowAnAnswerTheVendorSentThatCannotBeUsed() {
     // given

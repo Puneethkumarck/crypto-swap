@@ -8,8 +8,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-// The Venue credited a watched deposit; publicId is the watch's. creditedAt is when venue-service saw
-// the credit.
 public record DepositCredited(
   UUID publicId,
   UUID exchangeId,
@@ -19,7 +17,6 @@ public record DepositCredited(
   CryptoAmount amount,
   Instant creditedAt) implements StateChangedEvent {
 
-  // The action of the WATCHING to CREDITED transition, built from the credited watch.
   public static DepositCredited of(DepositWatch watch) {
     return new DepositCredited(watch.publicId(), watch.exchangeId(), watch.idempotencyReference(), watch.asset(),
       watch.transactionHash(), Objects.requireNonNull(watch.creditedAmount(), "a credited watch has its amount"),

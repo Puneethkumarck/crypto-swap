@@ -11,9 +11,6 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Drops an unassigned deposit custody-service reports dropped (#76) while it is still confirming. A drop that
-// arrives before its deposit keeps the deposit as dropped, so the notification that follows changes nothing. A drop
-// once the deposit is confirmed changes nothing and is logged at ERROR for an operator, as for an Exchange.
 @Slf4j
 @Service
 @RequiredArgsConstructor

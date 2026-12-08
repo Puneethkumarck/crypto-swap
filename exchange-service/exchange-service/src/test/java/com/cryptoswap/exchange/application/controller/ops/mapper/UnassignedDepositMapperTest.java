@@ -33,8 +33,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mapstruct.factory.Mappers;
 
-// The Ops Console's unassigned deposits (#44): an amount as a plain decimal string in its Asset, a status by its
-// name, and the operator from the key that admitted the request.
 class UnassignedDepositMapperTest {
 
   private static final CryptoAmountResponse DEPOSIT = new CryptoAmountResponse("0.01", Asset.BTC);

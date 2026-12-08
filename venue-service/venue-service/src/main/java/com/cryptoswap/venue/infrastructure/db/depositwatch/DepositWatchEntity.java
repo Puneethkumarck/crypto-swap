@@ -56,7 +56,6 @@ public class DepositWatchEntity {
   @Column(name = "transaction_hash", nullable = false, length = 128)
   private @Nullable String transactionHash;
 
-  // The last entry of the history, kept in its own column so the poll can find open watches.
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 16)
   private DepositWatch.@Nullable Status status;

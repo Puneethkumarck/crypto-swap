@@ -54,7 +54,6 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
   private static final String PATH = "/internal/v1/compliance-records/";
   private static final String INVALID = "The request is invalid";
 
-  // What a call answered and what the Exchange's review record then holds, without the recorded times.
   private record Recorded(int status, List<ReviewOutcome> decisions, List<String> documents) {
   }
 

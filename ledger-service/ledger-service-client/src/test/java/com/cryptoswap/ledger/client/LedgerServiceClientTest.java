@@ -35,7 +35,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-// The client a service gets from the auto-configuration, against ledger-service on WireMock.
 class LedgerServiceClientTest {
 
   private static final WireMockServer SERVER = new WireMockServer(wireMockConfig().dynamicPort());
@@ -165,7 +164,6 @@ class LedgerServiceClientTest {
     assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
-  // Feign makes an answer with Retry-After a RetryableException; it is still an answer, not an unreachable service.
   @Test
   void shouldThrowTheApiErrorOfAnAnswerWithRetryAfter() {
     // given

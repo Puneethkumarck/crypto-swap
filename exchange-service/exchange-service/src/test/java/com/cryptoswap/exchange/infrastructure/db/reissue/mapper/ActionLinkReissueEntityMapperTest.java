@@ -10,7 +10,6 @@ import com.cryptoswap.exchange.infrastructure.db.reissue.ActionLinkReissueKey;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
-// A reissue and its row (#43).
 class ActionLinkReissueEntityMapperTest {
 
   private final ActionLinkReissueEntityMapper mapper = Mappers.getMapper(ActionLinkReissueEntityMapper.class);

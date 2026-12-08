@@ -81,7 +81,6 @@ class UnassignedDepositReturnSettledHandlerTest {
       + "Posting records none publicId=" + deposit.publicId());
   }
 
-  // A zero fee records no fee entries either, so it is warned of as a missing one is.
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldWarnOfACompletedReturnWithAZeroFee(CapturedOutput output) {

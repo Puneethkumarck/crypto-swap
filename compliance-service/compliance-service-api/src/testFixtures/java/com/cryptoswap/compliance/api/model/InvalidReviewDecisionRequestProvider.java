@@ -7,8 +7,6 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 
-// One invalid request per validation rule: the request, the field it breaks and the message.
-// Shared by the contract's validation test and the controller test.
 public class InvalidReviewDecisionRequestProvider implements ArgumentsProvider {
 
   @Override

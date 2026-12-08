@@ -5,8 +5,6 @@ import com.cryptoswap.venue.domain.common.model.CryptoAmount;
 import java.math.BigDecimal;
 import java.util.Objects;
 
-// A Venue market as the Venue reports it: the base Asset priced in the quote Asset, the quantity
-// limits in the base Asset, the notional limits in the quote Asset and the taker fee rate.
 public record VenueMarket(
   Asset base,
   Asset quote,
@@ -29,8 +27,6 @@ public record VenueMarket(
     requireAsset("maxNotional", maxNotional, quote);
   }
 
-  // A limit the Venue reports more finely than its Asset allows is rounded inward, so that an
-  // Exchange inside the rounded limits is inside the Venue's: a lower limit up, an upper limit down.
   public static CryptoAmount lowerLimit(BigDecimal reported, Asset asset) {
     return CryptoAmount.roundedUp(reported, asset);
   }

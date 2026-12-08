@@ -8,7 +8,6 @@ import com.cryptoswap.ledger.domain.posting.model.core.PostingRequest;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 
-// The postingRequested binding: reads Posting requests from ledger-service's requests topic.
 @Component("postingRequested")
 public class PostingRequestedConsumer extends PayloadValidatingConsumer<PostingRequestedEvent> {
 

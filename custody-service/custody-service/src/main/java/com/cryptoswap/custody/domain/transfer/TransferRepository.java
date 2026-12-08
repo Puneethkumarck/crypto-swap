@@ -13,18 +13,11 @@ public interface TransferRepository {
 
   Optional<Transfer> findByPublicId(UUID publicId);
 
-  // Every return of the deposit, in any state.
   List<Transfer> findReturnsOf(String depositTransferId, String depositAddress);
 
-  // The transfer whose send, or its replacement, the vendor names by this transfer ID or hash.
   Optional<Transfer> findBySentReference(String reference);
 
-  // Accepted sends, accepted before the time, that no operator was alerted of yet and whose alert
-  // failed fewer than maxAttempts times, oldest first; after the given transfer when one is given,
-  // so a run pages past transfers whose alert failed.
   List<Transfer> findOverdue(Instant acceptedBefore, int maxAttempts, @Nullable Transfer after, int limit);
 
-  // Throws TransferRaceException when another delivery recorded the same reference first, and
-  // DepositReturnedException when another return holds the deposit this one holds.
   Transfer save(Transfer transfer);
 }

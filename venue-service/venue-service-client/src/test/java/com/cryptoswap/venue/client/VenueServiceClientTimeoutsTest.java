@@ -11,8 +11,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.openfeign.FeignClientFactory;
 import org.springframework.context.annotation.Configuration;
 
-// A consuming service that sets no timeout gets the client's own: venue-service answers a slow
-// Venue within its quote budget, and the client waits past it (ADR-0019).
 @SpringBootTest(classes = VenueServiceClientTimeoutsTest.ConsumingService.class, webEnvironment = NONE, properties = "application.clients.venue-service.url=http://venue-service.test")
 class VenueServiceClientTimeoutsTest {
 

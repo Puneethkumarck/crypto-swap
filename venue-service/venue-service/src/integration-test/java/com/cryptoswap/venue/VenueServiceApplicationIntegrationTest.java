@@ -51,8 +51,6 @@ class VenueServiceApplicationIntegrationTest extends FullContextIntegrationTest 
     assertThat(flyway.info().pending()).isEmpty();
   }
 
-  // Read in-process; over HTTP it answers on the management port only (ADR-0018), which
-  // ManagementPortIntegrationTest covers.
   @Test
   void shouldReportHealthy() {
     // when

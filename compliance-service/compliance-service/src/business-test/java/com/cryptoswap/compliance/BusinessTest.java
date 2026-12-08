@@ -17,9 +17,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-// The service listens on a port chosen at start-up, so suites of several services can run
-// at the same time (ADR-0016). A subclass passes it in from @LocalServerPort. Didit is a stub on
-// the shared WireMock server, whose URL reaches the service at start-up.
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext
@@ -30,7 +27,6 @@ public abstract class BusinessTest {
   protected final ComplianceServiceClient client;
   protected final DiditStubs diditStubs = new DiditStubs(JsonMapper.builder().build(), WireMockHolder.server());
 
-  // The service's own client, built as the auto-configuration builds it, on the port of this run.
   protected BusinessTest(int port) {
     this.serviceUrl = "http://localhost:" + port;
     this.client = new DefaultComplianceServiceClient(DefaultComplianceServiceClient.feignClient(serviceUrl,

@@ -41,7 +41,6 @@ class ComplianceOutboxHandlerTest {
       new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC))),
     JsonMapper.builder().build(), meterRegistry);
 
-  // What the handler puts on the wire, without the headers Spring adds to every message.
   private record Sent(String json, String key, Object contentType) {
 
     static Sent of(Message<?> message) {

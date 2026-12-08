@@ -8,7 +8,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 
-// One subclass per stubbed endpoint. Stubs take the per-JVM WireMock server (ADR-0016).
 public abstract class StubDefinition<Req, Res> {
 
   protected final ObjectMapper objectMapper;
@@ -19,7 +18,6 @@ public abstract class StubDefinition<Req, Res> {
     this.server = server;
   }
 
-  // URL plus equalToJson on the body
   protected abstract MappingBuilder requestMatcher(Req request);
 
   public void respondsWith(Req request, Res response) {

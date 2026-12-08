@@ -10,8 +10,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// Internal route (ADR-0017): the network fee one transfer of an Asset would cost now, so a
-// refund's cost is known before it is asked for.
 @RestController
 @RequestMapping("/internal/v1")
 @RequiredArgsConstructor

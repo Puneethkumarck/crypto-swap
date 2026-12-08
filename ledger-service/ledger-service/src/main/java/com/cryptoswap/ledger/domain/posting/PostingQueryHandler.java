@@ -16,15 +16,12 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// Reads the Ledger.
 @Component
 @RequiredArgsConstructor
 public class PostingQueryHandler {
 
   private final PostingRepository postingRepository;
 
-  // The balance of every account in every Asset, zero where nothing was posted, narrowed to one account or one
-  // Asset when given. Ordered by account, then Asset.
   @Transactional(readOnly = true)
   public List<AccountBalance> findBalances(@Nullable Account account, @Nullable Asset asset) {
     var net = postingRepository.findNetBalances().stream()
@@ -40,7 +37,6 @@ public class PostingQueryHandler {
     return List.copyOf(balances);
   }
 
-  // The Postings of one Exchange, oldest first.
   @Transactional(readOnly = true)
   public PostingPage findPostingsOfExchange(UUID exchangeId, int page, int size) {
     return postingRepository.findByExchangeId(exchangeId, page, size);

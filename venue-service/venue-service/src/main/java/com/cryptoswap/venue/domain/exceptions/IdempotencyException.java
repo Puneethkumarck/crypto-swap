@@ -2,8 +2,6 @@ package com.cryptoswap.venue.domain.exceptions;
 
 import com.cryptoswap.venue.domain.depositwatch.model.events.WatchDeposit;
 
-// An idempotent reference was used again for a different request. It never means two things, so
-// the request is refused and not retried.
 public class IdempotencyException extends RuntimeException {
 
   private IdempotencyException(String message) {

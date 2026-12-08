@@ -15,9 +15,6 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Named;
 
-// Binance's answers to the domain's market and withdrawal fee. The adapter checks that every field
-// read here is present before it maps; how a reported amount becomes one of its Asset is the
-// domain's (VenueMarket's limits, VenueQuote's network fee).
 @Mapper(imports = {VenueMarket.class, Objects.class})
 public interface BinanceMarketMapper {
 

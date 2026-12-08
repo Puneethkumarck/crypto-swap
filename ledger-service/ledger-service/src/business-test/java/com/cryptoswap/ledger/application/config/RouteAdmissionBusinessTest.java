@@ -15,7 +15,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
-// Over real HTTP, a balance read outside /internal/v1/ is refused (ADR-0017).
 class RouteAdmissionBusinessTest extends BusinessTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();

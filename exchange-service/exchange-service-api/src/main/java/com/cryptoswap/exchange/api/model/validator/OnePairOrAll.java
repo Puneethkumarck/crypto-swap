@@ -8,8 +8,6 @@ import java.lang.annotation.Target;
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
 
-// A creation pause names one ordered pair, with both send and receive, or all pairs, with neither. The
-// violation is reported on the side left out.
 @Documented
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

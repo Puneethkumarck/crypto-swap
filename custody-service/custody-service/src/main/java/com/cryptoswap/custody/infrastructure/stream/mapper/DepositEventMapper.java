@@ -7,8 +7,6 @@ import com.cryptoswap.custody.domain.deposit.model.events.DepositNotified;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// Domain events to the contracts in custody-service-api; a domain record is never serialised. The
-// deposit's publicId stays in custody-service.
 @Mapper
 public interface DepositEventMapper {
 

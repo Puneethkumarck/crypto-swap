@@ -39,7 +39,6 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-// The client as a consumer gets it: auto-configured from the base URL alone.
 @SpringBootTest(webEnvironment = WebEnvironment.NONE)
 class CustodyServiceClientIntegrationTest {
 
@@ -150,7 +149,6 @@ class CustodyServiceClientIntegrationTest {
       .satisfies(e -> assertThat(((FeignException) e).contentUTF8()).contains("CSW-CUS-0003"));
   }
 
-  // #46: an empty pool is the one assignment refusal a caller tells its Guest about.
   @Test
   void shouldTurnAnEmptyPoolIntoItsOwnException() {
     // given
@@ -184,7 +182,6 @@ class CustodyServiceClientIntegrationTest {
     assertThat(CustodyServiceErrorCodes.DEPOSIT_ADDRESS_POOL_EMPTY).isEqualTo("CSW-CUS-0002");
   }
 
-  // ADR-0019: an unavailable custody vendor surfaces as its own exception, which callers may retry.
   @Test
   void shouldTurnAnUnavailableVendorIntoItsOwnException() {
     // given

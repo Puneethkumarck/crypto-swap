@@ -21,14 +21,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// One vendor transfer's credit to one address of our wallet, with the confirmations its last
-// deposit notification carried. The Exchange ID is the one that held the address when the
-// deposit was first seen, null when none did, and never changes. SEEN while the vendor reports
-// the transfer live, its confirmations only rising; DROPPED once the vendor reports it removed,
-// failed or replaced, which is final (#76). The publicId stays in custody-service: notifications
-// name the vendor's transfer ID. Its instants are kept to the microsecond, as the database stores
-// them, so an event carries the same instants whether it was made before or after the deposit
-// was read back.
 @Builder(toBuilder = true, access = PACKAGE)
 public record Deposit(
   UUID id,
@@ -48,7 +40,6 @@ public record Deposit(
 
     SEEN, DROPPED;
 
-    // The status shown outside the aggregate; derived, never stored.
     public ExternalStatus external() {
       return switch (this) {
         case SEEN -> ExternalStatus.LIVE;
@@ -67,13 +58,11 @@ public record Deposit(
       this.finalState = finalState;
     }
 
-    // Whether the deposit can change no more.
     public boolean isFinalState() {
       return finalState;
     }
   }
 
-  // A drop publishes the deposit-dropped notification; nothing else changes the status.
   static final StateMachine<Status, Deposit> STATE_MACHINE = StateMachine.<Status, Deposit>builder()
     .withExceptionProvider(DepositStateMachineException::new)
     .withTransition(Status.SEEN, Status.DROPPED, DepositDropped::of)
@@ -94,7 +83,6 @@ public record Deposit(
     }
   }
 
-  // A deposit seen for the first time, announced with the confirmations the vendor reports.
   public static DepositChangeResult createNew(IncomingTransfer transfer, Credit credit, @Nullable UUID exchangeId,
     Clock clock) {
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -115,9 +103,6 @@ public record Deposit(
     return new DepositChangeResult(deposit, deposit.notified());
   }
 
-  // The deposit as the vendor now reports it, announced, when it has gained confirmations since the
-  // last notification; empty when it has not, so a replay or a late, older report changes nothing,
-  // and empty for a dropped deposit, which stays dropped.
   public Optional<DepositChangeResult> confirmedFurther(IncomingTransfer transfer, Credit credit, Clock clock) {
     if (isDropped() || transfer.confirmations() <= confirmations) {
       return Optional.empty();
@@ -131,8 +116,6 @@ public record Deposit(
     return Optional.of(new DepositChangeResult(changed, changed.notified()));
   }
 
-  // The vendor reports the transfer removed, failed or replaced: the deposit is dropped, with the
-  // vendor's state as the reason, and that is announced.
   public DepositChangeResult drop(IncomingTransfer dropped, Clock clock) {
     var changed = toBuilder().updatedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build();
     return changed.changeState(Status.DROPPED, clock, dropped.dropReason());
@@ -152,7 +135,6 @@ public record Deposit(
     return statusHistory.getLast().status();
   }
 
-  // The deposit notification of the deposit as it stands.
   public DepositNotified notified() {
     return new DepositNotified(publicId, exchangeId, address, transferId, transactionHash, confirmations, amount,
       firstSeenAt);

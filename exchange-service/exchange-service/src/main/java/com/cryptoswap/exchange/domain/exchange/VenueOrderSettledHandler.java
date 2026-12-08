@@ -5,8 +5,6 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderSettled;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-// Takes venue-service's Venue Order results to the Exchange's Workflow, which applies the one for the reference it
-// waits on, once, through an Activity (ADR-0024); nothing is recorded here.
 @Service
 @RequiredArgsConstructor
 public class VenueOrderSettledHandler implements EventHandler<VenueOrderSettled> {

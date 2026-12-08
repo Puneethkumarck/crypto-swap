@@ -13,7 +13,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// One creation attempt of an IP key (ADR-0027); written once, then counted and deleted.
 @Entity
 @Table(name = "exchange_creation_attempt")
 @Getter

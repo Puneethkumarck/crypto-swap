@@ -18,8 +18,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
-// A row of exchange_unassigned_deposit_view: an unassigned deposit and when its status last changed. Read-only; the
-// deposit is written only through UnassignedDepositEntity.
 @Entity
 @Immutable
 @Table(name = "exchange_unassigned_deposit_view")

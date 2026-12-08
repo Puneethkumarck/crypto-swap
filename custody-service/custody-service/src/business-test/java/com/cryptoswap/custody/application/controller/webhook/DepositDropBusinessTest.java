@@ -38,12 +38,9 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// BitGo's signed webhooks, over real HTTP, for a deposit BitGo later reports removed, failed or
-// replaced, to the deposit-dropped notifications on Kafka (#76), with BitGo as a WireMock stub.
 class DepositDropBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(20);
-  // Long enough for the outbox to have sent anything a test must show was not sent.
   private static final Duration QUIET = Duration.ofSeconds(5);
   private static final GetTransferCall ETH_CALL = new GetTransferCall(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID);
   private static final String WEBHOOK = transferNotification(ETH_WALLET_ID, ETH_COIN, SOME_TRANSFER_ID,

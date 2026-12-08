@@ -16,20 +16,6 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
-// Moves coins out of custody once per request (ADR-0004, ADR-0022). It records and claims the
-// request first, then asks the custody vendor with no transaction open, then records the vendor's
-// answer on the transfer as this delivery last saved it: a send the vendor accepted waits for its
-// confirmation on chain, which the vendor's webhook reports (TransferConfirmationService), and
-// which a redelivered request looks up too. Just before the vendor is asked to send, it commits
-// that a send was attempted. A transfer an earlier delivery attempted to send is looked up at the vendor by
-// its dedupe key before anything else, so a redelivery never sends twice, and one the vendor holds
-// for an approval is never sent again. Until a send was attempted, a refusal (the vendor's or one
-// of the checks here) fails the transfer. After it, the transfer fails only when the vendor
-// reports that send moved no coins, or refuses the resend naming an error that is not about the
-// dedupe key; a refusal that may be about the key, or a check here, leaves it in flight, and the
-// exception goes back to the consumer, which tries the request again and at last dead-letters it
-// for an operator. A delivery that does not settle the transfer gives up its claim, so the next
-// one may start at once; when the vendor did not take its send, it forgets the attempt too.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -61,7 +47,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
     if (!recorded.awaitsSend()) {
       return;
     }
-    // Read before this delivery marks its own attempt.
     var attemptedEarlier = recorded.sendAttempted();
     try (var claim = new HeldClaim(recorded)) {
       if (attemptedEarlier) {
@@ -102,10 +87,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
     }
   }
 
-  // Looks up, with no claim, the send the vendor accepted for a redelivered request, so a send
-  // whose confirmation webhook never came is still completed. Only a sent transfer is reported, as
-  // a webhook about it would be: a look-up under the dedupe key cannot tell that a dead send it
-  // finds is the one the transfer records, so it fails nothing.
   private void lookUpAccepted(Transfer accepted) {
     var found = wallet.findSent(accepted.order());
     if (found.isPresent() && found.get() instanceof VendorSend.Sent sent) {
@@ -118,8 +99,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
       found.map(answer -> answer.getClass().getSimpleName()).orElse("nothing"));
   }
 
-  // Settles the transfer from the vendor's answer. A refusal that may be about the dedupe key
-  // fails it only on a first attempt; one the vendor holds for an approval stays in flight.
   private void settle(HeldClaim claim, VendorSend answer, boolean firstAttempt) {
     var transfer = claim.transfer();
     var dedupeKey = transfer.order().dedupeKey();
@@ -131,8 +110,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
         replaced.reason());
       case VendorSend.RefusedUnderItsKey refused -> {
         if (!firstAttempt) {
-          // An earlier attempt may have reached the vendor (a send waiting for approval is not yet
-          // a transfer), so this refusal does not prove nothing was sent.
           throw TransferUnconfirmedException.of(dedupeKey, REFUSED_AFTER_AN_ATTEMPT.formatted(refused.reason()));
         }
         commandHandler.fail(transfer, refused.reason());
@@ -145,7 +122,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
     claim.settled();
   }
 
-  // Why the transfer must not be sent, if it must not.
   private Optional<String> refusalOf(Transfer transfer) {
     var destination = transfer.destinationAddress();
     if (destination != null && !addressValidator.validate(transfer.asset(), destination).valid()) {
@@ -157,8 +133,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
     return Optional.empty();
   }
 
-  // A return is sent only for a recorded deposit of its Asset, held for its Exchange (or none), for
-  // no more than that deposit, and only when no other return of it has been sent or is in flight.
   private Optional<String> refusalOfReturn(Transfer transfer) {
     var transferId = Objects.requireNonNull(transfer.depositTransferId(), "a return names its deposit");
     var address = Objects.requireNonNull(transfer.depositAddress(), "a return names its deposit");
@@ -177,14 +151,9 @@ public class TransferService implements EventHandler<RequestTransfer> {
       return Optional.of(MORE_THAN_THE_DEPOSIT.formatted(transfer.amount().value().toPlainString(),
         deposit.amount().value().toPlainString()));
     }
-    // Requests about one deposit share its Kafka key, so they are checked one at a time. Should two
-    // pass at once, holdDeposit lets only one be sent.
     return returnedAlready(transfer);
   }
 
-  // The database lets one return at a time hold a deposit. A return refused the hold fails with
-  // the return that holds it; when that one is not found (it failed since), the request is tried
-  // again.
   private Optional<String> holdDeposit(HeldClaim claim) {
     var transfer = claim.transfer();
     try {
@@ -197,7 +166,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
     }
   }
 
-  // Why the deposit must not be returned again, if another return of it was sent or is in flight.
   private Optional<String> returnedAlready(Transfer transfer) {
     var transferId = Objects.requireNonNull(transfer.depositTransferId(), "a return names its deposit");
     var address = Objects.requireNonNull(transfer.depositAddress(), "a return names its deposit");
@@ -208,10 +176,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
       .map(other -> RETURNED_ALREADY.formatted(other.publicId()));
   }
 
-  // The claim this delivery holds on a transfer, as it last saved it. Closed without settling (an
-  // exception left the transfer in flight), it gives the claim up. A failure to give it up is
-  // added to the exception in flight as a suppressed one, so it masks nothing; the claim then ends
-  // on its own.
   private final class HeldClaim implements AutoCloseable {
 
     private Transfer transfer;
@@ -234,7 +198,6 @@ public class TransferService implements EventHandler<RequestTransfer> {
       settled = true;
     }
 
-    // The vendor did not take this delivery's send; forget is whether no earlier one was attempted.
     void sendNotTaken(boolean forget) {
       forgetSendAttempt = forget;
     }

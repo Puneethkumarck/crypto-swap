@@ -1,7 +1,5 @@
 package com.cryptoswap.venue.domain.depositwatch.model.core;
 
-// How many failures specific to a watch it may have before it is marked failed, and how many open
-// watches one poll asks the Venue about.
 public record DepositWatchLimits(int maxFailedChecks, int watchesPerPoll) {
 
   public DepositWatchLimits {

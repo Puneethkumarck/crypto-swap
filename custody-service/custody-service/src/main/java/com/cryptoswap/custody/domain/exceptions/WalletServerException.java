@@ -2,8 +2,6 @@ package com.cryptoswap.custody.domain.exceptions;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 
-// The custody vendor answered 5xx, timed out or could not be reached. Answered 503 with our own
-// code (ADR-0019), so it is not an InternalException, which always maps to 500.
 public class WalletServerException extends RuntimeException implements RetryableException {
 
   private WalletServerException(String message, Throwable cause) {

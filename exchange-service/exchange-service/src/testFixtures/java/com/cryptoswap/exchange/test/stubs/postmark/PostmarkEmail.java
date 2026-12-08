@@ -2,8 +2,6 @@ package com.cryptoswap.exchange.test.stubs.postmark;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-// One email as Postmark's POST /email takes it (ADR-0028), with the test profiles' message stream, open tracking off
-// and link tracking None.
 public record PostmarkEmail(
   @JsonProperty("From") String from,
   @JsonProperty("To") String to,

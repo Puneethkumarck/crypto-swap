@@ -15,7 +15,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
-// Joins the transaction of the domain handler that calls it.
 @Component
 @RequiredArgsConstructor
 class PostingRepositoryAdapter implements PostingRepository {

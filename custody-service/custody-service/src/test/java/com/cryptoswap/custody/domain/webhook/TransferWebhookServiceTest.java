@@ -53,7 +53,6 @@ class TransferWebhookServiceTest {
     service = new TransferWebhookService(wallet, TEST_THRESHOLDS);
   }
 
-  // The holding wallets already have their webhook at first sight, unless a test lists them again.
   private void givenTheTestWallets() {
     givenTheTestAccounts();
     given(wallet.transferWebhooks(BTC_HOLDING_ACCOUNT)).willReturn(List.of(usableWebhook(0)));
@@ -338,7 +337,7 @@ class TransferWebhookServiceTest {
 
   @Test
   void shouldAddOnlyWhatIsStillMissingAfterAnEarlierRunsFailedAdd() {
-    // given (an earlier run added the Bitcoin wallet's webhook at 0, and its add at 2 failed)
+    // given
     givenTheTestWallets();
     given(wallet.transferWebhooks(BTC_ACCOUNT)).willReturn(List.of(usableWebhook(0)));
     given(wallet.transferWebhooks(ETH_ACCOUNT)).willReturn(List.of(usableWebhook(0), usableWebhook(12)));

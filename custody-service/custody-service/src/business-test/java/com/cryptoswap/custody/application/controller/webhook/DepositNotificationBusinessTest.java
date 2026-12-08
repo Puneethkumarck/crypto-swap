@@ -48,12 +48,9 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// The custody vendor's signed webhook, over real HTTP, to the deposit notifications on Kafka,
-// with BitGo as a WireMock stub (ADR-0012, ADR-0014).
 class DepositNotificationBusinessTest extends BusinessTest {
 
   private static final Duration WAIT = Duration.ofSeconds(20);
-  // Long enough for the outbox to have sent anything a test must show was not sent.
   private static final Duration QUIET = Duration.ofSeconds(3);
   private static final GetTransferCall ETH_CALL = new GetTransferCall(ETH_COIN, ETH_WALLET_ID, SOME_TRANSFER_ID);
   private static final String WEBHOOK = transferNotification(ETH_WALLET_ID, ETH_COIN, SOME_TRANSFER_ID,
@@ -90,7 +87,6 @@ class DepositNotificationBusinessTest extends BusinessTest {
   void shouldPublishADepositWhenFirstSeenAndAgainAsItGainsConfirmations() throws Exception {
     // given
     var exchangeId = exchangeHolding(SOME_ETH_ADDRESS, AssetCode.ETH);
-    // BitGo reports the address in lower case; the pool spells it as it was issued.
     var reported = SOME_ETH_ADDRESS.toLowerCase(Locale.ROOT);
     bitGo.stubGetTransferReports(ETH_CALL, List.of(ethDeposit(reported, 0, UNCONFIRMED),
       ethDeposit(reported, 3, CONFIRMED)));
@@ -148,7 +144,6 @@ class DepositNotificationBusinessTest extends BusinessTest {
     assertThat(topicReader.readFor(QUIET.plusSeconds(2))).hasSize(1);
   }
 
-  // A move to the holding wallet fires a receive on the holding wallet: it is never a deposit.
   @Test
   void shouldPublishNothingForCoinsReceivedIntoAHoldingWallet() throws Exception {
     // given
@@ -262,8 +257,6 @@ class DepositNotificationBusinessTest extends BusinessTest {
       .isEqualTo(exchangeId.toString());
   }
 
-  // ADR-0019: a transfer read BitGo answered with a body that cannot be read is unavailable, so BitGo delivers the
-  // webhook again, and the redelivery publishes the deposit once.
   @Test
   void shouldAnswerUnavailableForAnUnreadableTransferAndPublishOnceOnRedelivery() throws Exception {
     // given

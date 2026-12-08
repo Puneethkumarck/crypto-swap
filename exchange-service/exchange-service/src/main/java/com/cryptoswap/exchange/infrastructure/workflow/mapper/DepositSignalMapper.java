@@ -6,7 +6,6 @@ import com.cryptoswap.exchange.infrastructure.workflow.DepositSignal;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// A seen deposit as the Exchange Workflow's signal carries it, in plain values, and back (ADR-0024).
 @Mapper(imports = CryptoAmount.class)
 public interface DepositSignalMapper {
 

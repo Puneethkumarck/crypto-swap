@@ -3,8 +3,6 @@ package com.cryptoswap.custody.domain.exceptions;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// A pool slot was asked for a change its state does not allow. The handlers check the state
-// first, so it marks a bug and is answered as a sanitised 500.
 public class DepositAddressTransitionException extends InternalException {
 
   private DepositAddressTransitionException(String message) {

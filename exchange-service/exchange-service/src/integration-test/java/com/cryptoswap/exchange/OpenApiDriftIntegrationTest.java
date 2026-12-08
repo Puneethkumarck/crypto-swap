@@ -32,20 +32,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-// The guest API's OpenAPI document, generated from the routes the service maps and compared with
-// the committed one, which the website's client is generated from. springdoc is on the integration
-// test classpath only and switched on for this context alone, so production serves no docs route.
-// The security chain is left out, as it refuses that route like any other.
 @AutoConfigureMockMvc(addFilters = false)
 @TestPropertySource(properties = {"springdoc.api-docs.enabled=true", "springdoc.paths-to-match=/v1/guest/**"})
 class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
 
-  // Relative to the project directory, where Gradle runs the tests.
   static final Path COMMITTED = Path.of("../openapi/guest-api.json");
   static final Path GENERATED = Path.of("build/openapi/guest-api.json");
 
-  // Keys sorted at every level, two-space indentation, a final newline: the same routes always give
-  // the same bytes.
   private static final JsonMapper STABLE_JSON = JsonMapper.builder()
     .enable(SerializationFeature.INDENT_OUTPUT)
     .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
@@ -53,7 +46,6 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
 
   private final MockMvc mockMvc;
 
-  // The document's title and version; springdoc takes the rest from the routes.
   @TestConfiguration(proxyBeanMethods = false)
   static class DocumentInfo {
 
@@ -63,11 +55,6 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
         .description("What a Guest needs before creating an Exchange, with no account (ADR-0012)."));
     }
 
-    // What springdoc cannot read from the code. The Idempotency-Key is read by IdempotencyKeyArgumentResolver,
-    // not @RequestHeader, so it is described here as the required header it is. X-Client-IP, read by
-    // ClientAddressArgumentResolver, is left out: the ingress sets it and the browser never sends it (ADR-0027).
-    // The creation sets its status at run time: 201 for a new Exchange and 200 for a replay
-    // (GuestExchangeController), both with the Exchange.
     @Bean
     OperationCustomizer guestRouteDetails() {
       SpringDocUtils.getConfig().addAnnotationsToIgnore(IdempotencyKeyHeader.class, ClientAddressHeader.class);
@@ -154,7 +141,6 @@ class OpenApiDriftIntegrationTest extends FullContextIntegrationTest {
     String created) {
   }
 
-  // The server address springdoc derives from the request is left out: it says nothing about the API.
   private String generate() throws Exception {
     var body = mockMvc.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsString();
     var document = new TreeMap<>(STABLE_JSON.readValue(body, new TypeReference<Map<String, Object>>() {

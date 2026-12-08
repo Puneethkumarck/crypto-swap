@@ -36,15 +36,11 @@ public class DepositAddressRepositoryAdapter implements DepositAddressRepository
     return addresses.findByExchangeId(exchangeId).map(mapper::toDomain);
   }
 
-  // The column's collation (MySQL's default, case-insensitive) matches an address in any case.
   @Override
   public Optional<DepositAddress> findByAddress(String address) {
     return addresses.findByAddress(address).map(mapper::toDomain);
   }
 
-  // Every write is flushed at once (save, delete), so clearing the persistence context loses
-  // nothing; it makes the reads that follow the lock load rows again instead of returning ones
-  // read before it, which a concurrent request may have changed while this one waited.
   @Override
   public void lockPool(Asset asset) {
     if (pools.lockByAsset(asset).isEmpty()) {
@@ -75,7 +71,6 @@ public class DepositAddressRepositoryAdapter implements DepositAddressRepository
     return addresses.countByAssetAndExchangeIdIsNotNull(asset);
   }
 
-  // Only the Exchange ID's constraint is translated: a duplicate address stays a failure.
   @Override
   public DepositAddress save(DepositAddress depositAddress) {
     try {

@@ -34,7 +34,6 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 
-// The Didit adapter's deposit screening, against Didit's transaction API on WireMock.
 @ExtendWith(OutputCaptureExtension.class)
 class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTest {
 
@@ -120,7 +119,6 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // No screening result at all, whatever the transaction's status: not a verdict.
   @ParameterizedTest
   @ValueSource(strings = {"APPROVED", "IN_REVIEW", "AWAITING_USER"})
   void shouldBeUnavailableWhenDiditReturnsNoProviderResult(String status) {
@@ -134,7 +132,6 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // Didit declined the transaction: a flag, whether or not its screening has finished.
   @Test
   void shouldFlagADeclinedTransactionWithoutAScreeningResult() {
     // given
@@ -161,7 +158,6 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // Two transaction screenings: a flag from either counts; otherwise both must have completed.
   @ParameterizedTest
   @CsvSource({
     "COMPLETED, LOW, COMPLETED, CRITICAL, FLAGGED",
@@ -211,7 +207,6 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).isEqualTo(ScreeningResult.FLAGGED);
   }
 
-  // ADR-0019: a vendor that fails, limits or bans us is unavailable.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"TOO_MANY_REQUESTS", "I_AM_A_TEAPOT", "INTERNAL_SERVER_ERROR",
     "SERVICE_UNAVAILABLE"})
@@ -226,7 +221,6 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // ADR-0019: any other 4xx answers a request built from our configuration, so it is not a screening result.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT",
     "UNPROCESSABLE_CONTENT"})

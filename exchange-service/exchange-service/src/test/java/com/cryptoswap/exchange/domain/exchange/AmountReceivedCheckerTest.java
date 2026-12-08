@@ -42,8 +42,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// The fixtures' screened Exchange was created to send 0.5 BTC for an Estimate of 9.93905 ETH and received 0.5 BTC; with
-// the threshold of 0.02, a fresh Estimate below 9.740269 ETH has drifted (#32).
 @ExtendWith(MockitoExtension.class)
 class AmountReceivedCheckerTest {
 
@@ -212,7 +210,6 @@ class AmountReceivedCheckerTest {
         AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS)));
   }
 
-  // A quote within the limits whose Estimate for 0.5 BTC gets the receive amount given.
   private static FreshQuote within(CryptoAmount freshReceive) {
     return new FreshQuote(BTC_ETH_LIMITS, new Estimate(BTC_ETH_SEND_ESTIMATE.pair(), BTC_ETH_SEND_ESTIMATE.side(),
       BTC_ETH_SEND_ESTIMATE.send(), freshReceive, BTC_ETH_LIMITS));

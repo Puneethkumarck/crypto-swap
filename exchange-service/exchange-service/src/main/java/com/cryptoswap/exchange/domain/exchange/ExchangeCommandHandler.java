@@ -52,9 +52,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// Records Exchanges and their changes. Each change commits with the outbox entries it publishes: a created
-// Exchange with the entry that starts its Workflow, so an Exchange whose record committed always gets its
-// Workflow (ADR-0024), and a Stage change with its event: a Status change, or a request to another service.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -79,7 +76,6 @@ public class ExchangeCommandHandler {
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
 
-  // Throws ExchangeAlreadyExistsException when a concurrent creation with the same key recorded it first.
   @Transactional
   public Exchange create(NewExchange created) {
     var change = Exchange.createNew(created, depositWindow, clock);
@@ -88,10 +84,6 @@ public class ExchangeCommandHandler {
     return saved;
   }
 
-  // Applies a deposit the Exchange Workflow received (ADR-0024): the Exchange takes the deposit's steps through the
-  // state updater, is saved once, after its last change, and each change's event is published in order. A deposit
-  // that changes nothing is logged and nothing is written, so running this again with the same deposit changes
-  // nothing. Returns how far the deposit has come. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public DepositProgress recordDeposit(UUID exchangeId, SeenDeposit seen) {
     var exchange = find(exchangeId);
@@ -108,11 +100,6 @@ public class ExchangeCommandHandler {
     return saved.depositProgress();
   }
 
-  // Applies custody-service's drop of a deposit's transfer the Exchange Workflow received (#76): an Exchange whose
-  // deposit still gains confirmations forgets it and returns to Waiting, saved with its Status event. A drop of a
-  // deposit that has its confirmations changes nothing and is logged at ERROR for an operator; any other drop is
-  // logged and changes nothing, so running this again changes nothing. Returns how far the deposit has come. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
     var exchange = find(exchangeId);
@@ -135,17 +122,11 @@ public class ExchangeCommandHandler {
     return saved.depositProgress();
   }
 
-  // A drop of a deposit that already has its confirmations: it may be in the Ledger and screened, so nothing is
-  // changed and an operator decides (#76).
   private static void logDroppedAfterConfirmation(Exchange exchange, String transferId) {
     log.error("Deposit dropped after its confirmations, nothing changed, the Exchange waits for an operator "
       + "exchangeId={} transferId={} stage={}", exchange.publicId(), transferId, exchange.getCurrentState());
   }
 
-  // Expires an Exchange whose deposit deadline passed (ADR-0024): a Waiting Exchange moves to Expired and is saved
-  // with its Status event, at the clock's time. On any other Stage it logs and writes nothing, so running this again,
-  // or after a deposit, changes nothing. Returns when the late-deposit window ends. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public Instant expire(UUID exchangeId) {
     var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
@@ -160,11 +141,6 @@ public class ExchangeCommandHandler {
     return exchange.lateDepositDeadline(lateDepositWindow);
   }
 
-  // Requests the Posting of an Exchange's confirmed deposit in the Ledger (ADR-0024): the Stage change and the
-  // request commit together through the outbox. Once requested it changes nothing, so the Activity can run again.
-  // Returns what the Workflow waits for: the request's reference and the configured timeout. Throws
-  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried, when
-  // its deposit is not confirmed.
   @Transactional
   public ResultWait requestPosting(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -179,9 +155,6 @@ public class ExchangeCommandHandler {
     return new ResultWait(exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED), postingTimeout.duration());
   }
 
-  // Applies ledger-service's result the Workflow received (ADR-0024): a recorded Posting completes the step, a
-  // refused one fails it and the Exchange waits for an operator, which the ERROR line reports. A result that changes
-  // nothing, such as one applied again, writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applyPosting(UUID exchangeId, PostingOutcome outcome) {
     var exchange = find(exchangeId);
@@ -202,9 +175,6 @@ public class ExchangeCommandHandler {
     log.info("Deposit Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
   }
 
-  // No Posting result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the
-  // ERROR line reports. A result applied in between, or a failure recorded already, leaves the Exchange as it is.
-  // Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void postingTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -221,10 +191,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED));
   }
 
-  // Requests the screening of an Exchange's recorded deposit (ADR-0024): the Stage change and the request commit
-  // together through the outbox. Once requested it changes nothing, so the Activity can run again. Returns what the
-  // Workflow waits for: the request's reference and the configured timeout. Throws ExchangeNotFoundException when no
-  // Exchange has the ID, and ExchangeStateMachineException, which is retried, when its Posting is not completed.
   @Transactional
   public ResultWait requestScreening(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -240,10 +206,6 @@ public class ExchangeCommandHandler {
       screeningTimeout.duration());
   }
 
-  // Applies the screening decision the Workflow received (ADR-0024): the Exchange takes the decision's steps through
-  // the state updater, is saved once, and each change's event is published in order. Once the Exchange has left the
-  // screening step it changes nothing, so a decision applied again writes nothing. Throws ExchangeNotFoundException
-  // when no Exchange has the ID.
   @Transactional
   public void applyScreening(UUID exchangeId, ScreeningDecision decision) {
     var exchange = find(exchangeId);
@@ -259,9 +221,6 @@ public class ExchangeCommandHandler {
     log.info("Deposit screening decision applied exchangeId={} decision={}", exchangeId, decision);
   }
 
-  // No screening decision came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the
-  // ERROR line reports. A decision applied in between, or a timeout recorded already, leaves the Exchange as it is.
-  // Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void screeningTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -278,17 +237,10 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED));
   }
 
-  // What the Workflow waits for once the sweep is requested: custody-service's result under the sweep's reference,
-  // for at most the configured timeout.
   public ResultWait sweepWait(Exchange exchange) {
     return new ResultWait(exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED), sweepTimeout.duration());
   }
 
-  // Requests the sweep of an Exchange's clear deposit to the Venue's funding address (ADR-0002, ADR-0024): the move
-  // to Exchanging with its Status change, the sweep transfer and the transfer request commit together through the
-  // outbox. Once requested it changes nothing, so the Activity can run again. Returns what the Workflow waits for.
-  // Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is
-  // retried, when its screening has not completed.
   @Transactional
   public ResultWait requestSweep(UUID exchangeId, String fundingAddress) {
     var exchange = find(exchangeId);
@@ -303,12 +255,6 @@ public class ExchangeCommandHandler {
     return sweepWait(exchange);
   }
 
-  // The Activity that requests the sweep failed for good, its cause given (ADR-0024). When the sweep was requested
-  // after all, by an attempt that committed before a later one failed, nothing changes and the sweep's wait is
-  // returned, so the Workflow waits for its result. Otherwise a screened Exchange, or one the Guest approved in
-  // Awaiting Approval (#32), stops for an operator in the sweep's failed Stage, with no sweep transfer, which the ERROR
-  // line reports, and nothing is returned; once stopped it changes nothing. Throws ExchangeNotFoundException when no
-  // Exchange has the ID.
   @Transactional
   public Optional<ResultWait> sweepUnrequested(UUID exchangeId, String cause) {
     var exchange = find(exchangeId);
@@ -331,10 +277,6 @@ public class ExchangeCommandHandler {
     return Optional.empty();
   }
 
-  // Applies custody-service's result for the sweep that the Workflow received (ADR-0024): a completed sweep records
-  // its hash and fee and completes the step; a failed one is recorded and fails the step, and the Exchange waits for
-  // an operator, which the ERROR line reports. A result that changes nothing, such as one applied again, writes
-  // nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applySweep(UUID exchangeId, TransferResult result) {
     var exchange = find(exchangeId);
@@ -356,9 +298,6 @@ public class ExchangeCommandHandler {
       result.transactionHash());
   }
 
-  // No sweep result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
-  // line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void sweepTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -374,10 +313,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED));
   }
 
-  // Asks venue-service to report the Venue's credit of the completed sweep (ADR-0024): the Stage change and the watch
-  // request commit together through the outbox. Once requested it changes nothing. Returns what the Workflow waits
-  // for. Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is
-  // retried, when its sweep has not completed.
   @Transactional
   public ResultWait requestVenueCredit(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -393,8 +328,6 @@ public class ExchangeCommandHandler {
       venueCreditTimeout.duration());
   }
 
-  // Applies venue-service's report that the Venue credited the sweep (ADR-0024): the step completes. Once completed it
-  // writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applyVenueCredit(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -409,9 +342,6 @@ public class ExchangeCommandHandler {
     log.info("Venue credit applied exchangeId={}", exchangeId);
   }
 
-  // No credit was reported in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
-  // line reports. A credit applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void venueCreditTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -428,10 +358,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.VENUE_CREDIT_TRIGGERED));
   }
 
-  // Requests the Posting of the credited sweep in the Ledger (ADR-0024): the Stage change and the request commit
-  // together through the outbox. Once requested it changes nothing. Returns what the Workflow waits for: the
-  // request's reference and the Posting timeout. Throws ExchangeNotFoundException when no Exchange has the ID, and
-  // ExchangeStateMachineException, which is retried, when the Venue's credit has not completed.
   @Transactional
   public ResultWait requestSweepPosting(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -446,9 +372,6 @@ public class ExchangeCommandHandler {
     return new ResultWait(exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED), postingTimeout.duration());
   }
 
-  // Applies ledger-service's result for the sweep Posting (ADR-0024), as applyPosting does for the deposit's: recorded
-  // completes the step, refused fails it and the Exchange waits for an operator. A result that changes nothing writes
-  // nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applySweepPosting(UUID exchangeId, PostingOutcome outcome) {
     var exchange = find(exchangeId);
@@ -469,9 +392,6 @@ public class ExchangeCommandHandler {
     log.info("Sweep Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
   }
 
-  // No sweep Posting result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the
-  // ERROR line reports. A result applied in between, or a failure recorded already, leaves the Exchange as it is.
-  // Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void sweepPostingTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -488,11 +408,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED));
   }
 
-  // Requests Venue Order number n, counted from 1 (#26): the order is recorded and the request to venue-service commits
-  // with it through the outbox. Once order n is recorded it changes nothing. Past the cap of Venue Orders the Exchange
-  // stops for an operator instead, which the ERROR line reports, once. Returns what the Workflow waits for, or null
-  // at the cap. Throws ExchangeNotFoundException when no Exchange has the ID, and IllegalStateException, which is
-  // retried, when the Exchange is not at the point order n follows.
   @Transactional
   public @Nullable ResultWait requestVenueOrder(UUID exchangeId, int number) {
     var exchange = find(exchangeId);
@@ -530,11 +445,6 @@ public class ExchangeCommandHandler {
       Objects.requireNonNull(exchange.lastVenueOrder()).tradableRemainder());
   }
 
-  // Applies venue-service's result for Venue Order number n (#26): the result is recorded on the order, a completed
-  // order completes the step and a failed one fails it, so the Exchange waits for an operator, which the ERROR line
-  // reports. A result that changes nothing writes nothing. Returns what follows the order, from what is recorded, so
-  // running this again answers the same. Throws ExchangeNotFoundException when no Exchange has the ID, and
-  // IllegalStateException when order n has neither settled nor waits for its result.
   @Transactional
   public ConversionStep applyVenueOrder(UUID exchangeId, int number, VenueOrderResult result) {
     var exchange = find(exchangeId);
@@ -564,9 +474,6 @@ public class ExchangeCommandHandler {
       .step();
   }
 
-  // No result for Venue Order number n came in time (ADR-0024): the step fails and the Exchange waits for an operator,
-  // which the ERROR line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it
-  // is. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void venueOrderTimedOut(UUID exchangeId, int number) {
     var exchange = find(exchangeId);
@@ -583,10 +490,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.VENUE_ORDER_TRIGGERED, number));
   }
 
-  // Requests the Posting of completed Venue Order number n in the Ledger (#26): its fill, fee and leftover. The Stage
-  // change and the request commit together through the outbox. Once requested it changes nothing. Returns what the
-  // Workflow waits for. Throws ExchangeNotFoundException when no Exchange has the ID, and IllegalStateException, which
-  // is retried, when order n is not the last, completed with something to record.
   @Transactional
   public ResultWait requestVenueOrderPosting(UUID exchangeId, int number) {
     var exchange = find(exchangeId);
@@ -603,9 +506,6 @@ public class ExchangeCommandHandler {
       postingTimeout.duration());
   }
 
-  // Applies ledger-service's result for Venue Order number n's Posting (#26), as applyPosting does for the deposit's:
-  // recorded completes the step, refused fails it and the Exchange waits for an operator. A result that changes
-  // nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applyVenueOrderPosting(UUID exchangeId, int number, PostingOutcome outcome) {
     var exchange = find(exchangeId);
@@ -626,9 +526,6 @@ public class ExchangeCommandHandler {
     log.info("Venue Order Posting result applied exchangeId={} number={} outcome={}", exchangeId, number, outcome);
   }
 
-  // No result for Venue Order number n's Posting came in time (ADR-0024): the step fails and the Exchange waits for an
-  // operator, which the ERROR line reports. A result applied in between, or a failure recorded already, leaves the
-  // Exchange as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void venueOrderPostingTimedOut(UUID exchangeId, int number) {
     var exchange = find(exchangeId);
@@ -647,12 +544,6 @@ public class ExchangeCommandHandler {
       exchangeId, exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number));
   }
 
-  // Requests the payout once the conversion has ended (#28): the move to Sending with its Status change, the payout
-  // transfer of the net proceeds less the Margin and the withdrawal request to venue-service commit together through
-  // the outbox. Once requested it changes nothing, so the Activity can run again. When there is nothing to pay out the
-  // Exchange stops for an operator in the payout's failed Stage instead, which the ERROR line reports, once. Returns
-  // what the Workflow waits for, or null once stopped. Throws ExchangeNotFoundException when no Exchange has the ID,
-  // and IllegalStateException, which is retried, before the conversion has ended.
   @Transactional
   public @Nullable ResultWait requestPayout(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -683,12 +574,6 @@ public class ExchangeCommandHandler {
     return new ResultWait(reference, payoutTimeout.duration());
   }
 
-  // Applies venue-service's result for the payout that the Workflow received (#28): a completed payout records its
-  // hash, fee and the amount paid out and moves the Exchange to Finished; a failed one is recorded and fails the step,
-  // and the Exchange waits for an operator, which the ERROR line reports. A result that changes nothing, such as one
-  // applied again, writes nothing. Returns how the payout stands, from what is recorded, so running this again answers
-  // the same. Throws ExchangeNotFoundException when no Exchange has the ID, and IllegalStateException when the payout
-  // has neither been reported nor waits for its result.
   @Transactional
   public PayoutOutcome applyPayout(UUID exchangeId, PayoutResult result) {
     var exchange = find(exchangeId);
@@ -719,9 +604,6 @@ public class ExchangeCommandHandler {
     return payout.state() == TransferState.COMPLETED ? PayoutOutcome.COMPLETED : PayoutOutcome.FAILED;
   }
 
-  // No payout result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
-  // line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void payoutTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -737,11 +619,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED));
   }
 
-  // Requests the Posting of the confirmed payout in the Ledger (#28): the amount paid out, the network fee and the
-  // Margin. The Stage change and the request commit together through the outbox. Once requested it changes nothing.
-  // Returns what the Workflow waits for: the request's reference and the Posting timeout. Throws
-  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried, when
-  // the payout has not completed.
   @Transactional
   public ResultWait requestPayoutPosting(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -756,10 +633,6 @@ public class ExchangeCommandHandler {
     return new ResultWait(exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED), postingTimeout.duration());
   }
 
-  // Applies ledger-service's result for the payout Posting (#28), as applyPosting does for the deposit's: recorded
-  // completes the step; refused fails it, which the ERROR line reports for an operator, while the Exchange stays
-  // Finished. A result that changes nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the
-  // ID.
   @Transactional
   public void applyPayoutPosting(UUID exchangeId, PostingOutcome outcome) {
     var exchange = find(exchangeId);
@@ -780,9 +653,6 @@ public class ExchangeCommandHandler {
     log.info("Payout Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
   }
 
-  // No payout Posting result came in time (ADR-0024): the step fails, which the ERROR line reports for an operator,
-  // while the Exchange stays Finished. A result applied in between, or a failure recorded already, leaves the Exchange
-  // as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void payoutPostingTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -799,8 +669,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED));
   }
 
-  // What the Workflow waits for once a refund Stage is entered (#30): the refund's result when a refund transfer was
-  // requested, none when the Exchange stopped with no transfer.
   public Optional<ResultWait> refundWait(Exchange exchange) {
     if (exchange.refundReason() == null || !exchange.hasBeen(exchange.refundStage())) {
       return Optional.empty();
@@ -808,13 +676,6 @@ public class ExchangeCommandHandler {
     return Optional.of(new ResultWait(exchange.referenceOf(exchange.refundStage()), refundTimeout.duration()));
   }
 
-  // Requests the refund of a screened Exchange's deposit to its Refund Address, less the fee estimate for BTC and ETH
-  // (#30): the move to Failed with its Status change, the refund transfer and the transfer request commit together
-  // through the outbox. A deposit no larger than the fee estimate is not refunded: the Exchange moves to Failed in the
-  // Stage that says nothing can be refunded, with no transfer and no Posting. The same holds for an Exchange in Refund
-  // Pending once the Guest gave a Refund Address (#31). Once the refund is decided it changes nothing, so the Activity
-  // can run again. Returns what the Workflow waits for, or none. Throws ExchangeNotFoundException when no Exchange has
-  // the ID, and ExchangeStateMachineException when its screening has not completed.
   @Transactional
   public Optional<ResultWait> requestRefund(UUID exchangeId, RefundReason reason, @Nullable CryptoAmount feeEstimate) {
     var exchange = find(exchangeId);
@@ -838,11 +699,6 @@ public class ExchangeCommandHandler {
     return refundWait(saved);
   }
 
-  // A screened Exchange that must be refunded has no Refund Address (#30): it moves to Refund Pending with no refund
-  // transfer and waits for the Guest to give one (#31). Once the refund is decided it changes nothing. An address an
-  // operator put on file since the Activity read the Exchange (#42) throws ConcurrentChangeException, which is retried,
-  // so the Activity requests the refund to it rather than wait for a signal that never comes. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public Optional<ResultWait> stopWithoutRefundAddress(UUID exchangeId, RefundReason reason) {
     var exchange = find(exchangeId);
@@ -863,11 +719,6 @@ public class ExchangeCommandHandler {
     return Optional.empty();
   }
 
-  // The fresh Estimate before the sweep drifted beyond the threshold (#32): the Exchange moves to Awaiting Approval
-  // with the fresh Estimate and the deadline for the Guest's answer, and the Status change commits with it through the
-  // outbox. Once Awaiting Approval was entered it changes nothing. Returns the deadline the Workflow waits until.
-  // Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried,
-  // when the Exchange is not screened clear.
   @Transactional
   public Instant awaitApproval(UUID exchangeId, CryptoAmount freshReceive) {
     var exchange = find(exchangeId);
@@ -885,12 +736,6 @@ public class ExchangeCommandHandler {
     return deadline;
   }
 
-  // Records the Guest's answer to the new Estimate of an Exchange in Awaiting Approval (#32): the answer and the entry
-  // that tells the Workflow commit together through the outbox (ADR-0024). Returns the Exchange saved; a retry with the
-  // same Idempotency-Key and answer returns the Exchange as it is and writes nothing. Throws ExchangeNotFoundException
-  // when no Exchange has the ID, IdempotencyException when the key came with the other answer,
-  // ApprovalNotWantedException when it waits for no answer, and ConcurrentChangeException when another request, or
-  // the timeout, changed it at the same moment.
   @Transactional
   public Exchange answerApproval(UUID exchangeId, ApprovalAnswer answer, IdempotencyKey key) {
     var exchange = find(exchangeId);
@@ -905,10 +750,6 @@ public class ExchangeCommandHandler {
     return saved;
   }
 
-  // The deadline for the Guest's answer passed (#32): an answer already on file stands and is returned, so one saved
-  // before the timer's Activity ran is followed; with none, the Exchange records that the time ran out, and TIMED_OUT
-  // is returned. Run again, it returns the answer recorded and writes nothing. Throws ExchangeNotFoundException when no
-  // Exchange has the ID, and IllegalStateException when it never waited for an answer.
   @Transactional
   public ApprovalAnswer closeApproval(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -924,12 +765,6 @@ public class ExchangeCommandHandler {
     return ApprovalAnswer.TIMED_OUT;
   }
 
-  // Records the Refund Address the Guest gave an Exchange in Refund Pending (#31): the address and the entry that tells
-  // the Workflow commit together through the outbox, so the refund is requested once it commits (ADR-0024). Returns
-  // the Exchange saved; a retry with the same Idempotency-Key and address returns the Exchange as it is and writes
-  // nothing. Throws ExchangeNotFoundException when no Exchange has the ID, IdempotencyException when the key came with
-  // another address, RefundAddressNotWantedException when it waits for no Refund Address, as when one was given
-  // already, and ConcurrentChangeException when another request changed it at the same moment.
   @Transactional
   public Exchange giveRefundAddress(UUID exchangeId, String address, IdempotencyKey key) {
     var exchange = find(exchangeId);
@@ -944,13 +779,6 @@ public class ExchangeCommandHandler {
     return saved;
   }
 
-  // The Activity that requests the refund failed for good, its cause given (ADR-0024). When a refund Stage was entered
-  // after all, by an attempt that committed before a later one failed, nothing changes and the refund's wait, if a
-  // transfer was requested, is returned. Otherwise a screened Exchange, one in Refund Pending whose Refund Address was
-  // given (#31) before or after its deposit moved to the holding wallet (#34), or one whose new Estimate the Guest
-  // declined or did not answer in Awaiting Approval (#32), stops for
-  // an operator in the refund's failed Stage, with no refund transfer, which the ERROR line reports, and nothing is
-  // returned. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public Optional<ResultWait> refundUnrequested(UUID exchangeId, RefundReason reason, String cause) {
     var exchange = find(exchangeId);
@@ -975,18 +803,12 @@ public class ExchangeCommandHandler {
     return Optional.empty();
   }
 
-  // Whether the Exchange is in Awaiting Approval with this answer on file (#32): one with none can still be answered,
-  // so a failed request leaves it alone.
   private static boolean answeredWith(Exchange exchange, ApprovalAnswer answer) {
     var approval = exchange.approval();
     return exchange.getCurrentState() == Exchange.Stage.AWAITING_APPROVAL && approval != null
       && approval.answer() == answer;
   }
 
-  // Applies custody-service's result for the refund that the Workflow received (#30), as applySweep does for the
-  // sweep's: a completed refund records its hash and fee and moves the Exchange to Refunded; a failed one is recorded
-  // and fails the step, and the Exchange waits for an operator, which the ERROR line reports. A result that changes
-  // nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applyRefund(UUID exchangeId, TransferResult result) {
     var exchange = find(exchangeId);
@@ -1008,9 +830,6 @@ public class ExchangeCommandHandler {
       result.transactionHash());
   }
 
-  // No refund result came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the ERROR
-  // line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is. Throws
-  // ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void refundTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1026,10 +845,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(exchange.refundStage()));
   }
 
-  // Asks ledger-service to record the confirmed refund and its network fee (#30): the Stage change and the Posting
-  // request commit together through the outbox. Once requested it changes nothing. Returns what the Workflow waits
-  // for. Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is
-  // retried, when its refund has not completed.
   @Transactional
   public ResultWait requestRefundPosting(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1044,9 +859,6 @@ public class ExchangeCommandHandler {
     return new ResultWait(exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED), postingTimeout.duration());
   }
 
-  // Applies ledger-service's result for the refund Posting (#30), as applyPayoutPosting does: recorded completes the
-  // step; refused fails it, which the ERROR line reports for an operator, while the Exchange stays Refunded. A result
-  // that changes nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applyRefundPosting(UUID exchangeId, PostingOutcome outcome) {
     var exchange = find(exchangeId);
@@ -1067,9 +879,6 @@ public class ExchangeCommandHandler {
     log.info("Refund Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
   }
 
-  // No refund Posting result came in time (ADR-0024): the step fails, which the ERROR line reports for an operator,
-  // while the Exchange stays Refunded. A result applied in between, or a failure recorded already, leaves the Exchange
-  // as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void refundPostingTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1086,9 +895,6 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
   }
 
-  // What was decided when the Workflow's holding-move timer fired, read back once the Exchange left Refund Pending, so
-  // the Activity can run again: the move's wait once it was requested, a Refund Address on file, refunded instead,
-  // nothing to move once the deposit was too small; or the move stopped for an operator (#34).
   public HoldingMoveStart holdingMoveStart(Exchange exchange) {
     if (exchange.holdingMove() != null) {
       return HoldingMoveStart.requested(holdingMoveWait(exchange));
@@ -1102,12 +908,6 @@ public class ExchangeCommandHandler {
     return HoldingMoveStart.addressOnFile();
   }
 
-  // Moves the deposit of an Exchange in Refund Pending with no Refund Address to the holding wallet (#34, ADR-0004):
-  // the move Stage, the move transfer and custody-service's transfer request commit together through the outbox, with
-  // no Status change. A Refund Address on file, which may have arrived since the fee was read, is refunded instead.
-  // A deposit no larger than twice the fee estimate (the move's and the later refund's) is not moved: the Exchange
-  // moves to Failed with nothing to refund. Once the Exchange left Refund Pending it changes nothing and answers what
-  // was decided. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public HoldingMoveStart requestHoldingMove(UUID exchangeId, @Nullable CryptoAmount feeEstimate) {
     var exchange = find(exchangeId);
@@ -1137,11 +937,6 @@ public class ExchangeCommandHandler {
     return HoldingMoveStart.requested(holdingMoveWait(saved));
   }
 
-  // The Activity that requests the move failed for good, its cause given (ADR-0024). Once the Exchange left Refund
-  // Pending, as when an earlier attempt requested the move after all, nothing changes and what was decided is answered.
-  // A Refund Address on file is refunded instead. Otherwise the Exchange stops for an operator in the move's failed
-  // Stage with no move transfer, which the ERROR line reports. Throws ExchangeNotFoundException when no Exchange has
-  // the ID.
   @Transactional
   public HoldingMoveStart holdingMoveUnrequested(UUID exchangeId, String cause) {
     var exchange = find(exchangeId);
@@ -1161,10 +956,6 @@ public class ExchangeCommandHandler {
     return HoldingMoveStart.stopped();
   }
 
-  // Applies custody-service's result for the move that the Workflow received (#34), as applyRefund does for the
-  // refund's: a completed move records its hash and fee; a failed one is recorded and fails the step, and the Exchange
-  // waits for an operator, which the ERROR line reports. Returns whether the move completed. A result that changes
-  // nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public boolean applyHoldingMove(UUID exchangeId, TransferResult result) {
     var exchange = find(exchangeId);
@@ -1187,9 +978,6 @@ public class ExchangeCommandHandler {
     return true;
   }
 
-  // No result for the move came in time (ADR-0024): the step fails and the Exchange waits for an operator, which the
-  // ERROR line reports. A result applied in between, or a timeout recorded already, leaves the Exchange as it is.
-  // Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void holdingMoveTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1205,10 +993,6 @@ public class ExchangeCommandHandler {
       exchangeId, exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED));
   }
 
-  // Asks ledger-service to record the confirmed move (#34): the Stage change and the Posting request commit together
-  // through the outbox. Once requested it changes nothing. Returns what the Workflow waits for. Throws
-  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried, when
-  // its move has not completed.
   @Transactional
   public ResultWait requestHoldingPosting(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1223,9 +1007,6 @@ public class ExchangeCommandHandler {
     return new ResultWait(exchange.referenceOf(Exchange.Stage.HOLDING_POSTING_TRIGGERED), postingTimeout.duration());
   }
 
-  // Applies ledger-service's result for the move's Posting (#34): recorded completes the step; refused fails it,
-  // which the ERROR line reports for an operator, while the Exchange goes on waiting for the Guest's claim. A result
-  // that changes nothing writes nothing. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void applyHoldingPosting(UUID exchangeId, PostingOutcome outcome) {
     var exchange = find(exchangeId);
@@ -1246,9 +1027,6 @@ public class ExchangeCommandHandler {
     log.info("Holding Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
   }
 
-  // No result for the move's Posting came in time (ADR-0024): the step fails, which the ERROR line reports for an
-  // operator, while the Exchange goes on waiting for the Guest's claim. A result applied in between, or a failure
-  // recorded already, leaves the Exchange as it is. Throws ExchangeNotFoundException when no Exchange has the ID.
   @Transactional
   public void holdingPostingTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1269,11 +1047,6 @@ public class ExchangeCommandHandler {
     return new ResultWait(exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED), refundTimeout.duration());
   }
 
-  // The Exchange is finished with its Deposit Address (#33): its payout's or its refund's Posting result is applied, or
-  // its late-deposit window ended with no deposit. The cooldown starts, ending the configured cooldown from the clock's
-  // time, and is saved with no Stage change and nothing published. Once started it changes nothing. Returns when the
-  // cooldown ends. Throws ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException,
-  // which is retried, when the Exchange is not finished with its address.
   @Transactional
   public Instant startCooldown(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1290,11 +1063,6 @@ public class ExchangeCommandHandler {
     return endsAt;
   }
 
-  // The cooldown ended with no other transfer on the address (#33): the release is recorded on the Exchange and
-  // custody-service's release request commits with it through the outbox, keyed by the Exchange ID; it asks for no
-  // result (ADR-0029). Once released it changes nothing and publishes nothing, so each address is released once. Throws
-  // ExchangeNotFoundException when no Exchange has the ID, and ExchangeStateMachineException, which is retried, before
-  // the cooldown ends, or when another transfer keeps the address.
   @Transactional
   public void releaseAddress(UUID exchangeId) {
     var exchange = find(exchangeId);
@@ -1310,11 +1078,6 @@ public class ExchangeCommandHandler {
     log.info("Deposit Address release requested exchangeId={}", exchangeId);
   }
 
-  // A transfer other than the Exchange's deposit was reported on its Deposit Address after the deposit was confirmed,
-  // or after its late-deposit window ended (#33): the transfer keeps the address, recorded on the cooldown with nothing
-  // published, so no release is requested, and an ERROR line tells an operator to return the deposit (#140 refunds
-  // it). Once a transfer keeps the address it changes nothing. Throws ExchangeNotFoundException when no Exchange has
-  // the ID, and ExchangeStateMachineException, which is retried, with no cooldown or once the address was released.
   @Transactional
   public void holdAddress(UUID exchangeId, String transferId) {
     var exchange = find(exchangeId);
@@ -1334,7 +1097,6 @@ public class ExchangeCommandHandler {
     return exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
   }
 
-  // Logs every Stage change with its from and to, so the lifecycle can be rebuilt from the logs.
   private static void logStageChanges(Exchange before, List<ExchangeChangeResult> changes) {
     var from = before.getCurrentState();
     for (var change : changes) {

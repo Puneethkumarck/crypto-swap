@@ -86,7 +86,6 @@ class ReviewRecordRepositoryAdapterIntegrationTest extends FullContextIntegratio
     assertThat(saved).isEqualTo(other);
   }
 
-  // A second entry under the same public ID breaks another unique key: it is not taken for a retried request.
   @Test
   void shouldNotTakeAnotherIntegrityFailureForADuplicate() {
     // given

@@ -6,9 +6,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-// The links an email notice carries (#41): the Exchange's status page on the website's public origin, and the same
-// page with an action token in the #secret= fragment, which the website reads as it reads the action secret of the
-// private link (ADR-0009). The origin is an absolute http or https URL with no path, query or fragment.
 public record NoticeLinks(URI websiteUrl) {
 
   private static final Set<String> SCHEMES = Set.of("http", "https");

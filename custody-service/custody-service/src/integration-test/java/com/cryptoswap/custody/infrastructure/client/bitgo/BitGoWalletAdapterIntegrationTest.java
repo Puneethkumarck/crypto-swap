@@ -122,7 +122,6 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC)).isInstanceOf(WalletServerException.class);
   }
 
-  // The test profile's read timeout is 1 s.
   @Test
   void shouldReportATimeoutAsAServerFailure() {
     // given
@@ -134,8 +133,6 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("The custody vendor could not issue an address for BTC");
   }
 
-  // ADR-0019: only a timeout, an unreachable vendor or a 5xx answers 503; a broken answer is a
-  // sanitised 500.
   @ParameterizedTest
   @MethodSource("brokenAnswers")
   void shouldReportAnUnreadableIssueAnswerAsUnexpected(HttpStatus status, String body) {
@@ -171,7 +168,6 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("The custody vendor sent an unexpected response: no address for BTC");
   }
 
-  // ADR-0019: a 4xx refuses our own configuration, so BitGo's answer is logged at ERROR.
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void shouldLogARefusalWithBitGosAnswerAtError(CapturedOutput output) {
@@ -190,7 +186,7 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
 
   @Test
   void shouldKeepTheTokenOutOfAFailure() {
-    // given no stub, so WireMock answers 404
+    // given
 
     // when / then
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.ETH))

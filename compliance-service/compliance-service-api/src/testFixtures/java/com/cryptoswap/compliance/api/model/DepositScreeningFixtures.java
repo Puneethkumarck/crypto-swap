@@ -16,7 +16,6 @@ public final class DepositScreeningFixtures {
 
   public static final DepositScreeningRequest SOME_DEPOSIT_SCREENING_REQUEST = depositScreeningRequestBuilder().build();
 
-  // 250.125 USDT received at an Ethereum Deposit Address; a test changes only what matters to it.
   public static DepositScreeningRequest.DepositScreeningRequestBuilder depositScreeningRequestBuilder() {
     return DepositScreeningRequest.builder()
       .exchangeId(SOME_EXCHANGE_ID)
@@ -27,7 +26,6 @@ public final class DepositScreeningFixtures {
       .amount(SOME_AMOUNT);
   }
 
-  // compliance-service's decision on the request, under the request's Exchange ID and reference.
   public static DepositScreeningDecision decisionOn(DepositScreeningRequest request, Decision decision) {
     return new DepositScreeningDecision(request.exchangeId(), request.reference(), decision);
   }

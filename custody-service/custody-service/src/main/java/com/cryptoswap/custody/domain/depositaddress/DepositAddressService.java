@@ -18,12 +18,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// Assigns a Deposit Address to an Exchange, the one synchronous state change between services
-// (ADR-0010). Not transactional: the custody vendor is called with no transaction open and no
-// lock held, only for a slot the handler has reserved and committed (ADR-0004). A failed vendor
-// call or fill releases its slot; a request for an Exchange whose reservation another request
-// holds waits for that request rather than asking the vendor itself. An assignment that leaves the pool
-// below its low level is logged at ERROR, which alerts (#46); reading the pool for that never fails it.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -86,9 +80,6 @@ public class DepositAddressService {
     }
   }
 
-  // Asks the vendor for an address and fills it into the slot. If either step fails, closing the
-  // reservation releases the slot; a release that fails too is kept as a suppressed exception of
-  // the first failure, and the slot's claim ends instead.
   private Optional<DepositAddress> issueInto(DepositAddress slot) {
     try (var reservation = new HeldReservation(slot)) {
       var issuedAddress = wallet.issueDepositAddress(slot.asset());
@@ -98,7 +89,6 @@ public class DepositAddressService {
     }
   }
 
-  // Releases the slot on close unless the assignment kept it.
   private final class HeldReservation implements AutoCloseable {
 
     private final DepositAddress slot;

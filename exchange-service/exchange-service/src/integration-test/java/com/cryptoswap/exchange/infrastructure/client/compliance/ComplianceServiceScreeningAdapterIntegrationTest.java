@@ -92,8 +92,6 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       .hasMessage("compliance-service gave no answer");
   }
 
-  // Headers that came, then a body that broke off: compliance-service gave no answer, whatever the
-  // status of the headers.
   @ParameterizedTest
   @EnumSource(value = Fault.class, names = {"MALFORMED_RESPONSE_CHUNK", "RANDOM_DATA_THEN_CLOSE"})
   void shouldBeUnavailableWhenTheAnswerBreaksOff(Fault fault) {
@@ -154,7 +152,6 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(1);
   }
 
-  // ADR-0019: an answer that cannot be used is compliance-service being unavailable, so it is retried, then 503.
   @Test
   void shouldBeUnavailableWhenTheAnswerHasNoDecision() {
     // given
@@ -166,7 +163,6 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       .hasMessage("compliance-service gave an answer that cannot be used: an answer without a decision");
   }
 
-  // An answer about another Exchange is our bug, whatever else it lacks.
   @Test
   void shouldFailWhenAnAnswerAboutAnotherExchangeHasNoDecision() {
     // given

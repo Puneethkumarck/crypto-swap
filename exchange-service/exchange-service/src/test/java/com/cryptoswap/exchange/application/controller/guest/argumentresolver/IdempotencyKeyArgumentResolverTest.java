@@ -20,7 +20,7 @@ class IdempotencyKeyArgumentResolverTest {
   private final IdempotencyKeyArgumentResolver resolver = new IdempotencyKeyArgumentResolver();
   private final MockHttpServletRequest request = new MockHttpServletRequest();
 
-  // A route's parameters: the marked key, an unmarked key and a marked parameter of another type.
+  // Only read by reflection: the tests take its method's parameters, so nothing calls it.
   @SuppressWarnings("unused")
   static class Route {
 

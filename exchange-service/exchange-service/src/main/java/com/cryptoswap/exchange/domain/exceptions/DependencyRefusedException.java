@@ -2,10 +2,6 @@ package com.cryptoswap.exchange.domain.exceptions;
 
 import org.jspecify.annotations.Nullable;
 
-// custody-service, compliance-service or ledger-service refused a call with a 4xx, or answered something
-// that cannot be used. The caller's input was checked first, so it is our fault: a sanitised 500 (ADR-0019).
-// The compliance-service and ledger-service adapters (#36, #115) answer here only a 4xx or an answer about another
-// Exchange; any other answer they cannot use is DependencyUnavailableException, as ADR-0019 says.
 public class DependencyRefusedException extends InternalException {
 
   private DependencyRefusedException(String message, @Nullable Throwable cause) {

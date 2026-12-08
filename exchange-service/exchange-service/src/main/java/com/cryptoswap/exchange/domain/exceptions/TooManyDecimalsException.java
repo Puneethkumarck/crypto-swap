@@ -2,7 +2,6 @@ package com.cryptoswap.exchange.domain.exceptions;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 
-// The amount a Guest entered has more decimal places than its Asset can carry.
 public class TooManyDecimalsException extends RuntimeException {
 
   private TooManyDecimalsException(String message) {

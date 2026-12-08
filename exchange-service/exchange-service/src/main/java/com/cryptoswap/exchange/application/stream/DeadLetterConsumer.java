@@ -11,13 +11,6 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.stereotype.Component;
 
-// The depositNotificationDeadLetters binding: reads every consumed topic's dead-letter topic (the deposit
-// notifications', the deposit drops', the Posting results', the screening decisions', the transfer results', the Venue
-// credits', the Venue Order results', the withdrawal results' and the Notifier's Status changes'; the name is kept so
-// the group's offsets are) on a consumer group of its own, so each record the binder sends there is logged at ERROR and
-// counted on messaging.dlq.messages, tagged with the dead-letter topic, on which the alert rule fires (ADR-0014). The
-// counter of every dead-letter topic exists from start-up at zero, so the first record after a restart is an increase
-// the rule can see. The record stays on the topic for an operator.
 @Slf4j
 @Component(DeadLetterConsumer.BINDING)
 public class DeadLetterConsumer implements Consumer<Message<byte[]>> {
@@ -25,7 +18,6 @@ public class DeadLetterConsumer implements Consumer<Message<byte[]>> {
   public static final String METRIC = "messaging.dlq.messages";
   static final String BINDING = "depositNotificationDeadLetters";
   static final String TAG = "queue";
-  // Headers the Kafka binder adds to a dead-lettered record.
   static final String ORIGINAL_TOPIC = "x-original-topic";
   static final String EXCEPTION_CLASS = "x-exception-fqcn";
   static final String EXCEPTION_MESSAGE = "x-exception-message";

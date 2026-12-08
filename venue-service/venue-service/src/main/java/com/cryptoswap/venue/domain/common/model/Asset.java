@@ -1,6 +1,5 @@
 package com.cryptoswap.venue.domain.common.model;
 
-// USDT and USDC are their ERC-20 tokens on Ethereum.
 public enum Asset {
 
   BTC(8, Network.BITCOIN), ETH(18, Network.ETHEREUM), USDT(6, Network.ETHEREUM), USDC(6, Network.ETHEREUM);

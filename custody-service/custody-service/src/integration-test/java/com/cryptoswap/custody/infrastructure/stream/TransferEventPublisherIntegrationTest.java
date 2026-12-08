@@ -38,9 +38,6 @@ import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
-// A transfer's result goes through the outbox to the transfer result topic once the transaction
-// that settles the transfer commits, keyed by the Exchange ID, or by the Deposit Address of a
-// returned deposit no Exchange holds (ADR-0014).
 class TransferEventPublisherIntegrationTest extends FullContextIntegrationTest {
 
   private static final Duration WAIT = Duration.ofSeconds(20);

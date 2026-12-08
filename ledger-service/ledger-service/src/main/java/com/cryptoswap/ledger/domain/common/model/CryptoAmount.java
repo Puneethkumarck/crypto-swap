@@ -4,8 +4,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
 
-// An amount of one Asset (ADR-0013). It never has more decimal places than its Asset, and arithmetic across Assets
-// is refused. The value may be negative or zero; a Posting entry requires it to be positive.
 public record CryptoAmount(BigDecimal value, Asset asset) {
 
   public CryptoAmount {
@@ -21,7 +19,6 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return new CryptoAmount(BigDecimal.ZERO, asset);
   }
 
-  // Whether the value has no more significant decimal places than the Asset allows; trailing zeros do not count.
   public static boolean fitsDecimals(BigDecimal value, Asset asset) {
     return value.stripTrailingZeros().scale() <= asset.decimals();
   }
@@ -48,7 +45,6 @@ public record CryptoAmount(BigDecimal value, Asset asset) {
     return value.signum() == 0;
   }
 
-  // The same amount written with exactly the Asset's decimals, as a custody vendor or a Venue reports a balance.
   public CryptoAmount toAssetScale() {
     return new CryptoAmount(value.setScale(asset.decimals(), RoundingMode.UNNECESSARY), asset);
   }

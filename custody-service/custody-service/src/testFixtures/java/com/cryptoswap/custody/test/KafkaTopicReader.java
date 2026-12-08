@@ -18,8 +18,6 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
-// Reads what a topic receives from the moment the reader is opened, as a consumer of the
-// service's events would. The topic is created first if the service has not sent to it yet.
 public final class KafkaTopicReader implements AutoCloseable {
 
   private static final Duration POLL = Duration.ofMillis(200);
@@ -41,8 +39,6 @@ public final class KafkaTopicReader implements AutoCloseable {
     partitions.forEach(consumer::position);
   }
 
-  // Every record that arrives within the wait; waits it out in full, so a test can show that
-  // nothing more arrived.
   public List<ConsumerRecord<String, String>> readFor(Duration wait) {
     var records = new ArrayList<ConsumerRecord<String, String>>();
     var until = Instant.now().plus(wait);
@@ -52,7 +48,6 @@ public final class KafkaTopicReader implements AutoCloseable {
     return records;
   }
 
-  // Returns as soon as the count has arrived, or what arrived when the wait ends.
   public List<ConsumerRecord<String, String>> read(int count, Duration wait) {
     var records = new ArrayList<ConsumerRecord<String, String>>();
     var until = Instant.now().plus(wait);

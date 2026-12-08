@@ -12,12 +12,6 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-// Settles transfers from the custody vendor's webhooks about sends out of our wallets (#85): a send
-// completes when the vendor reports it confirmed on chain, and fails when it reports it moved no
-// coins. The send is matched to its transfer by the dedupe key it was sent under (the vendor's
-// sequenceId), else by the vendor transfer ID or hash recorded for it, else by a send it replaced.
-// A send that matches nothing is none of ours. Not transactional: the command handler records in
-// its own.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -74,8 +68,6 @@ public class TransferConfirmationService {
       : Optional.empty();
   }
 
-  // The vendor's report of a send does not say where it went: it went to the transfer's
-  // destination, or to the holding wallet's address for a move to it.
   private VendorSend withDestination(Transfer transfer, VendorSend report) {
     if (report instanceof VendorSend.Sent sent && sent.transfer().destinationAddress() == null) {
       var destination = transfer.destinationAddress();

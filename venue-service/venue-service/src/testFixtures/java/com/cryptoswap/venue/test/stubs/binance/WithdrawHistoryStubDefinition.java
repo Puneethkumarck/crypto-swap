@@ -18,7 +18,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 
-// GET /sapi/v1/capital/withdraw/history?coin=&withdrawOrderId=&startTime=&endTime=, signed.
 public class WithdrawHistoryStubDefinition
   extends
     StubDefinition<WithdrawHistoryRequest, List<WithdrawalRecordResponse>> {
@@ -44,27 +43,21 @@ public class WithdrawHistoryStubDefinition
       .withQueryParam("endTime", matching("[0-9]{13}")));
   }
 
-  // Below the request stubs: a withdrawOrderId no stub names is not in the history, as Binance
-  // answers for a withdrawal it has not seen, rather than WireMock's 404, which would read as a
-  // refusal.
   public void listsNothingForOtherWithdrawals() {
     server.stubFor(signed(get(urlPathEqualTo(path()))).atPriority(OTHER_WITHDRAWALS_PRIORITY)
       .willReturn(okJson("[]")));
   }
 
-  // A 200 whose body is given as is, for an answer that is not the documented list.
   public void answersWithBody(WithdrawHistoryRequest request, String body) {
     answersWithBody(request, "application/json", body);
   }
 
-  // A 200 with this content type and body, such as a page put in front of Binance.
   public void answersWithBody(WithdrawHistoryRequest request, String contentType, String body) {
     server.stubFor(requestMatcher(request).willReturn(aResponse().withStatus(HttpStatus.OK.value())
       .withHeader("Content-Type", contentType)
       .withBody(body)));
   }
 
-  // Binance's refusal of the query: 400 with its error code.
   public void refuses(WithdrawHistoryRequest request, int code, String message) {
     server.stubFor(requestMatcher(request).willReturn(aResponse().withStatus(HttpStatus.BAD_REQUEST.value())
       .withHeader("Content-Type", "application/json")

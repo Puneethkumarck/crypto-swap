@@ -21,7 +21,6 @@ public final class DepositWatchFixtures {
   public static final Clock REQUEST_CLOCK = Clock.fixed(REQUESTED_AT, ZoneOffset.UTC);
   public static final UUID EXCHANGE_ID = UUID.fromString("0b8d3f0e-6a3c-4c41-9d2f-7c1d2a5e9f10");
   public static final String REFERENCE = "sweep-" + EXCHANGE_ID;
-  // The first entry of a watch opened at REQUESTED_AT.
   public static final StatusHistory WATCHING_SINCE_REQUEST = new StatusHistory(DepositWatch.Status.WATCHING,
     REQUESTED_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER, null);
   public static final String TRANSACTION_HASH = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
@@ -37,7 +36,6 @@ public final class DepositWatchFixtures {
       .transactionHash(TRANSACTION_HASH);
   }
 
-  // A watch opened for the request at REQUESTED_AT.
   public static DepositWatch openWatch(WatchDeposit request) {
     return DepositWatch.createNew(request, REQUEST_CLOCK);
   }

@@ -37,8 +37,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mapstruct.factory.Mappers;
 
-// custody-service's transfer result: an Exchange's sweep (#24) and the return of an unassigned deposit (#44). A result
-// that lacks a field the domain needs fails here, so the consumer dead-letters it at once.
 class TransferResultMapperTest {
 
   private static final RequestTransferCommand BTC_SWEEP = sweepRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.5",

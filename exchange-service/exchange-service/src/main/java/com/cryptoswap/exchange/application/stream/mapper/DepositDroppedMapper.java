@@ -10,14 +10,9 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedD
 import java.util.Objects;
 import org.mapstruct.Mapper;
 
-// custody-service's deposit-dropped notification as the domain takes it: only the Exchange and the transfer matter.
-// The contract marks no field as required, so a missing transfer ID fails in DepositDropped and the record is
-// dead-lettered at once.
 @Mapper
 public interface DepositDroppedMapper {
 
-  // A drop with no Exchange names the deposit it drops as it was notified, with no confirmations, so a drop that
-  // arrives first can still be kept (#44).
   default UnassignedDepositDropped toUnassigned(DepositDroppedNotification notification) {
     var asset = Objects.requireNonNull(notification.asset(), "A deposit drop has no asset");
     return new UnassignedDepositDropped(

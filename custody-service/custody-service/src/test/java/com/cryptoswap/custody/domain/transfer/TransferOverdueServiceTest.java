@@ -55,7 +55,6 @@ class TransferOverdueServiceTest {
     then(commandHandler).should().alertOverdue(overdue.get(1).publicId());
   }
 
-  // Each page starts after the last transfer of the one before, so each is tried once a run.
   @Test
   void shouldPageThroughAFullPageAfterItsLastTransfer() {
     // given
@@ -74,8 +73,6 @@ class TransferOverdueServiceTest {
     assertThat(alerted).isEqualTo(TransferOverdueService.PAGE_SIZE + 1);
   }
 
-  // A transfer whose alert fails is counted and the run goes on; one settled meanwhile is not
-  // counted as alerted.
   @Test
   void shouldCountAFailedAlertAndGoOnWithTheNextTransfer() {
     // given

@@ -40,12 +40,10 @@ public final class DepositAddressFixtures {
     return freeAddress(asset, address).assignTo(exchangeId, ASSIGN_CLOCK);
   }
 
-  // Claimed at ASSIGNED_AT, so the claim is live on ASSIGN_CLOCK.
   public static DepositAddress reservedSlot(Asset asset, UUID exchangeId) {
     return DepositAddress.reserveFor(asset, exchangeId, ASSIGN_CLOCK, CLAIM);
   }
 
-  // Claimed at ISSUED_AT, so the claim has ended by ASSIGN_CLOCK: the request that made it died.
   public static DepositAddress abandonedSlot(Asset asset, UUID exchangeId) {
     return DepositAddress.reserveFor(asset, exchangeId, ISSUE_CLOCK, CLAIM);
   }

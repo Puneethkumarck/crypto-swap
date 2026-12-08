@@ -46,9 +46,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// The client against a WireMock stand-in for exchange-service, at a base URL that carries a path.
-// No Spring context is started, so the server is this class's own (ADR-0016 shares one across
-// cached contexts).
 class ExchangeServiceClientTest {
 
   private static final String BASE_PATH = "/exchange";
@@ -63,7 +60,6 @@ class ExchangeServiceClientTest {
 
   private ExchangeServiceClient client;
 
-  // What an ExchangeServiceException carries.
   private record Failure(int httpStatus, Optional<ApiError> error, String message) {
 
     static Failure of(ExchangeServiceException exception) {
@@ -218,8 +214,6 @@ class ExchangeServiceClientTest {
     assertThat(Failure.of(actual)).isEqualTo(expected);
   }
 
-  // Headers that came, then a body that broke off: Feign gives the failure the 200 status of the
-  // headers, but exchange-service gave no answer, as for a connection reset before them.
   @Test
   void shouldRaiseAnAnswerWhoseBodyBreaksOffAsNoAnswer() {
     // given
@@ -248,7 +242,6 @@ class ExchangeServiceClientTest {
     assertThat(actual.error()).isEqualTo(VENUE_UNAVAILABLE_ERROR);
   }
 
-  // A 503 without the Venue-unavailable code, such as a proxy's, is not one the client knows to retry.
   @Test
   void shouldRaiseAnotherServiceUnavailableAnswerAsARefusal() {
     // given
@@ -263,8 +256,6 @@ class ExchangeServiceClientTest {
     assertThat(Failure.of(actual)).isEqualTo(expected);
   }
 
-  // venue-service-client connects within 2 s and reads within 13 s, so exchange-service has its answer
-  // by 15 s; the client still reads an answer that takes a little longer, with room for a slow runner.
   @Test
   void shouldWaitLongerThanVenueServiceClientCanTake() {
     // given

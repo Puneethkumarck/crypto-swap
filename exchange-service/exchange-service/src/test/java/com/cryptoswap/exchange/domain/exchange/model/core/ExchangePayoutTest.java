@@ -80,13 +80,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-// The payout of the converted proceeds to the Recipient Address and its Posting (#28).
 class ExchangePayoutTest {
 
   @Nested
   class WhenWorkingOutTheAmount {
 
-    // 8.1234 ETH less the 0.0081234 ETH Venue fee, times 0.995: 8.074700217, rounded down to 8 decimals.
     @Test
     void shouldPayTheProceedsLessTheVenueFeeAndTheMarginRoundedDown() {
       // when
@@ -96,7 +94,6 @@ class ExchangePayoutTest {
       assertThat(actual).isEqualTo(SOME_PAYOUT_AMOUNT);
     }
 
-    // (4.8 - 0.0048) + (3.04 - 0.00304) = 7.83216 ETH, times 0.995: 7.7929992.
     @Test
     void shouldAddUpTheProceedsOfEveryCompletedOrder() {
       // given
@@ -109,7 +106,6 @@ class ExchangePayoutTest {
       assertThat(actual).isEqualTo(eth("7.79299920"));
     }
 
-    // A token pays out to its own decimals: (1500.2 - 1.5002) x 0.995 = 1491.206301 USDT, 6 decimals, not 8.
     @Test
     void shouldRoundATokenPayoutDownToItsDecimals() {
       // given
@@ -176,7 +172,6 @@ class ExchangePayoutTest {
       assertThat(actual).isEqualTo(eth("0.0081234"));
     }
 
-    // 0.0048 + 0.00304 ETH.
     @Test
     void shouldAddUpTheVenueFeesOfEveryCompletedOrder() {
       // given
@@ -243,7 +238,6 @@ class ExchangePayoutTest {
         .isInstanceOf(ExchangeStateMachineException.class);
     }
 
-    // Nothing to pay out: Sending, in the payout's failed Stage, with no payout, for an operator.
     @Test
     void shouldStopInSendingWithNoPayoutWhenThereIsNothingToPayOut() {
       // given
@@ -385,7 +379,6 @@ class ExchangePayoutTest {
   @Nested
   class WhenPostingThePayout {
 
-    // Within Finished: no Status change, only the request to ledger-service.
     @Test
     void shouldRequestThePostingOfWhatTheGuestReceivedTheFeesAndTheMargin() {
       // given
@@ -401,8 +394,6 @@ class ExchangePayoutTest {
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
-    // Two orders: 7.84 ETH of proceeds and 0.00784 ETH of Venue fees. The payout of 7.7929992 ETH less its 0.0004 ETH
-    // fee is 7.7925992 ETH paid out, so the Margin is 7.84 - 7.7925992 - 0.0004 - 0.00784 = 0.0391608 ETH.
     @Test
     void shouldWithholdTheVenueFeesOfEveryCompletedOrderAndKeepOnlyTheMargin() {
       // given
@@ -485,7 +476,6 @@ class ExchangePayoutTest {
       assertThat(actual).isEmpty();
     }
 
-    // The Guest has the coins: a Posting that failed alerts an operator but does not show the Exchange delayed.
     @Test
     void shouldStayFinishedAndNotDelayedWhenThePostingFailed() {
       // given
@@ -512,8 +502,6 @@ class ExchangePayoutTest {
     }
   }
 
-  // An Exchange of 0.5 BTC for USDT, its deposit sold in full in one Venue Order for the proceeds less the fee, and
-  // that order posted: converted.
   private static Exchange convertedToUsdt(String proceeds, String fee) {
     var pair = new Pair(Asset.BTC, Asset.USDT);
     var request = createExchangeBuilder().pair(pair).build();
@@ -540,7 +528,6 @@ class ExchangePayoutTest {
     return posted(posting(settled(ordering(sweepPosted, 1), 1, filled), 1), 1);
   }
 
-  // The Exchange with these Stages added to its history at the fixtures' sweep time.
   private static Exchange withStages(Exchange exchange, Exchange.Stage... stages) {
     var history = new ArrayList<>(exchange.stageHistory());
     for (var stage : stages) {

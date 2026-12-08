@@ -46,8 +46,6 @@ public class WithdrawalRepositoryAdapter implements WithdrawalRepository {
       : withdrawals.findIdsByStatusAfter(Withdrawal.Status.CONFIRMATION_TRIGGERED, after, Limit.of(limit));
   }
 
-  // Only the reference's constraint is translated: a second delivery of the same request recorded
-  // its withdrawal first, and the retry will find it.
   @Override
   public Withdrawal save(Withdrawal withdrawal) {
     try {

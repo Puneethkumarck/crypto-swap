@@ -14,7 +14,6 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import tools.jackson.databind.ObjectMapper;
 
-// GET /internal/v1/quotes?send=&receive=, matched on the pair and on carrying no credential (ADR-0017).
 public class QuoteStubDefinition extends StubDefinition<QuoteQuery, VenueQuoteResponse> {
 
   QuoteStubDefinition(ObjectMapper objectMapper, WireMockServer server) {

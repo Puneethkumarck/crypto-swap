@@ -7,8 +7,6 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-// A reissue and its row (#43): the Exchange's internal id and the Idempotency-Key are the row's key. The record has
-// no builder; MapStruct uses its canonical constructor.
 @Mapper(builder = @Builder(disableBuilder = true), imports = ActionLinkReissueKey.class)
 public interface ActionLinkReissueEntityMapper {
 

@@ -111,7 +111,6 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // ADR-0019: a vendor that fails, limits or bans us is unavailable.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"TOO_MANY_REQUESTS", "I_AM_A_TEAPOT", "INTERNAL_SERVER_ERROR",
     "BAD_GATEWAY", "SERVICE_UNAVAILABLE", "GATEWAY_TIMEOUT"})
@@ -126,7 +125,6 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // ADR-0019: any other 4xx answers a request built from our configuration, so it is not a screening result.
   @ParameterizedTest
   @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT",
     "UNPROCESSABLE_CONTENT"})
@@ -142,7 +140,6 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
       .hasMessage("The screening provider refused the request with %d".formatted(status.value()));
   }
 
-  // A 403: the JDK HTTP client behind Feign gives no body for a 401 to a POST, so only its status is logged.
   @Test
   void shouldLogDiditsRefusalAtErrorWithoutTheApiKey(CapturedOutput output) {
     // given
@@ -172,7 +169,6 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
     assertThat(actual).isEqualTo(ScreeningResult.UNAVAILABLE);
   }
 
-  // ADR-0019: a vendor that cannot be reached is unavailable.
   @ParameterizedTest
   @EnumSource(value = Fault.class, names = {"CONNECTION_RESET_BY_PEER", "EMPTY_RESPONSE",
     "RANDOM_DATA_THEN_CLOSE"})

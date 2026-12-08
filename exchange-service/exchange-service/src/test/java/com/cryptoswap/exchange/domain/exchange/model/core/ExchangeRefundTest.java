@@ -63,7 +63,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
-// The fixtures' screened Exchange received 0.5 BTC; the fee estimate is 0.0001 BTC.
 class ExchangeRefundTest {
 
   @Nested
@@ -464,8 +463,6 @@ class ExchangeRefundTest {
     }
   }
 
-  // The Exchange with the given Stages entered at the fixtures' refund time.
-  // A refund after a decline or a timeout in Awaiting Approval reads Refund Pending while in flight (#32).
   @Nested
   class AfterAwaitingApproval {
 
@@ -603,7 +600,6 @@ class ExchangeRefundTest {
     return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
   }
 
-  // A clear 50 USDT deposit for ETH, screened, as the fixtures' BTC Exchange is.
   private static Exchange tokenExchange() {
     var screened = screenedExchange();
     var deposit = Objects.requireNonNull(screened.deposit());
@@ -615,7 +611,6 @@ class ExchangeRefundTest {
       .build();
   }
 
-  // An operator's Refund Address (#42): taken until the refund is requested, then refused.
   @Nested
   class WhenAnOperatorGivesARefundAddress {
 
@@ -647,7 +642,6 @@ class ExchangeRefundTest {
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
-    // The Guest gave an address, then the refund could not be requested (REFUND_FAILED, no transfer).
     @Test
     void shouldDropTheGuestsKeyWithTheGuestsAddress() {
       // given

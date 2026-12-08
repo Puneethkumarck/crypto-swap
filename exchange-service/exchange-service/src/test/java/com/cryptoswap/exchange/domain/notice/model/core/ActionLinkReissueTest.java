@@ -20,7 +20,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-// An operator's reissue of an action link (#43): ordered, then settled once.
 class ActionLinkReissueTest {
 
   @Test

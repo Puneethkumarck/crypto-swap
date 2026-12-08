@@ -7,11 +7,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-// A request to move coins out of custody. Which fields it carries depends on its purpose: every
-// purpose but RETURN_DEPOSIT names an Exchange; every purpose but MOVE_TO_HOLDING names a
-// destination; only RETURN_DEPOSIT names a deposit, by the vendor's transfer ID and its Deposit
-// Address. A request that breaks this throws InvalidTransferRequestException, which is never
-// retried.
 public record RequestTransfer(
   String idempotencyReference,
   TransferPurpose purpose,

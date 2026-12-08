@@ -26,7 +26,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-// The fixtures' BTC Exchange: an operator's Refund Address is checked for BTC, the Asset sent (#42).
 @ExtendWith(MockitoExtension.class)
 class OperatorRefundAddressServiceTest {
 

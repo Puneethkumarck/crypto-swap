@@ -8,8 +8,6 @@ import java.math.BigDecimal;
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
 
-// A Venue Order's result as the Exchange Workflow's signal carries it, in plain values, and back (ADR-0024). A failed
-// order's result has no figures, so no Assets travel with it.
 @Mapper
 public interface VenueOrderSignalMapper {
 

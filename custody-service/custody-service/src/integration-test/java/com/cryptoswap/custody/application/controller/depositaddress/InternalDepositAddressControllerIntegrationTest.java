@@ -180,7 +180,6 @@ class InternalDepositAddressControllerIntegrationTest extends RestControllerAbst
     assertApiError(result, 400, expected);
   }
 
-  // ADR-0019: an unavailable vendor answers 503 with our own code; the reserved slot is released.
   @Test
   void shouldAnswerAnUnavailableVendorWithServiceUnavailable() throws Exception {
     // given
@@ -197,8 +196,6 @@ class InternalDepositAddressControllerIntegrationTest extends RestControllerAbst
     assertThat(pool(AssetCode.BTC)).isEqualTo(new DepositAddressPoolResponse(AssetCode.BTC, 2, 2));
   }
 
-  // ADR-0019: an address answered without the address, or with a body that cannot be read, is unavailable; the
-  // reserved slot is released.
   @ParameterizedTest
   @ValueSource(strings = {"{}", "not json"})
   void shouldAnswerABrokenVendorAnswerWithServiceUnavailable(String answer) throws Exception {
@@ -216,7 +213,6 @@ class InternalDepositAddressControllerIntegrationTest extends RestControllerAbst
     assertThat(pool(AssetCode.BTC)).isEqualTo(new DepositAddressPoolResponse(AssetCode.BTC, 2, 2));
   }
 
-  // ADR-0019: a vendor 4xx refuses our own configuration, so it is a sanitised 500, never a 400.
   @Test
   void shouldAnswerAVendorRefusalWithoutItsDetail() throws Exception {
     // given

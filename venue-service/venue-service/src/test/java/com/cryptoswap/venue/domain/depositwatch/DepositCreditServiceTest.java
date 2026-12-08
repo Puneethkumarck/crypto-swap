@@ -46,8 +46,6 @@ class DepositCreditServiceTest {
     service = new DepositCreditService(repository, venue, commandHandler, new DepositWatchLimits(5, 2));
   }
 
-  // Watches that never credit cannot hold the head of the list: each poll goes on after the last
-  // watch asked about, and starts again from the first once none is left.
   @Test
   void shouldPageOnFromTheLastWatchAskedAbout() {
     // given
@@ -70,7 +68,6 @@ class DepositCreditServiceTest {
       List.of(first.id(), second.id()));
   }
 
-  // A poll the Venue stops goes on, next time, from the watch it could not ask about.
   @Test
   void shouldAskAgainFromTheWatchTheVenueDidNotAnswer() {
     // given
@@ -92,7 +89,6 @@ class DepositCreditServiceTest {
     assertThat(next).containsExactly(second.id());
   }
 
-  // A watch whose credit cannot be saved, poll after poll, does not keep the poll from the others.
   @Test
   void shouldGoOnPastAWatchWhoseAnswerCouldNotBeHandled() {
     // given
@@ -130,7 +126,6 @@ class DepositCreditServiceTest {
     then(commandHandler).should().recordFailedCheck(watch.id(), "no amount");
   }
 
-  // Asks about every watch of the next page, as the poll job does when the Venue answers.
   private List<UUID> askAll() {
     var page = service.openWatches();
     page.forEach(service::check);

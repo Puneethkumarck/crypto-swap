@@ -13,17 +13,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 
-// Places each Venue Order request on the Venue at most once (ADR-0002, ADR-0022). It records and
-// claims the request first, then asks the Venue with no transaction open, then settles the order as
-// this delivery last saved it. Just before the Venue is asked to place the order, it commits that a
-// placement was attempted. The Venue keeps client order IDs unique only among open orders, so it
-// would take a second market order under the same ID once the first filled, and its look-up may not
-// yet show an order it has just taken. An attempt whose outcome is unknown (a timeout, a 5xx) is
-// therefore never placed again: every later delivery only looks the order up, and while the Venue
-// shows none the order stays in flight and is at last dead-lettered for an operator. Only a
-// placement the Venue provably did not take (it refused the request before executing it, or it was
-// never sent) forgets the attempt, so the next delivery places it again. A delivery that does not
-// settle the order gives up its claim, so the next one may start at once.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -72,8 +61,6 @@ public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
     claim.settled();
   }
 
-  // A Venue answer that does not settle the order becomes a retryable exception, so the consumer
-  // tries the request again.
   private static <T> T ask(String clientOrderId, Supplier<T> call) {
     try {
       return call.get();
@@ -82,9 +69,6 @@ public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
     }
   }
 
-  // The claim this delivery holds on an order, as it last saved it. Closed without settling (an
-  // exception left the order in flight), it gives the claim up. A failure to give it up is added to
-  // the exception in flight as a suppressed one, so it masks nothing; the claim then ends on its own.
   private final class HeldClaim implements AutoCloseable {
 
     private VenueOrder order;
@@ -107,7 +91,6 @@ public class VenueOrderService implements EventHandler<PlaceVenueOrder> {
       settled = true;
     }
 
-    // The Venue did not take this delivery's placement, so the next delivery may place it again.
     void placementNotTaken() {
       forgetPlacementAttempt = true;
     }

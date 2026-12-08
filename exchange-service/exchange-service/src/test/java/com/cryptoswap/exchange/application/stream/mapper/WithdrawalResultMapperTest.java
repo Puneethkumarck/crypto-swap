@@ -80,6 +80,7 @@ class WithdrawalResultMapperTest {
       .hasMessage("A payout's fee is in its Asset ETH, got 0.0001 BTC");
   }
 
+  // A failed or pending result leaves its hash and fee out, so the test builds one with nulls.
   @SuppressWarnings("NullAway")
   private static WithdrawalSettledEvent with(java.util.UUID exchangeId, String reference, CryptoAmountResponse amount,
     String transactionHash, CryptoAmountResponse fee) {

@@ -60,7 +60,6 @@ class ComplianceServiceApplicationIntegrationTest extends FullContextIntegration
     }
   }
 
-  // The request consumer keeps the group it had under Spring Kafka, so offsets committed before the move still apply.
   @Test
   void shouldConsumeInTheServicesOwnGroups() throws Exception {
     // given
