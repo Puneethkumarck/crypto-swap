@@ -4,8 +4,10 @@
   "https://checkstyle.org/dtds/configuration_1_3.dtd">
 
 <!--
-  The three style rules the build holds beyond formatting (Coding Standards, Formatting):
-  a to-do names its GitHub issue, code is deleted, not commented out, and there is no Javadoc.
+  The style rules the build holds beyond formatting (Coding Standards, Formatting): no comment but
+  the allow-list in the comment rule (#149), a to-do names its GitHub issue, code is deleted, not
+  commented out, and there is no Javadoc. The comment rule proves itself on comment-samples/
+  (verifyCommentRule in the root build.gradle).
   Formatting and import order belong to Spotless.
 -->
 <module name="Checker">
@@ -23,10 +25,32 @@
     <property name="message" value="No Javadoc: say it with the class or method name."/>
   </module>
 
+  <!-- The comment rule below reads a comment line by line and passes over empty pieces, so a bare // is caught here. -->
+  <module name="RegexpSingleline">
+    <property name="format" value="^\s*//\s*$"/>
+    <property name="message" value="No comment: say it with a name."/>
+  </module>
+
+  <!-- The reason for a @SuppressWarnings may sit on its line or on the line above it. -->
+  <module name="SuppressWithNearbyTextFilter">
+    <property name="nearbyTextPattern" value="@SuppressWarnings\("/>
+    <property name="idPattern" value="noComment"/>
+    <property name="lineRange" value="-1"/>
+  </module>
+
   <module name="TreeWalker">
     <module name="TodoComment">
       <property name="format" value="TODO(?!\(#\d+\))"/>
       <message key="todo.match" value="A TODO must name its GitHub issue: TODO(#123): ..."/>
+    </module>
+
+    <!-- Matches the text of every comment, never a string, except the allow-list. -->
+    <module name="TodoComment">
+      <property name="id" value="noComment"/>
+      <property name="format"
+        value="^(?!\s*$)(?!\s*(given|when|then|when / then)\s*$)(?!\s*@formatter:(on|off)\s*$)(?!\s*TODO\(#\d+\): )(?!\s*fixed-port-ok\b)"/>
+      <message key="todo.match"
+        value="No comment: say it with a name. Allowed: // given, // when, // then, // @formatter:off/on, // TODO(#123): ..., a @SuppressWarnings reason, fixed-port-ok."/>
     </module>
   </module>
 </module>

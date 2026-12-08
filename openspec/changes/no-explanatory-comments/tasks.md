@@ -2,9 +2,9 @@
 
 ## 1. The rule and its samples
 
-- [ ] 1.1 Write `config/checkstyle/comment-samples/AllowedComments.java` (every allowed kind, `//` in strings and a text block, a reason on and above `@SuppressWarnings`) and `ViolatingComments.java` (a full-line comment, a trailing comment, a block comment, a comment two lines above `@SuppressWarnings`, a near-miss marker such as `// when then`, an untracked `TODO`); verify by reading both against the spec's scenarios
-- [ ] 1.2 Add the comment `TodoComment` rule with its id and message, and the `SuppressWithNearbyTextFilter`, to `config/checkstyle/checkstyle.xml`
-- [ ] 1.3 Add `verifyCommentRule` to the root `build.gradle` (Checkstyle `Main` on both samples, failing on a reported allowed line or an unreported violating line) and make `fast` depend on it; verify it passes, and fails when a violating line is moved into the allowed sample
+- [x] 1.1 Write `config/checkstyle/comment-samples/AllowedComments.java` (every allowed kind, `//` in strings and a text block, a reason on and above `@SuppressWarnings`) and `ViolatingComments.java` (a full-line comment, a trailing comment, a block comment, a comment two lines above `@SuppressWarnings`, a near-miss marker such as `// when then`, an untracked `TODO`); verify by reading both against the spec's scenarios
+- [x] 1.2 Add the comment `TodoComment` rule with its id and message, and the `SuppressWithNearbyTextFilter`, to `config/checkstyle/checkstyle.xml`
+- [x] 1.3 Add `verifyCommentRule` to the root `build.gradle` (Checkstyle `Main` on both samples, failing on a reported allowed line or an unreported violating line) and make `fast` depend on it; verify it passes, and fails when a violating line is moved into the allowed sample
 
 ## 2. The removal
 
