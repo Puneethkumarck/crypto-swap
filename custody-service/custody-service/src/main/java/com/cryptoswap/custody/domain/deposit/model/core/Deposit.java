@@ -3,6 +3,7 @@ package com.cryptoswap.custody.domain.deposit.model.core;
 import static lombok.AccessLevel.PACKAGE;
 
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
+import com.cryptoswap.custody.domain.common.model.StoredTime;
 import com.cryptoswap.custody.domain.deposit.model.DepositChangeResult;
 import com.cryptoswap.custody.domain.deposit.model.events.DepositDropped;
 import com.cryptoswap.custody.domain.deposit.model.events.DepositNotified;
@@ -13,7 +14,6 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -85,7 +85,7 @@ public record Deposit(
 
   public static DepositChangeResult createNew(IncomingTransfer transfer, Credit credit, @Nullable UUID exchangeId,
     Clock clock) {
-    var now = nowAsStored(clock);
+    var now = StoredTime.now(clock);
     var deposit = Deposit.builder()
       .id(UuidCreator.getTimeOrderedEpoch())
       .publicId(UuidCreator.getTimeOrderedEpoch())
@@ -111,7 +111,7 @@ public record Deposit(
       .amount(credit.amount())
       .transactionHash(transfer.transactionHash())
       .confirmations(transfer.confirmations())
-      .updatedAt(nowAsStored(clock))
+      .updatedAt(StoredTime.now(clock))
       .build();
     return Optional.of(new DepositChangeResult(changed, changed.notified()));
   }
@@ -121,7 +121,7 @@ public record Deposit(
   }
 
   public DepositChangeResult drop(IncomingTransfer dropped, Clock clock) {
-    var changed = toBuilder().updatedAt(nowAsStored(clock)).build();
+    var changed = toBuilder().updatedAt(StoredTime.now(clock)).build();
     return changed.changeState(Status.DROPPED, clock, dropped.dropReason());
   }
 
@@ -150,9 +150,5 @@ public record Deposit(
     history.add(StatusHistory.newStatus(next, clock, reason));
     var changed = toBuilder().statusHistory(List.copyOf(history)).build();
     return new DepositChangeResult(changed, action.apply(changed));
-  }
-
-  private static Instant nowAsStored(Clock clock) {
-    return clock.instant().truncatedTo(ChronoUnit.MICROS);
   }
 }

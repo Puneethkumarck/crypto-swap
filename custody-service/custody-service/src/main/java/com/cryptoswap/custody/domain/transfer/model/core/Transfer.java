@@ -4,6 +4,7 @@ import static lombok.AccessLevel.PACKAGE;
 
 import com.cryptoswap.custody.domain.common.model.Asset;
 import com.cryptoswap.custody.domain.common.model.CryptoAmount;
+import com.cryptoswap.custody.domain.common.model.StoredTime;
 import com.cryptoswap.custody.domain.exceptions.TransferPurposeException;
 import com.cryptoswap.custody.domain.exceptions.TransferRuleViolationException;
 import com.cryptoswap.custody.domain.exceptions.TransferStateMachineException;
@@ -17,7 +18,6 @@ import lombok.Builder;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -108,7 +108,7 @@ public record Transfer(
   }
 
   public static Transfer createNew(RequestTransfer request, Clock clock, Duration claim) {
-    var now = nowAsStored(clock);
+    var now = StoredTime.now(clock);
     return Transfer.builder()
       .id(UuidCreator.getTimeOrderedEpoch())
       .publicId(UuidCreator.getTimeOrderedEpoch())
@@ -172,7 +172,7 @@ public record Transfer(
 
   public TransferChangeResult claim(Clock clock, Duration claim) {
     refuseUnlessAwaitingSend();
-    return withoutEvent(toBuilder().claimedUntil(nowAsStored(clock).plus(claim)).build());
+    return withoutEvent(toBuilder().claimedUntil(StoredTime.now(clock).plus(claim)).build());
   }
 
   public TransferChangeResult unclaim() {
@@ -204,7 +204,7 @@ public record Transfer(
 
   public TransferChangeResult recordSendAttempt(Clock clock, Duration claim) {
     refuseUnlessAwaitingSend();
-    var now = nowAsStored(clock);
+    var now = StoredTime.now(clock);
     var firstAttemptAt = sendAttemptedAt != null ? sendAttemptedAt : now;
     return withoutEvent(toBuilder().sendAttemptedAt(firstAttemptAt).claimedUntil(now.plus(claim)).build());
   }
@@ -219,7 +219,7 @@ public record Transfer(
 
   public TransferChangeResult report(SentTransfer sent, Clock clock) {
     if (awaitsSend()) {
-      var accepted = sent(sent).acceptedAt(nowAsStored(clock)).claimedUntil(null).build()
+      var accepted = sent(sent).acceptedAt(StoredTime.now(clock)).claimedUntil(null).build()
         .changeState(Status.SEND_COMPLETED, clock, null);
       return sent.confirmed() ? accepted.transfer().report(sent, clock) : accepted;
     }
@@ -227,14 +227,13 @@ public record Transfer(
       throw TransferRuleViolationException.notAccepted(this);
     }
     if (sent.confirmed()) {
-      return sent(sent).settledAt(nowAsStored(clock)).build()
+      return sent(sent).settledAt(StoredTime.now(clock)).build()
         .changeState(Status.CONFIRMATION_COMPLETED, clock, null);
     }
     if (recorded(sent)) {
       return withoutEvent(this);
     }
-    var withReplacedSend = sent(sent).build();
-    return withoutEvent(withReplacedSend);
+    return withoutEvent(sent(sent).build());
   }
 
   public boolean recordedSend(String sendId, @Nullable String sendHash) {
@@ -266,7 +265,7 @@ public record Transfer(
     return toBuilder()
       .failureReason(bounded)
       .returnedDepositTransferId(null)
-      .settledAt(nowAsStored(clock))
+      .settledAt(StoredTime.now(clock))
       .claimedUntil(null)
       .build()
       .changeState(next, clock, bounded);
@@ -276,7 +275,7 @@ public record Transfer(
     if (!isAccepted()) {
       throw TransferRuleViolationException.notAccepted(this);
     }
-    return withoutEvent(toBuilder().overdueAlertedAt(nowAsStored(clock)).build());
+    return withoutEvent(toBuilder().overdueAlertedAt(StoredTime.now(clock)).build());
   }
 
   public TransferChangeResult countFailedOverdueAlert() {
@@ -327,9 +326,5 @@ public record Transfer(
     history.add(StatusHistory.newStatus(next, clock, reason));
     var changed = toBuilder().statusHistory(List.copyOf(history)).build();
     return new TransferChangeResult(changed, action.apply(changed));
-  }
-
-  private static Instant nowAsStored(Clock clock) {
-    return clock.instant().truncatedTo(ChronoUnit.MICROS);
   }
 }
