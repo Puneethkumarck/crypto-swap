@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.SOME_STATUS_CHANGE_TIME;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -63,6 +64,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
@@ -276,6 +278,15 @@ class OutboxEventPublisherTest {
     // then
     then(outbox).should().schedule(withdrawCommand(SOME_EXCHANGE_ID, "8.07470021", SOME_RECIPIENT_ADDRESS),
       SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskCustodyServiceToReleaseTheDepositAddressKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+
+    // then
+    then(outbox).should().schedule(releaseDepositAddressCommand(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

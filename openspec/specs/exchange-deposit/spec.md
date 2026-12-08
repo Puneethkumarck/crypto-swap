@@ -264,7 +264,7 @@ Once a drop returns an Exchange to Waiting, its Workflow SHALL wait for a deposi
 
 #### Scenario: Drop of a late deposit
 - **WHEN** an Expired Exchange's late deposit, received 3 days after its deadline, is dropped a day later
-- **THEN** the Exchange is Expired again, its Stage history ends with `EXPIRED`, `DEPOSIT_CONFIRMING`, `AWAITING_DEPOSIT` and `EXPIRED`, and the Workflow completes 7 days after the deadline if no other deposit comes
+- **THEN** the Exchange is Expired again, its Stage history ends with `EXPIRED`, `DEPOSIT_CONFIRMING`, `AWAITING_DEPOSIT` and `EXPIRED`, and its cooldown starts 7 days after the deadline if no other deposit comes
 
 #### Scenario: New deposit after the drop
 - **WHEN** a deposit of another transfer arrives after a drop returned the Exchange to Waiting

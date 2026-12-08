@@ -1,7 +1,9 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestamps;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueCooledExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
@@ -41,11 +43,14 @@ import static org.mockito.Mockito.atLeast;
 
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.CustodyTopics;
+import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -100,6 +105,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   private final String watchTopic;
   private final String orderTopic;
   private final String withdrawTopic;
+  private final String releaseTopic;
+  private final ExchangeRepository exchanges;
 
   @MockitoSpyBean
   private TemporalWorkflowStarter workflowStarter;
@@ -107,7 +114,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
   @Autowired
   ExchangeOutboxHandlerIntegrationTest(ObjectMapper objectMapper, ExchangeCommandHandler commandHandler,
     WorkflowClient workflowClient, @Qualifier("outboxRetryPolicy") OutboxRetryPolicy retryPolicy,
-    ExchangeQueryHandler queryHandler, Environment environment, EventRouting routing) {
+    ExchangeQueryHandler queryHandler, Environment environment, EventRouting routing, ExchangeRepository exchanges) {
     super(objectMapper);
     this.commandHandler = commandHandler;
     this.workflowClient = workflowClient;
@@ -121,6 +128,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     this.watchTopic = routing.outputFor(WatchDepositCommand.class).destination();
     this.orderTopic = routing.outputFor(PlaceVenueOrderCommand.class).destination();
     this.withdrawTopic = routing.outputFor(WithdrawCommand.class).destination();
+    this.releaseTopic = routing.outputFor(ReleaseDepositAddressCommand.class).destination();
+    this.exchanges = exchanges;
   }
 
   @Test
@@ -322,6 +331,25 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
       assertThat(published).singleElement()
         .extracting(record -> objectMapper.readValue(record.value(), WithdrawCommand.class))
         .isEqualTo(withdrawCommand(created, "8.07470021", SOME_RECIPIENT_ADDRESS));
+    }
+  }
+
+  @Test
+  void shouldPublishTheReleaseOnCustodyServicesReleaseTopicKeyedByTheExchangeId() {
+    // given
+    var cooled = exchanges.save(uniqueCooledExchange()).publicId();
+    var key = cooled.toString();
+
+    // when
+    commandHandler.releaseAddress(cooled);
+
+    // then
+    assertThat(releaseTopic).isEqualTo(CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
+    try (var topic = new KafkaTestTopic(kafkaBrokers, releaseTopic)) {
+      var published = topic.await(record -> key.equals(record.key()), 1, RELAYED_WITHIN);
+      assertThat(published).singleElement()
+        .extracting(record -> objectMapper.readValue(record.value(), ReleaseDepositAddressCommand.class))
+        .isEqualTo(releaseDepositAddressCommand(cooled));
     }
   }
 

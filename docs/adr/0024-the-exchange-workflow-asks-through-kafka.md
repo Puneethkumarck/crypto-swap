@@ -29,3 +29,4 @@ ADR-0005 has Temporal drive the Exchange lifecycle but leaves open how an Activi
 - exchange-service runs a Temporal worker. Its Workflow tests run on Temporal's time-skipping test environment, so the timers are tested without waiting. Its business tests run against the Temporal dev server in a container (ADR-0005), with the other services as stubs and their results played as Kafka events.
 - Every result consumer has bounded retries and a dead-letter topic (ADR-0014). Signalling a Workflow that has already finished is not an error; the result is recorded and dropped.
 - Workflow code must be deterministic. Activities, not the Workflow, read the database, publish through the outbox and read time, from the injected `Clock`.
+- **The Deposit Address release asks for no result** (#33): ADR-0029 exempts that one request from the result wait and the triplet, under the conditions it lists.

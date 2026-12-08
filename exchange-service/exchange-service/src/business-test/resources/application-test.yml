@@ -24,6 +24,10 @@ application:
     error-docs-url: https://errors.test/exchange
   estimate:
     margin: 0.005
+  # A Deposit Address cooldown of a few seconds, so a Workflow that is finished with its address releases it and
+  # completes within a test (#33).
+  exchange:
+    deposit-address-cooldown: PT3S
   # CreationLimitFixtures' secret and limits small enough for a test to reach (ADR-0027); every other test sends its
   # own address, so it never meets them.
   creation-limits:

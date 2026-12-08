@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.application.config;
 
+import com.cryptoswap.exchange.domain.exchange.model.core.AddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalThreshold;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
@@ -96,6 +97,12 @@ public class ExchangeCreationConfiguration {
   @Bean
   LateDepositWindow lateDepositWindow(ExchangeProperties properties) {
     return new LateDepositWindow(properties.lateDepositWindow());
+  }
+
+  // Refuses to start when the cooldown is not positive.
+  @Bean
+  AddressCooldown addressCooldown(ExchangeProperties properties) {
+    return new AddressCooldown(properties.depositAddressCooldown());
   }
 
   // Refuses to start when an Asset has no count.

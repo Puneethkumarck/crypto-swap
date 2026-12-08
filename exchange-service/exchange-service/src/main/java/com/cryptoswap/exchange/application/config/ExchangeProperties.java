@@ -23,6 +23,8 @@ import org.springframework.validation.annotation.Validated;
 // a fresh Estimate before the sweep may be, as a fraction above 0 and below 1, before the Exchange waits in Awaiting
 // Approval (0.02 by default; ADR-0003, #32); approval-timeout: how long it waits there for the Guest's answer before
 // the deposit is refunded (24 hours by default); ApprovalTimeout refuses one that is not positive.
+// deposit-address-cooldown: how long an Exchange keeps its Deposit Address once it is finished with it, before it asks
+// custody-service to release it (7 days by default; ADR-0004, #33); AddressCooldown refuses one that is not positive.
 @Validated
 @ConfigurationProperties("application.exchange")
 public record ExchangeProperties(
@@ -38,5 +40,6 @@ public record ExchangeProperties(
   @NotNull Duration payoutTimeout,
   @NotNull Duration refundTimeout,
   @NotNull @DecimalMin(value = "0", inclusive = false) @DecimalMax(value = "1", inclusive = false) BigDecimal approvalThreshold,
-  @NotNull Duration approvalTimeout) {
+  @NotNull Duration approvalTimeout,
+  @NotNull Duration depositAddressCooldown) {
 }

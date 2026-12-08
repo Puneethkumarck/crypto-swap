@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.stream.mapper;
 
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -74,6 +75,7 @@ import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
@@ -323,6 +325,18 @@ class ExchangeEventMapperTest {
 
     // then
     assertThat(actual).isEqualTo(withdrawCommand(SOME_EXCHANGE_ID, "8.07470021", SOME_RECIPIENT_ADDRESS));
+  }
+
+  @Test
+  void shouldAskCustodyServiceToReleaseTheDepositAddressOfTheExchange() {
+    // given
+    var event = new DepositAddressReleaseRequested(SOME_EXCHANGE_ID);
+
+    // when
+    var actual = MAPPER.toReleaseCommand(event);
+
+    // then
+    assertThat(actual).isEqualTo(releaseDepositAddressCommand(SOME_EXCHANGE_ID));
   }
 
   // What the Guest received and the network fee leave the Venue; the network fee and the Venue fees the Guest bears

@@ -201,15 +201,15 @@ Once the refund is confirmed, an Activity SHALL move the Exchange to `REFUND_POS
 - **THEN** the Exchange and the outbox are as after its first run, and one Posting request was published
 
 ### Requirement: The refund Posting's result completes the Exchange or alerts an operator
-ledger-service's result for the refund Posting SHALL reach the Workflow through the Posting result consumer, matched by its reference, and SHALL be waited for with `EXCHANGE_POSTING_TIMEOUT`. `POSTED` SHALL move the Exchange to `REFUND_POSTING_COMPLETED`. `REFUSED`, or no result in time, SHALL move it to `REFUND_POSTING_FAILED` and log at ERROR that an operator must record it; the Guest has the coins, so it SHALL stay Refunded with `delayed` false. A later `POSTED` SHALL still complete the step. The Workflow SHALL complete once the result is applied.
+ledger-service's result for the refund Posting SHALL reach the Workflow through the Posting result consumer, matched by its reference, and SHALL be waited for with `EXCHANGE_POSTING_TIMEOUT`. `POSTED` SHALL move the Exchange to `REFUND_POSTING_COMPLETED`. `REFUSED`, or no result in time, SHALL move it to `REFUND_POSTING_FAILED` and log at ERROR that an operator must record it; the Guest has the coins, so it SHALL stay Refunded with `delayed` false. A later `POSTED` SHALL still complete the step. Once the result is applied, the Deposit Address cooldown SHALL start (deposit-address-cooldown).
 
 #### Scenario: Recorded
 - **WHEN** the Workflow of an Exchange in `REFUND_POSTING_TRIGGERED` receives `POSTED` for its refund Posting reference
-- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and the Workflow completes
+- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and its cooldown starts
 
 #### Scenario: Refused
 - **WHEN** the Workflow receives `REFUSED` for its refund Posting reference
-- **THEN** the Exchange is in `REFUND_POSTING_FAILED`, reads as Refunded with `delayed` false, and the Workflow completes
+- **THEN** the Exchange is in `REFUND_POSTING_FAILED`, reads as Refunded with `delayed` false, and its cooldown starts
 
 #### Scenario: No result in time
 - **WHEN** no result for the refund Posting arrives within the Posting timeout
@@ -338,7 +338,7 @@ In `REFUND_ADDRESS_MISSING` the Workflow SHALL wait for the Refund Address signa
 
 #### Scenario: Refunded after the address is given
 - **WHEN** that refund is then confirmed and its Posting recorded
-- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and the Workflow completes
+- **THEN** the Exchange is in `REFUND_POSTING_COMPLETED`, reads as Refunded, and its cooldown starts
 
 #### Scenario: Nothing to refund once the address is given
 - **WHEN** the deposit is no larger than the fee estimate read once the address is given

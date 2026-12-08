@@ -9,4 +9,10 @@ public class ExchangeStateMachineException extends RuntimeException implements R
   public ExchangeStateMachineException(Exchange subject, Exchange.Stage target) {
     super("Exchange %s cannot move from %s to %s".formatted(subject.publicId(), subject.getCurrentState(), target));
   }
+
+  // A change that moves no Stage, asked for out of order, such as the Deposit Address release before its cooldown
+  // ends (#33).
+  public ExchangeStateMachineException(Exchange subject, String change) {
+    super("Exchange %s cannot %s in %s".formatted(subject.publicId(), change, subject.getCurrentState()));
+  }
 }

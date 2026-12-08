@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange;
 
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.exchangingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.finishedStatusChanged;
@@ -27,6 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.custody.api.model.CustodyTopics;
+import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.application.config.EventRouting;
@@ -59,8 +62,9 @@ import org.springframework.core.env.Environment;
 // records the payout in the Ledger. The deposit's 0.5 BTC sells in full for 8.1234 ETH with a Venue fee of 0.0081234
 // ETH: 8.1152766 ETH, times one less the Margin of 0.005, rounded down to 8 decimals, is 8.07470021 ETH. The Venue
 // takes a fee of 0.0004 ETH from it. The payout Posting withholds that fee and the Venue fee from the Guest, so the
-// Margin is 8.1234 less 8.07430021, 0.0004 and 0.0081234: 0.04057639 ETH (#126). The test plays venue-service and
-// ledger-service on their topics.
+// Margin is 8.1234 less 8.07430021, 0.0004 and 0.0081234: 0.04057639 ETH (#126). Once the payout is recorded, the
+// Deposit Address is kept through the profile's cooldown of a few seconds and then released (#33). The test plays
+// venue-service and ledger-service on their topics, and reads custody-service's release topic.
 class ExchangePayoutBusinessTest extends BusinessTest {
 
   // Long enough for a record published after the last one awaited to reach its topic.
@@ -78,6 +82,7 @@ class ExchangePayoutBusinessTest extends BusinessTest {
   private KafkaTestTopic watchTopic;
   private KafkaTestTopic orderTopic;
   private KafkaTestTopic withdrawTopic;
+  private KafkaTestTopic releaseTopic;
   private ExchangeBusinessTestHelper helper;
 
   @Autowired
@@ -99,12 +104,14 @@ class ExchangePayoutBusinessTest extends BusinessTest {
     watchTopic = new KafkaTestTopic(context.kafkaBrokers(), context.watchRequests());
     orderTopic = new KafkaTestTopic(context.kafkaBrokers(), context.orderRequests());
     withdrawTopic = new KafkaTestTopic(context.kafkaBrokers(), context.withdrawRequests());
+    releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
   }
 
   @AfterEach
   void closeTopics() {
+    releaseTopic.close();
     withdrawTopic.close();
     orderTopic.close();
     watchTopic.close();
@@ -130,6 +137,31 @@ class ExchangePayoutBusinessTest extends BusinessTest {
     helper.publishPosted(posting);
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+    assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(finishedExchangeResponse(
+      created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+      .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
+      .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        exchangingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        sendingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        finishedStatusChanged(created.exchangeId(), Instant.EPOCH));
+  }
+
+  // The Finished Exchange keeps its Deposit Address through the cooldown, then asks custody-service to release it,
+  // keyed by the Exchange ID, and its Status changes no more (#33).
+  @Test
+  void shouldReleaseTheDepositAddressOnceTheCooldownEndsWithNoStatusChangeAfterFinished() {
+    // given
+    var created = payoutRequested();
+    helper.publishWithdrawalResult(completedWithdrawal(created.exchangeId(), "8.07470021", "0.0004"));
+
+    // when
+    helper.publishPosted(postingWith(created, payoutPostingReference(created.exchangeId())));
+
+    // then
+    assertThat(releaseTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(release -> objectMapper.readValue(release.value(), ReleaseDepositAddressCommand.class))
+      .containsExactly(releaseDepositAddressCommand(created.exchangeId()));
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(finishedExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
     assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))

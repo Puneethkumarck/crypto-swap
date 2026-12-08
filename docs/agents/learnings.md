@@ -66,7 +66,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Run a single test task with `DOCKER_HOST` set, as the `Makefile` does
 
-#17, 2026-12-01. `./gradlew :custody-service:custody-service:integrationTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context. Prefix the command with `DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')`.
+#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first.
 
 ### `Clock.systemUTC()` gives nanoseconds on Linux and microseconds on macOS
 
@@ -214,7 +214,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### design.md binds the change: a Risks line is a requirement, and a Non-Goal cannot waive a standard or ADR
 
-#85, 2026-12-02. design.md said a redelivered request "also looks the send up and completes it if confirmed" as the backstop for a missed webhook, but nothing did, and the final review round reported it as missing. Reviewers read every Risks line against the code. Give each mitigation a task in `tasks.md` and a test, or move it to Non-Goals. #21, 2026-12-02: the reverse holds too. A Posting request published as the action of the deposit's confirmation, with "consuming ledger-service's results" listed as a Non-Goal, was reported as a breach of the triplet rule and ADR-0024's wait, and cost a rework at the fix stage. Every request exchange-service sends another service is a step: a `{STEP}_TRIGGERED/_COMPLETED/_FAILED` triplet whose result the Workflow waits for with a timeout, even when nothing downstream reads the result. Departing from that needs an ADR (ADR-0010), which is the user's to accept, so raise it at the proposal. #31, 2026-12-05: a Non-Goal "an idempotent replay of the route" did not waive Architecture › Idempotency keys; a Guest's POST that starts a refund or other transfer takes an `Idempotency-Key` stored on the aggregate from the proposal on, with the website's form keeping one key per payload for its retries.
+#85, 2026-12-02. design.md said a redelivered request "also looks the send up and completes it if confirmed" as the backstop for a missed webhook, but nothing did, and the final review round reported it as missing. Reviewers read every Risks line against the code. Give each mitigation a task in `tasks.md` and a test, or move it to Non-Goals. #21, 2026-12-02: the reverse holds too. A Posting request published as the action of the deposit's confirmation, with "consuming ledger-service's results" listed as a Non-Goal, was reported as a breach of the triplet rule and ADR-0024's wait, and cost a rework at the fix stage. Every request exchange-service sends another service is a step: a `{STEP}_TRIGGERED/_COMPLETED/_FAILED` triplet whose result the Workflow waits for with a timeout, even when nothing downstream reads the result. Departing from that needs an ADR (ADR-0010), which is the user's to accept, so raise it at the proposal; the Deposit Address release is the one exemption so far (ADR-0029), under the conditions it lists. #31, 2026-12-05: a Non-Goal "an idempotent replay of the route" did not waive Architecture › Idempotency keys; a Guest's POST that starts a refund or other transfer takes an `Idempotency-Key` stored on the aggregate from the proposal on, with the website's form keeping one key per payload for its retries.
 
 ### A multi-step change needs a `{Aggregate}StateUpdater`, and a nested value object is a JSON column
 
@@ -231,10 +231,6 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Every list route pages, even over a set that cannot grow: plan the page and a view from the proposal
 
 #35, 2026-12-02. `GET /ops/v1/creation-pauses` answered a plain list of at most 13 scopes, loaded as whole aggregates, and the review reported both breaches; the Architecture standard's paging and database-view rules have no exception for a bounded set. Give every list route a `List{Aggregate}Query` with page bounds and a read-only `{Aggregate}ViewEntity` over a database view from the start (`CreationPauseViewEntity`, `exchange_creation_pause_view`), and let the view do the ordering.
-
-### Gradle run outside `make` finds no Docker: export `DOCKER_HOST` from the Docker context
-
-#35, 2026-12-02. `./gradlew ...integrationTest --tests ...` fails every container test with "Could not find a valid Docker environment" on OrbStack, because only the Makefile sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` first to run a few integration tests without the whole `make check`.
 
 ### A client component's form works as a plain HTML form until hydration
 
@@ -349,6 +345,10 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### When the branch yours was stacked on is squash-merged, merge its last commit before `main`
 
 #43, 2026-12-06. A branch made from another issue's branch carries that issue's commits, and once that issue's PR is squash-merged, `git merge origin/main` re-conflicts every hunk it touched (#138 stopped on 17 files). First merge the stacked-on branch's last pushed commit (`git merge <sha>`), which conflicts only where your change meets what `main` gained meanwhile; then `git diff --quiet <sha> origin/main` shows whether that commit's tree is main's, and if so `git merge origin/main` may still conflict, but its result is your tree (`git checkout HEAD -- .`, then commit). Check `git status` after every merge before starting `make check`: a merge that stopped leaves conflict markers that the check only reports minutes later.
+
+### A Workflow decision must read what its `Async.procedure` has not yet taken
+
+#33, 2026-12-06. State an `Async.procedure` fills is only what it read since it started, and the root thread wakes before it, so a signal in the same Workflow task as a timer is still in the queue when the root thread decides. Before a decision on that state, seed it from what the main loop already saw (`latestSeen`), and `Workflow.await(queue::isEmpty)` so the procedure takes every queued signal; both reviewers of #33 found the gap.
 
 ### Measure `make check` with `--continue`, and compare PIT runs by detected or not, not by status
 
