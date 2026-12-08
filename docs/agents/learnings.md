@@ -397,3 +397,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### macOS `sed` has no `\b`; rename identifiers with `perl -pi`
 
 #151, 2026-12-08. `sed -i '' 's/\bname\b/other/g'` on macOS matches nothing and exits 0, so a rename looks done and `make fast` passes on the old names. Use `perl -pi -e 's/\bname\b/other/g'`, then `grep` for the old name.
+
+### Read the Temporal test clock inside an Activity, not after `getResult`
+
+#161, 2026-12-08. While `getResult` waits, the test server skips time, and once the Workflow completes it can skip to the Workflow's 10-year execution timeout before the clock is relocked, so `environment.currentTimeMillis()` read after `getResult` is sometimes 87600 h later on a loaded CI runner and never locally. To assert when something happened, record the clock in the Activity mock's answer (`willAnswer(invocation -> { heldAt.set(now()); return null; })` in `ExchangeWorkflowImplTest`). A duration of exactly 87600 h in a failure means this race.
