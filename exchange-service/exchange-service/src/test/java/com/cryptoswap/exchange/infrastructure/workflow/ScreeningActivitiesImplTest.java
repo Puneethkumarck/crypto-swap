@@ -9,6 +9,7 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,5 +55,17 @@ class ScreeningActivitiesImplTest {
 
     // then
     then(commandHandler).should().screeningTimedOut(SOME_EXCHANGE_ID);
+  }
+
+  @Test
+  void shouldAnswerTheReviewOutcomeOnRecord() {
+    // given
+    given(commandHandler.reviewOutcome(SOME_EXCHANGE_ID)).willReturn(ReviewOutcome.REFUND);
+
+    // when
+    var actual = activities.reviewOutcome(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(ReviewOutcome.REFUND);
   }
 }

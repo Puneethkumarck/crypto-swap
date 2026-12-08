@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_NOTICE_L
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.declinedExchangeAwaitingRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchangeAwaitingRefundAddress;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -86,6 +87,21 @@ class NoticeComposerTest {
 
       Your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 cannot go ahead. You declined the new estimate, so your \
       deposit will be refunded.
+      """);
+  }
+
+  @Test
+  void shouldSayAReviewRefusedTheDepositWhenItsRefundNeedsAnAddress() {
+    // when
+    var actual = composer.compose(reviewRefusedExchangeAwaitingRefundAddress(), NoticeKind.REFUND_ADDRESS_NEEDED,
+      SOME_ACTION_TOKEN);
+
+    // then
+    assertThat(actual.text()).startsWith("""
+      Hello,
+
+      Your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 cannot go ahead. After a review, your deposit cannot be \
+      exchanged and will be refunded.
       """);
   }
 

@@ -108,6 +108,15 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavail
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REFUND_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_RELEASE_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_REASON;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_TIME;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIME;
@@ -170,6 +179,8 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
@@ -183,6 +194,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequest
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -426,6 +438,8 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Status.CONFIRMING),
         Map.entry(Exchange.Stage.DEPOSIT_SCREENING_FAILED, Exchange.Status.CONFIRMING),
         Map.entry(Exchange.Stage.DEPOSIT_HELD, Exchange.Status.VERIFYING),
+        Map.entry(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Status.VERIFYING),
+        Map.entry(Exchange.Stage.DEPOSIT_REFUSED, Exchange.Status.VERIFYING),
         Map.entry(Exchange.Stage.SWEEP_TRIGGERED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.SWEEP_COMPLETED, Exchange.Status.EXCHANGING),
         Map.entry(Exchange.Stage.SWEEP_FAILED, Exchange.Status.EXCHANGING),
@@ -505,6 +519,19 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
         Exchange.Stage.DEPOSIT_SCREENING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_HELD),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_HELD, Exchange.Stage.DEPOSIT_RELEASED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_HELD, Exchange.Stage.DEPOSIT_REFUSED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.SWEEP_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.SWEEP_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.AWAITING_APPROVAL),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_REFUSED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_REFUSED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_REFUSED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_REFUSED, Exchange.Stage.REFUND_ADDRESS_MISSING),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.SWEEP_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.SWEEP_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_TRIGGERED, Exchange.Stage.SWEEP_COMPLETED),
@@ -696,6 +723,8 @@ class ExchangeTest {
         case DEPOSIT_SCREENING_COMPLETED -> screenedExchange();
         case DEPOSIT_SCREENING_FAILED -> screeningFailedExchange();
         case DEPOSIT_HELD -> heldExchange();
+        case DEPOSIT_RELEASED -> reviewReleasedExchange();
+        case DEPOSIT_REFUSED -> reviewRefusedExchange();
         case SWEEP_TRIGGERED -> sweepingExchange();
         case SWEEP_COMPLETED -> sweptExchange();
         case SWEEP_FAILED -> sweepTimedOutExchange();
@@ -1191,12 +1220,15 @@ class ExchangeTest {
 
     @ParameterizedTest
     @EnumSource(Exchange.Stage.class)
-    void shouldGiveAVerifyingReasonOnlyWhenTheDepositIsHeld(Exchange.Stage stage) {
+    void shouldGiveAVerifyingReasonOnlyWhileTheDepositIsHeldOrItsReviewDecided(Exchange.Stage stage) {
+      // given
+      var held = Set.of(Exchange.Stage.DEPOSIT_HELD, Exchange.Stage.DEPOSIT_RELEASED, Exchange.Stage.DEPOSIT_REFUSED);
+
       // when
       var actual = TransitionTests.inStage(stage).verifyingReason();
 
       // then
-      assertThat(actual).isEqualTo(stage == Exchange.Stage.DEPOSIT_HELD ? VerifyingReason.DEPOSIT_SCREENING : null);
+      assertThat(actual).isEqualTo(held.contains(stage) ? VerifyingReason.DEPOSIT_SCREENING : null);
     }
 
     @ParameterizedTest
@@ -1227,6 +1259,155 @@ class ExchangeTest {
         history.add(StageHistory.newStage(stage, SOME_SCREENING_TIME));
       }
       return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
+    }
+  }
+
+  @Nested
+  class WhenReviewing {
+
+    @ParameterizedTest
+    @EnumSource(ReviewOutcome.class)
+    void shouldMoveAHeldExchangeToTheStageOfTheDecisionAndSignalIt(ReviewOutcome outcome) {
+      // given
+      var held = heldExchange();
+      var order = reviewOrder(outcome);
+      var history = new ArrayList<>(held.stageHistory());
+      history.add(StageHistory.newStage(outcome.stage(), SOME_REVIEW_TIME));
+      var expected = new ExchangeChangeResult(held.toBuilder()
+        .review(new Review(SOME_REVIEW_KEY, outcome, SOME_REVIEW_REASON, SOME_REVIEW_TIME))
+        .stageHistory(List.copyOf(history))
+        .build(), new ReviewDecided(SOME_EXCHANGE_ID));
+
+      // when
+      var actual = held.decideReview(order, SOME_REVIEW_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldKeepTheReviewStageOfEachOutcome() {
+      // given
+      var expected = Map.of(ReviewOutcome.RELEASE, Exchange.Stage.DEPOSIT_RELEASED, ReviewOutcome.REFUND,
+        Exchange.Stage.DEPOSIT_REFUSED);
+
+      // when
+      var actual = Map.of(ReviewOutcome.RELEASE, ReviewOutcome.RELEASE.stage(), ReviewOutcome.REFUND,
+        ReviewOutcome.REFUND.stage());
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = "DEPOSIT_HELD", mode = EnumSource.Mode.EXCLUDE)
+    void shouldRefuseADecisionOutsideTheHold(Exchange.Stage stage) {
+      // given
+      var exchange = TransitionTests.inStage(stage);
+
+      // when / then
+      assertThatThrownBy(() -> exchange.decideReview(SOME_RELEASE_ORDER, SOME_REVIEW_CLOCK))
+        .isInstanceOf(ReviewNotOpenException.class)
+        .hasMessage("Exchange %s is not held for a review".formatted(exchange.publicId()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldAwaitAReviewOnlyWhileHeld(Exchange.Stage stage) {
+      // when
+      var actual = TransitionTests.inStage(stage).awaitsReview();
+
+      // then
+      assertThat(actual).isEqualTo(stage == Exchange.Stage.DEPOSIT_HELD);
+    }
+
+    @Test
+    void shouldKnowADecisionRepeatedWithItsKey() {
+      // given
+      var released = reviewReleasedExchange();
+
+      // when
+      var actual = released.reviewDecidedWith(SOME_RELEASE_ORDER);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfADecisionGivenAnotherReason() {
+      // given
+      var released = reviewReleasedExchange();
+
+      // when / then
+      assertThatThrownBy(
+        () -> released.reviewDecidedWith(new ReviewOrder(SOME_REVIEW_KEY, ReviewOutcome.RELEASE, "Another reason")))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key review-1 was already used for a different review decision");
+    }
+
+    @Test
+    void shouldNotTakeAnotherKeyForARepeat() {
+      // given
+      var released = reviewReleasedExchange();
+
+      // when
+      var actual = released.reviewDecidedWith(new ReviewOrder("review-2", ReviewOutcome.RELEASE, SOME_REVIEW_REASON));
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldNotTakeAnyDecisionForARepeatBeforeOneIsMade() {
+      // when
+      var actual = heldExchange().reviewDecidedWith(SOME_RELEASE_ORDER);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfADecisionForTheOtherOutcome() {
+      // given
+      var released = reviewReleasedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> released.reviewDecidedWith(SOME_REFUND_ORDER))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key review-1 was already used for a different review decision");
+    }
+
+    @Test
+    void shouldGiveTheOutcomeDecided() {
+      // given
+      var expected = Map.of(ReviewOutcome.RELEASE, ReviewOutcome.RELEASE, ReviewOutcome.REFUND, ReviewOutcome.REFUND);
+
+      // when
+      var actual = Map.of(ReviewOutcome.RELEASE, reviewReleasedExchange().reviewOutcome(), ReviewOutcome.REFUND,
+        reviewRefusedExchange().reviewOutcome());
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseToGiveAnOutcomeBeforeADecision() {
+      // given
+      var held = heldExchange();
+
+      // when / then
+      assertThatThrownBy(held::reviewOutcome)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no review decision".formatted(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldRefundAReviewRefusalFromTheStageOfAnOutsideLimitsRefund() {
+      // when
+      var actual = RefundReason.REVIEW_REFUSED.refundStage();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
     }
   }
 

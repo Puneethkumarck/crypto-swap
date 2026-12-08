@@ -76,7 +76,7 @@ export type ExchangeResponse = {
     depositAddress?: string;
     depositDeadline?: string;
     exchangeId?: string;
-    failedReason?: 'AMOUNT_OUTSIDE_LIMITS' | 'ESTIMATE_DECLINED' | 'APPROVAL_TIMED_OUT';
+    failedReason?: 'AMOUNT_OUTSIDE_LIMITS' | 'ESTIMATE_DECLINED' | 'APPROVAL_TIMED_OUT' | 'REVIEW_REFUSED';
     payout?: PayoutResponse;
     receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     receiveAmount?: CryptoAmountResponse;

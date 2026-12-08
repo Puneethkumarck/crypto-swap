@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
@@ -26,5 +27,10 @@ class ScreeningActivitiesImpl implements ScreeningActivities {
   @Override
   public void screeningTimedOut(UUID exchangeId) {
     commandHandler.screeningTimedOut(exchangeId);
+  }
+
+  @Override
+  public ReviewOutcome reviewOutcome(UUID exchangeId) {
+    return commandHandler.reviewOutcome(exchangeId);
   }
 }

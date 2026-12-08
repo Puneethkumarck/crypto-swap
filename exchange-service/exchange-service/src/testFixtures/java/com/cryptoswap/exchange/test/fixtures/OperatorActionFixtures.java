@@ -34,10 +34,16 @@ public final class OperatorActionFixtures {
 
   public static final OperatorAction SOME_OPERATOR_ACTION = new OperatorAction(SOME_ACTION_ID,
     SOME_ACTION_PUBLIC_ID, ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION, SOME_REASON,
-    SOME_ACTION_TIME_IN_MICROS);
+    SOME_ACTION_TIME_IN_MICROS, null);
 
   public static OperatorAction operatorAction(UserDetails operator, OperatorActionType type,
     OperatorActionSubject subject, Instant actedAt) {
     return OperatorAction.record(operator, type, subject, SOME_REASON, Clock.fixed(actedAt, ZoneOffset.UTC));
+  }
+
+  public static OperatorAction keyedOperatorAction(OperatorActionType type, OperatorActionSubject subject,
+    String idempotencyKey) {
+    return OperatorAction.keyed(ALICE_USER, type, subject, SOME_REASON, idempotencyKey,
+      Clock.fixed(SOME_ACTION_TIME_IN_MICROS, ZoneOffset.UTC));
   }
 }

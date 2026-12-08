@@ -20,11 +20,17 @@ public class ComplianceServiceStubs {
   private final WireMockServer server;
   private final RecipientScreeningStubDefinition screening;
   private final ComplianceRecordStubDefinition record;
+  private final ComplianceReviewStubs review;
 
   public ComplianceServiceStubs(ObjectMapper objectMapper, WireMockServer server) {
     this.server = server;
     this.screening = new RecipientScreeningStubDefinition(objectMapper, server);
     this.record = new ComplianceRecordStubDefinition(objectMapper, server);
+    this.review = new ComplianceReviewStubs(objectMapper, server);
+  }
+
+  public ComplianceReviewStubs review() {
+    return review;
   }
 
   public void stubComplianceRecord(UUID exchangeId, ComplianceRecordResponse response) {

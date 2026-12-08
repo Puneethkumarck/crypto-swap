@@ -27,6 +27,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -264,6 +265,7 @@ public class ExchangeCommandHandler {
       return Optional.of(sweepWait(exchange));
     }
     if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
+      && exchange.getCurrentState() != Exchange.Stage.DEPOSIT_RELEASED
       && !answeredWith(exchange, ApprovalAnswer.APPROVED)) {
       log.info("Unrequested sweep changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
@@ -719,6 +721,13 @@ public class ExchangeCommandHandler {
     return Optional.empty();
   }
 
+  @Transactional(readOnly = true)
+  public ReviewOutcome reviewOutcome(UUID exchangeId) {
+    var outcome = find(exchangeId).reviewOutcome();
+    log.info("Review outcome read exchangeId={} outcome={}", exchangeId, outcome);
+    return outcome;
+  }
+
   @Transactional
   public Instant awaitApproval(UUID exchangeId, CryptoAmount freshReceive) {
     var exchange = find(exchangeId);
@@ -787,6 +796,8 @@ public class ExchangeCommandHandler {
       return refundWait(exchange);
     }
     if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
+      && exchange.getCurrentState() != Exchange.Stage.DEPOSIT_RELEASED
+      && exchange.getCurrentState() != Exchange.Stage.DEPOSIT_REFUSED
       && exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING
       && exchange.getCurrentState() != Exchange.Stage.HOLDING_POSTING_COMPLETED
       && exchange.getCurrentState() != Exchange.Stage.HOLDING_POSTING_FAILED

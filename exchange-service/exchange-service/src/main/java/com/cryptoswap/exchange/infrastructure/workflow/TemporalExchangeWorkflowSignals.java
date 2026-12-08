@@ -104,6 +104,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
       "an operator must act on the answer");
   }
 
+  @Override
+  public void reviewDecided(UUID exchangeId) {
+    signal(exchangeId, ExchangeWorkflow::reviewDecided, "Review decided",
+      "an operator must act on the decision");
+  }
+
   private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what) {
     signal(exchangeId, signal, what, null);
   }

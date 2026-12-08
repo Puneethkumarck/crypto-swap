@@ -165,7 +165,16 @@ public final class RefundFixtures {
     return screenedWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY);
   }
 
+  public static Exchange screenedExchangeWithoutRefundAddress(ScreeningDecision decision) {
+    return screenedWithoutRefundAddress(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, decision);
+  }
+
   private static Exchange screenedWithoutRefundAddress(UUID exchangeId, IdempotencyKey key) {
+    return screenedWithoutRefundAddress(exchangeId, key, ScreeningDecision.PROCEED);
+  }
+
+  private static Exchange screenedWithoutRefundAddress(UUID exchangeId, IdempotencyKey key,
+    ScreeningDecision decision) {
     var request = createExchangeBuilder().idempotencyKey(key).refundAddress(null).build();
     var created = Exchange.createNew(new NewExchange(exchangeId, request, BTC_ETH_SEND_ESTIMATE,
       SOME_DEPOSIT_ADDRESS, SOME_IP_KEY), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
@@ -173,8 +182,7 @@ public final class RefundFixtures {
     var confirmed = depositSeen(confirming, seenDeposit(2), REQUIRED_CONFIRMATIONS).getLast().exchange();
     var posted = posted(confirmed.requestPosting(SOME_POSTING_CLOCK).exchange(), PostingOutcome.POSTED).getLast()
       .exchange();
-    return screened(posted.requestScreening(SOME_SCREENING_CLOCK).exchange(), ScreeningDecision.PROCEED).getLast()
-      .exchange();
+    return screened(posted.requestScreening(SOME_SCREENING_CLOCK).exchange(), decision).getLast().exchange();
   }
 
   public static Exchange uniqueRefundingExchange() {

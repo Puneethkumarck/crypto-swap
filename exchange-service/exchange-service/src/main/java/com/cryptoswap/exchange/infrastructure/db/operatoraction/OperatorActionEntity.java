@@ -54,4 +54,7 @@ public class OperatorActionEntity {
 
   @Column(name = "acted_at", nullable = false)
   private @Nullable Instant actedAt;
+
+  @Column(name = "idempotency_key", length = 36)
+  private @Nullable String idempotencyKey;
 }

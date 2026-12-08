@@ -398,6 +398,8 @@ const FAILED_REASONS: Record<string, string> = {
   AMOUNT_OUTSIDE_LIMITS: "The amount received was outside this pair's minimum and maximum, so it cannot be exchanged.",
   ESTIMATE_DECLINED: "You declined the new Estimate, so this Exchange cannot be completed.",
   APPROVAL_TIMED_OUT: "No answer to the new Estimate came in time, so this Exchange cannot be completed.",
+  REVIEW_REFUSED:
+    "After a review, this deposit cannot be exchanged and is returned, so this Exchange cannot be completed.",
 };
 const CANNOT_COMPLETE = "This Exchange cannot be completed.";
 

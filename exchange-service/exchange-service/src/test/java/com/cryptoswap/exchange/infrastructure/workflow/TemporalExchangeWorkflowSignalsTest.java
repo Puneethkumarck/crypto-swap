@@ -418,6 +418,43 @@ class TemporalExchangeWorkflowSignalsTest {
   }
 
   @Test
+  void shouldSignalThatTheReviewIsDecided() {
+    // when
+    signals.reviewDecided(SOME_EXCHANGE_ID);
+
+    // then
+    then(workflow).should().reviewDecided();
+  }
+
+  @Test
+  void shouldTryAgainWhenTemporalCannotBeReachedForAReviewDecision() {
+    // given
+    willThrow(UNAVAILABLE).given(workflow).reviewDecided();
+
+    // when / then
+    assertThatThrownBy(() -> signals.reviewDecided(SOME_EXCHANGE_ID))
+      .isInstanceOf(ExchangeWorkflowUnavailableException.class)
+      .hasCause(UNAVAILABLE);
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldReportAReviewDecisionAClosedWorkflowCannotTake(CapturedOutput output) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).reviewDecided();
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED));
+
+    // when
+    signals.reviewDecided(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*Signal dropped: the Exchange Workflow has closed, so an "
+      + "operator must act on the decision exchangeId=" + SOME_EXCHANGE_ID
+      + " status=WORKFLOW_EXECUTION_STATUS_TERMINATED signal=\\[Review decided]");
+  }
+
+  @Test
   void shouldSignalThatTheRefundAddressWasGiven() {
     // when
     signals.refundAddressGiven(SOME_EXCHANGE_ID);

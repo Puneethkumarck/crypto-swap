@@ -44,7 +44,6 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
-import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
@@ -137,7 +136,7 @@ class ExchangeWorkflowExpiryRaceTest {
     sleepUntil(deadline.plusSeconds(1));
 
     // when
-    var actual = outcomeOnceCompleted();
+    var actual = outcomeOnceHeld();
 
     // then
     assertThat(actual).isEqualTo(new Outcome(LATE, List.of(Exchange.Status.EXPIRED, Exchange.Status.CONFIRMING,
@@ -159,16 +158,16 @@ class ExchangeWorkflowExpiryRaceTest {
 
   private Outcome outcomeOfADeposit() {
     signal(seenDeposit(2));
-    return outcomeOnceCompleted();
+    return outcomeOnceHeld();
   }
 
-  private Outcome outcomeOnceCompleted() {
+  private Outcome outcomeOnceHeld() {
     var workflow = client.newWorkflowStub(ExchangeWorkflow.class, SOME_EXCHANGE_ID.toString());
     workflow.depositPosted(new PostingSignal(postingReference(SOME_EXCHANGE_ID), PostingOutcome.POSTED));
     workflow.depositScreened(new ScreeningSignal(screeningReference(SOME_EXCHANGE_ID), ScreeningDecision.HOLD));
     environment.sleep(Duration.ofMinutes(1));
-    await().atMost(Duration.ofSeconds(30)).until(() -> client.newUntypedWorkflowStub(SOME_EXCHANGE_ID.toString())
-      .describe().getStatus() == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
+    await().atMost(Duration.ofSeconds(30)).until(() -> exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow()
+      .getCurrentState() == Exchange.Stage.DEPOSIT_HELD);
     var exchange = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
     var statuses = published.stream()
       .filter(ExchangeStatusChanged.class::isInstance)

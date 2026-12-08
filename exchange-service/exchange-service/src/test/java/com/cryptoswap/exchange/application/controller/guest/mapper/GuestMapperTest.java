@@ -46,6 +46,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefused
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -173,6 +175,27 @@ class GuestMapperTest {
     // then
     assertThat(actual).isEqualTo(
       verifyingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH));
+  }
+
+  @Test
+  void shouldMapAReleasedExchangeAsVerifyingUntilItMovesOn() {
+    // when
+    var actual = mapper.toResponse(reviewReleasedExchange());
+
+    // then
+    assertThat(actual).isEqualTo(
+      verifyingExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE, SOME_TRANSACTION_HASH));
+  }
+
+  @Test
+  void shouldMapARefundAfterAReviewAsFailedWithTheReviewAsTheReason() {
+    // when
+    var actual = mapper.toResponse(reviewRefundingExchange());
+
+    // then
+    assertThat(actual.status()).isEqualTo(ExchangeStatus.FAILED);
+    assertThat(actual.failedReason()).isEqualTo(FailedReason.REVIEW_REFUSED);
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.REFUNDING, "0.4999", null));
   }
 
   @Test

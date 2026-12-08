@@ -23,6 +23,21 @@ public class IdempotencyException extends RuntimeException {
       "The Idempotency-Key %s was already used to send a link elsewhere or for another reason".formatted(key));
   }
 
+  public static IdempotencyException reviewKeyReused(String key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used for a different review decision".formatted(key));
+  }
+
+  public static IdempotencyException complianceKeyReused(String key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used in compliance-service for a different request".formatted(key));
+  }
+
+  public static IdempotencyException operatorActionKeyReused(String key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used for a different request".formatted(key));
+  }
+
   public static IdempotencyException keyReused(IdempotencyKey key) {
     return new IdempotencyException(
       "The Idempotency-Key %s was already used for a different request".formatted(key));

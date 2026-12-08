@@ -18,6 +18,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.namastack.outbox.handler.OutboxFailureContext;
@@ -107,6 +108,16 @@ class ExchangeOutboxHandlerTest {
 
     // then
     then(workflowSignals).should().approvalAnswered(SOME_EXCHANGE_ID);
+    then(streamBridge).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldSignalTheWorkflowThatTheReviewIsDecided() {
+    // when
+    handler.handle(new ReviewSignalEntry(SOME_EXCHANGE_ID), METADATA);
+
+    // then
+    then(workflowSignals).should().reviewDecided(SOME_EXCHANGE_ID);
     then(streamBridge).shouldHaveNoInteractions();
   }
 
