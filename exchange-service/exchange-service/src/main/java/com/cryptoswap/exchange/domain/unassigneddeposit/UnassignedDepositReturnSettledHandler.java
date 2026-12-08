@@ -48,7 +48,7 @@ public class UnassignedDepositReturnSettledHandler implements EventHandler<Unass
       }
     } else {
       var reason = Objects.requireNonNull(event.failureReason(), "failureReason");
-      steps = List.of(found -> found.returnFailed(event.transactionHash(), reason, fee, clock));
+      steps = deposit.returnFailedSteps(event.transactionHash(), reason, fee, clock);
     }
     var results = updater.apply(deposit, steps);
     var last = results.getLast().unassignedDeposit();

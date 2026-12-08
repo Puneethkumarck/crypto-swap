@@ -34,11 +34,12 @@
 - On `REFUSED`, nothing was recorded, so there is no mirror.
 - Rejected: publishing the mirror at once. If the deposit's Posting were then refused, the Ledger would hold a reversal of nothing.
 
-**4. The failed return's fee Posting has no status of its own.**
-- The `RETURN_TRIGGERED → RETURN_FAILED` transition's action returns the fee's `UnassignedDepositPostingRequested` when the reported fee is above zero, and no event otherwise.
-- Its reference is `{key}:RETURN_FAILED:{attempt}` and its description is "Unassigned deposit return failed".
-- A status would block the next return until the Ledger answered, and the issue keeps the deposit returnable.
-- The posted handler recognises the reference by its `RETURN_FAILED` segment whatever the deposit's current status, because a retry may already have replaced the return. `POSTED` is logged at INFO, `REFUSED` at ERROR, and neither changes the deposit or is dead-lettered.
+**4. The failed return's fee Posting has its own triplet.**
+- `RETURN_FAILED → RETURN_FEE_POSTING_TRIGGERED`, then `RETURN_FEE_POSTING_COMPLETED` or `RETURN_FEE_POSTING_FAILED`, as the architecture standard's rule for every asynchronous step requires. The move happens in the transaction that records the failure, and only when the reported fee is above zero.
+- The reference is `{key}:RETURN_FEE_POSTING_TRIGGERED:{attempt}`, built from the status like every other reference, and the description is "Unassigned deposit return failed".
+- Both end states are returnable, so the issue's "the sender is still owed the full deposit" holds. Only the few seconds in `RETURN_FEE_POSTING_TRIGGERED` answer 409.
+- A result for an earlier attempt is not what `awaitedReference()` names, so it is ignored, as other stale results are.
+- Rejected, after review: no status at all, with the result only logged. A refused fee Posting would then leave no trace in the list.
 
 **5. Handlers keep their shape.**
 - The drop handler's default branch splits:
@@ -49,9 +50,9 @@
 
 ## Risks / Trade-offs
 
-- [A `REFUSED` fee Posting leaves no trace in the deposit's status.] → It is logged at ERROR with the reference. The `{key}:RETURN_FAILED:{attempt}` reference is also refused in ledger-service's own records.
+- [A return is refused with 409 while its fee Posting is in flight.] → The Ledger answers within seconds, and the operator can return it again once it does.
 - [A drop after `RETURN_FAILED` is not reversed, although the coins are still in custody.] → The issue scopes automation to drops before any return. It stays ERROR-only, as today.
 
 ## Migration Plan
 
-None. The status columns are `VARCHAR(32)`, and the longest new value, `DROP_POSTING_COMPLETED`, has 22 characters. Rollback means reverting the deploy. A deposit left in a `DROP_POSTING_*` status would then not parse, so roll back only before such a drop occurs, or map those statuses first.
+None. The status columns are `VARCHAR(32)`, and the longest new value, `RETURN_FEE_POSTING_COMPLETED`, has 28 characters. Rollback means reverting the deploy. A deposit left in a `DROP_POSTING_*` or `RETURN_FEE_POSTING_*` status would then not parse, so roll back only before such a drop occurs, or map those statuses first.

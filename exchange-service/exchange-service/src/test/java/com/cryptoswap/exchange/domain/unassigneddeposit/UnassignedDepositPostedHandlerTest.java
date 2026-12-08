@@ -10,7 +10,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.de
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedWhilePostingTriggered;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailedPayingAFee;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
@@ -49,7 +50,7 @@ class UnassignedDepositPostedHandlerTest {
   private static final String DEPOSIT_REFERENCE = KEY + ":DEPOSIT_POSTING_TRIGGERED";
   private static final String RETURN_REFERENCE = KEY + ":RETURN_POSTING_TRIGGERED:1";
   private static final String DROP_REFERENCE = KEY + ":DEPOSIT_DROPPED";
-  private static final String FEE_REFERENCE = KEY + ":RETURN_FAILED:1";
+  private static final String FEE_REFERENCE = KEY + ":RETURN_FEE_POSTING_TRIGGERED:1";
 
   @Mock
   private UnassignedDepositRepository deposits;
@@ -162,7 +163,7 @@ class UnassignedDepositPostedHandlerTest {
     // then
     then(deposits).should().save(deposit.depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
       .unassignedDeposit());
-    then(publisher).should().publish(null);
+    then(publisher).shouldHaveNoInteractions();
   }
 
   @ParameterizedTest
@@ -177,42 +178,59 @@ class UnassignedDepositPostedHandlerTest {
 
     // then
     then(deposits).should().save(deposit.dropPosted(outcome, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    then(publisher).shouldHaveNoInteractions();
   }
 
   @ParameterizedTest
-  @MethodSource("depositsAfterAFailedReturn")
-  void shouldChangeNothingForTheFeePostingOfAFailedReturn(UnassignedDeposit deposit) {
+  @EnumSource(PostingOutcome.class)
+  void shouldEndTheFeePostingOfAFailedReturn(PostingOutcome outcome) {
+    // given
+    var deposit = returnFeePostingTriggered();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, FEE_REFERENCE, outcome));
+
+    // then
+    then(deposits).should().save(deposit.returnFeePosted(outcome, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  static Stream<Arguments> postingsWaitedOn() {
+    return Stream.of(Arguments.of(dropPostingTriggered(), DROP_REFERENCE),
+      Arguments.of(returnFeePostingTriggered(), FEE_REFERENCE));
+  }
+
+  @ParameterizedTest
+  @MethodSource("postingsWaitedOn")
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldAlertAnOperatorOfARefusedMirrorOrFeePosting(UnassignedDeposit deposit, String reference,
+    CapturedOutput output) {
     // given
     given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
 
     // when
-    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, FEE_REFERENCE, PostingOutcome.POSTED));
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, reference, PostingOutcome.REFUSED));
 
     // then
-    then(deposits).shouldHaveNoMoreInteractions();
-    then(publisher).shouldHaveNoInteractions();
+    assertThat(output.getAll()).containsPattern("ERROR .*ledger-service refused an unassigned deposit's Posting, it "
+      + "waits for an operator publicId=" + deposit.publicId() + " reference=" + reference);
   }
 
   @Test
-  @ExtendWith(OutputCaptureExtension.class)
-  void shouldAlertAnOperatorOfARefusedFeePosting(CapturedOutput output) {
+  void shouldIgnoreTheFeePostingOfAnEarlierAttempt() {
     // given
-    var deposit = returnFailedPayingAFee();
-    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    var retried = returnFeePostingTriggered().returnFeePosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit().returnRequested(SOME_RETURN_ORDER_AGAIN, FEE_ESTIMATE, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(retried));
 
     // when
     handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, FEE_REFERENCE, PostingOutcome.REFUSED));
 
     // then
     then(deposits).shouldHaveNoMoreInteractions();
-    assertThat(output.getAll()).containsPattern("ERROR .*ledger-service refused the network fee Posting of an "
-      + "unassigned deposit's failed return, it waits for an operator publicId=" + deposit.publicId()
-      + " reference=" + FEE_REFERENCE);
-  }
-
-  static Stream<UnassignedDeposit> depositsAfterAFailedReturn() {
-    return Stream.of(returnFailedPayingAFee(), returnFailedPayingAFee().returnRequested(SOME_RETURN_ORDER_AGAIN,
-      FEE_ESTIMATE, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    then(publisher).shouldHaveNoInteractions();
   }
 
   @Test

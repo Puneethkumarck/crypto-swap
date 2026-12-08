@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: A dropped unassigned deposit is never recorded or returned
-A drop with no Exchange ID SHALL move a `CONFIRMING` unassigned deposit to `DROPPED`, which is final, and a drop before the deposit's first notification SHALL be kept as `DROPPED`. A drop past `CONFIRMING` SHALL record when it came and make the deposit impossible to return. It SHALL reverse the deposit's Posting when no return was asked for; otherwise the status and Ledger record SHALL stay, logged at ERROR.
+A drop with no Exchange ID SHALL move a `CONFIRMING` unassigned deposit to `DROPPED`, which is final, and a drop before the deposit's first notification SHALL be kept as `DROPPED`. A drop past `CONFIRMING` SHALL record when it came and make the deposit impossible to return. It SHALL reverse the deposit's Posting when that Posting is recorded and no return was asked for; otherwise the status and Ledger record SHALL stay, logged at ERROR.
 
 #### Scenario: Dropped while confirming
 - **WHEN** a deposit-dropped notification with no Exchange ID names a `CONFIRMING` unassigned deposit
@@ -20,7 +20,7 @@ A drop with no Exchange ID SHALL move a `CONFIRMING` unassigned deposit to `DROP
 - **THEN** the deposit's drop is recorded once, and at most one reversing Posting request is published
 
 ### Requirement: custody-service's transfer result settles the return
-exchange-service SHALL consume `custody.transfer-results.v1`. A `RETURN_DEPOSIT` result with no Exchange ID whose reference is the return the deposit waits on SHALL settle it. `COMPLETED` records the hash and network fee, moves to `RETURN_COMPLETED` and requests the return's Posting. `FAILED` records the reason and moves to `RETURN_FAILED`; when it carries a network fee, that fee's Posting is requested. Any other result SHALL change nothing and SHALL NOT be dead-lettered.
+exchange-service SHALL consume `custody.transfer-results.v1`. A `RETURN_DEPOSIT` result with no Exchange ID whose reference is the return the deposit waits on SHALL settle it. `COMPLETED` records the hash and network fee, moves to `RETURN_COMPLETED` and requests the return's Posting. `FAILED` records the reason and moves to `RETURN_FAILED`; when it carries a network fee, it then requests that fee's Posting. Any other result SHALL change nothing and SHALL NOT be dead-lettered.
 
 #### Scenario: Return completed
 - **WHEN** a `COMPLETED` result for the deposit's current return reference arrives, with a hash and a network fee of 0.00004 BTC
@@ -44,7 +44,7 @@ exchange-service SHALL consume `custody.transfer-results.v1`. A `RETURN_DEPOSIT`
 
 #### Scenario: Failed send that paid a fee
 - **WHEN** a `FAILED` result carries a network fee
-- **THEN** the deposit moves to `RETURN_FAILED`, records the fee, and the fee's Posting request is published
+- **THEN** the deposit records the fee, its history shows `RETURN_FAILED` and then `RETURN_FEE_POSTING_TRIGGERED`, and the fee's Posting request is published
 
 ### Requirement: Business tests drive an unassigned deposit to its return
 exchange-service's business tests SHALL publish custody-service's deposit and deposit-dropped notifications and ledger-service's and custody-service's results on Kafka. They SHALL stub custody-service's address check and fee estimate with WireMock, call the Ops Console routes, and assert on the requests published and the deposit as listed.
@@ -83,16 +83,24 @@ A drop of a deposit whose Posting is recorded and not returned SHALL move it to 
 - **THEN** the answer is 409 with error code `CSW-EXC-0024` and nothing is recorded
 
 ### Requirement: A failed return's network fee is recorded in the Ledger
-When a return's `FAILED` result carries a network fee, exchange-service SHALL publish, in the transaction that moves the deposit to `RETURN_FAILED`, a Posting request with no Exchange ID, keyed by the Deposit Address, with reference `{key}:RETURN_FAILED:{attempt}` and entries `DEBIT NETWORK_FEES` and `CREDIT CUSTODY` for the fee in its Asset. The deposit SHALL stay returnable. That Posting's result SHALL change nothing; `REFUSED` SHALL be logged at ERROR.
+When a return's `FAILED` result carries a network fee, the deposit SHALL move on to `RETURN_FEE_POSTING_TRIGGERED` and exchange-service SHALL publish, in that transaction, a Posting request with no Exchange ID, keyed by the Deposit Address, with reference `{key}:RETURN_FEE_POSTING_TRIGGERED:{attempt}` and entries `DEBIT NETWORK_FEES` and `CREDIT CUSTODY` for the fee. Its result SHALL end it as `RETURN_FEE_POSTING_COMPLETED` or `RETURN_FEE_POSTING_FAILED`, both returnable.
 
 #### Scenario: BTC return failed after it was sent
 - **WHEN** the return of a 0.01 BTC deposit fails with a network fee of 0.00004 BTC on its first attempt
-- **THEN** one Posting request keyed by the Deposit Address has the reference `{key}:RETURN_FAILED:1` and debits `NETWORK_FEES` 0.00004 BTC and credits `CUSTODY` 0.00004 BTC
+- **THEN** one Posting request keyed by the Deposit Address has the reference `{key}:RETURN_FEE_POSTING_TRIGGERED:1` and debits `NETWORK_FEES` 0.00004 BTC and credits `CUSTODY` 0.00004 BTC
 
 #### Scenario: Token return failed after it was sent
 - **WHEN** the return of a 100 USDT deposit fails with a network fee of 0.002 ETH
 - **THEN** the Posting request debits `NETWORK_FEES` 0.002 ETH and credits `CUSTODY` 0.002 ETH
 
-#### Scenario: Fee Posting result
-- **WHEN** ledger-service answers `POSTED`, or `REFUSED`, for a deposit's `{key}:RETURN_FAILED:{attempt}` reference, whatever the deposit's current status
-- **THEN** the deposit does not change and the record is not dead-lettered. For `REFUSED`, an ERROR names the deposit and the reference
+#### Scenario: Fee Posting recorded or refused
+- **WHEN** ledger-service answers `POSTED`, or `REFUSED`, for the fee Posting's reference
+- **THEN** the deposit moves to `RETURN_FEE_POSTING_COMPLETED`, or to `RETURN_FEE_POSTING_FAILED` with an ERROR for an operator, the record is not dead-lettered, and an operator can return the deposit again under `{key}:RETURN_TRIGGERED:2`
+
+#### Scenario: Return while the fee Posting is in flight
+- **WHEN** an operator returns a deposit in `RETURN_FEE_POSTING_TRIGGERED`
+- **THEN** the answer is 409 with error code `CSW-EXC-0024` and nothing is recorded
+
+#### Scenario: Fee Posting result of an earlier attempt
+- **WHEN** a fee Posting result names an attempt the deposit no longer waits on
+- **THEN** nothing changes and the record is not dead-lettered

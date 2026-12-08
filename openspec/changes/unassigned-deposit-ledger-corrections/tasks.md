@@ -8,8 +8,8 @@
   - the `DROP_POSTING_*` statuses are not returnable, and `awaitedReference()` covers `DROP_POSTING_TRIGGERED`.
 
   Verify with `test --tests '*UnassignedDepositTest'`.
-- [x] 1.2 In `UnassignedDepositTest`, test-first: `returnFailed` with a fee above zero publishes the fee Posting request (`{key}:RETURN_FAILED:{attempt}`, `DEBIT NETWORK_FEES`, `CREDIT CUSTODY`, in BTC, and in ETH for a USDT deposit), and without a fee publishes nothing. Verify with the same test class.
-- [x] 1.3 Add `DROP_POSTING_TRIGGERED`, `DROP_POSTING_COMPLETED` and `DROP_POSTING_FAILED` to `UnassignedDepositStatus` in `exchange-service-api`, and verify that `compileJava` passes.
+- [x] 1.2 In `UnassignedDepositTest`, test-first: a failed return with a fee above zero moves on to `RETURN_FEE_POSTING_TRIGGERED` and publishes the fee Posting request (`{key}:RETURN_FEE_POSTING_TRIGGERED:{attempt}`, `DEBIT NETWORK_FEES`, `CREDIT CUSTODY`, in BTC, and in ETH for a USDT deposit); without a fee it stays `RETURN_FAILED` and publishes nothing; `POSTED` and `REFUSED` give `RETURN_FEE_POSTING_COMPLETED` and `RETURN_FEE_POSTING_FAILED`, both returnable. Verify with the same test class.
+- [x] 1.3 Add the three `DROP_POSTING_*` and the three `RETURN_FEE_POSTING_*` statuses to `UnassignedDepositStatus` in `exchange-service-api`, and verify that `compileJava` passes.
 
 ## 2. Handlers
 
@@ -24,7 +24,7 @@
   - `POSTED` for a dropped deposit in `DEPOSIT_POSTING_TRIGGERED` saves `DEPOSIT_POSTING_COMPLETED` then `DROP_POSTING_TRIGGERED`, and publishes the mirror;
   - `REFUSED` gives `DEPOSIT_POSTING_FAILED` and publishes nothing;
   - the mirror's `POSTED` and `REFUSED` give `DROP_POSTING_COMPLETED` and `DROP_POSTING_FAILED`;
-  - a `{key}:RETURN_FAILED:{n}` result changes nothing in any status.
+  - the fee Posting's `POSTED` and `REFUSED` give `RETURN_FEE_POSTING_COMPLETED` and `RETURN_FEE_POSTING_FAILED`, and a result for an earlier attempt changes nothing.
 
   Verify the class passes.
 - [x] 2.3 In `UnassignedDepositReturnSettledHandlerTest`, test-first: a `FAILED` result with a fee publishes the fee Posting and no longer logs it as unrecorded. Verify the class passes.

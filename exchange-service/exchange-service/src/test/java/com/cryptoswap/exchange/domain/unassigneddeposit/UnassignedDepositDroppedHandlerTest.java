@@ -18,6 +18,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
@@ -27,9 +28,12 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedD
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -94,11 +98,16 @@ class UnassignedDepositDroppedHandlerTest {
     then(deposits).shouldHaveNoMoreInteractions();
   }
 
-  @Test
+  static Stream<UnassignedDeposit> depositsADropDoesNotReverse() {
+    return Stream.of(depositPostingTriggered().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit(), returnFailed());
+  }
+
+  @ParameterizedTest
+  @MethodSource("depositsADropDoesNotReverse")
   @ExtendWith(OutputCaptureExtension.class)
-  void shouldKeepADropAfterAReturnWasAskedSoTheDepositIsNotReturned(CapturedOutput output) {
+  void shouldKeepADropOfARefusedPostingOrAReturnForAnOperator(UnassignedDeposit deposit, CapturedOutput output) {
     // given
-    var deposit = returnFailed();
     given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
 
     // when
@@ -109,7 +118,7 @@ class UnassignedDepositDroppedHandlerTest {
     then(publisher).shouldHaveNoInteractions();
     assertThat(output.getAll()).containsPattern("ERROR .*Unassigned deposit dropped after its confirmations, it "
       + "cannot be returned and waits for an operator publicId=" + deposit.publicId() + " transferId="
-      + deposit.transferId() + " status=RETURN_FAILED");
+      + deposit.transferId() + " status=" + deposit.getCurrentState());
   }
 
   @Test

@@ -127,10 +127,10 @@ class UnassignedDepositReturnSettledHandlerTest {
     handler.handle(new UnassignedDepositReturnSettled(REFERENCE, false, RETURN_HASH, FEE_PAID, FAILURE_REASON));
 
     // then
-    then(deposits).should().save(deposit.returnFailed(RETURN_HASH, FAILURE_REASON, FEE_PAID, SOME_DEPOSIT_CLOCK)
-      .unassignedDeposit());
+    then(deposits).should().save(new UnassignedDepositStateUpdater().apply(deposit, deposit.returnFailedSteps(
+      RETURN_HASH, FAILURE_REASON, FEE_PAID, SOME_DEPOSIT_CLOCK)).getLast().unassignedDeposit());
     then(publisher).should().publish(new UnassignedDepositPostingRequested(deposit.publicId(), UNASSIGNED_ADDRESS,
-      KEY + ":RETURN_FAILED:1", UnassignedDeposit.DEPOSIT_RETURN_FAILED, List.of(
+      KEY + ":RETURN_FEE_POSTING_TRIGGERED:1", UnassignedDeposit.DEPOSIT_RETURN_FAILED, List.of(
         new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, FEE_PAID),
         new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, FEE_PAID))));
   }
