@@ -27,9 +27,9 @@
 
 ## 5. Business test, ADR and docs
 
-- [ ] 5.1 Add `HoldingWalletBusinessTest` playing Refund Pending through the move, its Posting, the release and a later claim refunded from the holding wallet; verify it passes with `businessTest --tests HoldingWalletBusinessTest`
-- [ ] 5.2 Amend ADR-0024 with the move's fee read, update the exchange-service row in `docs/agents/harness.md` (the move, its Posting, the holding refund, `EXCHANGE_HOLDING_MOVE_DELAY`, the Workflow staying open), and `grep -rn` the docs and code comments for "no deadline" and "#34" so each now holds; verify by reading the diff
-- [ ] 5.3 Run `make fast` and verify it exits 0
+- [x] 5.1 Add `HoldingWalletBusinessTest` playing Refund Pending through the move, its Posting, the release and a later claim refunded from the holding wallet; verify it passes with `businessTest --tests HoldingWalletBusinessTest`
+- [x] 5.2 Amend ADR-0024 with the move's fee read, update the exchange-service row in `docs/agents/harness.md` (the move, its Posting, the holding refund, `EXCHANGE_HOLDING_MOVE_DELAY`, the Workflow staying open), and `grep -rn` the docs and code comments for "no deadline" and "#34" so each now holds; verify by reading the diff
+- [x] 5.3 Run `make fast` and verify it exits 0
 
 ## Workflow follow-up
 

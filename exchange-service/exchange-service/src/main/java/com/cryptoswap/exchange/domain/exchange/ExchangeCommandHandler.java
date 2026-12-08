@@ -1098,7 +1098,7 @@ public class ExchangeCommandHandler {
   }
 
   // What was decided when the Workflow's holding-move timer fired, read back once the Exchange left Refund Pending, so
-  // the Activity can run again: the move's wait once it was requested; a Refund Address on file, refunded instead;
+  // the Activity can run again: the move's wait once it was requested, a Refund Address on file, refunded instead,
   // nothing to move once the deposit was too small; or the move stopped for an operator (#34).
   public HoldingMoveStart holdingMoveStart(Exchange exchange) {
     if (exchange.holdingMove() != null) {

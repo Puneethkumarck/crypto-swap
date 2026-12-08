@@ -36,8 +36,8 @@ import java.util.List;
 import java.util.UUID;
 
 // The fixtures' Exchange in Refund Pending with no Refund Address, its 0.5 BTC deposit moved to the holding wallet
-// seven days after it entered Refund Pending (#34): the fee estimate of 0.0001 BTC is withheld and 0.4999 BTC moved;
-// custody-service reports a fee of 0.00009 BTC. A Refund Address given later is refunded from the holding wallet,
+// seven days after it entered Refund Pending (#34): the fee estimate of 0.0001 BTC is withheld and 0.4999 BTC moved,
+// and custody-service reports a fee of 0.00009 BTC. A Refund Address given later is refunded from the holding wallet,
 // 0.4998 BTC with the same fee estimate. Each walks the real state machine, as ExchangeCommandHandler does.
 @NoArgsConstructor(access = PRIVATE)
 public final class HoldingFixtures {

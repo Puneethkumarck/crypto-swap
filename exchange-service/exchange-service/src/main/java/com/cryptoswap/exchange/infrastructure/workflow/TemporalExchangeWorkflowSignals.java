@@ -97,8 +97,8 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
       "Payout result reference=%s outcome=%s".formatted(reference, result.outcome()));
   }
 
-  // A Workflow in Refund Pending waits for the address with no deadline, so a closed one never sends the refund: the
-  // drop is an ERROR telling an operator to send it (#31).
+  // A Workflow in Refund Pending waits for the address, and once the deposit moved to the holding wallet with no deadline
+  // (#34), so a closed one never sends the refund: the drop is an ERROR telling an operator to send it (#31).
   @Override
   public void refundAddressGiven(UUID exchangeId) {
     signal(exchangeId, ExchangeWorkflow::refundAddressGiven, "Refund Address given",

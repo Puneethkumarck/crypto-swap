@@ -156,8 +156,8 @@ public interface ExchangeEventMapper {
       .build();
   }
 
-  // custody-service's request to send the refund to the Refund Address, from custody, the network fee on top (#30);
-  // once the deposit moved to the holding wallet, from there (#34).
+  // custody-service's request to send the refund to the Refund Address, from custody, the network fee on top (#30),
+  // or once the deposit moved to the holding wallet, from there (#34).
   default RequestTransferCommand toTransferRequest(RefundRequested event) {
     var purpose = event.fromHoldingWallet() ? TransferPurpose.REFUND_FROM_HOLDING : TransferPurpose.REFUND;
     return new RequestTransferCommand(event.reference(), purpose, event.publicId(),

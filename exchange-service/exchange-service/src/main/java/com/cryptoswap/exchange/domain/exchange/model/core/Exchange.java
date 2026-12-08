@@ -109,8 +109,8 @@ public record Exchange(
   // Address). An Exchange whose deadline passed with no deposit is EXPIRED, and still takes a first deposit within the
   // late-deposit window. An Exchange left in REFUND_ADDRESS_MISSING past the holding-move delay has its deposit moved to
   // the holding wallet (#34, ADR-0004): the move (HOLDING_MOVE), then its Posting in the Ledger (HOLDING_POSTING), each
-  // a triplet in Refund Pending, a move that could not be requested being HOLDING_MOVE_FAILED with no move transfer;
-  // a Refund Address given later is refunded from the holding wallet as HOLDING_REFUND_TRIGGERED, in Refund Pending
+  // a triplet in Refund Pending, a move that could not be requested being HOLDING_MOVE_FAILED with no move transfer,
+  // and a Refund Address given later is refunded from the holding wallet as HOLDING_REFUND_TRIGGERED, in Refund Pending
   // while in flight.
   public enum Stage {
 
