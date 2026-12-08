@@ -56,7 +56,7 @@ class ResultTimeoutPropertiesIntegrationTest {
     .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
     .withUserConfiguration(TimeoutConfiguration.class)
     .withPropertyValues("application.exchange.deposit-window=PT24H",
-      "application.exchange.deposit-address-cooldown=P7D",
+      "application.exchange.deposit-address-cooldown=P7D", "application.exchange.holding-move-delay=P7D",
       "application.exchange.late-deposit-window=P7D",
       "application.exchange.creation-timeout=15s",
       "application.deposit-confirmations.required.BTC=2", "application.deposit-confirmations.required.ETH=12",

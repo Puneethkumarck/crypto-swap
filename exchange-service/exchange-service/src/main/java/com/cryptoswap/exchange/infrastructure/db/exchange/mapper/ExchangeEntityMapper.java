@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositAddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMove;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
@@ -25,6 +26,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.DepositAddressCooldown
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
+import com.cryptoswap.exchange.infrastructure.db.exchange.HoldingMoveJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
@@ -160,6 +162,28 @@ public interface ExchangeEntityMapper {
     return new RefundTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.destinationAddress(), json.state(),
       json.transactionHash(), fee);
+  }
+
+  // An Exchange has no move to the holding wallet until it is requested (#34).
+  default @Nullable HoldingMoveJson toJson(@Nullable HoldingMove move) {
+    if (move == null) {
+      return null;
+    }
+    var fee = move.networkFee();
+    return new HoldingMoveJson(move.reference(), move.amount().toPlainString(), move.withheld().toPlainString(),
+      move.amount().asset(), move.state(), move.transactionHash(), fee == null ? null : fee.toPlainString(),
+      fee == null ? null : fee.asset());
+  }
+
+  default @Nullable HoldingMove toHoldingMove(@Nullable HoldingMoveJson json) {
+    if (json == null) {
+      return null;
+    }
+    var feeValue = json.networkFee();
+    var feeAsset = json.networkFeeAsset();
+    var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
+    return new HoldingMove(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+      new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.state(), json.transactionHash(), fee);
   }
 
   // An Exchange waits on no approval until a fresh Estimate drifted (#32).

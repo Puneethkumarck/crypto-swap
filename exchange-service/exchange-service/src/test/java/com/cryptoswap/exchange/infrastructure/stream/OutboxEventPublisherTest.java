@@ -13,6 +13,12 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRequest;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPosting;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
@@ -69,6 +75,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
@@ -321,6 +329,27 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(refundPosting(SOME_EXCHANGE_ID, com.cryptoswap.ledger.api.model.Asset.BTC, "0.5",
+      "0.4999", "0.0001", "0.00009"), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskCustodyServiceForTheMoveToTheHoldingWalletKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new HoldingMoveRequested(SOME_EXCHANGE_ID, SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT));
+
+    // then
+    then(outbox).should().schedule(holdingMoveRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.4999"),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForTheMovesPostingKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE,
+      SOME_MOVED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE));
+
+    // then
+    then(outbox).should().schedule(holdingPosting(SOME_EXCHANGE_ID, com.cryptoswap.ledger.api.model.Asset.BTC,
       "0.4999", "0.0001", "0.00009"), SOME_EXCHANGE_ID.toString());
   }
 

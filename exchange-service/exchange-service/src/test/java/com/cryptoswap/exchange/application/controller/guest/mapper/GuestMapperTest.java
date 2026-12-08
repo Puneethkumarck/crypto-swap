@@ -32,6 +32,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
@@ -287,6 +289,26 @@ class GuestMapperTest {
     // then
     assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
       SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.NO_REFUND_ADDRESS), false));
+  }
+
+  @Test
+  void shouldAskForARefundAddressOnceTheDepositMovedToTheHoldingWallet() {
+    // when
+    var actual = mapper.toResponse(holdingPostedExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.NO_REFUND_ADDRESS), false));
+  }
+
+  @Test
+  void shouldNotAskForARefundAddressWhileAFailedMoveWaitsForAnOperator() {
+    // when
+    var actual = mapper.toResponse(holdingMoveTimedOutExchange());
+
+    // then
+    assertThat(actual).isEqualTo(refundExchangeResponse(SOME_EXCHANGE_ID, SOME_DEPOSIT_DEADLINE,
+      SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.REFUNDING), true));
   }
 
   @Test

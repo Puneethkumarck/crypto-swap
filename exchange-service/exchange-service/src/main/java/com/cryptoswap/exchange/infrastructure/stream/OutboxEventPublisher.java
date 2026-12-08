@@ -7,6 +7,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
@@ -39,7 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
 // compliance-service for it, a requested sweep asks custody-service to send it to the Venue, a requested Venue
 // credit asks venue-service to report it, and a requested Venue Order asks venue-service to place it, each as the
 // contract the acting service owns. A Refund Address the Guest gave asks for its Workflow to be signalled (#31). A
-// Deposit Address whose cooldown ended asks custody-service to release it (#33).
+// Deposit Address whose cooldown ended asks custody-service to release it (#33). An unclaimed deposit's move to the
+// holding wallet asks custody-service to send it, and its confirmed move asks ledger-service to record it (#34).
 @Component
 @RequiredArgsConstructor
 class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
@@ -79,6 +82,10 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
       case RefundRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),
         requested.publicId().toString());
       case RefundPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
+        requested.publicId().toString());
+      case HoldingMoveRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),
+        requested.publicId().toString());
+      case HoldingPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.publicId().toString());
       case DepositAddressReleaseRequested requested -> outbox.schedule(mapper.toReleaseCommand(requested),
         requested.publicId().toString());

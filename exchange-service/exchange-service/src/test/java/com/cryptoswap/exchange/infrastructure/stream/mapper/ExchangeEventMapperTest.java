@@ -12,6 +12,15 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRequest;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPosting;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundRequest;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
@@ -79,6 +88,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleas
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
@@ -429,6 +440,120 @@ class ExchangeEventMapperTest {
       .isEqualTo(expected);
   }
 
+  // An unclaimed deposit moves to the holding wallet custody-service knows, so no destination is sent (#34).
+  @Test
+  void shouldAskCustodyServiceToMoveTheDepositToTheHoldingWallet() {
+    // given
+    var event = new HoldingMoveRequested(SOME_EXCHANGE_ID, SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT);
+
+    // when
+    var actual = MAPPER.toTransferRequest(event);
+
+    // then
+    assertThat(actual).isEqualTo(holdingMoveRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.4999"));
+  }
+
+  // The amount moved goes from custody to the holding wallet, still owed to the Guest; the amount withheld is no longer
+  // owed and is kept against the fee; the fee reported is paid from custody (#34).
+  @Test
+  void shouldPostTheMoveTheAmountWithheldAndTheFeeReported() {
+    // given
+    var event = new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
+      SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE);
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(holdingPosting(SOME_EXCHANGE_ID, LedgerAsset.BTC, "0.4999", "0.0001", "0.00009"));
+  }
+
+  @Test
+  void shouldPostATokenMoveWholeWithItsEthFeeAndNothingWithheld() {
+    // given
+    var event = new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE,
+      cryptoAmount("50", Asset.USDT), cryptoAmount("0", Asset.USDT), eth("0.002"));
+    var expected = PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference(SOME_HOLDING_POSTING_REFERENCE)
+      .description("Move to the holding wallet")
+      .entries(List.of(debit(Account.HOLDING_WALLET, LedgerAsset.USDT, "50"),
+        credit(Account.CUSTODY, LedgerAsset.USDT, "50"), debit(Account.NETWORK_FEES, LedgerAsset.ETH, "0.002"),
+        credit(Account.CUSTODY, LedgerAsset.ETH, "0.002")))
+      .build();
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(expected);
+  }
+
+  // A claim after the move is refunded from the holding wallet (#34).
+  @Test
+  void shouldAskCustodyServiceToRefundFromTheHoldingWallet() {
+    // given
+    var event = new RefundRequested(SOME_EXCHANGE_ID, SOME_HOLDING_REFUND_REFERENCE, SOME_HOLDING_REFUNDED_AMOUNT,
+      SOME_REFUND_ADDRESS, true);
+
+    // when
+    var actual = MAPPER.toTransferRequest(event);
+
+    // then
+    assertThat(actual).isEqualTo(holdingRefundRequest(SOME_EXCHANGE_ID, AssetCode.BTC, "0.4998",
+      SOME_REFUND_ADDRESS));
+  }
+
+  // The amount moved is no longer owed; the amount sent and the fee leave the holding wallet in place of custody, so
+  // with the move's Posting nothing stays owed to the Guest (design.md's ledger check, #34).
+  @Test
+  void shouldPostARefundFromTheHoldingWalletAgainstTheAmountMoved() {
+    // given
+    var event = new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
+      SOME_HOLDING_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, btc("0.00008"), true);
+    var expected = PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference(SOME_REFUND_POSTING_REFERENCE)
+      .description("Refund to the Guest")
+      .entries(List.of(debit(Account.OWED_TO_GUESTS, LedgerAsset.BTC, "0.4999"),
+        credit(Account.HOLDING_WALLET, LedgerAsset.BTC, "0.4998"),
+        credit(Account.NETWORK_FEES, LedgerAsset.BTC, "0.0001"),
+        debit(Account.NETWORK_FEES, LedgerAsset.BTC, "0.00008"),
+        credit(Account.HOLDING_WALLET, LedgerAsset.BTC, "0.00008")))
+      .build();
+
+    // when
+    var actual = MAPPER.toPostingRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(expected);
+  }
+
+  // The deposit's, the move's and the refund's Postings together leave nothing owed to the Guest (design.md's ledger
+  // check, #34).
+  @Test
+  void shouldOweTheGuestNothingOnceAClaimFromTheHoldingWalletIsPosted() {
+    // given
+    var deposit = MAPPER.toPostingRequest(new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE,
+      cryptoAmount("0.5", Asset.BTC)));
+    var move = MAPPER.toPostingRequest(new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE,
+      SOME_MOVED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE));
+    var refund = new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
+      SOME_HOLDING_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, btc("0.00008"), true);
+
+    // when
+    var actual = MAPPER.toPostingRequest(refund);
+
+    // then
+    assertThat(balances(LedgerAsset.BTC, List.of(deposit, move, actual), Account.OWED_TO_GUESTS))
+      .usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(Map.of(Account.OWED_TO_GUESTS, BigDecimal.ZERO));
+  }
+
   @Test
   void shouldLeaveOutTheVenueFeeEntriesOfAPayoutWhenTheyAreZero() {
     // given
@@ -617,11 +742,17 @@ class ExchangeEventMapperTest {
 
   // Each account's debits less its credits in ETH across the Postings.
   private static Map<Account, BigDecimal> ethBalances(List<PostingRequestedEvent> postings, Account... accounts) {
+    return balances(LedgerAsset.ETH, postings, accounts);
+  }
+
+  private static Map<Account, BigDecimal> balances(com.cryptoswap.ledger.api.model.Asset asset,
+    List<PostingRequestedEvent> postings,
+    Account... accounts) {
     var balances = new EnumMap<Account, BigDecimal>(Account.class);
     for (var account : accounts) {
       balances.put(account, postings.stream()
         .flatMap(posting -> posting.entries().stream())
-        .filter(entry -> entry.account() == account && entry.asset() == LedgerAsset.ETH)
+        .filter(entry -> entry.account() == account && entry.asset() == asset)
         .map(entry -> entry.side() == Side.DEBIT ? entry.amount() : entry.amount().negate())
         .reduce(BigDecimal.ZERO, BigDecimal::add));
     }

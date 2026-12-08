@@ -118,6 +118,10 @@ public class ExchangeEntity {
   private @Nullable RefundJson refund;
 
   @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "holding_move")
+  private @Nullable HoldingMoveJson holdingMove;
+
+  @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "approval")
   private @Nullable ApprovalJson approval;
 

@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalThreshold;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveDelay;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
@@ -103,6 +104,12 @@ public class ExchangeCreationConfiguration {
   @Bean
   AddressCooldown addressCooldown(ExchangeProperties properties) {
     return new AddressCooldown(properties.depositAddressCooldown());
+  }
+
+  // Refuses to start when the holding-move delay is not positive.
+  @Bean
+  HoldingMoveDelay holdingMoveDelay(ExchangeProperties properties) {
+    return new HoldingMoveDelay(properties.holdingMoveDelay());
   }
 
   // Refuses to start when an Asset has no count.

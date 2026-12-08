@@ -28,6 +28,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_D
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
@@ -307,6 +309,33 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       return Stream.of(finishedCoolingExchange(), refundedCoolingExchange(), expiredCoolingExchange(),
         releasedExchange(), addressKeptExchange(),
         payoutPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW, microseconds).exchange());
+    }
+
+    @Test
+    void shouldReadBackTheMoveToTheHoldingWallet() {
+      // given
+      var posted = holdingPostedExchange();
+      exchanges.save(posted);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(posted);
+    }
+
+    @Test
+    void shouldStoreTheMoveAsJsonWithItsAmountsAsText() {
+      // given
+      exchanges.save(holdingMovedExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(holding_move, '$.amount')) from exchange where public_id = ?", String.class,
+        SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("0.4999");
     }
 
     @Test

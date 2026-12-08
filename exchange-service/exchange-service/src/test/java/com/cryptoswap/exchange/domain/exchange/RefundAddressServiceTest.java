@@ -7,6 +7,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.OTHER_ACTION_TOKEN;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN_LIFETIME;
@@ -155,6 +157,35 @@ class RefundAddressServiceTest {
       .isInstanceOf(IdempotencyException.class)
       .hasMessage("The Idempotency-Key %s was already used for a different request".formatted(
         SOME_REFUND_ADDRESS_KEY));
+    then(addressValidator).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldGiveARefundAddressOnceTheDepositMovedToTheHoldingWallet() {
+    // given
+    var posted = holdingPostedExchange();
+    var given = posted.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+    given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(commandHandler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
+      .willReturn(given);
+
+    // when
+    var actual = service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET, SOME_REFUND_ADDRESS_KEY);
+
+    // then
+    assertThat(actual).isEqualTo(given);
+  }
+
+  @Test
+  void shouldRefuseAnAddressWhileAFailedMoveWaitsForAnOperator() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMoveTimedOutExchange()));
+
+    // when / then
+    assertThatThrownBy(() -> service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET,
+      SOME_REFUND_ADDRESS_KEY)).isInstanceOf(RefundAddressNotWantedException.class);
     then(addressValidator).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
   }
