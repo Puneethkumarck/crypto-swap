@@ -1,8 +1,10 @@
+# unclaimed-funds Specification
+
 ## Purpose
 
 An unclaimed deposit, one waiting in Refund Pending with no Refund Address, moves to the single holding wallet after a configured delay, so its Deposit Address goes back to the pool, while the Guest's claim on it never expires (ADR-0004, #34).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The holding move is a Workflow timer
 While the Workflow waits in `REFUND_ADDRESS_MISSING` for a Refund Address, it SHALL also wait on a durable timer that fires at the time the Exchange entered `REFUND_ADDRESS_MISSING` plus the configured holding-move delay. An Activity SHALL answer that time from the Exchange record. The Refund Address signal before the timer SHALL refund the deposit as today, with no move.
