@@ -397,3 +397,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### macOS `sed` has no `\b`; rename identifiers with `perl -pi`
 
 #151, 2026-12-08. `sed -i '' 's/\bname\b/other/g'` on macOS matches nothing and exits 0, so a rename looks done and `make fast` passes on the old names. Use `perl -pi -e 's/\bname\b/other/g'`, then `grep` for the old name.
+
+### MockMvc never fires a `WebAsyncTask` timeout
+
+#160, 2026-12-08. `asyncDispatch` only waits for an async route to finish, for as long as the task's own timeout, and then throws "Async result ... was not set during the specified timeToWait". A route that retries the venue can outlast its 2 s test timeout on a loaded runner. `RestControllerAbstractTest.perform` waits 15 s first; test the timeout's own answer (503) against a running server or the controller, not through MockMvc.
