@@ -26,6 +26,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.ledger.api.model.Account;
@@ -64,6 +65,16 @@ public final class PayoutFixtures {
     SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, SOME_PAYOUT_FEE);
   public static final PayoutResult FAILED_PAYOUT = PayoutResult.failed(SOME_PAYOUT_AMOUNT, null,
     SOME_PAYOUT_FAILURE);
+
+  public static PayoutTransfer completedPayoutTransfer() {
+    return PayoutTransfer.requested(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS)
+      .settled(COMPLETED_PAYOUT);
+  }
+
+  public static PayoutTransfer failedPayoutTransfer() {
+    return PayoutTransfer.requested(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS)
+      .settled(FAILED_PAYOUT);
+  }
 
   public static String payoutReference(UUID exchangeId) {
     return exchangeId + ":PAYOUT_TRIGGERED";

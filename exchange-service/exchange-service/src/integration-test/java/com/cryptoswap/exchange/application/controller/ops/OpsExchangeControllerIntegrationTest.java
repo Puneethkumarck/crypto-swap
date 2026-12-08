@@ -13,12 +13,26 @@ import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.postin
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.somePostingPage;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.COMPLETED_HOLDING_MOVE_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.COMPLETED_PAYOUT_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.COMPLETED_REFUND_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.COMPLETED_SWEEP_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.FAILED_PAYOUT_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.FIRST_ORDER_FAILED_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.FIRST_ORDER_FILLED_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.FIRST_ORDER_IN_FLIGHT_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.FIRST_ORDER_PART_FILLED_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.HOLDING_REFUND_IN_FLIGHT_RESPONSE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SECOND_ORDER_FILLED_RESPONSE;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_PAGE;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SWEEP_IN_FLIGHT_RESPONSE;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecordResponse;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.postingResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingPage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,10 +43,19 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.OpsTransferResponse;
+import com.cryptoswap.exchange.api.model.OpsVenueOrderResponse;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
+import com.cryptoswap.exchange.test.fixtures.ExchangeFixtures;
+import com.cryptoswap.exchange.test.fixtures.HoldingFixtures;
+import com.cryptoswap.exchange.test.fixtures.PayoutFixtures;
+import com.cryptoswap.exchange.test.fixtures.RefundFixtures;
+import com.cryptoswap.exchange.test.fixtures.SweepFixtures;
+import com.cryptoswap.exchange.test.fixtures.TransferHashProvider;
+import com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures;
 import com.cryptoswap.exchange.test.stubs.ledger.PostingsQuery;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.JsonNode;
@@ -42,11 +65,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -182,6 +211,32 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
       assertThat(actual.content()).containsExactly(summaryResponseOf(confirming));
     }
 
+    @ParameterizedTest
+    @ArgumentsSource(TransferHashProvider.class)
+    void shouldFindAnExchangeByTheHashOfAnyOfItsTransfers(Supplier<Exchange> transferred, String hash)
+      throws Exception {
+      // given
+      var saved = exchanges.save(transferred.get());
+
+      // when
+      var actual = search(searchRequest().param("transactionHash", hash));
+
+      // then
+      assertThat(actual).isEqualTo(new SummaryPage(List.of(summaryResponseOf(saved)), new PageMetadata(20, 0, 1, 1)));
+    }
+
+    @Test
+    void shouldNotFindATransferWithNoHashYet() throws Exception {
+      // given
+      exchanges.save(sweepingExchange());
+
+      // when
+      var actual = search(searchRequest().param("transactionHash", "null"));
+
+      // then
+      assertThat(actual.content()).isEmpty();
+    }
+
     @Test
     void shouldMatchEveryFilterGiven() throws Exception {
       // when
@@ -256,6 +311,44 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
 
       // then
       assertThat(actual).isEqualTo(exchangeResponseOf(waiting));
+    }
+
+    static Stream<Arguments> exchangesWithTheirOrdersAndTransfers() {
+      return Stream.of(
+        Arguments.of(Named.of("waiting", (Supplier<Exchange>) ExchangeFixtures::createdExchange), List.of(),
+          List.of()),
+        Arguments.of(Named.of("sweep in flight", (Supplier<Exchange>) SweepFixtures::sweepingExchange), List.of(),
+          List.of(SWEEP_IN_FLIGHT_RESPONSE)),
+        Arguments.of(Named.of("order in flight", (Supplier<Exchange>) VenueOrderFixtures::firstOrderingExchange),
+          List.of(FIRST_ORDER_IN_FLIGHT_RESPONSE), List.of(COMPLETED_SWEEP_RESPONSE)),
+        Arguments.of(Named.of("failed order",
+          (Supplier<Exchange>) () -> VenueOrderFixtures.firstOrderSettledExchange(FAILED_ORDER)),
+          List.of(FIRST_ORDER_FAILED_RESPONSE), List.of(COMPLETED_SWEEP_RESPONSE)),
+        Arguments.of(Named.of("two orders", (Supplier<Exchange>) PayoutFixtures::twoOrdersConvertedExchange),
+          List.of(FIRST_ORDER_PART_FILLED_RESPONSE, SECOND_ORDER_FILLED_RESPONSE), List.of(COMPLETED_SWEEP_RESPONSE)),
+        Arguments.of(Named.of("paid out", (Supplier<Exchange>) PayoutFixtures::paidOutExchange),
+          List.of(FIRST_ORDER_FILLED_RESPONSE), List.of(COMPLETED_SWEEP_RESPONSE, COMPLETED_PAYOUT_RESPONSE)),
+        Arguments.of(Named.of("failed payout", (Supplier<Exchange>) PayoutFixtures::payoutRefusedExchange),
+          List.of(FIRST_ORDER_FILLED_RESPONSE), List.of(COMPLETED_SWEEP_RESPONSE, FAILED_PAYOUT_RESPONSE)),
+        Arguments.of(Named.of("refunded", (Supplier<Exchange>) RefundFixtures::refundedExchange), List.of(),
+          List.of(COMPLETED_REFUND_RESPONSE)),
+        Arguments.of(Named.of("refunding from the holding wallet",
+          (Supplier<Exchange>) HoldingFixtures::holdingRefundingExchange), List.of(),
+          List.of(COMPLETED_HOLDING_MOVE_RESPONSE, HOLDING_REFUND_IN_FLIGHT_RESPONSE)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("exchangesWithTheirOrdersAndTransfers")
+    void shouldShowTheVenueOrdersAndTransfersOfAnExchange(Supplier<Exchange> exchange,
+      List<OpsVenueOrderResponse> venueOrders, List<OpsTransferResponse> transfers) throws Exception {
+      // given
+      var saved = exchanges.save(exchange.get());
+
+      // when
+      var actual = read(view(saved.publicId().toString()), OpsExchangeResponse.class);
+
+      // then
+      assertThat(actual).isEqualTo(exchangeResponseOf(saved, venueOrders, transfers));
     }
 
     @Test

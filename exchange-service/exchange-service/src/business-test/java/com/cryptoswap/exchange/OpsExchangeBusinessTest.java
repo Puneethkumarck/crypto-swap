@@ -3,6 +3,7 @@ package com.cryptoswap.exchange;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositNotificationFixtures.depositNotification;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.somePostingPage;
@@ -12,12 +13,14 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POS
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecordResponse;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.postingResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.sweepHashOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.systemStageHistory;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.transactionHashOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
@@ -151,7 +154,7 @@ class OpsExchangeBusinessTest extends BusinessTest {
         ExchangeStage.DEPOSIT_POSTING_TRIGGERED, Side.SEND, created.sendAmount(), created.receiveAmount(),
         created.depositAddress(), SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, created.depositDeadline(),
         Instant.EPOCH, false, new OpsDepositResponse(SOME_TRANSFER_ID, hash, created.sendAmount(), 2, 2),
-        List.of(systemStageHistory(ExchangeStage.AWAITING_DEPOSIT),
+        List.of(), List.of(), List.of(systemStageHistory(ExchangeStage.AWAITING_DEPOSIT),
           systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMING),
           systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMED),
           systemStageHistory(ExchangeStage.DEPOSIT_POSTING_TRIGGERED))));
@@ -187,6 +190,38 @@ class OpsExchangeBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual).isEqualTo(fullComplianceRecordResponse(created.exchangeId()));
+  }
+
+  @Test
+  void shouldFindASweptExchangeByItsSweepsHash() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    givenTheVenueGivesItsFundingAddress();
+    var created = helper.createdWithRunningWorkflow();
+    var path = OpsRoutes.EXCHANGE.replace("{exchangeId}", created.exchangeId().toString());
+    var sweepHash = sweepHashOf(created.exchangeId());
+    helper.publishDeposit(created, 2);
+    awaitStage(path, ExchangeStage.DEPOSIT_POSTING_TRIGGERED);
+    helper.publishPosted(created);
+    awaitStage(path, ExchangeStage.DEPOSIT_SCREENING_TRIGGERED);
+    helper.publishDecision(created, Decision.PROCEED);
+    awaitStage(path, ExchangeStage.SWEEP_TRIGGERED);
+    helper.publishSweepCompleted(created, sweepHash);
+    awaitStage(path, ExchangeStage.VENUE_CREDIT_TRIGGERED);
+
+    // when
+    var actual = read("%s?transactionHash=%s".formatted(OpsRoutes.EXCHANGES, sweepHash), SummaryPage.class);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().ignoringFields("content.createdAt").isEqualTo(new SummaryPage(
+      List.of(summaryResponseOf(created, ExchangeStatus.EXCHANGING, ExchangeStage.VENUE_CREDIT_TRIGGERED,
+        SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, SOME_TRANSACTION_HASH)),
+      new PageMetadata(20, 0, 1, 1)));
+  }
+
+  private void awaitStage(String path, ExchangeStage stage) {
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(read(path, OpsExchangeResponse.class).stage())
+      .isEqualTo(stage));
   }
 
   private <T> T read(String pathAndQuery, Class<T> type) throws IOException, InterruptedException {

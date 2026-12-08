@@ -13,6 +13,8 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.OpsTransferResponse;
+import com.cryptoswap.exchange.api.model.OpsVenueOrderResponse;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
 import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
@@ -23,11 +25,13 @@ import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.Posting;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
@@ -36,6 +40,7 @@ import com.cryptoswap.exchange.domain.notice.model.core.ActionLinkReissue;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -60,7 +65,14 @@ public interface OpsExchangeMapper {
   @Mapping(target = "status", expression = "java(toResponse(exchange.status()))")
   @Mapping(target = "stage", expression = "java(toResponse(exchange.getCurrentState()))")
   @Mapping(target = "delayed", expression = "java(exchange.isDelayed())")
+  @Mapping(target = "transfers", expression = "java(toTransferResponses(exchange.transfers()))")
   OpsExchangeResponse toResponse(Exchange exchange);
+
+  OpsVenueOrderResponse toResponse(VenueOrder order);
+
+  List<OpsTransferResponse> toTransferResponses(List<ExchangeTransfer> transfers);
+
+  OpsTransferResponse toResponse(ExchangeTransfer transfer);
 
   OpsDepositResponse toResponse(Deposit deposit);
 

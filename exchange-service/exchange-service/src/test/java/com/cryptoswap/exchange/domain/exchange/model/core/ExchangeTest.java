@@ -79,24 +79,32 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPosti
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.tokenRefundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FAILURE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
@@ -3169,6 +3177,100 @@ class ExchangeTest {
       assertThat(actual).containsExactly(Exchange.Stage.REFUND_ADDRESS_MISSING, Exchange.Stage.HOLDING_MOVE_TRIGGERED,
         Exchange.Stage.HOLDING_MOVE_COMPLETED, Exchange.Stage.HOLDING_POSTING_TRIGGERED,
         Exchange.Stage.HOLDING_POSTING_COMPLETED, Exchange.Stage.HOLDING_REFUND_TRIGGERED);
+    }
+  }
+
+  @Nested
+  class TransfersTests {
+
+    @Test
+    void shouldListNoTransferBeforeTheSweep() {
+      // given
+      var exchange = createdExchange();
+
+      // when
+      var actual = exchange.transfers();
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldListASweepInFlightWithNothingReported() {
+      // given
+      var exchange = sweepingExchange();
+
+      // when
+      var actual = exchange.transfers();
+
+      // then
+      assertThat(actual).containsExactly(new ExchangeTransfer(TransferKind.SWEEP, SOME_SWEEP_REFERENCE,
+        SOME_SWEPT_AMOUNT, null, SOME_FUNDING_ADDRESS, TransferState.REQUESTED, null, null, null, null, null));
+    }
+
+    @Test
+    void shouldListTheSweepThenThePayoutOfAPaidOutExchange() {
+      // given
+      var exchange = paidOutExchange();
+
+      // when
+      var actual = exchange.transfers();
+
+      // then
+      assertThat(actual).containsExactly(
+        new ExchangeTransfer(TransferKind.SWEEP, SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, null, SOME_FUNDING_ADDRESS,
+          TransferState.COMPLETED, SOME_SWEEP_HASH, SOME_SWEEP_FEE, null, null, null),
+        new ExchangeTransfer(TransferKind.PAYOUT, SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, null,
+          SOME_RECIPIENT_ADDRESS, TransferState.COMPLETED, SOME_PAYOUT_HASH, SOME_PAYOUT_FEE,
+          SOME_BINANCE_WITHDRAWAL_ID, SOME_PAID_OUT, null));
+    }
+
+    @Test
+    void shouldListAFailedPayoutWithItsReason() {
+      // given
+      var exchange = payoutRefusedExchange();
+
+      // when
+      var actual = exchange.transfers();
+
+      // then
+      assertThat(actual).containsExactly(
+        new ExchangeTransfer(TransferKind.SWEEP, SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, null, SOME_FUNDING_ADDRESS,
+          TransferState.COMPLETED, SOME_SWEEP_HASH, SOME_SWEEP_FEE, null, null, null),
+        new ExchangeTransfer(TransferKind.PAYOUT, SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, null,
+          SOME_RECIPIENT_ADDRESS, TransferState.FAILED, null, null, null, null, SOME_PAYOUT_FAILURE));
+    }
+
+    @Test
+    void shouldListARefundToTheRefundAddress() {
+      // given
+      var exchange = refundedExchange();
+
+      // when
+      var actual = exchange.transfers();
+
+      // then
+      assertThat(actual).containsExactly(new ExchangeTransfer(TransferKind.REFUND, SOME_REFUND_REFERENCE,
+        SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.COMPLETED,
+        SOME_REFUND_HASH, SOME_REFUND_NETWORK_FEE, null, null, null));
+    }
+
+    @Test
+    void shouldListTheMoveToTheHoldingWalletThenTheRefundFromIt() {
+      // given
+      var exchange = holdingRefundingExchange();
+
+      // when
+      var actual = exchange.transfers();
+
+      // then
+      assertThat(actual).containsExactly(
+        new ExchangeTransfer(TransferKind.HOLDING_MOVE, SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT,
+          SOME_REFUND_FEE_ESTIMATE, null, TransferState.COMPLETED, SOME_HOLDING_MOVE_HASH,
+          SOME_HOLDING_MOVE_NETWORK_FEE, null, null, null),
+        new ExchangeTransfer(TransferKind.REFUND_FROM_HOLDING, SOME_HOLDING_REFUND_REFERENCE,
+          SOME_HOLDING_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.REQUESTED, null,
+          null, null, null, null));
     }
   }
 }
