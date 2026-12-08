@@ -66,7 +66,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Run a single test task with `DOCKER_HOST` set, as the `Makefile` does
 
-#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first.
+#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first. A `docker.host` in `~/.testcontainers.properties` naming a socket that is down (Docker Desktop not running) fails the same way, even under `make`; `DOCKER_HOST` overrides it (#38).
 
 ### `Clock.systemUTC()` gives nanoseconds on Linux and microseconds on macOS
 
@@ -332,7 +332,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### `EntityManager.persist` in a `@Component` adapter throws Hibernate's exception, not Spring's
 
-#41, 2026-12-05. Only Spring Data repositories and `@Repository` beans translate persistence exceptions, so a duplicate key from `persist` and `flush` arrives as `org.hibernate.exception.ConstraintViolationException`, a `jakarta.persistence.PersistenceException`. To answer a duplicate rather than throw, run the insert in `TransactionTemplate.executeWithoutResult`, catch `PersistenceException` and check whether the row exists (`NoticeRepositoryAdapter.record`). In the same run: a `@Validated` `@ConfigurationProperties` record's start-up failure names the camelCase field (`on field 'websiteUrl'`) in its root cause, not the property name.
+#41, 2026-12-05. Only Spring Data repositories and `@Repository` beans translate persistence exceptions, so a duplicate key from `persist` and `flush` arrives as `org.hibernate.exception.ConstraintViolationException`, a `jakarta.persistence.PersistenceException`. To answer a duplicate rather than throw, run the insert in `TransactionTemplate.executeWithoutResult`, catch `PersistenceException` and check whether the row exists (`NoticeRepositoryAdapter.record`). In the same run: a `@Validated` `@ConfigurationProperties` record's start-up failure names the camelCase field (`on field 'websiteUrl'`) in its root cause, not the property name. A duplicate-key insert that joins a caller's `@Transactional` method marks that transaction rollback-only even when the adapter catches it, so the caller's commit fails with `UnexpectedRollbackException`; keep the isolated insert, and treat only a violation of the named unique constraint as a duplicate (`OperatorActionRepositoryAdapter.recordOnce`, #38).
 
 ### A new writer of an Exchange field reopens the check-then-act of every Activity that reads it
 
@@ -373,3 +373,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### Checkstyle rules on comments read comment tokens; raw-line rules misread strings and text blocks
 
 #149, 2026-12-08. `RegexpSingleline` sees a text-block line as code or comment alike. Use `TodoComment` (its `format` runs over each line of a comment's text, including the empty piece after a line break, so let empty text through), `TrailingComment` for comments after code, and `IllegalToken` on `BLOCK_COMMENT_BEGIN`. `SuppressWithNearbyTextFilter` matches raw lines, so anchor its pattern to the line start (`^\s*@SuppressWarnings\s*\(`).
+
+### A Workflow that now waits for a signal hangs every test that waited for its result
+
+#38, 2026-12-08. Making a step wait on an operator's signal with no timeout (`DEPOSIT_HELD` waits for `reviewDecided`) keeps the Workflow running, so existing tests that called `getResult` after reaching that step, in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`, wait until they time out. Grep the Workflow tests for the Stage or Activity that now waits and have them await that Activity call (`awaitTheHold`) or the Stage instead of the result.
+
+### `QrScanner.test.tsx` can fail once under `make fast` and pass alone
+
+#38, 2026-12-08. The website's `QrScanner.test.tsx` failed once in a full `make fast` on a branch that did not touch it, and passed 8/8 when run alone with `npx vitest run src/...`. Rerun it alone before treating it as caused by the change.
