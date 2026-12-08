@@ -12,6 +12,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleas
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
@@ -47,6 +49,7 @@ public interface ExchangeEventMapper {
   String VENUE_ORDER = "Venue Order %d";
   String PAYOUT = "Payout to the Guest";
   String REFUND = "Refund to the Guest";
+  String HOLDING_MOVE = "Move to the holding wallet";
 
   @Mapping(target = "exchangeId", source = "publicId")
   ExchangeStatusChangedEvent toEvent(ExchangeStatusChanged event);
@@ -131,17 +134,19 @@ public interface ExchangeEventMapper {
   // The confirmed refund (#30), as #119 records the return of an unassigned deposit. The deposit is no longer owed to
   // the Guest; the amount sent leaves custody, and the amount withheld for the network fee is kept against it, both
   // in the deposit's Asset; the fee custody-service reported is an expense paid from custody, in its own Asset (ETH
-  // for an ERC-20 refund). No Margin is taken. A figure of zero gets no entries.
+  // for an ERC-20 refund). No Margin is taken. A figure of zero gets no entries. A refund from the holding wallet
+  // (#34) leaves the holding wallet in place of custody, and its deposit figure is the amount moved there.
   default PostingRequestedEvent toPostingRequest(RefundPostingRequested event) {
+    var source = event.fromHoldingWallet() ? Account.HOLDING_WALLET : Account.CUSTODY;
     var entries = new ArrayList<PostingEntry>();
     entries.add(entry(Account.OWED_TO_GUESTS, Side.DEBIT, event.deposit()));
-    entries.add(entry(Account.CUSTODY, Side.CREDIT, event.sent()));
+    entries.add(entry(source, Side.CREDIT, event.sent()));
     if (event.withheld().isPositive()) {
       entries.add(entry(Account.NETWORK_FEES, Side.CREDIT, event.withheld()));
     }
     var fee = event.networkFee();
     if (fee != null) {
-      addPair(entries, Account.NETWORK_FEES, Account.CUSTODY, fee);
+      addPair(entries, Account.NETWORK_FEES, source, fee);
     }
     return PostingRequestedEvent.builder()
       .exchangeId(event.publicId())
@@ -151,10 +156,39 @@ public interface ExchangeEventMapper {
       .build();
   }
 
-  // custody-service's request to send the refund to the Refund Address, from custody, the network fee on top (#30).
+  // custody-service's request to send the refund to the Refund Address, from custody, the network fee on top (#30);
+  // once the deposit moved to the holding wallet, from there (#34).
   default RequestTransferCommand toTransferRequest(RefundRequested event) {
-    return new RequestTransferCommand(event.reference(), TransferPurpose.REFUND, event.publicId(),
+    var purpose = event.fromHoldingWallet() ? TransferPurpose.REFUND_FROM_HOLDING : TransferPurpose.REFUND;
+    return new RequestTransferCommand(event.reference(), purpose, event.publicId(),
       toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), null, null);
+  }
+
+  // custody-service's request to move an unclaimed deposit from custody to the holding wallet, which custody-service
+  // knows, so no destination is sent; the network fee on top (#34, ADR-0004).
+  default RequestTransferCommand toTransferRequest(HoldingMoveRequested event) {
+    return new RequestTransferCommand(event.reference(), TransferPurpose.MOVE_TO_HOLDING, event.publicId(),
+      toAssetCode(event.amount().asset()), event.amount().value(), null, null, null);
+  }
+
+  // The confirmed move to the holding wallet (#34). The amount moved leaves custody for the holding wallet and is still
+  // owed to the Guest; the amount withheld from the Guest for the network fee, in the deposit's Asset, is no longer
+  // owed and is kept against the fee; the fee custody-service reported is an expense paid from custody, in its own
+  // Asset (ETH for an ERC-20 move). A figure of zero gets no entries.
+  default PostingRequestedEvent toPostingRequest(HoldingPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    addPair(entries, Account.HOLDING_WALLET, Account.CUSTODY, event.moved());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.NETWORK_FEES, event.withheld());
+    var fee = event.networkFee();
+    if (fee != null) {
+      addPair(entries, Account.NETWORK_FEES, Account.CUSTODY, fee);
+    }
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(HOLDING_MOVE)
+      .entries(List.copyOf(entries))
+      .build();
   }
 
   // custody-service's request to return the Deposit Address the Exchange held to the pool, once its cooldown ended

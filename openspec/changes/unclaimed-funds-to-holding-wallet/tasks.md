@@ -15,10 +15,10 @@
 
 ## 3. Infrastructure: mapping, persistence, configuration
 
-- [ ] 3.1 Map `HoldingMoveRequested` to `MOVE_TO_HOLDING` with no destination, `HoldingPostingRequested` to the move's Posting, and `fromHoldingWallet` to `REFUND_FROM_HOLDING` and `HOLDING_WALLET` legs, routed in `OutboxEventPublisher`; verify `ExchangeEventMapperTest` (the legs of design.md's ledger check, the token case with no `OWED_TO_GUESTS` entry) and `OutboxEventPublisherTest`
-- [ ] 3.2 Add `V17__34_add_exchange_holding_move.sql`, `HoldingMoveJson` (amounts as strings), and the entity and mapper fields; verify a round trip in `ExchangeRepositoryAdapterIntegrationTest`
+- [x] 3.1 Map `HoldingMoveRequested` to `MOVE_TO_HOLDING` with no destination, `HoldingPostingRequested` to the move's Posting, and `fromHoldingWallet` to `REFUND_FROM_HOLDING` and `HOLDING_WALLET` legs, routed in `OutboxEventPublisher`; verify `ExchangeEventMapperTest` (the legs of design.md's ledger check, the token case with no `OWED_TO_GUESTS` entry) and `OutboxEventPublisherTest`
+- [x] 3.2 Add `V17__34_add_exchange_holding_move.sql`, `HoldingMoveJson` (amounts as strings), and the entity and mapper fields; verify a round trip in `ExchangeRepositoryAdapterIntegrationTest`
 - [x] 3.3 Add `holding-move-delay` (`EXCHANGE_HOLDING_MOVE_DELAY`, 7 days) to `ExchangeProperties`, `application.yml` and the test profile, and the `HoldingMoveDelay` bean; verify `HoldingMoveDelayPropertiesIntegrationTest` (default, not positive)
-- [ ] 3.4 Have the guest read answer `NO_REFUND_ADDRESS` in the holding Stages through `awaitsRefundAddress`; verify `GuestMapperTest` cases for `HOLDING_POSTING_COMPLETED` and `HOLDING_MOVE_FAILED`
+- [x] 3.4 Have the guest read answer `NO_REFUND_ADDRESS` in the holding Stages through `awaitsRefundAddress`; verify `GuestMapperTest` cases for `HOLDING_POSTING_COMPLETED` and `HOLDING_MOVE_FAILED`
 
 ## 4. Workflow
 
