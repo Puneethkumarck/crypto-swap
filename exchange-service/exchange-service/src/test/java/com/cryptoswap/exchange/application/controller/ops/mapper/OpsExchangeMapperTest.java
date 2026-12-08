@@ -12,6 +12,13 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_HASH;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_REFUND_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_EXCHANGE_SUMMARY;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTED_AT;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POSTING_ID;
@@ -19,8 +26,17 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.SOME_POS
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.depositPosting;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FEE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.twoOrdersPaidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_OPERATOR_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_ACTION_LINK_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_EMAIL;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_KEY;
@@ -29,6 +45,10 @@ import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.sentReissue;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_REASON;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_ORDER_FAILURE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
@@ -49,6 +69,10 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.OpsTransferKind;
+import com.cryptoswap.exchange.api.model.OpsTransferResponse;
+import com.cryptoswap.exchange.api.model.OpsTransferState;
+import com.cryptoswap.exchange.api.model.OpsVenueOrderResponse;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
 import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.ReviewOutcome;
@@ -132,7 +156,7 @@ class OpsExchangeMapperTest {
       ExchangeStage.DEPOSIT_CONFIRMED, Side.SEND, HALF_A_BITCOIN,
       new CryptoAmountResponse(exchange.receiveAmount().toPlainString(), Asset.ETH), SOME_DEPOSIT_ADDRESS,
       SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, SOME_DEPOSIT_DEADLINE, SOME_CREATION_TIME, false,
-      new OpsDepositResponse(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, HALF_A_BITCOIN, 2, 2),
+      new OpsDepositResponse(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, HALF_A_BITCOIN, 2, 2), List.of(), List.of(),
       List.of(new StageHistoryResponse(ExchangeStage.AWAITING_DEPOSIT, SOME_CREATION_TIME, "system", null),
         new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME, "system", null),
         new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME, "system", null))));
@@ -145,6 +169,78 @@ class OpsExchangeMapperTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(exchangeResponseOf(createdExchange()));
+  }
+
+  @Test
+  void shouldMapTheVenueOrdersAndTransfersOfAPaidOutExchange() {
+    // given
+    var exchange = twoOrdersPaidOutExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(exchangeResponseOf(exchange));
+  }
+
+  @Test
+  void shouldMapAFailedVenueOrderWithItsReason() {
+    // given
+    var exchange = firstOrderSettledExchange(FAILED_ORDER);
+
+    // when
+    var actual = mapper.toResponse(exchange).venueOrders();
+
+    // then
+    assertThat(actual).containsExactly(new OpsVenueOrderResponse(1, FIRST_ORDER_REFERENCE, HALF_A_BITCOIN, Asset.ETH,
+      OpsTransferState.FAILED, null, null, null, null, null, null, SOME_ORDER_FAILURE));
+  }
+
+  @Test
+  void shouldMapEveryFieldOfACompletedPayout() {
+    // given
+    var exchange = paidOutExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange).transfers().getLast();
+
+    // then
+    assertThat(actual).isEqualTo(new OpsTransferResponse(OpsTransferKind.PAYOUT, SOME_PAYOUT_REFERENCE,
+      new CryptoAmountResponse(SOME_PAYOUT_AMOUNT.toPlainString(), Asset.ETH), null, SOME_RECIPIENT_ADDRESS,
+      OpsTransferState.COMPLETED, SOME_PAYOUT_HASH, new CryptoAmountResponse(SOME_PAYOUT_FEE.toPlainString(),
+        Asset.ETH),
+      SOME_BINANCE_WITHDRAWAL_ID, new CryptoAmountResponse(SOME_PAID_OUT.toPlainString(), Asset.ETH),
+      null));
+  }
+
+  @Test
+  void shouldMapTheMoveToTheHoldingWalletAndTheRefundFromIt() {
+    // given
+    var exchange = holdingRefundingExchange();
+
+    // when
+    var actual = mapper.toResponse(exchange).transfers();
+
+    // then
+    assertThat(actual).containsExactly(
+      new OpsTransferResponse(OpsTransferKind.HOLDING_MOVE, SOME_HOLDING_MOVE_REFERENCE,
+        new CryptoAmountResponse(SOME_MOVED_AMOUNT.toPlainString(), Asset.BTC),
+        new CryptoAmountResponse(SOME_REFUND_FEE_ESTIMATE.toPlainString(), Asset.BTC), null,
+        OpsTransferState.COMPLETED, SOME_HOLDING_MOVE_HASH,
+        new CryptoAmountResponse(SOME_HOLDING_MOVE_NETWORK_FEE.toPlainString(), Asset.BTC), null, null, null),
+      new OpsTransferResponse(OpsTransferKind.REFUND_FROM_HOLDING, SOME_HOLDING_REFUND_REFERENCE,
+        new CryptoAmountResponse(SOME_HOLDING_REFUNDED_AMOUNT.toPlainString(), Asset.BTC),
+        new CryptoAmountResponse(SOME_REFUND_FEE_ESTIMATE.toPlainString(), Asset.BTC), SOME_REFUND_ADDRESS,
+        OpsTransferState.REQUESTED, null, null, null, null, null));
+  }
+
+  @Test
+  void shouldMapNoVenueOrderOrTransferOfAWaitingExchange() {
+    // when
+    var actual = mapper.toResponse(createdExchange());
+
+    // then
+    assertThat(List.of(actual.venueOrders(), actual.transfers())).containsExactly(List.of(), List.of());
   }
 
   @Test

@@ -21,6 +21,10 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.OpsTransferKind;
+import com.cryptoswap.exchange.api.model.OpsTransferResponse;
+import com.cryptoswap.exchange.api.model.OpsTransferState;
+import com.cryptoswap.exchange.api.model.OpsVenueOrderResponse;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -30,9 +34,11 @@ import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.Posting;
@@ -126,6 +132,8 @@ public final class OpsExchangeFixtures {
         ? null
         : new OpsDepositResponse(deposit.transferId(), deposit.transactionHash(),
           amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations()),
+      exchange.venueOrders().stream().map(OpsExchangeFixtures::venueOrderResponseOf).toList(),
+      exchange.transfers().stream().map(OpsExchangeFixtures::transferResponseOf).toList(),
       exchange.stageHistory().stream().map(entry -> new StageHistoryResponse(
         ExchangeStage.valueOf(entry.stage().name()), entry.changedAt().toInstant(), entry.changedBy().name(),
         entry.reason())).toList());
@@ -158,6 +166,26 @@ public final class OpsExchangeFixtures {
         decision.operator(), decision.decidedAt())).toList(),
       record.kycDocuments().stream().map(document -> new OpsComplianceRecordResponse.KycDocument(
         document.idempotencyKey(), document.documentReference(), document.operator(), document.linkedAt())).toList());
+  }
+
+  public static OpsVenueOrderResponse venueOrderResponseOf(VenueOrder order) {
+    return new OpsVenueOrderResponse(order.number(), order.reference(), amountOf(order.amount()),
+      com.cryptoswap.exchange.api.model.Asset.valueOf(order.receiveAsset().name()),
+      OpsTransferState.valueOf(order.state().name()), order.venueOrderReference(), amountOrNull(order.sold()),
+      amountOrNull(order.unfilled()), amountOrNull(order.tradableRemainder()), amountOrNull(order.proceeds()),
+      amountOrNull(order.venueFee()), order.failureReason());
+  }
+
+  public static OpsTransferResponse transferResponseOf(ExchangeTransfer transfer) {
+    return new OpsTransferResponse(OpsTransferKind.valueOf(transfer.kind().name()), transfer.reference(),
+      amountOf(transfer.amount()), amountOrNull(transfer.withheld()), transfer.destinationAddress(),
+      OpsTransferState.valueOf(transfer.state().name()), transfer.transactionHash(),
+      amountOrNull(transfer.networkFee()), transfer.venueWithdrawalReference(), amountOrNull(transfer.amountReceived()),
+      transfer.failureReason());
+  }
+
+  public static @Nullable CryptoAmountResponse amountOrNull(@Nullable CryptoAmount amount) {
+    return amount == null ? null : amountOf(amount);
   }
 
   public static CryptoAmountResponse amountOf(CryptoAmount amount) {

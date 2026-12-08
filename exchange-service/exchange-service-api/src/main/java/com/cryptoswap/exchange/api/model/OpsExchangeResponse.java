@@ -19,5 +19,7 @@ public record OpsExchangeResponse(
   Instant createdAt,
   boolean delayed,
   @Nullable OpsDepositResponse deposit,
+  List<OpsVenueOrderResponse> venueOrders,
+  List<OpsTransferResponse> transfers,
   List<StageHistoryResponse> stageHistory) {
 }

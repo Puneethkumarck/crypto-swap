@@ -7,8 +7,8 @@
 
 ## 2. API and view mapping
 
-- [ ] 2.1 Add `OpsVenueOrderResponse`, `OpsTransferResponse`, `OpsTransferKind` and `OpsTransferState` to `exchange-service-api`, and add `venueOrders` and `transfers` to `OpsExchangeResponse`. Verify `exchange-service-api` compiles
-- [ ] 2.2 Map both lists in `OpsExchangeMapper` test-first in `OpsExchangeMapperTest`: a two-order converted, paid-out Exchange (every order and transfer field), a failed order (reason), and a waiting Exchange (empty lists). Extend `OpsExchangeFixtures.exchangeResponseOf` to build both lists. Verify the tests pass
+- [x] 2.1 Add `OpsVenueOrderResponse`, `OpsTransferResponse`, `OpsTransferKind` and `OpsTransferState` to `exchange-service-api`, and add `venueOrders` and `transfers` to `OpsExchangeResponse`. Verify `exchange-service-api` compiles
+- [x] 2.2 Map both lists in `OpsExchangeMapper` test-first in `OpsExchangeMapperTest`: a two-order converted, paid-out Exchange (every order and transfer field), a failed order (reason), and a waiting Exchange (empty lists). Extend `OpsExchangeFixtures.exchangeResponseOf` to build both lists. Verify the tests pass
 - [ ] 2.3 In `OpsExchangeControllerIntegrationTest.ViewTests`, add a test for each view scenario of the spec: orders of a converted Exchange, an order in flight, a failed order, a swept and paid-out Exchange, a sweep in flight, a failed payout, a refund, a holding move with a refund from holding, and a waiting Exchange's empty lists. Verify with `integrationTest --tests` on the class
 
 ## 3. Search by any transfer's hash
