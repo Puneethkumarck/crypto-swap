@@ -18,9 +18,9 @@
 
 ## 4. Business test and docs
 
-- [ ] 4.1 In `OpsExchangeBusinessTest`, drive an Exchange to a completed sweep through `ExchangeBusinessTestHelper`, find it by the sweep's hash, and view it with its sweep `COMPLETED`, through `exchange-service-client`. Verify with `businessTest --tests OpsExchangeBusinessTest`
+- [x] 4.1 In `OpsExchangeBusinessTest`, drive an Exchange to a completed sweep through `ExchangeBusinessTestHelper`, find it by the sweep's hash, and view it with its sweep `COMPLETED`, through `exchange-service-client`. Verify with `businessTest --tests OpsExchangeBusinessTest`
 - [x] 4.2 Update the exchange-service row of `docs/agents/harness.md`'s Layout table (#36's clause) to say the view shows Venue Orders and transfers and that the hash search matches any transfer's hash. Verify by `grep -n "transaction hash" docs/agents/harness.md`
-- [ ] 4.3 Run `make fast` and verify it exits 0
+- [x] 4.3 Run `make fast` and verify it exits 0
 
 ## Workflow follow-up
 
