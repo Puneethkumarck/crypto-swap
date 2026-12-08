@@ -190,14 +190,14 @@ public record VenueOrder(
       .sold(soldAmount)
       .proceeds(CryptoAmount.roundedDown(fill.proceeds(), receiveAsset))
       .venueFee(CryptoAmount.roundedUp(fill.fee(), receiveAsset))
-      .tradableRemainder(tradableRemainderCappedAtUnfilled(fill, soldAmount))
+      .tradableRemainder(roundedDownTradableRemainderCappedAtUnsold(fill, soldAmount))
       .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .claimedUntil(null)
       .build()
       .changeState(Status.PLACE_COMPLETED, clock, null);
   }
 
-  private CryptoAmount tradableRemainderCappedAtUnfilled(VenueFill fill, CryptoAmount soldAmount) {
+  private CryptoAmount roundedDownTradableRemainderCappedAtUnsold(VenueFill fill, CryptoAmount soldAmount) {
     var tradable = CryptoAmount.roundedDown(fill.tradableRemainder(), sendAsset());
     var unfilled = CryptoAmount.difference(amount, soldAmount);
     return unfilled.isLessThan(tradable) ? unfilled : tradable;
