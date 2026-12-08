@@ -1,18 +1,22 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_DELAY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_TIME;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.RefundRequester;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
@@ -34,12 +38,14 @@ class RefundActivitiesImplTest {
   private RefundRequester refundRequester;
   @Mock
   private ExchangeCommandHandler commandHandler;
+  @Mock
+  private ExchangeQueryHandler queryHandler;
 
   private RefundActivitiesImpl activities;
 
   @BeforeEach
   void setUp() {
-    activities = new RefundActivitiesImpl(refundRequester, commandHandler,
+    activities = new RefundActivitiesImpl(refundRequester, commandHandler, queryHandler, SOME_HOLDING_MOVE_DELAY,
       Mappers.getMapper(TransferSignalMapper.class));
   }
 
@@ -58,7 +64,7 @@ class RefundActivitiesImplTest {
   @Test
   void shouldGiveWhenTheMoveToTheHoldingWalletIsDue() {
     // given
-    given(commandHandler.holdingMoveDueAt(SOME_EXCHANGE_ID)).willReturn(Optional.of(SOME_HOLDING_MOVE_TIME));
+    given(queryHandler.get(SOME_EXCHANGE_ID)).willReturn(refundAddressMissingExchange());
 
     // when
     var actual = activities.holdingMoveDueAt(SOME_EXCHANGE_ID);
@@ -70,7 +76,7 @@ class RefundActivitiesImplTest {
   @Test
   void shouldGiveNoDueTimeOutsideRefundPending() {
     // given
-    given(commandHandler.holdingMoveDueAt(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+    given(queryHandler.get(SOME_EXCHANGE_ID)).willReturn(holdingMovingExchange());
 
     // when
     var actual = activities.holdingMoveDueAt(SOME_EXCHANGE_ID);

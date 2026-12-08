@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovingExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.tokenRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
@@ -52,6 +53,20 @@ class HoldingMoveRequesterTest {
 
     // then
     assertThat(actual).isEqualTo(MOVE_REQUESTED);
+  }
+
+  @Test
+  void shouldRequestATokenMoveWithoutReadingAFee() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(tokenRefundAddressMissingExchange("100")));
+    given(commandHandler.requestHoldingMove(SOME_EXCHANGE_ID, null)).willReturn(MOVE_REQUESTED);
+
+    // when
+    var actual = requester.requestMove(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(MOVE_REQUESTED);
+    then(refundFees).shouldHaveNoInteractions();
   }
 
   @Test

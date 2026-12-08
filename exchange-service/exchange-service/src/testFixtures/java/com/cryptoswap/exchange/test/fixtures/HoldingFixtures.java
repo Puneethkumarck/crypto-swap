@@ -1,13 +1,28 @@
 package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransferCommandBuilder;
+import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posted;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
@@ -18,10 +33,18 @@ import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.EnteredAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Estimate;
+import com.cryptoswap.exchange.domain.estimate.model.core.Limits;
+import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
+import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveDelay;
+import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.ledger.api.model.Account;
@@ -173,5 +196,39 @@ public final class HoldingFixtures {
   private static Exchange moved(Exchange exchange, TransferResult result) {
     return new ExchangeStateUpdater().apply(exchange, exchange.holdingMoveResultSteps(result,
       SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
+  }
+
+  // The fixtures' Exchange in Refund Pending with no Refund Address, as if its pair sent USDT and its deposit was the
+  // amount of USDT given (#34).
+  public static Exchange tokenRefundAddressMissingExchange(String usdt) {
+    return refundAddressMissingExchangeSending(new Pair(Asset.USDT, Asset.ETH), cryptoAmount(usdt, Asset.USDT));
+  }
+
+  // The fixtures' Exchange in Refund Pending with no Refund Address, as if its pair sent ETH and its deposit was the
+  // amount of ETH given (#34).
+  public static Exchange ethRefundAddressMissingExchange(String eth) {
+    return refundAddressMissingExchangeSending(new Pair(Asset.ETH, Asset.BTC), cryptoAmount(eth, Asset.ETH));
+  }
+
+  // An Exchange in Refund Pending with no Refund Address, as the fixtures' would be had it sent this Asset and its
+  // deposit been this amount, built through its lifecycle.
+  private static Exchange refundAddressMissingExchangeSending(Pair pair, CryptoAmount amount) {
+    var limits = new Limits(cryptoAmount("0.000001", pair.send()), cryptoAmount("1000000", pair.send()));
+    var estimate = new Estimate(pair, Side.SEND, amount, cryptoAmount("1", pair.receive()), limits);
+    var request = createExchangeBuilder().pair(pair).entered(new EnteredAmount(Side.SEND, amount)).refundAddress(null)
+      .build();
+    var created = Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, estimate, SOME_DEPOSIT_ADDRESS,
+      SOME_IP_KEY), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
+    var confirming = depositSeen(created, seen(amount, 1), REQUIRED_CONFIRMATIONS).getLast().exchange();
+    var confirmed = depositSeen(confirming, seen(amount, 12), REQUIRED_CONFIRMATIONS).getLast().exchange();
+    var posted = posted(confirmed.requestPosting(SOME_POSTING_CLOCK).exchange(), PostingOutcome.POSTED).getLast()
+      .exchange();
+    var screened = screened(posted.requestScreening(SOME_SCREENING_CLOCK).exchange(), ScreeningDecision.PROCEED)
+      .getLast().exchange();
+    return screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
+  }
+
+  private static SeenDeposit seen(CryptoAmount amount, int confirmations) {
+    return new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, amount, confirmations);
   }
 }

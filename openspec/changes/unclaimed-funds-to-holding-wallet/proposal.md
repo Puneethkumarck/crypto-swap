@@ -29,5 +29,5 @@ An Exchange in Refund Pending with no Refund Address waits for the Guest with no
 
 - exchange-service only: domain (`Exchange`, a new move transfer copy, new Stages), the Workflow and its Activities, the event mapper (custody-service transfer request, ledger-service Posting request), persistence (one JSON column, a Flyway migration), configuration (`EXCHANGE_HOLDING_MOVE_DELAY`), and business tests. custody-service already accepts `MOVE_TO_HOLDING` and `REFUND_FROM_HOLDING`, and ledger-service's `HOLDING_WALLET` account exists, so no other service changes.
 - No change to the guest API or the website: the holding Stages read Refund Pending with refund state `NO_REFUND_ADDRESS`, and a deposit too small to move reads Failed with `NOTHING_TO_REFUND`, as today.
-- Workflows already waiting in Refund Pending gain a timer on replay; as for #33, the pull request carries a deploy note (Workflow versioning is #132).
+- Open Workflows that reached the refund (waiting for an address, or with a refund, its Posting or its cooldown under way) fail replay, as an Activity of `refund()` changed; as for #33, the pull request carries a deploy note (Workflow versioning is #132).
 - The move and the refund send funds out, so the pull request waits for a human (step 8.3 of `/issue-to-pr`).

@@ -532,6 +532,28 @@ class ExchangeEventMapperTest {
       .isEqualTo(expected);
   }
 
+  // The deposit's, the move's and the refund's Postings together leave nothing owed to the Guest (design.md's ledger
+  // check, #34).
+  @Test
+  void shouldOweTheGuestNothingOnceAClaimFromTheHoldingWalletIsPosted() {
+    // given
+    var deposit = MAPPER.toPostingRequest(new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE,
+      cryptoAmount("0.5", Asset.BTC)));
+    var move = MAPPER.toPostingRequest(new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE,
+      SOME_MOVED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE));
+    var refund = new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
+      SOME_HOLDING_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, btc("0.00008"), true);
+
+    // when
+    var actual = MAPPER.toPostingRequest(refund);
+
+    // then
+    assertThat(balances(LedgerAsset.BTC, List.of(deposit, move, actual), Account.OWED_TO_GUESTS))
+      .usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(Map.of(Account.OWED_TO_GUESTS, BigDecimal.ZERO));
+  }
+
   @Test
   void shouldLeaveOutTheVenueFeeEntriesOfAPayoutWhenTheyAreZero() {
     // given
@@ -720,11 +742,17 @@ class ExchangeEventMapperTest {
 
   // Each account's debits less its credits in ETH across the Postings.
   private static Map<Account, BigDecimal> ethBalances(List<PostingRequestedEvent> postings, Account... accounts) {
+    return balances(LedgerAsset.ETH, postings, accounts);
+  }
+
+  private static Map<Account, BigDecimal> balances(com.cryptoswap.ledger.api.model.Asset asset,
+    List<PostingRequestedEvent> postings,
+    Account... accounts) {
     var balances = new EnumMap<Account, BigDecimal>(Account.class);
     for (var account : accounts) {
       balances.put(account, postings.stream()
         .flatMap(posting -> posting.entries().stream())
-        .filter(entry -> entry.account() == account && entry.asset() == LedgerAsset.ETH)
+        .filter(entry -> entry.account() == account && entry.asset() == asset)
         .map(entry -> entry.side() == Side.DEBIT ? entry.amount() : entry.amount().negate())
         .reduce(BigDecimal.ZERO, BigDecimal::add));
     }

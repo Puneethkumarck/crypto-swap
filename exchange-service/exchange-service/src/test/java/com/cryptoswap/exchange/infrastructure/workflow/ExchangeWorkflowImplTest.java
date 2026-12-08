@@ -2151,6 +2151,30 @@ class ExchangeWorkflowImplTest {
       then(cooldown).shouldHaveNoInteractions();
     }
 
+    // An earlier attempt published the move before its answer was lost: the move's wait is read back from the record.
+    @Test
+    void shouldWaitForTheMoveAnEarlierAttemptRequested() {
+      // given
+      given(holding.requestMove(EXCHANGE_ID)).willThrow(UNAVAILABLE);
+      given(holding.moveUnrequested(EXCHANGE_ID, causeOf(UNAVAILABLE))).willReturn(HoldingMoveStart.requested(
+        MOVE_WAIT));
+      given(holding.applyMove(EXCHANGE_ID, MOVED)).willReturn(true);
+      given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(COOLDOWN));
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+      environment.sleep(Duration.ofMinutes(15));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(holding).should().moveUnrequested(EXCHANGE_ID,
+        causeOf(UNAVAILABLE)));
+
+      // when
+      settled(MOVED);
+
+      // then
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(holding).should().applyMove(EXCHANGE_ID, MOVED));
+      then(holdingPosting).should().requestHoldingPosting(EXCHANGE_ID);
+    }
+
     @Test
     void shouldStopForAnOperatorWhenTheMoveFails() {
       // given

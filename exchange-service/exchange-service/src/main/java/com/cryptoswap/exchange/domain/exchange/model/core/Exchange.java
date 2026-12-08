@@ -1058,7 +1058,8 @@ public record Exchange(
 
   // Whether an operator may put a Refund Address on file (#42): until the refund is requested, so not once a refund
   // transfer is recorded or its Stage entered, nor in Refund Pending once an address is on file (its refund is being
-  // requested), nor when nothing will be refunded (Finished, Expired, or a deposit no larger than the fee).
+  // requested), nor when nothing will be refunded (Finished, Expired, or a deposit no larger than the fee), nor while a
+  // failed move to the holding wallet waits for an operator, as no Workflow would be told of it (#34).
   public boolean refundAddressSettable() {
     var stage = getCurrentState();
     var status = stage.status();
@@ -1066,6 +1067,7 @@ public record Exchange(
       && status != Status.FINISHED && status != Status.EXPIRED && status != Status.REFUNDED
       && stage != Stage.REFUND_TRIGGERED && stage != Stage.UNAPPROVED_REFUND_TRIGGERED
       && stage != Stage.REFUND_UNAVAILABLE && stage != Stage.HOLDING_REFUND_TRIGGERED
+      && stage != Stage.HOLDING_MOVE_FAILED
       && !(refundAddress != null && status == Status.REFUND_PENDING);
   }
 

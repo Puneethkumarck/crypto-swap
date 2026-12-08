@@ -65,7 +65,7 @@ For D = 0.5 BTC, fee estimates 0.0001 then 0.0001, reported fees 0.00009 (move) 
 ## Risks / Trade-offs
 
 - [A Workflow open indefinitely after the release] → Temporal keeps an idle Workflow cheaply, and its history holds a handful of events. A claim never comes to a closed Workflow, which would drop it at ERROR.
-- [Workflows already in Refund Pending at deploy replay against new code] → the timed wait adds a timer command, so their replay fails; as #33 did, the pull request says to deploy only when no Exchange is in `REFUND_ADDRESS_MISSING`, or to accept that those Workflows need resetting. Versioning is #132.
+- [Open Workflows that reached the refund replay against new code] → `isRefundPending` is replaced by `holdingMoveDueAt` and a timer, so every open Workflow whose history ran `refund()` fails replay: one waiting in `REFUND_ADDRESS_MISSING`, and also one whose refund, its result, its Posting or its cooldown is still under way. As #33 did, the pull request says to deploy only when no open Workflow has reached the refund, or to accept that those Workflows need resetting. Versioning is #132.
 - [The fee estimate at the timer differs from the refund's later] → the `2 × fee` check uses one read; a later, higher fee can still leave nothing to refund, which the claim then reports as `REFUND_UNAVAILABLE` (tested).
 - [A late move Posting result after the claim started] → the Posting result steps act only in `HOLDING_POSTING_TRIGGERED` and `HOLDING_POSTING_FAILED`, so a later one is logged and changes nothing.
 

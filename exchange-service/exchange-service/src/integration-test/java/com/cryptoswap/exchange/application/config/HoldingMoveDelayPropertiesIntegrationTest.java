@@ -59,7 +59,8 @@ class HoldingMoveDelayPropertiesIntegrationTest {
     var configured = runner.withPropertyValues("application.exchange.holding-move-delay=" + delay);
 
     // when / then
-    configured.run(context -> assertThat(context).hasFailed());
+    configured.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+      .hasMessage("The holding-move delay must be positive, got " + Duration.parse(delay)));
   }
 
   @Test

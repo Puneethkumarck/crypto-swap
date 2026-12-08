@@ -14,7 +14,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
-import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveDelay;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
@@ -76,7 +75,6 @@ public class ExchangeCommandHandler {
   private final RefundTimeout refundTimeout;
   private final ApprovalTimeout approvalTimeout;
   private final AddressCooldown addressCooldown;
-  private final HoldingMoveDelay holdingMoveDelay;
   private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
@@ -1086,15 +1084,6 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Refund Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
-  }
-
-  // When the deposit of an Exchange in Refund Pending with no Refund Address is due to move to the holding wallet
-  // (#34): the configured delay after it entered Refund Pending, whether or not a Refund Address has arrived since, so
-  // the Workflow still waits for its signal. None in any other Stage. Throws ExchangeNotFoundException when no
-  // Exchange has the ID.
-  @Transactional(readOnly = true)
-  public Optional<Instant> holdingMoveDueAt(UUID exchangeId) {
-    return Optional.ofNullable(find(exchangeId).holdingMoveDueAt(holdingMoveDelay));
   }
 
   // What was decided when the Workflow's holding-move timer fired, read back once the Exchange left Refund Pending, so

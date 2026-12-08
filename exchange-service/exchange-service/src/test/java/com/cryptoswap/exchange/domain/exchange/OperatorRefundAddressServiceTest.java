@@ -2,6 +2,8 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.operatorRefundAddressGivenExchange;
@@ -92,6 +94,34 @@ class OperatorRefundAddressServiceTest {
     assertThatThrownBy(() -> service.set(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER))
       .isInstanceOf(RefundAddressNotSettableException.class)
       .hasMessage("Exchange %s takes no Refund Address now".formatted(SOME_EXCHANGE_ID));
+    then(addressValidator).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldSetARefundAddressOnceTheDepositMovedToTheHoldingWallet() {
+    // given
+    var posted = holdingPostingFailedExchange();
+    var set = posted.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+    given(addressValidator.validate(Asset.BTC, OTHER_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(commandHandler.setRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER)).willReturn(set);
+
+    // when
+    var actual = service.set(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER);
+
+    // then
+    assertThat(actual).isEqualTo(set);
+  }
+
+  @Test
+  void shouldRefuseAnAddressWhileAFailedMoveWaitsForAnOperator() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMoveTimedOutExchange()));
+
+    // when / then
+    assertThatThrownBy(() -> service.set(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER))
+      .isInstanceOf(RefundAddressNotSettableException.class);
     then(addressValidator).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
   }

@@ -24,7 +24,7 @@ exchange-service SHALL read the holding-move delay from `application.exchange.ho
 
 #### Scenario: Delay not positive
 - **WHEN** exchange-service starts with a holding-move delay of zero
-- **THEN** start-up fails and names the property
+- **THEN** start-up fails with "The holding-move delay must be positive"
 
 ### Requirement: The move is decided from the Exchange record when the timer fires
 When the timer fires, an Activity SHALL decide from the Exchange record. A Refund Address on file, given by a signal not yet received, SHALL be refunded from the Deposit Address as today, with no move. With none, for BTC and ETH it SHALL read custody-service's network-fee estimate for the Asset sent, outside any transaction, as the refund's request does (ADR-0024); USDT and USDC SHALL read none.
@@ -123,7 +123,7 @@ Once the move Posting's result is applied, the Workflow SHALL start the Deposit 
 - **THEN** the refund from the holding wallet is requested and no second cooldown starts
 
 ### Requirement: The claim on a moved deposit does not expire
-A Refund Address SHALL be wanted, from the Guest with the action secret or an emailed token and from an operator (#42), in `HOLDING_MOVE_TRIGGERED`, `HOLDING_MOVE_COMPLETED` and the three `HOLDING_POSTING_*` Stages while none is on file, as in `REFUND_ADDRESS_MISSING`; the guest read SHALL answer refund state `NO_REFUND_ADDRESS` there. In `HOLDING_MOVE_FAILED` none SHALL be wanted (409 `CSW-EXC-0031`) while an operator is waited for.
+A Refund Address SHALL be wanted, from the Guest with the action secret or an emailed token and from an operator (#42), in `HOLDING_MOVE_TRIGGERED`, `HOLDING_MOVE_COMPLETED` and the three `HOLDING_POSTING_*` Stages while none is on file, as in `REFUND_ADDRESS_MISSING`; the guest read SHALL answer refund state `NO_REFUND_ADDRESS` there. In `HOLDING_MOVE_FAILED` none SHALL be wanted while an operator is waited for: the Guest's SHALL be refused with 409 `CSW-EXC-0031` and an operator's with 409 `CSW-EXC-0033`, as no Workflow would be told of it.
 
 #### Scenario: Guest gives an address after the move
 - **WHEN** a Guest gives a valid Refund Address with the action secret to an Exchange in `HOLDING_POSTING_COMPLETED`
@@ -136,6 +136,10 @@ A Refund Address SHALL be wanted, from the Guest with the action secret or an em
 #### Scenario: Not wanted while the move waits for an operator
 - **WHEN** a Guest gives a Refund Address to an Exchange in `HOLDING_MOVE_FAILED`
 - **THEN** the answer is 409 with `CSW-EXC-0031`
+
+#### Scenario: Operator refused while the move waits for an operator
+- **WHEN** an operator sets a Refund Address on an Exchange in `HOLDING_MOVE_FAILED`
+- **THEN** the answer is 409 with `CSW-EXC-0033` and nothing changes
 
 #### Scenario: Operator sets an address after the move
 - **WHEN** an operator sets a Refund Address on an Exchange in `HOLDING_POSTING_FAILED` with none on file

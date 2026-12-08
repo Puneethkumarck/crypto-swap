@@ -1,7 +1,9 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.RefundRequester;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveDelay;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
@@ -19,6 +21,8 @@ class RefundActivitiesImpl implements RefundActivities {
 
   private final RefundRequester refundRequester;
   private final ExchangeCommandHandler commandHandler;
+  private final ExchangeQueryHandler queryHandler;
+  private final HoldingMoveDelay holdingMoveDelay;
   private final TransferSignalMapper mapper;
 
   @Override
@@ -28,7 +32,7 @@ class RefundActivitiesImpl implements RefundActivities {
 
   @Override
   public @Nullable Instant holdingMoveDueAt(UUID exchangeId) {
-    return commandHandler.holdingMoveDueAt(exchangeId).orElse(null);
+    return queryHandler.get(exchangeId).holdingMoveDueAt(holdingMoveDelay);
   }
 
   @Override
