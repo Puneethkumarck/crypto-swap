@@ -12,6 +12,8 @@
 
 ## How an Exchange works
 
+![How an Exchange moves coins: the Guest sends to a Deposit Address, it is swept to the Venue, converted and paid out to the Recipient Address, with every movement posted to the Ledger](docs/images/exchange-flow.svg)
+
 1. **Estimate.** The Guest picks a pair, such as BTC → USDT on Tron, and sees an Estimate. v1 uses floating rates only, and the Margin is built into the rate, so no fee is shown separately.
 2. **Create.** The Guest gives a Recipient Address and, optionally, a Refund Address and an email. They get a Deposit Address and a private link that carries an action secret in its `#secret=` fragment.
 3. **Deposit.** The custody vendor reports the deposit, which is confirmed, posted to the Ledger and screened by compliance.
@@ -21,23 +23,7 @@
 
 If anything can't complete (an amount outside the limits, a declined Estimate, a compliance refusal), the deposit is refunded to the Refund Address, with no Margin taken.
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> Waiting
-    Waiting --> Confirming: deposit seen
-    Waiting --> Expired: 24h, no deposit
-    Confirming --> Verifying: screening hold
-    Confirming --> AwaitingApproval: rate drift > 2%
-    Confirming --> Exchanging: sweep to Venue
-    AwaitingApproval --> Exchanging: approved
-    AwaitingApproval --> RefundPending: declined / timed out
-    Exchanging --> Sending: converted
-    Sending --> Finished: paid out
-    RefundPending --> Refunded
-    Finished --> [*]
-    Refunded --> [*]
-```
+![Exchange Statuses: the happy path from Waiting to Finished, and the detours](docs/images/statuses.svg)
 
 The Guest sees these **Statuses**. Internally, each Exchange moves through finer-grained **Stages**, and every Stage maps to exactly one Status. [CONTEXT.md](CONTEXT.md) defines the full domain language.
 
@@ -45,17 +31,7 @@ The Guest sees these **Statuses**. Internally, each Exchange moves through finer
 
 A monorepo with five hexagonal backend services and the Guest website ([ADR-0008](docs/adr/0008-monorepo-of-five-hexagonal-services.md)). The services are split only where there's an outside vendor or an audit boundary, so custody credentials, Venue credentials, the Ledger and compliance records each live in a service that nothing else can reach into.
 
-```mermaid
-flowchart LR
-    Guest((Guest)) --> Web[website<br/>Next.js]
-    Web --> EX[exchange-service<br/>API · Workflow · Ops Console]
-    EX <-->|HTTP + Kafka| CU[custody-service<br/>BitGo]
-    EX <-->|HTTP + Kafka| VE[venue-service<br/>Binance]
-    EX <-->|Kafka| LE[ledger-service<br/>double-entry Ledger]
-    EX <-->|HTTP + Kafka| CO[compliance-service<br/>screening · KYC]
-    EX --> T[(Temporal)]
-    EX --> PM[Postmark email]
-```
+![crypto-swap architecture: website and exchange-service on top, Kafka in the middle, custody, venue, ledger and compliance services below](docs/images/architecture.svg)
 
 | Module | Responsibility |
 | --- | --- |
