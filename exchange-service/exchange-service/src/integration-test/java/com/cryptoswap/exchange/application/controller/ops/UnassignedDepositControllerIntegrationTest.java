@@ -39,6 +39,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositRepository;
+import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositStateUpdater;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.ReturnOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -302,7 +303,8 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
 
     @ParameterizedTest
     @EnumSource(value = UnassignedDeposit.Status.class, names = {"CONFIRMING", "DROPPED", "DEPOSIT_POSTING_TRIGGERED",
-      "DEPOSIT_POSTING_FAILED", "RETURN_TRIGGERED", "RETURN_COMPLETED", "RETURN_POSTING_TRIGGERED"})
+      "DEPOSIT_POSTING_FAILED", "RETURN_TRIGGERED", "RETURN_COMPLETED", "RETURN_POSTING_TRIGGERED",
+      "DROP_POSTING_TRIGGERED", "DROP_POSTING_COMPLETED", "DROP_POSTING_FAILED"})
     void shouldRefuseADepositThatCannotBeReturnedNow(UnassignedDeposit.Status status) throws Exception {
       // given
       var deposit = deposits.save(inStatus(status));
@@ -651,6 +653,11 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     return depositPostingCompleted("transfer-" + UUID.randomUUID(), depositAddress, amount);
   }
 
+  private static UnassignedDeposit droppedAfterItsPosting(UnassignedDeposit posted) {
+    return new UnassignedDepositStateUpdater().apply(posted, posted.dropSteps(SOME_DEPOSIT_CLOCK)).getLast()
+      .unassignedDeposit();
+  }
+
   private static UnassignedDeposit inStatus(UnassignedDeposit.Status status) {
     var transferId = "transfer-" + UUID.randomUUID();
     var confirming = UnassignedDeposit.createNew(BTC_DEPOSIT_ADDRESS,
@@ -676,6 +683,11 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       case RETURN_POSTING_TRIGGERED -> posted.returnRequested(order, fee, SOME_ACTION_CLOCK).unassignedDeposit()
         .returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit()
         .returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      case DROP_POSTING_TRIGGERED -> droppedAfterItsPosting(posted);
+      case DROP_POSTING_COMPLETED -> droppedAfterItsPosting(posted).dropPosted(PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      case DROP_POSTING_FAILED -> droppedAfterItsPosting(posted).dropPosted(PostingOutcome.REFUSED,
+        SOME_DEPOSIT_CLOCK).unassignedDeposit();
       default -> throw new IllegalArgumentException("No such deposit in the test: " + status);
     };
   }

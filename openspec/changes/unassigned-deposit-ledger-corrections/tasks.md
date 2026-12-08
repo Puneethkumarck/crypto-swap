@@ -31,15 +31,15 @@
 
 ## 3. Adapters and business test
 
-- [ ] 3.1 In `UnassignedDepositConsumersIntegrationTest`, add:
+- [x] 3.1 In `UnassignedDepositConsumersIntegrationTest`, add:
   - a drop of a posted deposit that publishes the mirror on the Posting request topic, keyed by the Deposit Address;
   - the mirror's `POSTED` result moving the deposit to `DROP_POSTING_COMPLETED`;
   - a failed return with a fee that publishes the fee Posting;
   - the fee Posting's `REFUSED` result being neither applied nor dead-lettered.
 
   In `UnassignedDepositControllerIntegrationTest`, a return of a `DROP_POSTING_COMPLETED` deposit answers 409 `CSW-EXC-0024`, and the list shows the status. Verify with `integrationTest --tests` on both classes.
-- [ ] 3.2 In `UnassignedDepositBusinessTest`, drive a deposit through its Posting and a drop, then publish the mirror's result. Check that the list shows `DROP_POSTING_COMPLETED` with when it was dropped, and that the mirror request is on its topic. Verify with `businessTest --tests UnassignedDepositBusinessTest`.
-- [ ] 3.3 Run `make fast` and verify it exits 0.
+- [x] 3.2 In `UnassignedDepositBusinessTest`, drive a deposit through its Posting and a drop, then publish the mirror's result. Check that the list shows `DROP_POSTING_COMPLETED` with when it was dropped, and that the mirror request is on its topic. Verify with `businessTest --tests UnassignedDepositBusinessTest`.
+- [x] 3.3 Run `make fast` and verify it exits 0.
 
 ## Workflow follow-up
 

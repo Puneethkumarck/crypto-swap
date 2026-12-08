@@ -9,7 +9,10 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FA
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailedPayingAFee;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -29,6 +32,7 @@ import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.ledger.api.model.PostingOutcome;
 import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
+import com.cryptoswap.ledger.api.model.RefusalReason;
 import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -166,6 +170,68 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
     // then
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(statusOf(KEY))
       .isEqualTo(UnassignedDeposit.Status.RETURN_FAILED));
+  }
+
+  @Test
+  void shouldReverseADepositDroppedAfterItsPosting() {
+    // given
+    deposits.save(depositPostingCompleted());
+
+    // when
+    send("deposit-dropped-notification", new DepositDroppedNotification(null, UNASSIGNED_ADDRESS, SOME_TRANSFER_ID,
+      SOME_TRANSACTION_HASH, AssetCode.BTC, new BigDecimal("0.01"), SOME_TIME));
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(statusOf(KEY))
+      .isEqualTo(UnassignedDeposit.Status.DROP_POSTING_TRIGGERED));
+  }
+
+  @Test
+  void shouldCompleteTheMirrorPostingOfADroppedDeposit() {
+    // given
+    var deposit = deposits.save(dropPostingTriggered());
+
+    // when
+    send("posting-result", new PostingProcessedEvent(null, UNASSIGNED_ADDRESS, deposit.dropPostingReference(),
+      PostingOutcome.POSTED, UUID.randomUUID(), null));
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(statusOf(KEY))
+      .isEqualTo(UnassignedDeposit.Status.DROP_POSTING_COMPLETED));
+  }
+
+  @Test
+  void shouldFailAReturnThatPaidAFeeAndKeepItReturnable() {
+    // given
+    var deposit = deposits.save(returnTriggered());
+
+    // when
+    send("transfer-result", transferSettled(returnCommand(deposit.returnReference(), TransferPurpose.RETURN_DEPOSIT),
+      TransferOutcome.FAILED, RETURN_HASH, RETURN_FEE, AssetCode.BTC, FAILURE_REASON, SOME_TIME));
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(deposits.findByKey(KEY)).get()
+      .extracting(UnassignedDeposit::getCurrentState, UnassignedDeposit::isReturnable)
+      .containsExactly(UnassignedDeposit.Status.RETURN_FAILED, true));
+  }
+
+  @Test
+  void shouldNeitherApplyNorDeadLetterARefusedFeePosting() {
+    // given
+    var deposit = deposits.save(returnFailedPayingAFee());
+    var topic = routing.inbound().get("posting-result");
+    var before = deadLettersCounted(topic);
+
+    // when
+    send("posting-result",
+      new PostingProcessedEvent(null, UNASSIGNED_ADDRESS, deposit.failedReturnFeePostingReference(),
+        PostingOutcome.REFUSED, null, RefusalReason.UNBALANCED));
+
+    // then
+    await().during(QUIET).atMost(QUIET.plus(PATIENCE)).untilAsserted(() -> {
+      assertThat(deadLettersCounted(topic)).isEqualTo(before);
+      assertThat(statusOf(KEY)).isEqualTo(UnassignedDeposit.Status.RETURN_FAILED);
+    });
   }
 
   @Test
