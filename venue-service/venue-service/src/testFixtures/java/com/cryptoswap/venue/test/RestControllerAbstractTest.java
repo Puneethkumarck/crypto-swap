@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
 public abstract class RestControllerAbstractTest extends FullContextIntegrationTest {
 
   private static final String ERROR_DOCS_URL = "https://errors.test/venue";
+  private static final long MILLIS_TO_WAIT_PAST_AN_ASYNC_TIMEOUT_MOCK_MVC_NEVER_FIRES = 15_000;
 
   protected final MockMvc mockMvc;
 
@@ -30,6 +31,7 @@ public abstract class RestControllerAbstractTest extends FullContextIntegrationT
     if (!mvcResult.getRequest().isAsyncStarted()) {
       return mvcResult;
     }
+    mvcResult.getAsyncResult(MILLIS_TO_WAIT_PAST_AN_ASYNC_TIMEOUT_MOCK_MVC_NEVER_FIRES);
     return mockMvc.perform(asyncDispatch(mvcResult)).andReturn();
   }
 

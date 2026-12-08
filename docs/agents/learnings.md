@@ -394,6 +394,18 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #120, 2026-12-08. #120's first design posted a failed return's fee with no status of its own, so that the deposit stayed returnable. The code review cited Architecture Standards §4, and only an ADR overrides a standard. Give every asynchronous request a `{STEP}_TRIGGERED` → `_COMPLETED`/`_FAILED` triplet from the start, and make the end states eligible for whatever the step must not block.
 
+### macOS `sed` has no `\b`; rename identifiers with `perl -pi`
+
+#151, 2026-12-08. `sed -i '' 's/\bname\b/other/g'` on macOS matches nothing and exits 0, so a rename looks done and `make fast` passes on the old names. Use `perl -pi -e 's/\bname\b/other/g'`, then `grep` for the old name.
+
+### MockMvc never fires a `WebAsyncTask` timeout
+
+#160, 2026-12-08. `asyncDispatch` only waits for an async route to finish, for as long as the task's own timeout, and then throws "Async result ... was not set during the specified timeToWait". A route that retries the venue can outlast its 2 s test timeout on a loaded runner. `RestControllerAbstractTest.perform` waits 15 s first; test the timeout's own answer (503) against a running server or the controller, not through MockMvc.
+
+### Read the Temporal test clock inside an Activity, not after `getResult`
+
+#161, 2026-12-08. While `getResult` waits, the test server skips time, and once the Workflow completes it can skip to the Workflow's 10-year execution timeout before the clock is relocked, so `environment.currentTimeMillis()` read after `getResult` is sometimes 87600 h later on a loaded CI runner and never locally. To assert when something happened, record the clock in the Activity mock's answer (`willAnswer(invocation -> { heldAt.set(now()); return null; })` in `ExchangeWorkflowImplTest`). A duration of exactly 87600 h in a failure means this race.
+
 ### ledger-service answers a refused reference only once
 
 #121, 2026-12-08. `PostingCommandHandler` publishes no result for a request whose reference it already refused or posted with the same fingerprint, and a refusal (`UNBALANCED`, `AMOUNT_EXCEEDS_ASSET_DECIMALS`) depends only on the entries. A retry of a refused Posting under the same reference waits forever, and under a new one fails again unless the code that builds the entries changed. Before proposing any "retry a Posting" step, read how the retry gets its answer.

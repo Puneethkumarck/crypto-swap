@@ -36,6 +36,7 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
     }
     var order = recorded.order();
     var firstAttemptAt = recorded.sendAttemptedAt();
+    var isFirstAttempt = firstAttemptAt == null;
     try (var claim = new HeldClaim(recorded)) {
       if (firstAttemptAt != null) {
         Optional<String> earlier;
@@ -47,7 +48,7 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
         if (earlier.isPresent()) {
           log.info("Withdrawal found in the Venue's history withdrawalId={}", recorded.publicId());
           commandHandler.accept(claim.withdrawal(), earlier.get());
-          claim.done();
+          claim.markAnswerRecorded();
           return;
         }
         if (!recorded.mayResendAt(clock.instant())) {
@@ -57,12 +58,12 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
           + "sendAttemptedAt={}", recorded.publicId(), firstAttemptAt);
       }
       claim.update(commandHandler.recordSendAttempt(claim.withdrawal()));
-      claim.sending();
+      claim.keepFromTheSendOn();
       VenueWithdrawalSend answer;
       try {
         answer = venue.send(order);
       } catch (SendNotTakenException e) {
-        claim.nothingSent(firstAttemptAt == null);
+        claim.nothingSent(isFirstAttempt);
         throw e;
       } catch (VenueUnavailableException | VenueRefusedException e) {
         throw WithdrawalUnsettledException.of(order.withdrawOrderId(), e);
@@ -71,25 +72,25 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
         case VenueWithdrawalSend.Accepted accepted -> commandHandler.accept(claim.withdrawal(),
           accepted.venueWithdrawalReference());
         case VenueWithdrawalSend.Refused refused -> {
-          if (firstAttemptAt != null) {
+          if (!isFirstAttempt) {
             throw WithdrawalUnsettledException.of(order.withdrawOrderId(), RESEND_REFUSED.formatted(refused.reason()));
           }
-          claim.nothingSent(true);
+          claim.nothingSent(isFirstAttempt);
           commandHandler.failSend(claim.withdrawal(), refused.reason());
         }
       }
-      claim.done();
+      claim.markAnswerRecorded();
     }
   }
 
   private final class HeldClaim implements AutoCloseable {
 
     private enum State {
-      HELD, KEPT, DONE
+      GIVE_UP_ON_CLOSE, LET_EXPIRE, ANSWER_RECORDED
     }
 
     private Withdrawal withdrawal;
-    private State state = State.HELD;
+    private State state = State.GIVE_UP_ON_CLOSE;
     private boolean forgetSendAttempt;
 
     private HeldClaim(Withdrawal withdrawal) {
@@ -104,27 +105,27 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
       withdrawal = saved;
     }
 
-    void sending() {
-      state = State.KEPT;
+    void keepFromTheSendOn() {
+      state = State.LET_EXPIRE;
     }
 
     void nothingSent(boolean firstAttempt) {
-      state = State.HELD;
+      state = State.GIVE_UP_ON_CLOSE;
       forgetSendAttempt = firstAttempt;
     }
 
-    void done() {
-      state = State.DONE;
+    void markAnswerRecorded() {
+      state = State.ANSWER_RECORDED;
     }
 
     @Override
     public void close() {
       switch (state) {
-        case DONE -> {
+        case ANSWER_RECORDED -> {
         }
-        case KEPT -> log.warn("Withdrawal send outcome unknown, claim kept withdrawalId={} reference={} "
+        case LET_EXPIRE -> log.warn("Withdrawal send outcome unknown, claim kept withdrawalId={} reference={} "
           + "claimedUntil={}", withdrawal.publicId(), withdrawal.idempotencyReference(), withdrawal.claimedUntil());
-        case HELD -> {
+        case GIVE_UP_ON_CLOSE -> {
           log.warn("Withdrawal left unsent, to be tried again withdrawalId={} reference={} sendAttempted={}",
             withdrawal.publicId(), withdrawal.idempotencyReference(),
             !forgetSendAttempt && withdrawal.sendAttempted());

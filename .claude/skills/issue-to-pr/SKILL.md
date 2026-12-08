@@ -3,7 +3,7 @@ name: issue-to-pr
 description: Take one ready-for-agent GitHub issue from pick to merged pull request - OpenSpec propose and apply, one review round by fresh agents, fixes, pull request, merge after a passing `make check`. It does not wait for CI on main; the next run fixes a red main first. Use when the user says "work the next issue", "work loop", or runs `/loop /issue-to-pr`.
 ---
 
-One run takes **one issue** from pick to merge, then ends. The session itself does the proposal, implementation and fixes, and runs on Opus 5.5 (`claude-opus-5-5`); when it runs on another model, report that and end the run. Reviews run on Fable 5.1, `claude-fable-5-1` (step 4). `/loop /issue-to-pr` repeats it until no issue is eligible.
+One run takes **one issue** from pick to merge, then ends. The session itself does the proposal, implementation and fixes, and runs on Opus 5.5 (`claude-opus-5-5`); when it runs on another model, report that and end the run. Reviews run on Opus 5.5, `claude-opus-5-5` (step 4). `/loop /issue-to-pr` repeats it until no issue is eligible.
 
 All state is in GitHub and the change folder: the assignee, the pushed branch, the pull request, the ticks in `tasks.md`, the `Review round done` comment. The gate's result is in a file on this machine (step 7). Every commit is pushed (`git push -u origin <branch>`), so the work is visible to whoever picks it up. A run that finds work in progress **resumes** at the first step whose completion criterion is not yet met.
 
@@ -53,7 +53,7 @@ Done when every task in `tasks.md` is ticked, the tests you wrote pass, `make fa
 
 ### 4. Review with fresh agents
 
-Spawn two agents in one message, each on Fable 5.1 (`claude-fable-5-1`). In a Workflow, pass `model: 'claude-fable-5-1'` to `agent()`. The Agent tool accepts only the `fable` alias, which may select a later Fable; say so in the pull request when that is what ran. Each brief holds only what is listed here, so the review is of the code and not of your account of it:
+Spawn two fresh agents in one message, each on Opus 5.5 (`claude-opus-5-5`). In a Workflow, pass `model: 'claude-opus-5-5'` to `agent()`. The Agent tool accepts only the `opus` alias, which may select a later Opus; say so in the pull request when that is what ran. Each brief holds only what is listed here, so the review is of the code and not of your account of it:
 
 - **Spec review**: the diff command `git diff origin/main...HEAD`, the issue number, and the change folder `openspec/changes/<change-name>`. Report requirements that are missing or partial, behaviour nobody asked for, and requirements implemented wrongly, each with the spec line and `file:line`.
 - **Code review**: the same diff command, `docs/agents/harness.md`, `docs/adr/`, `CONTEXT.md` and the standards listed in `harness.md`. Report correctness bugs, each with the input that triggers it, and breaches of a standard or ADR, each citing the rule and `file:line`. Leave out what `make check` already enforces.

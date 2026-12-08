@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -66,6 +67,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -1612,6 +1614,11 @@ class ExchangeWorkflowImplTest {
       @Test
       void shouldKeepTheAddressAsSoonAsTheCooldownStartsForAnotherTransferReportedDuringThePayout() {
         // given
+        var heldAt = new AtomicReference<Instant>();
+        willAnswer(invocation -> {
+          heldAt.set(now());
+          return null;
+        }).given(cooldown).holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
         client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
         posted(PAYOUT_POSTING, PostingOutcome.POSTED);
         var started = now();
@@ -1622,7 +1629,7 @@ class ExchangeWorkflowImplTest {
         // then
         then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
         then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
-        assertThat(Duration.between(started, now())).isLessThan(COOLDOWN);
+        assertThat(Duration.between(started, heldAt.get())).isLessThan(COOLDOWN);
       }
 
       @Test
