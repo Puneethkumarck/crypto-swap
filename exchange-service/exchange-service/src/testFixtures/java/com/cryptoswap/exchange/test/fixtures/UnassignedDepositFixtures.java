@@ -35,6 +35,9 @@ public final class UnassignedDepositFixtures {
   public static final ReturnOrder SOME_RETURN_ORDER = new ReturnOrder(SOME_RETURN_KEY, RETURN_ADDRESS, SOME_REASON,
     ALICE_USER);
 
+  public static final ReturnOrder SOME_RETURN_ORDER_AGAIN = new ReturnOrder(OTHER_RETURN_KEY, RETURN_ADDRESS,
+    SOME_REASON, ALICE_USER);
+
   public static SeenDeposit unassignedSeenDeposit(int confirmations) {
     return new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, DEPOSIT_AMOUNT, confirmations);
   }
@@ -84,6 +87,16 @@ public final class UnassignedDepositFixtures {
       .unassignedDeposit();
   }
 
+  public static UnassignedDeposit depositPostingTriggered(String transferId) {
+    return depositPostingTriggered(UnassignedDeposit.createNew(UNASSIGNED_ADDRESS,
+      unassignedSeenDeposit(transferId, DEPOSIT_AMOUNT, 0), 1, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+  }
+
+  public static UnassignedDeposit returnTriggered(String transferId) {
+    return depositPostingCompleted(transferId, UNASSIGNED_ADDRESS, DEPOSIT_AMOUNT).returnRequested(
+      SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK).unassignedDeposit();
+  }
+
   public static UnassignedDeposit returnTriggered() {
     return depositPostingCompleted().returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK)
       .unassignedDeposit();
@@ -95,6 +108,30 @@ public final class UnassignedDepositFixtures {
 
   public static UnassignedDeposit returnCompleted() {
     return returnTriggered().returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+  }
+
+  public static UnassignedDeposit dropPostingTriggered() {
+    return dropPostingTriggered(depositPostingCompleted());
+  }
+
+  public static UnassignedDeposit dropPostingTriggered(UnassignedDeposit posted) {
+    return new UnassignedDepositStateUpdater().apply(posted, posted.dropSteps(SOME_DROP_CLOCK)).getLast()
+      .unassignedDeposit();
+  }
+
+  public static UnassignedDeposit droppedWhilePostingTriggered() {
+    var triggered = depositPostingTriggered();
+    return new UnassignedDepositStateUpdater().apply(triggered, triggered.dropSteps(SOME_DROP_CLOCK)).getLast()
+      .unassignedDeposit();
+  }
+
+  public static UnassignedDeposit returnFeePostingTriggered() {
+    return returnFeePostingTriggered(returnTriggered());
+  }
+
+  public static UnassignedDeposit returnFeePostingTriggered(UnassignedDeposit triggered) {
+    return new UnassignedDepositStateUpdater().apply(triggered, triggered.returnFailedSteps(RETURN_HASH,
+      FAILURE_REASON, FEE_PAID, SOME_DEPOSIT_CLOCK)).getLast().unassignedDeposit();
   }
 
   public static UnassignedDeposit returnPostingTriggered() {

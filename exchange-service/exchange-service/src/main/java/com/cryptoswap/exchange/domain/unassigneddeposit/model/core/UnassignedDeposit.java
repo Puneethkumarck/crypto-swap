@@ -55,12 +55,17 @@ public record UnassignedDeposit(
   public static final int KEY_LENGTH = 40;
   public static final String DEPOSIT_RECEIVED = "Unassigned deposit received";
   public static final String DEPOSIT_RETURNED = "Unassigned deposit returned";
+  public static final String DEPOSIT_DROPPED = "Unassigned deposit dropped";
+  public static final String DEPOSIT_RETURN_FAILED = "Unassigned deposit return failed";
+  private static final String DROPPED_REASON = "The custody vendor reports the transfer dropped";
+  private static final String DEPOSIT_DROPPED_SEGMENT = "DEPOSIT_DROPPED";
 
   public enum Status {
-    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED
+    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED
   }
 
-  private static final Set<Status> RETURNABLE = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED, Status.RETURN_FAILED);
+  private static final Set<Status> RETURNABLE = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED, Status.RETURN_FAILED,
+    Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED);
 
   // @formatter:off
   static final StateMachine<Status, UnassignedDeposit> STATE_MACHINE = StateMachine.<Status, UnassignedDeposit>builder()
@@ -70,9 +75,19 @@ public record UnassignedDeposit(
     .withTransitionsFrom(Status.DEPOSIT_POSTING_TRIGGERED,
       Set.of(Status.DEPOSIT_POSTING_COMPLETED, Status.DEPOSIT_POSTING_FAILED), StateMachine.noAction())
     .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.RETURN_TRIGGERED, UnassignedDeposit::returnRequest)
+    .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.DROP_POSTING_TRIGGERED,
+      UnassignedDeposit::dropPostingRequest)
+    .withTransitionsFrom(Status.DROP_POSTING_TRIGGERED,
+      Set.of(Status.DROP_POSTING_COMPLETED, Status.DROP_POSTING_FAILED), StateMachine.noAction())
     .withTransition(Status.RETURN_FAILED, Status.RETURN_TRIGGERED, UnassignedDeposit::returnRequest)
-    .withTransitionsFrom(Status.RETURN_TRIGGERED, Set.of(Status.RETURN_COMPLETED, Status.RETURN_FAILED),
-      StateMachine.noAction())
+    .withTransition(Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_TRIGGERED,
+      UnassignedDeposit::returnFeePostingRequest)
+    .withTransitionsFrom(Status.RETURN_FEE_POSTING_TRIGGERED,
+      Set.of(Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_TRIGGERED, UnassignedDeposit::returnRequest)
+    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.RETURN_TRIGGERED, UnassignedDeposit::returnRequest)
+    .withTransition(Status.RETURN_TRIGGERED, Status.RETURN_COMPLETED, StateMachine.noAction())
+    .withTransition(Status.RETURN_TRIGGERED, Status.RETURN_FAILED, StateMachine.noAction())
     .withTransition(Status.RETURN_COMPLETED, Status.RETURN_POSTING_TRIGGERED, UnassignedDeposit::returnPostingRequest)
     .withTransitionsFrom(Status.RETURN_POSTING_TRIGGERED,
       Set.of(Status.RETURN_POSTING_COMPLETED, Status.RETURN_POSTING_FAILED), StateMachine.noAction())
@@ -144,9 +159,19 @@ public record UnassignedDeposit(
     return key() + ":" + Status.RETURN_POSTING_TRIGGERED + ":" + requireReturn().attempt();
   }
 
+  public String dropPostingReference() {
+    return key() + ":" + DEPOSIT_DROPPED_SEGMENT;
+  }
+
+  public String returnFeePostingReference() {
+    return key() + ":" + Status.RETURN_FEE_POSTING_TRIGGERED + ":" + requireReturn().attempt();
+  }
+
   public Optional<String> awaitedReference() {
     return switch (getCurrentState()) {
       case DEPOSIT_POSTING_TRIGGERED -> Optional.of(depositPostingReference());
+      case DROP_POSTING_TRIGGERED -> Optional.of(dropPostingReference());
+      case RETURN_FEE_POSTING_TRIGGERED -> Optional.of(returnFeePostingReference());
       case RETURN_TRIGGERED -> Optional.of(returnReference());
       case RETURN_POSTING_TRIGGERED -> Optional.of(returnPostingReference());
       default -> Optional.empty();
@@ -205,8 +230,48 @@ public record UnassignedDeposit(
 
   public UnassignedDepositChangeResult dropped(Clock clock) {
     return toBuilder().droppedAt(clock.instant().truncatedTo(ChronoUnit.MICROS)).build().changeState(Status.DROPPED,
-      UserDetails.SYSTEM_USER, "The custody vendor reports the transfer dropped",
-      clock);
+      UserDetails.SYSTEM_USER, DROPPED_REASON, clock);
+  }
+
+  public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> dropSteps(Clock clock) {
+    var status = getCurrentState();
+    if (status == Status.DROPPED || droppedAt != null) {
+      return List.of();
+    }
+    if (status == Status.CONFIRMING) {
+      return List.of(deposit -> deposit.dropped(clock));
+    }
+    if (status == Status.DEPOSIT_POSTING_COMPLETED) {
+      return List.of(deposit -> deposit.droppedAfterConfirmations(clock),
+        deposit -> deposit.dropPostingTriggered(clock));
+    }
+    return List.of(deposit -> deposit.droppedAfterConfirmations(clock));
+  }
+
+  public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> postedSteps(PostingOutcome outcome,
+    Clock clock) {
+    if (getCurrentState() == Status.DEPOSIT_POSTING_TRIGGERED && outcome == PostingOutcome.POSTED
+      && droppedAt != null) {
+      return List.of(deposit -> deposit.depositPosted(outcome, clock), deposit -> deposit.dropPostingTriggered(clock));
+    }
+    return switch (getCurrentState()) {
+      case DEPOSIT_POSTING_TRIGGERED -> List.of(deposit -> deposit.depositPosted(outcome, clock));
+      case RETURN_POSTING_TRIGGERED -> List.of(deposit -> deposit.returnPosted(outcome, clock));
+      case DROP_POSTING_TRIGGERED -> List.of(deposit -> deposit.dropPosted(outcome, clock));
+      case RETURN_FEE_POSTING_TRIGGERED -> List.of(deposit -> deposit.returnFeePosted(outcome, clock));
+      default -> List.of();
+    };
+  }
+
+  public UnassignedDepositChangeResult dropPostingTriggered(Clock clock) {
+    return changeState(Status.DROP_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, DROPPED_REASON, clock);
+  }
+
+  public UnassignedDepositChangeResult dropPosted(PostingOutcome outcome, Clock clock) {
+    return outcome == PostingOutcome.POSTED
+      ? changeState(Status.DROP_POSTING_COMPLETED, UserDetails.SYSTEM_USER, null, clock)
+      : changeState(Status.DROP_POSTING_FAILED, UserDetails.SYSTEM_USER, "ledger-service refused the Posting",
+        clock);
   }
 
   public UnassignedDepositChangeResult droppedAfterConfirmations(Clock clock) {
@@ -254,6 +319,26 @@ public record UnassignedDeposit(
     @Nullable CryptoAmount fee, Clock clock) {
     return toBuilder().depositReturn(requireReturn().failed(hash, reason, fee)).build()
       .changeState(Status.RETURN_FAILED, UserDetails.SYSTEM_USER, reason, clock);
+  }
+
+  public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> returnFailedSteps(@Nullable String hash,
+    String reason, @Nullable CryptoAmount fee, Clock clock) {
+    if (fee == null || fee.value().signum() <= 0) {
+      return List.of(deposit -> deposit.returnFailed(hash, reason, fee, clock));
+    }
+    return List.of(deposit -> deposit.returnFailed(hash, reason, fee, clock),
+      deposit -> deposit.returnFeePostingTriggered(clock));
+  }
+
+  public UnassignedDepositChangeResult returnFeePostingTriggered(Clock clock) {
+    return changeState(Status.RETURN_FEE_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, null, clock);
+  }
+
+  public UnassignedDepositChangeResult returnFeePosted(PostingOutcome outcome, Clock clock) {
+    return outcome == PostingOutcome.POSTED
+      ? changeState(Status.RETURN_FEE_POSTING_COMPLETED, UserDetails.SYSTEM_USER, null, clock)
+      : changeState(Status.RETURN_FEE_POSTING_FAILED, UserDetails.SYSTEM_USER, "ledger-service refused the Posting",
+        clock);
   }
 
   public UnassignedDepositChangeResult returnPostingTriggered(Clock clock) {
@@ -305,6 +390,21 @@ public record UnassignedDeposit(
       deposit.depositPostingReference(), DEPOSIT_RECEIVED, List.of(
         new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, deposit.amount()),
         new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.CREDIT, deposit.amount())));
+  }
+
+  private static UnassignedDepositPostingRequested dropPostingRequest(UnassignedDeposit deposit) {
+    return new UnassignedDepositPostingRequested(deposit.publicId(), deposit.depositAddress(),
+      deposit.dropPostingReference(), DEPOSIT_DROPPED, List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, deposit.amount()),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, deposit.amount())));
+  }
+
+  private static UnassignedDepositPostingRequested returnFeePostingRequest(UnassignedDeposit deposit) {
+    var fee = Objects.requireNonNull(deposit.requireReturn().networkFee(), "A fee Posting needs the fee paid");
+    return new UnassignedDepositPostingRequested(deposit.publicId(), deposit.depositAddress(),
+      deposit.returnFeePostingReference(), DEPOSIT_RETURN_FAILED, List.of(
+        new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, fee),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, fee)));
   }
 
   private static UnassignedDepositReturnRequested returnRequest(UnassignedDeposit deposit) {

@@ -12,6 +12,8 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FE
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -302,7 +304,8 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
 
     @ParameterizedTest
     @EnumSource(value = UnassignedDeposit.Status.class, names = {"CONFIRMING", "DROPPED", "DEPOSIT_POSTING_TRIGGERED",
-      "DEPOSIT_POSTING_FAILED", "RETURN_TRIGGERED", "RETURN_COMPLETED", "RETURN_POSTING_TRIGGERED"})
+      "DEPOSIT_POSTING_FAILED", "RETURN_TRIGGERED", "RETURN_COMPLETED", "RETURN_POSTING_TRIGGERED",
+      "DROP_POSTING_TRIGGERED", "DROP_POSTING_COMPLETED", "DROP_POSTING_FAILED", "RETURN_FEE_POSTING_TRIGGERED"})
     void shouldRefuseADepositThatCannotBeReturnedNow(UnassignedDeposit.Status status) throws Exception {
       // given
       var deposit = deposits.save(inStatus(status));
@@ -676,6 +679,13 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       case RETURN_POSTING_TRIGGERED -> posted.returnRequested(order, fee, SOME_ACTION_CLOCK).unassignedDeposit()
         .returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit()
         .returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      case DROP_POSTING_TRIGGERED -> dropPostingTriggered(posted);
+      case DROP_POSTING_COMPLETED -> dropPostingTriggered(posted).dropPosted(PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      case DROP_POSTING_FAILED -> dropPostingTriggered(posted).dropPosted(PostingOutcome.REFUSED,
+        SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      case RETURN_FEE_POSTING_TRIGGERED -> returnFeePostingTriggered(posted.returnRequested(order, fee,
+        SOME_ACTION_CLOCK).unassignedDeposit());
       default -> throw new IllegalArgumentException("No such deposit in the test: " + status);
     };
   }

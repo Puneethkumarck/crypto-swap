@@ -15,6 +15,7 @@ import static org.awaitility.Awaitility.await;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
+import com.cryptoswap.custody.api.model.DepositDroppedNotification;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
@@ -44,6 +45,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,12 +59,15 @@ class UnassignedDepositBusinessTest extends BusinessTest {
 
   private static final String DEPOSIT_ADDRESS = "bc1qunassigned0business0test0address0q8x7k2";
   private static final String TRANSFER_ID = "transfer-unassigned-business-" + UUID.randomUUID();
+  private static final String DROPPED_ADDRESS = "bc1qunassigned0business0test0dropped0q8x7k3";
+  private static final String DROPPED_TRANSFER_ID = "transfer-unassigned-dropped-" + UUID.randomUUID();
   private static final String DEPOSIT_HASH = "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b";
   private static final String RETURN_ADDRESS = "bc1qsender0business0test0return0z7y6x5w4v3";
   private static final String RETURN_HASH = "1f2e3d4c5b6a7980f1e2d3c4b5a69788f1e2d3c4b5a69788f1e2d3c4b5a69788";
   private static final String REASON = "Sender asked for it back";
   private static final Instant SOME_TIME = Instant.parse("2026-12-03T09:00:00Z");
   private static final String KEY = UnassignedDeposit.keyOf(TRANSFER_ID, DEPOSIT_ADDRESS);
+  private static final String DROPPED_KEY = UnassignedDeposit.keyOf(DROPPED_TRANSFER_ID, DROPPED_ADDRESS);
 
   private final ObjectMapper objectMapper;
   private final TestContext context;
@@ -106,17 +111,17 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     // when
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, unassignedDepositNotification(DEPOSIT_ADDRESS, TRANSFER_ID,
       DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
-    var depositPosting = only(postingRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 1, PATIENCE),
+    var depositPosting = only(postingRequests.await(record -> DEPOSIT_ADDRESS.equals(record.key()), 1, PATIENCE),
       PostingRequestedEvent.class);
     publish(context.postingResults(), posted(depositPosting));
     var recorded = awaitStatus(UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
 
     var returned = requestReturn(recorded.id());
-    var transfer = only(transferRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 1, PATIENCE),
+    var transfer = only(transferRequests.await(record -> DEPOSIT_ADDRESS.equals(record.key()), 1, PATIENCE),
       RequestTransferCommand.class);
     publish(CustodyTopics.TRANSFER_RESULTS, transferSettled(transfer, TransferOutcome.COMPLETED, RETURN_HASH,
       new BigDecimal("0.00004"), AssetCode.BTC, null, SOME_TIME));
-    var postings = postingRequests.await(UnassignedDepositBusinessTest::keyedByTheAddress, 2, PATIENCE);
+    var postings = postingRequests.await(record -> DEPOSIT_ADDRESS.equals(record.key()), 2, PATIENCE);
     var returnPosting = objectMapper.readValue(postings.getLast().value(), PostingRequestedEvent.class);
     publish(context.postingResults(), posted(returnPosting));
 
@@ -146,16 +151,51 @@ class UnassignedDepositBusinessTest extends BusinessTest {
           btc("0.00004"), null)));
   }
 
+  @Test
+  void shouldReverseTheRecordOfADepositDroppedAfterItsPosting() throws Exception {
+    // given
+    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, DROPPED_ADDRESS, unassignedDepositNotification(DROPPED_ADDRESS,
+      DROPPED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
+    var depositPosting = only(postingRequests.await(record -> DROPPED_ADDRESS.equals(record.key()), 1, PATIENCE),
+      PostingRequestedEvent.class);
+    publish(context.postingResults(), DROPPED_ADDRESS, posted(depositPosting));
+    var recorded = awaitStatus(DROPPED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
+
+    // when
+    publish(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, DROPPED_ADDRESS, new DepositDroppedNotification(null,
+      DROPPED_ADDRESS, DROPPED_TRANSFER_ID, DEPOSIT_HASH, AssetCode.BTC, new BigDecimal("0.01"), SOME_TIME));
+    var postings = postingRequests.await(record -> DROPPED_ADDRESS.equals(record.key()), 2, PATIENCE);
+    var mirror = objectMapper.readValue(postings.getLast().value(), PostingRequestedEvent.class);
+    publish(context.postingResults(), DROPPED_ADDRESS, posted(mirror));
+
+    // then
+    assertThat(mirror).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(new PostingRequestedEvent(null, DROPPED_ADDRESS, DROPPED_KEY + ":DEPOSIT_DROPPED",
+        UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+          debit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.01"),
+          credit(Account.CUSTODY, Asset.BTC, "0.01"))));
+    assertThat(awaitStatus(DROPPED_TRANSFER_ID, UnassignedDepositStatus.DROP_POSTING_COMPLETED))
+      .usingRecursiveComparison().ignoringFields("firstSeenAt", "statusChangedAt")
+      .withComparatorForFields(UnassignedDepositBusinessTest::bothRecorded, "droppedAt")
+      .isEqualTo(new UnassignedDepositResponse(recorded.id(), DROPPED_TRANSFER_ID, DROPPED_ADDRESS, DEPOSIT_HASH,
+        btc("0.01"), 2, 2, UnassignedDepositStatus.DROP_POSTING_COMPLETED, Instant.EPOCH, Instant.EPOCH,
+        Instant.EPOCH, null));
+  }
+
+  private static int bothRecorded(@Nullable Object actual, @Nullable Object expected) {
+    return actual != null && expected != null ? 0 : 1;
+  }
+
   private static CryptoAmountResponse btc(String value) {
     return new CryptoAmountResponse(value, com.cryptoswap.exchange.api.model.Asset.BTC);
   }
 
-  private static boolean keyedByTheAddress(ConsumerRecord<String, String> record) {
-    return DEPOSIT_ADDRESS.equals(record.key());
+  private void publish(String topic, Object record) {
+    publish(topic, DEPOSIT_ADDRESS, record);
   }
 
-  private void publish(String topic, Object record) {
-    otherServices.send(topic, DEPOSIT_ADDRESS, objectMapper.writeValueAsString(record));
+  private void publish(String topic, String key, Object record) {
+    otherServices.send(topic, key, objectMapper.writeValueAsString(record));
   }
 
   private <T> T only(List<ConsumerRecord<String, String>> records, Class<T> type) {
@@ -164,10 +204,15 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   }
 
   private UnassignedDepositResponse awaitStatus(UnassignedDepositStatus status) {
-    return await().atMost(PATIENCE).until(this::listed, deposit -> deposit != null && deposit.status() == status);
+    return awaitStatus(TRANSFER_ID, status);
   }
 
-  private UnassignedDepositResponse listed() throws IOException, InterruptedException {
+  private UnassignedDepositResponse awaitStatus(String transferId, UnassignedDepositStatus status) {
+    return await().atMost(PATIENCE).until(() -> listed(transferId),
+      deposit -> deposit != null && deposit.status() == status);
+  }
+
+  private UnassignedDepositResponse listed(String transferId) throws IOException, InterruptedException {
     var response = http
       .send(HttpRequest.newBuilder(URI.create(serviceUrl + OpsRoutes.UNASSIGNED_DEPOSITS + "?size=100"))
         .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
@@ -176,7 +221,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
         .build(), HttpResponse.BodyHandlers.ofString());
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
     return objectMapper.readValue(response.body(), Page.class).content().stream()
-      .filter(deposit -> TRANSFER_ID.equals(deposit.transferId()))
+      .filter(deposit -> transferId.equals(deposit.transferId()))
       .findFirst()
       .orElse(null);
   }

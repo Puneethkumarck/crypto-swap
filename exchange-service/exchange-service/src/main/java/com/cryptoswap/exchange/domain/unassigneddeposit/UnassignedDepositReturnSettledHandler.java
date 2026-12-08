@@ -48,11 +48,7 @@ public class UnassignedDepositReturnSettledHandler implements EventHandler<Unass
       }
     } else {
       var reason = Objects.requireNonNull(event.failureReason(), "failureReason");
-      steps = List.of(found -> found.returnFailed(event.transactionHash(), reason, fee, clock));
-      if (fee != null && fee.value().signum() > 0) {
-        log.error("Failed return of an unassigned deposit paid a network fee the Ledger does not record publicId={} "
-          + "reference={} networkFee={}", deposit.publicId(), event.reference(), fee);
-      }
+      steps = deposit.returnFailedSteps(event.transactionHash(), reason, fee, clock);
     }
     var results = updater.apply(deposit, steps);
     var last = results.getLast().unassignedDeposit();
