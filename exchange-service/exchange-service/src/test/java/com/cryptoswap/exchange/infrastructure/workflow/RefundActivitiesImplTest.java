@@ -1,36 +1,26 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_TIME;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIMEOUT;
-import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
-import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
-import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.RefundRequester;
-import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import java.util.Optional;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -44,14 +34,12 @@ class RefundActivitiesImplTest {
   private RefundRequester refundRequester;
   @Mock
   private ExchangeCommandHandler commandHandler;
-  @Mock
-  private ExchangeQueryHandler queryHandler;
 
   private RefundActivitiesImpl activities;
 
   @BeforeEach
   void setUp() {
-    activities = new RefundActivitiesImpl(refundRequester, commandHandler, queryHandler,
+    activities = new RefundActivitiesImpl(refundRequester, commandHandler,
       Mappers.getMapper(TransferSignalMapper.class));
   }
 
@@ -67,26 +55,28 @@ class RefundActivitiesImplTest {
     assertThat(actual).isEqualTo(REFUND_WAIT);
   }
 
-  @ParameterizedTest
-  @MethodSource("refundPendingCases")
-  void shouldSayWhetherTheExchangeIsInRefundPending(Exchange exchange, boolean expected) {
+  @Test
+  void shouldGiveWhenTheMoveToTheHoldingWalletIsDue() {
     // given
-    given(queryHandler.get(SOME_EXCHANGE_ID)).willReturn(exchange);
+    given(commandHandler.holdingMoveDueAt(SOME_EXCHANGE_ID)).willReturn(Optional.of(SOME_HOLDING_MOVE_TIME));
 
     // when
-    var actual = activities.isRefundPending(SOME_EXCHANGE_ID);
+    var actual = activities.holdingMoveDueAt(SOME_EXCHANGE_ID);
 
     // then
-    assertThat(actual).isEqualTo(expected);
+    assertThat(actual).isEqualTo(SOME_HOLDING_MOVE_TIME);
   }
 
-  static Stream<Arguments> refundPendingCases() {
-    return Stream.of(
-      Arguments.of(refundAddressMissingExchange(), true),
-      Arguments.of(refundAddressGivenExchange(), true),
-      Arguments.of(refundUnavailableExchange(), false),
-      Arguments.of(refundUnrequestedExchange(), false),
-      Arguments.of(refundingExchange(), false));
+  @Test
+  void shouldGiveNoDueTimeOutsideRefundPending() {
+    // given
+    given(commandHandler.holdingMoveDueAt(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+    // when
+    var actual = activities.holdingMoveDueAt(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isNull();
   }
 
   @Test

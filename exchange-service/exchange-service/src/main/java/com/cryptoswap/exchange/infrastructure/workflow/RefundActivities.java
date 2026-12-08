@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
+import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -20,10 +21,12 @@ public interface RefundActivities {
   @Nullable
   ResultWait requestRefund(UUID exchangeId, RefundReason reason);
 
-  // Whether the Exchange is in Refund Pending, whether or not the Guest's Refund Address has arrived since: the
-  // Workflow then waits for the signal that it was given, which a given address always sends (#31).
+  // When the deposit of an Exchange in Refund Pending is due to move to the holding wallet (#34): the configured delay
+  // after it entered Refund Pending, whether or not the Guest's Refund Address has arrived since. The Workflow waits
+  // until then for the signal that it was given, which a given address always sends (#31). Null in any other Stage.
   @ActivityMethod
-  boolean isRefundPending(UUID exchangeId);
+  @Nullable
+  Instant holdingMoveDueAt(UUID exchangeId);
 
   // Called once requestRefund has failed for good, with the failure: the refund's wait when an earlier attempt
   // requested it after all; otherwise stops the Exchange for an operator and gives null.

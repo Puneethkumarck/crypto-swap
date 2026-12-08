@@ -5,6 +5,11 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFE
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSignal;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_HASH;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveReference;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
@@ -39,6 +44,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
@@ -82,6 +88,7 @@ class ExchangeWorkflowImplTest {
   private static final Duration LATE_DEPOSIT_WINDOW = Duration.ofDays(7);
   private static final Duration PATIENCE = Duration.ofSeconds(30);
   private static final Duration COOLDOWN = Duration.ofDays(7);
+  private static final Duration HOLDING_MOVE_DELAY = Duration.ofDays(7);
 
   private static final String POSTING_REFERENCE = postingReference(EXCHANGE_ID);
   private static final Duration POSTING_TIMEOUT = Duration.ofMinutes(20);
@@ -113,6 +120,8 @@ class ExchangeWorkflowImplTest {
   private RefundPostingActivities refundPosting;
   private ApprovalActivities approvals;
   private CooldownActivities cooldown;
+  private HoldingActivities holding;
+  private HoldingPostingActivities holdingPosting;
 
   @BeforeEach
   void startEnvironment() {
@@ -135,6 +144,8 @@ class ExchangeWorkflowImplTest {
     refundPosting = mock(RefundPostingActivities.class, withSettings().withoutAnnotations());
     approvals = mock(ApprovalActivities.class, withSettings().withoutAnnotations());
     cooldown = mock(CooldownActivities.class, withSettings().withoutAnnotations());
+    holding = mock(HoldingActivities.class, withSettings().withoutAnnotations());
+    holdingPosting = mock(HoldingPostingActivities.class, withSettings().withoutAnnotations());
     given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.WITHIN_LIMITS));
     given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
     given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
@@ -143,7 +154,8 @@ class ExchangeWorkflowImplTest {
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
-      venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting, approvals, cooldown);
+      venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting, approvals, cooldown, holding,
+      holdingPosting);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -1880,7 +1892,7 @@ class ExchangeWorkflowImplTest {
   }
 
   // The deposit is outside the limits and no Refund Address is on file, so the Exchange is in Refund Pending until the
-  // Guest gives one (#31). The claim does not expire (ADR-0004).
+  // Guest gives one (#31), or until the holding-move delay ends (#34).
   @Nested
   class WhenNoRefundAddressIsOnFile {
 
@@ -1894,24 +1906,25 @@ class ExchangeWorkflowImplTest {
     @BeforeEach
     void checkTheAmountOutsideWithNoRefundAddress() {
       given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
-      given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(true);
+      given(refunds.holdingMoveDueAt(EXCHANGE_ID)).willReturn(now().plus(HOLDING_MOVE_DELAY));
       given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
         POSTING_TIMEOUT));
     }
 
     @Test
-    void shouldKeepWaitingInRefundPendingWithNoDeadline() {
+    void shouldKeepWaitingInRefundPendingAnHourBeforeTheHoldingMoveIsDue() {
       // given
       screenTheDepositClear();
       await().atMost(Duration.ofSeconds(10))
-        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+        .untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
 
       // when
-      environment.sleep(Duration.ofDays(30));
+      environment.sleep(HOLDING_MOVE_DELAY.minusHours(1));
 
       // then
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
+      then(holding).shouldHaveNoInteractions();
       then(cooldown).shouldHaveNoInteractions();
     }
 
@@ -1922,7 +1935,7 @@ class ExchangeWorkflowImplTest {
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
       screenTheDepositClear();
       await().atMost(Duration.ofSeconds(10))
-        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+        .untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
       refundAddressGiven();
       settled(REFUNDED);
       posted(REFUND_POSTING, PostingOutcome.POSTED);
@@ -1933,7 +1946,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
-      then(refunds).should(inOrder).isRefundPending(EXCHANGE_ID);
+      then(refunds).should(inOrder).holdingMoveDueAt(EXCHANGE_ID);
       then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
       then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
       then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
@@ -1962,7 +1975,7 @@ class ExchangeWorkflowImplTest {
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null);
       screenTheDepositClear();
       await().atMost(Duration.ofSeconds(10))
-        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+        .untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
       refundAddressGiven();
 
       // when
@@ -1981,7 +1994,7 @@ class ExchangeWorkflowImplTest {
       given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
       screenTheDepositClear();
       await().atMost(Duration.ofSeconds(10))
-        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+        .untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
       refundAddressGiven();
       refundAddressGiven();
       settled(REFUNDED);
@@ -1998,7 +2011,7 @@ class ExchangeWorkflowImplTest {
     @Test
     void shouldCompleteWithoutWaitingWhenNoRefundAddressIsWanted() {
       // given
-      given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(false);
+      given(refunds.holdingMoveDueAt(EXCHANGE_ID)).willReturn(null);
       screenTheDepositClear();
 
       // when
@@ -2008,6 +2021,302 @@ class ExchangeWorkflowImplTest {
       assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
       then(refundPosting).shouldHaveNoInteractions();
       then(cooldown).shouldHaveNoInteractions();
+    }
+
+    private void refundAddressGiven() {
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).refundAddressGiven();
+    }
+  }
+
+  // The holding-move delay ended in Refund Pending with no Refund Address signalled (#34, ADR-0004): the deposit moves
+  // to the holding wallet, is recorded in the Ledger, its Deposit Address cools down alongside, and the Workflow waits
+  // with no deadline for the Guest's claim, refunded from the holding wallet.
+  @Nested
+  class WhenTheHoldingMoveIsDue {
+
+    private static final RefundReason REASON = RefundReason.AMOUNT_OUTSIDE_LIMITS;
+    private static final String MOVE = holdingMoveReference(EXCHANGE_ID);
+    private static final ResultWait MOVE_WAIT = new ResultWait(MOVE, Duration.ofHours(2));
+    private static final String MOVE_POSTING = holdingPostingReference(EXCHANGE_ID);
+    private static final TransferSignal MOVED = new TransferSignal(MOVE, TransferOutcome.COMPLETED,
+      SOME_HOLDING_MOVE_HASH, SOME_HOLDING_MOVE_NETWORK_FEE.value(), SOME_HOLDING_MOVE_NETWORK_FEE.asset());
+    private static final TransferSignal NOT_MOVED = new TransferSignal(MOVE, TransferOutcome.FAILED, null, null, null);
+    private static final String REFUND = holdingRefundReference(EXCHANGE_ID);
+    private static final ResultWait REFUND_WAIT = new ResultWait(REFUND, Duration.ofHours(2));
+    private static final String REFUND_POSTING = refundPostingReference(EXCHANGE_ID);
+    private static final TransferSignal REFUNDED = new TransferSignal(REFUND, TransferOutcome.COMPLETED,
+      SOME_REFUND_HASH, SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    private static final RuntimeException UNAVAILABLE = DependencyUnavailableException.of("custody-service", 503,
+      new IllegalStateException("503 from custody-service"));
+
+    @BeforeEach
+    void waitInRefundPending() {
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
+      given(refunds.holdingMoveDueAt(EXCHANGE_ID)).willReturn(now().plus(HOLDING_MOVE_DELAY));
+      given(refunds.requestRefund(EXCHANGE_ID, REASON)).willReturn(null, REFUND_WAIT);
+      given(holdingPosting.requestHoldingPosting(EXCHANGE_ID)).willReturn(new ResultWait(MOVE_POSTING,
+        POSTING_TIMEOUT));
+      given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
+        POSTING_TIMEOUT));
+    }
+
+    @Test
+    void shouldRequestTheMoveWhenTheDelayEnds() {
+      // given
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(MOVE_WAIT));
+      screenTheDepositClear();
+      awaitRefundPending();
+
+      // when
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+
+      // then
+      then(holding).should().requestMove(EXCHANGE_ID);
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+
+    @Test
+    void shouldRefundWithoutAMoveWhenTheAddressIsGivenBeforeTheDelayEnds() {
+      // given
+      endTheCooldownAtOnce();
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.minusHours(1));
+      refundAddressGiven();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(holding).shouldHaveNoInteractions();
+      then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
+      then(cooldown).should().releaseAddress(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRefundTheAddressOnFileWhenTheDelayEnds() {
+      // given
+      endTheCooldownAtOnce();
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.addressOnFile());
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(2);
+      then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
+      then(holdingPosting).shouldHaveNoInteractions();
+      then(cooldown).should(times(1)).startCooldown(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldCoolDownAndCompleteWhenNothingCanBeMoved() {
+      // given
+      endTheCooldownAtOnce();
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.nothingToMove());
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(cooldown).should().releaseAddress(EXCHANGE_ID);
+      then(holdingPosting).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorWhenTheMoveCannotBeRequested() {
+      // given
+      given(holding.requestMove(EXCHANGE_ID)).willThrow(UNAVAILABLE);
+      given(holding.moveUnrequested(EXCHANGE_ID, causeOf(UNAVAILABLE))).willReturn(HoldingMoveStart.stopped());
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(invocationsOf(holding, "requestMove")).isEqualTo(ExchangeWorkflowImpl.REFUND_REQUEST_ATTEMPTS);
+      then(holding).should().moveUnrequested(EXCHANGE_ID, causeOf(UNAVAILABLE));
+      then(cooldown).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopForAnOperatorWhenTheMoveFails() {
+      // given
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(MOVE_WAIT));
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+      settled(NOT_MOVED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(holding).should().applyMove(EXCHANGE_ID, NOT_MOVED);
+      then(holdingPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRecordTheMoveTimeoutAndApplyALateResult() {
+      // given
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(MOVE_WAIT));
+      given(holding.applyMove(EXCHANGE_ID, MOVED)).willReturn(true);
+      given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(COOLDOWN));
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(holding).should().requestMove(EXCHANGE_ID));
+      environment.sleep(MOVE_WAIT.timeout().plusSeconds(1));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(holding).should().moveTimedOut(EXCHANGE_ID));
+
+      // when
+      settled(MOVED);
+      posted(MOVE_POSTING, PostingOutcome.POSTED);
+
+      // then
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+      then(holding).should().applyMove(EXCHANGE_ID, MOVED);
+      then(holdingPosting).should().applyHoldingPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+
+    @Test
+    void shouldReleaseTheAddressAndKeepWaitingForTheClaim() {
+      // given
+      moveAndPost();
+
+      // when
+      environment.sleep(COOLDOWN.plusDays(1));
+
+      // then
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(cooldown).should().releaseAddress(EXCHANGE_ID));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRefundAClaimThirtyDaysAfterTheReleaseFromTheHoldingWalletWithNoSecondCooldown() {
+      // given
+      moveAndPost();
+      environment.sleep(COOLDOWN.plusDays(30));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(cooldown).should().releaseAddress(EXCHANGE_ID));
+      refundAddressGiven();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
+      then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(cooldown).should(times(1)).startCooldown(EXCHANGE_ID);
+      then(cooldown).should(times(1)).releaseAddress(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRefundAClaimDuringTheCooldownThenCompleteOnceTheAddressIsReleased() {
+      // given
+      moveAndPost();
+      environment.sleep(Duration.ofDays(2));
+      refundAddressGiven();
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED));
+      var releasesBefore = invocationsOf(cooldown, "releaseAddress");
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      assertThat(releasesBefore).isZero();
+      then(cooldown).should(times(1)).startCooldown(EXCHANGE_ID);
+      then(cooldown).should(times(1)).releaseAddress(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRefundAnAddressGivenDuringTheMoveOnceItIsPosted() {
+      // given
+      endTheCooldownAtOnce();
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(MOVE_WAIT));
+      given(holding.applyMove(EXCHANGE_ID, MOVED)).willReturn(true);
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(holding).should().requestMove(EXCHANGE_ID));
+      refundAddressGiven();
+      settled(MOVED);
+      posted(MOVE_POSTING, PostingOutcome.POSTED);
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(holdingPosting, cooldown, refunds);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(holdingPosting).should(inOrder).applyHoldingPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+      then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
+      then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
+    }
+
+    @Test
+    void shouldGoOnPastTheMovePostingTimeoutAndApplyALateResult() {
+      // given
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(MOVE_WAIT));
+      given(holding.applyMove(EXCHANGE_ID, MOVED)).willReturn(true);
+      given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(COOLDOWN));
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(holding).should().requestMove(EXCHANGE_ID));
+      settled(MOVED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(holdingPosting).should().requestHoldingPosting(EXCHANGE_ID));
+      environment.sleep(POSTING_TIMEOUT.plusSeconds(1));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+
+      // when
+      posted(MOVE_POSTING, PostingOutcome.POSTED);
+
+      // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(holdingPosting).should().applyHoldingPosting(EXCHANGE_ID, PostingOutcome.POSTED));
+      then(holdingPosting).should().holdingPostingTimedOut(EXCHANGE_ID);
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+
+    // The deposit moved and its Posting recorded, the cooldown of 7 days started.
+    private void moveAndPost() {
+      given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(MOVE_WAIT));
+      given(holding.applyMove(EXCHANGE_ID, MOVED)).willReturn(true);
+      given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(COOLDOWN));
+      screenTheDepositClear();
+      awaitRefundPending();
+      environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(holding).should().requestMove(EXCHANGE_ID));
+      settled(MOVED);
+      posted(MOVE_POSTING, PostingOutcome.POSTED);
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+    }
+
+    private void awaitRefundPending() {
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
     }
 
     private void refundAddressGiven() {
@@ -2162,14 +2471,14 @@ class ExchangeWorkflowImplTest {
       endTheCooldownAtOnce();
       given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.DECLINED);
       given(refunds.requestRefund(EXCHANGE_ID, RefundReason.ESTIMATE_DECLINED)).willReturn(null, REFUND_WAIT);
-      given(refunds.isRefundPending(EXCHANGE_ID)).willReturn(true);
+      given(refunds.holdingMoveDueAt(EXCHANGE_ID)).willReturn(now().plus(HOLDING_MOVE_DELAY));
       given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
         POSTING_TIMEOUT));
       screenTheDepositClear();
       awaitTheCheck();
       approvalAnswered();
       await().atMost(Duration.ofSeconds(10))
-        .untilAsserted(() -> then(refunds).should().isRefundPending(EXCHANGE_ID));
+        .untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
       client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).refundAddressGiven();
       settled(REFUNDED);
       posted(REFUND_POSTING, PostingOutcome.POSTED);

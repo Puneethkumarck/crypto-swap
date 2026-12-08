@@ -22,8 +22,8 @@
 
 ## 4. Workflow
 
-- [ ] 4.1 Add `HoldingActivities` and `HoldingPostingActivities` and their implementations, register them in `TemporalConfiguration`, and replace `isRefundPending` with `holdingMoveDueAt`; verify `HoldingActivitiesImplTest`
-- [ ] 4.2 Rework `ExchangeWorkflowImpl.refund` as design.md decision 8 describes (`RefundEnd`, the timed wait, the move, its Posting, the concurrent cooldown, the claim from the holding wallet, `cooled.get()`); verify `ExchangeWorkflowImplTest` on the time-skipping environment: the timer one hour early and on time, the address before the timer, the address on file at the timer, nothing to move with a cooldown, the move failed or unrequested ending the Workflow, timeouts then late results, the address during the move, the claim 30 days after the release with one release and no second cooldown, and no claim leaving the Workflow running
+- [x] 4.1 Add `HoldingActivities` and `HoldingPostingActivities` and their implementations, register them in `TemporalConfiguration`, and replace `isRefundPending` with `holdingMoveDueAt`; verify `HoldingActivitiesImplTest`
+- [x] 4.2 Rework `ExchangeWorkflowImpl.refund` as design.md decision 8 describes (`RefundEnd`, the timed wait, the move, its Posting, the concurrent cooldown, the claim from the holding wallet, `cooled.get()`); verify `ExchangeWorkflowImplTest` on the time-skipping environment: the timer one hour early and on time, the address before the timer, the address on file at the timer, nothing to move with a cooldown, the move failed or unrequested ending the Workflow, timeouts then late results, the address during the move, the claim 30 days after the release with one release and no second cooldown, and no claim leaving the Workflow running
 
 ## 5. Business test, ADR and docs
 

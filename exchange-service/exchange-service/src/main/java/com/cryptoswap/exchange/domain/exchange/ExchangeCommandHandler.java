@@ -1089,8 +1089,9 @@ public class ExchangeCommandHandler {
   }
 
   // When the deposit of an Exchange in Refund Pending with no Refund Address is due to move to the holding wallet
-  // (#34): the configured delay after it entered Refund Pending. None in any other Stage, as when a Refund Address
-  // has been given. Throws ExchangeNotFoundException when no Exchange has the ID.
+  // (#34): the configured delay after it entered Refund Pending, whether or not a Refund Address has arrived since, so
+  // the Workflow still waits for its signal. None in any other Stage. Throws ExchangeNotFoundException when no
+  // Exchange has the ID.
   @Transactional(readOnly = true)
   public Optional<Instant> holdingMoveDueAt(UUID exchangeId) {
     return Optional.ofNullable(find(exchangeId).holdingMoveDueAt(holdingMoveDelay));

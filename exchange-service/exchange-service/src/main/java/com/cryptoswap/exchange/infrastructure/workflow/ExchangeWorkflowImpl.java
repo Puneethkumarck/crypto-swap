@@ -8,6 +8,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
@@ -18,6 +19,7 @@ import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.workflow.Async;
+import io.temporal.workflow.Promise;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
 import java.time.Instant;
@@ -58,7 +60,9 @@ import org.jspecify.annotations.Nullable;
 // which reads Refund Pending while in flight. A deposit outside the limits is refunded to the Refund Address instead,
 // the refund waited for and recorded in the Ledger, and a refund that could not be requested, failed, or was not made
 // (nothing to refund) leaves the Exchange where it stopped; with no Refund Address the Workflow waits in Refund Pending
-// until the Guest gives one (#31). A limits read that failed for good stops the Exchange as an unrequested sweep does.
+// until the Guest gives one (#31), for the holding-move delay; past it the deposit moves to the holding wallet, its
+// Deposit Address cools down, and the Workflow keeps waiting for the Guest's claim, refunded from there (#34). A limits
+// read that failed for good stops the Exchange as an unrequested sweep does.
 // Once the payout's or the refund's Posting result is applied, or an Expired Exchange's late-deposit window ends, the
 // Exchange is finished with its Deposit Address (#33): it keeps the address through a cooldown, a durable timer, and
 // then asks custody-service to release it with no result to wait for (ADR-0029), unless a transfer other than the
@@ -125,6 +129,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     ACTIVITY);
   private final ApprovalActivities approvals = Workflow.newActivityStub(ApprovalActivities.class, ACTIVITY);
   private final CooldownActivities cooldown = Workflow.newActivityStub(CooldownActivities.class, ACTIVITY);
+  private final HoldingActivities holding = Workflow.newActivityStub(HoldingActivities.class, ACTIVITY);
+  // The move's request reads the fee estimate as the refund's does, under the same terms (ADR-0024, #34).
+  private final HoldingActivities holdingRequest = Workflow.newActivityStub(HoldingActivities.class, REFUND_REQUEST);
+  private final HoldingPostingActivities holdingPosting = Workflow.newActivityStub(HoldingPostingActivities.class,
+    ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
   // The latest report of each transfer seen, in the order first seen, to apply again after a drop.
   private final Map<String, DepositSignal> latestSeen = new LinkedHashMap<>();
@@ -205,7 +214,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       return;
     }
     if (check.check() == AmountCheck.OUTSIDE_LIMITS) {
-      if (refund(exchangeId, RefundReason.AMOUNT_OUTSIDE_LIMITS)) {
+      if (refund(exchangeId, RefundReason.AMOUNT_OUTSIDE_LIMITS) == RefundEnd.POSTED) {
         coolDown(exchangeId);
       }
       return;
@@ -216,7 +225,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         var reason = answer == ApprovalAnswer.DECLINED
           ? RefundReason.ESTIMATE_DECLINED
           : RefundReason.APPROVAL_TIMED_OUT;
-        if (refund(exchangeId, reason)) {
+        if (refund(exchangeId, reason) == RefundEnd.POSTED) {
           coolDown(exchangeId);
         }
         return;
@@ -247,7 +256,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   // no such transfer an Activity releases the address, a request that asks for no result (ADR-0029); otherwise the
   // first one keeps the address, recorded for an operator by an Activity. Either way the Workflow then completes.
   private void coolDown(UUID exchangeId) {
-    var endsAt = cooldown.startCooldown(exchangeId);
+    keepOrRelease(exchangeId, cooldown.startCooldown(exchangeId));
+  }
+
+  // Waits out the cooldown that ends at the time given, then releases the Deposit Address or keeps it, as above.
+  private void keepOrRelease(UUID exchangeId, Instant endsAt) {
     var untilEnd = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), endsAt);
     if (untilEnd.isPositive()) {
       Workflow.await(untilEnd, () -> !laterTransfers.isEmpty());
@@ -479,23 +492,116 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     return approvals.closeApproval(exchangeId);
   }
 
+  // How a refund ended: its Posting result applied, so the Exchange is finished with its Deposit Address and the
+  // cooldown is to start; done with the deposit moved to the holding wallet, the cooldown already run (#34); or
+  // stopped, for an operator or with nothing to refund.
+  private enum RefundEnd {
+    POSTED, HOLDING_DONE, STOPPED
+  }
+
   // Refunds the deposit to the Refund Address (#30): requests the refund within its bound, waits for custody-service's
   // result, past the timeout if need be, applies it, and once confirmed records it in the Ledger. With no Refund
-  // Address on file the Exchange is in Refund Pending: the Workflow waits, with no deadline (ADR-0004), for the signal
-  // that the Guest gave one, then requests the refund again (#31). A refund that could not be requested, or that sent
-  // nothing, or that failed, leaves the Exchange for an operator, or where it ends. Whether the
-  // refund's Posting result was applied, so the Exchange is finished with its Deposit Address.
-  private boolean refund(UUID exchangeId, RefundReason reason) {
+  // Address on file the Exchange is in Refund Pending: the Workflow waits for the signal that the Guest gave one (#31),
+  // then requests the refund again, until the holding-move delay since it entered Refund Pending, a durable timer. Then
+  // the deposit moves to the holding wallet (#34, ADR-0004), as holdUnclaimed says. A refund that could not be
+  // requested, or that sent nothing, or that failed, leaves the Exchange for an operator, or where it ends.
+  private RefundEnd refund(UUID exchangeId, RefundReason reason) {
     var wait = requestRefund(exchangeId, reason);
-    if (wait == null && refunds.isRefundPending(exchangeId)) {
-      Workflow.await(() -> refundAddressGiven);
+    if (wait == null) {
+      var dueAt = refunds.holdingMoveDueAt(exchangeId);
+      if (dueAt == null) {
+        // The operator's retry of an unrequested refund is #40's.
+        return RefundEnd.STOPPED;
+      }
+      var untilDue = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), dueAt);
+      var given = untilDue.isPositive() ? Workflow.await(untilDue, () -> refundAddressGiven) : refundAddressGiven;
+      if (!given) {
+        return holdUnclaimed(exchangeId, reason);
+      }
       wait = requestRefund(exchangeId, reason);
     }
-    if (wait == null) {
-      // The operator's retry of an unrequested refund is #40's.
+    return wait != null && refundSent(exchangeId, wait) ? RefundEnd.POSTED : RefundEnd.STOPPED;
+  }
+
+  // The holding-move delay ran out with no Refund Address signalled (#34, ADR-0004). An Activity decides from the
+  // record: a Refund Address on file is refunded as on the signal; a deposit too small to move leaves the Exchange
+  // Failed and its Deposit Address cools down; otherwise the move to the holding wallet is waited for, past the
+  // timeout if need be, and recorded in the Ledger. A move that could not be requested or failed leaves the Exchange
+  // for an operator. Once the move's Posting result is applied, the cooldown starts and runs alongside, and the
+  // Workflow waits, with no deadline, as the Guest's claim does not expire, for a Refund Address, refunded from the
+  // holding wallet, then for the cooldown to end before it completes.
+  private RefundEnd holdUnclaimed(UUID exchangeId, RefundReason reason) {
+    var start = requestMove(exchangeId);
+    return switch (start.kind()) {
+      case ADDRESS_ON_FILE -> {
+        var wait = requestRefund(exchangeId, reason);
+        yield wait != null && refundSent(exchangeId, wait) ? RefundEnd.POSTED : RefundEnd.STOPPED;
+      }
+      case NOTHING_TO_MOVE -> {
+        coolDown(exchangeId);
+        yield RefundEnd.HOLDING_DONE;
+      }
+      // TODO(#40): wait for the operator's retry of an unrequested move.
+      case STOPPED -> RefundEnd.STOPPED;
+      case MOVE_REQUESTED -> moved(exchangeId, Objects.requireNonNull(start.resultWait()))
+        ? awaitClaim(exchangeId, reason)
+        : RefundEnd.STOPPED;
+    };
+  }
+
+  // Waits for the move's result, past the timeout if need be, applies it, and once confirmed asks for its Posting in
+  // the Ledger. Whether the move completed; a failed one is left for an operator. The coins are in the holding wallet
+  // whatever the Posting's result, so past its timeout the Workflow goes on, and a late result is still applied,
+  // alongside.
+  private boolean moved(UUID exchangeId, ResultWait moveWait) {
+    var result = await(moveWait, transferResults, signal -> signal.answers(moveWait.reference()),
+      () -> holding.moveTimedOut(exchangeId));
+    if (!holding.applyMove(exchangeId, result)) {
+      // TODO(#40): wait for the operator's retry of a failed move.
       return false;
     }
-    var refundWait = wait;
+    var postingWait = holdingPosting.requestHoldingPosting(exchangeId);
+    Predicate<PostingSignal> answers = posted -> posted.answers(postingWait.reference());
+    if (Workflow.await(postingWait.timeout(), () -> first(postingResults, answers).isPresent())) {
+      holdingPosting.applyHoldingPosting(exchangeId, first(postingResults, answers).orElseThrow().outcome());
+    } else {
+      holdingPosting.holdingPostingTimedOut(exchangeId);
+      Async.procedure(() -> {
+        Workflow.await(() -> first(postingResults, answers).isPresent());
+        holdingPosting.applyHoldingPosting(exchangeId, first(postingResults, answers).orElseThrow().outcome());
+      });
+    }
+    return true;
+  }
+
+  // The deposit is in the holding wallet: the cooldown starts, here, so a claim that follows at once cannot take the
+  // Exchange past the Stages that start it, and runs alongside. The Workflow waits with no deadline for a Refund
+  // Address, refunds from the holding wallet, then waits for the cooldown to end.
+  private RefundEnd awaitClaim(UUID exchangeId, RefundReason reason) {
+    var endsAt = cooldown.startCooldown(exchangeId);
+    Promise<Void> cooled = Async.procedure(() -> keepOrRelease(exchangeId, endsAt));
+    Workflow.await(() -> refundAddressGiven);
+    var wait = requestRefund(exchangeId, reason);
+    if (wait != null) {
+      refundSent(exchangeId, wait);
+    }
+    cooled.get();
+    return RefundEnd.HOLDING_DONE;
+  }
+
+  // Requests the move within its bound. Once the request has failed for good, an Activity answers what was decided
+  // when an earlier attempt decided it after all, and otherwise stops the Exchange for an operator.
+  private HoldingMoveStart requestMove(UUID exchangeId) {
+    try {
+      return holdingRequest.requestMove(exchangeId);
+    } catch (ActivityFailure failure) {
+      return holding.moveUnrequested(exchangeId, causeOf(failure));
+    }
+  }
+
+  // Waits for the requested refund's result, past the timeout if need be, applies it, and once confirmed records it in
+  // the Ledger. Whether the refund's Posting result was applied.
+  private boolean refundSent(UUID exchangeId, ResultWait refundWait) {
     var result = await(refundWait, transferResults, signal -> signal.answers(refundWait.reference()),
       () -> refunds.refundTimedOut(exchangeId));
     refunds.applyRefund(exchangeId, result);

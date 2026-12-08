@@ -165,6 +165,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
@@ -2552,6 +2553,15 @@ class ExchangeTest {
     }
 
     @Test
+    void shouldDueTheMoveEvenWithARefundAddressNotYetSignalled() {
+      // when
+      var actual = refundAddressGivenExchange().holdingMoveDueAt(SOME_HOLDING_MOVE_DELAY);
+
+      // then
+      assertThat(actual).isEqualTo(SOME_REFUND_TIME.plus(Duration.ofDays(7)));
+    }
+
+    @Test
     void shouldDueNoMoveOutsideRefundPending() {
       // when
       var actual = holdingMovingExchange().holdingMoveDueAt(SOME_HOLDING_MOVE_DELAY);
@@ -2594,6 +2604,55 @@ class ExchangeTest {
       assertThat(actual.exchange().status()).isEqualTo(Exchange.Status.REFUND_PENDING);
       assertThat(actual.exchange().holdingMove()).isEqualTo(
         HoldingMove.requested(SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT, SOME_REFUND_FEE_ESTIMATE));
+    }
+
+    @Test
+    void shouldMoveATokenDepositWholeWithNothingWithheld() {
+      // given
+      var token = asTokenDeposit(refundAddressMissingExchange(), "100");
+
+      // when
+      var actual = token.requestHoldingMove(null, SOME_HOLDING_MOVE_CLOCK);
+
+      // then
+      assertThat(actual.event()).isEqualTo(new HoldingMoveRequested(SOME_EXCHANGE_ID, SOME_HOLDING_MOVE_REFERENCE,
+        cryptoAmount("100", Asset.USDT)));
+      assertThat(actual.exchange().holdingMove()).extracting(HoldingMove::withheld)
+        .isEqualTo(cryptoAmount("0", Asset.USDT));
+    }
+
+    @Test
+    void shouldMoveAnyTokenDepositAsNoFeeIsWithheld() {
+      // when
+      var actual = asTokenDeposit(refundAddressMissingExchange(), "0.01").canMoveToHolding(null);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldMoveAnEthDepositLessItsFee() {
+      // given
+      var ethDeposit = asDeposit(refundAddressMissingExchange(), new Pair(Asset.ETH, Asset.BTC),
+        cryptoAmount("1", Asset.ETH));
+
+      // when
+      var actual = ethDeposit.requestHoldingMove(cryptoAmount("0.002", Asset.ETH), SOME_HOLDING_MOVE_CLOCK);
+
+      // then
+      assertThat(actual.exchange().holdingMove()).extracting(HoldingMove::amount, HoldingMove::withheld)
+        .containsExactly(cryptoAmount("0.998", Asset.ETH), cryptoAmount("0.002", Asset.ETH));
+    }
+
+    // The Exchange with its pair sending USDT and its deposit the amount of USDT given.
+    private static Exchange asTokenDeposit(Exchange exchange, String usdt) {
+      return asDeposit(exchange, new Pair(Asset.USDT, Asset.ETH), cryptoAmount(usdt, Asset.USDT));
+    }
+
+    private static Exchange asDeposit(Exchange exchange, Pair pair, CryptoAmount amount) {
+      var deposit = Objects.requireNonNull(exchange.deposit());
+      return exchange.toBuilder().pair(pair).deposit(new Deposit(deposit.transferId(), deposit.transactionHash(),
+        amount, deposit.confirmations(), deposit.requiredConfirmations())).build();
     }
 
     @Test
@@ -2835,6 +2894,61 @@ class ExchangeTest {
 
       // then
       assertThat(actual).doesNotContainNull();
+    }
+
+    @Test
+    void shouldReleaseTheAddressWhileTheClaimFromTheHoldingWalletIsUnderWay() {
+      // given
+      var cooling = holdingPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW,
+        SOME_COOLDOWN_START_CLOCK).exchange();
+      var claimed = cooling.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var refunding = new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
+        SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
+      var atTheEnd = Clock.fixed(Objects.requireNonNull(cooling.depositAddressCooldown()).endsAt(), ZoneOffset.UTC);
+
+      // when
+      var actual = refunding.releaseAddress(atTheEnd);
+
+      // then
+      assertThat(actual.exchange().getCurrentState()).isEqualTo(Exchange.Stage.HOLDING_REFUND_TRIGGERED);
+      assertThat(actual.event()).isEqualTo(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldKeepTheAddressWhileTheClaimFromTheHoldingWalletIsUnderWay() {
+      // given
+      var cooling = holdingPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW,
+        SOME_COOLDOWN_START_CLOCK).exchange();
+      var claimed = cooling.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var refunding = new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
+        SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
+
+      // when
+      var actual = refunding.holdAddress(SOME_KEEPING_TRANSFER_ID, SOME_HOLDING_REFUND_CLOCK).exchange();
+
+      // then
+      assertThat(actual.depositAddressCooldown()).extracting(DepositAddressCooldown::isHeld).isEqualTo(true);
+    }
+
+    @Test
+    void shouldRefundFromTheHoldingWalletOnceTheAddressIsReleased() {
+      // given
+      var cooling = holdingPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW,
+        SOME_COOLDOWN_START_CLOCK).exchange();
+      var atTheEnd = Clock.fixed(Objects.requireNonNull(cooling.depositAddressCooldown()).endsAt(), ZoneOffset.UTC);
+      var released = cooling.releaseAddress(atTheEnd).exchange();
+      var claimed = released.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var refunding = new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
+        SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
+      var refunded = new ExchangeStateUpdater().apply(refunding, refunding.refundResultSteps(COMPLETED_REFUND,
+        SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
+
+      // when
+      var actual = refunded.requestRefundPosting(SOME_HOLDING_REFUND_CLOCK).exchange();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(Exchange.Stage.REFUND_POSTING_TRIGGERED);
+      assertThat(actual.depositAddressCooldown()).extracting(DepositAddressCooldown::isReleased).isEqualTo(true);
     }
 
     @Test

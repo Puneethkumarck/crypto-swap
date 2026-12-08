@@ -39,7 +39,8 @@ See proposal.md for why. Today `ExchangeWorkflowImpl.refund` waits on `refundAdd
    - Otherwise `holding.requestMove(id)` (bounded like `requestRefund`, `moveUnrequested` past the bound):
      - `ADDRESS_ON_FILE` requests the refund.
      - `NOTHING_TO_MOVE` runs `coolDown` and completes.
-     - `MOVE_REQUESTED` waits for the result, then requests the Posting and waits for its result.
+     - `MOVE_REQUESTED` waits for the result, then requests the Posting and waits for its result until its timeout; past it the Workflow goes on, and a late result is applied alongside, as the coins are in the holding wallet either way.
+   - `STOPPED` (the move could not be requested) ends the Workflow for an operator.
    - Then `Promise cooled = Async.procedure(this::coolDown, id)`, `Workflow.await(() -> refundAddressGiven)`, the refund from the holding wallet through the same `requestRefund` and result path, and `cooled.get()` before returning without a second cooldown. If the address arrives during the move, the await returns at once. `refund()` now answers `RefundEnd { POSTED, HOLDING_DONE, STOPPED }`, and `run` cools down only on `POSTED`.
 
 9. **The move's waits.** The result reuses `transferResults` and the refund timeout (`EXCHANGE_REFUND_TIMEOUT`), since both are custody-service transfers. The Posting reuses `postingResults` and `EXCHANGE_POSTING_TIMEOUT`. `HoldingActivities` mirror `RefundActivities` and `RefundPostingActivities`: `requestMove`, `moveUnrequested`, `applyMove`, `moveTimedOut`, `requestHoldingPosting`, `applyHoldingPosting`, `holdingPostingTimedOut`.
