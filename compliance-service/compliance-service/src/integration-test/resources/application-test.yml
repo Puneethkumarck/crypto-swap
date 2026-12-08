@@ -16,7 +16,6 @@ spring:
       client:
         config:
           didit:
-            read-timeout: 3000
             default-request-headers:
               x-api-key: test-api-key
 

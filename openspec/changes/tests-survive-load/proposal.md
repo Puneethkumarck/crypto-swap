@@ -4,7 +4,7 @@
 
 ## What Changes
 
-- Every test profile that shortens a vendor `read-timeout` to 1 s gets 3 s: Binance in venue-service's `integration-test` and `business-test` profiles, BitGo in custody-service's `integration-test` profile, Didit in compliance-service's `integration-test` profile.
+- Every test profile that shortens a vendor `read-timeout` to 1 s gets 3 s: Binance in venue-service's `integration-test` and `business-test` profiles, BitGo in custody-service's `integration-test` profile. compliance-service's `integration-test` profile drops its 1 s Didit override and reads with its base 3 s.
 - venue-service's test profiles keep the relation they state: the `venue-order` and `withdrawal` claims grow from 7 s to 11 s, so a claim still outlasts two Binance calls of 2 s connect and 3 s read; the bindings' waits (16 s) still outlast the claim. custody-service's 3 s claim is kept: its profile states only that the binding's retries (7.5 s) outlast it.
 - Tests that prove a timeout with a stub slowed on purpose get a delay above the new timeout (4 s), and tests that measure a claim use the new claim.
 - `VenueServiceClientTest` reads with a 4 s timeout; its slow stub (5 s) still exceeds it.

@@ -96,7 +96,7 @@ class VenueQuoteBusinessTest extends BusinessTest {
   void shouldReportAVenueThatDoesNotAnswerInTimeAsUnavailable() {
     // given
     binance.stubEveryMarket();
-    binance.capitalConfig().answersEveryRequestLate(Duration.ofSeconds(2));
+    binance.capitalConfig().answersEveryRequestLate(Duration.ofSeconds(4));
 
     // when / then
     assertThatThrownBy(() -> venueServiceClient.quote(Asset.ETH, Asset.USDC))
