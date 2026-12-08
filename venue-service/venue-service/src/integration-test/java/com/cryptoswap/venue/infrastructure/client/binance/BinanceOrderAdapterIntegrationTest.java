@@ -509,7 +509,7 @@ class BinanceOrderAdapterIntegrationTest extends FullContextIntegrationTest {
     @Test
     void shouldReportATimeoutAsNoAnswer() {
       // given
-      stubs.newOrder().answersEveryRequestWith(okJson("{}").withFixedDelay(1500));
+      stubs.newOrder().answersEveryRequestWith(okJson("{}").withFixedDelay(4000));
 
       // when / then
       assertThatThrownBy(() -> orders.place(marketOrder(Asset.ETH, "0.5", Asset.USDT)))

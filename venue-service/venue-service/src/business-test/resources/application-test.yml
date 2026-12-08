@@ -20,7 +20,7 @@ spring:
       client:
         config:
           binance:
-            read-timeout: 1000
+            read-timeout: 3000
   autoconfigure:
     # BusinessTest builds the client from the port the service took (ADR-0016).
     exclude:
@@ -35,13 +35,13 @@ spring:
 
 application:
   resource-name-prefix: test-
-  # The production shape scaled down: a 7 s claim outlasts two Binance calls of 2 s connect and 1 s
+  # The production shape scaled down: an 11 s claim outlasts two Binance calls of 2 s connect and 3 s
   # read, and the placeVenueOrder binding's waits of 0.4, 1.2, 3.6 and 10.8 s (16 s) outlast it.
   venue-order:
-    claim: 7s
+    claim: 11s
   # The same shape for withdrawals: a look-up and a send, and the withdraw binding's waits.
   withdrawal:
-    claim: 7s
+    claim: 11s
   api:
     error-docs-url: https://errors.test/venue
   # Shorter than the base file's, so a slow Venue reaches it within a test.

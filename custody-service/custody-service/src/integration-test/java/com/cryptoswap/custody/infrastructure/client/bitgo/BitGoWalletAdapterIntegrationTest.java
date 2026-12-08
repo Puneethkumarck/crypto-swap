@@ -125,7 +125,7 @@ class BitGoWalletAdapterIntegrationTest extends FullContextIntegrationTest {
   @Test
   void shouldReportATimeoutAsAServerFailure() {
     // given
-    bitGo.stubCreateAddressAfter(BTC_ADDRESS_CALL, SOME_BTC_BECH32_ADDRESS, Duration.ofSeconds(3));
+    bitGo.stubCreateAddressAfter(BTC_ADDRESS_CALL, SOME_BTC_BECH32_ADDRESS, Duration.ofSeconds(4));
 
     // when / then
     assertThatThrownBy(() -> adapter.issueDepositAddress(Asset.BTC))

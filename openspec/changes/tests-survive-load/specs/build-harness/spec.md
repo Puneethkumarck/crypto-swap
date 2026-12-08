@@ -20,5 +20,5 @@ A test SHALL fail only for a reason in the code, not because the machine is busy
 - **THEN** a stub that answers without a delay is read within the test's 4 s read timeout, and the 5 s stub still times out
 
 #### Scenario: Containers start on a loaded machine
-- **WHEN** a service's Kafka or MySQL container starts while other suites start theirs
+- **WHEN** a service's Kafka or MySQL container, or exchange-service's Temporal dev server, starts while other suites start theirs
 - **THEN** Testcontainers waits up to 3 minutes for it, as `STARTUP_TIMEOUT_ON_A_LOADED_MACHINE` in the service's `TestcontainersConfiguration` states

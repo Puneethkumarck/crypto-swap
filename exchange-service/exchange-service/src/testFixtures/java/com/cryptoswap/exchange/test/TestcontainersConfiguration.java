@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.test;
 
+import java.time.Duration;
 import java.util.Objects;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -15,18 +16,20 @@ public class TestcontainersConfiguration {
 
   public static final String KAFKA_BROKERS = "spring.cloud.stream.kafka.binder.brokers";
 
+  private static final Duration STARTUP_TIMEOUT_ON_A_LOADED_MACHINE = Duration.ofMinutes(3);
   private static final int TEMPORAL_FRONTEND = 7233;
 
   @Bean
   @ServiceConnection
   MySQLContainer mysqlContainer() {
-    return new MySQLContainer(image("mysqlImage"));
+    return new MySQLContainer(image("mysqlImage"))
+      .withStartupTimeoutSeconds((int) STARTUP_TIMEOUT_ON_A_LOADED_MACHINE.toSeconds());
   }
 
   @Bean
   @ServiceConnection
   KafkaContainer kafkaContainer() {
-    return new KafkaContainer(image("kafkaImage"));
+    return new KafkaContainer(image("kafkaImage")).withStartupTimeout(STARTUP_TIMEOUT_ON_A_LOADED_MACHINE);
   }
 
   @Bean
@@ -39,7 +42,8 @@ public class TestcontainersConfiguration {
     return new GenericContainer<>(image("temporalImage"))
       .withCommand("server", "start-dev", "--ip", "0.0.0.0", "--headless")
       .withExposedPorts(TEMPORAL_FRONTEND)
-      .waitingFor(Wait.forLogMessage(".*Temporal Server:.*\\n", 1));
+      .waitingFor(Wait.forLogMessage(".*Temporal Server:.*\\n", 1))
+      .withStartupTimeout(STARTUP_TIMEOUT_ON_A_LOADED_MACHINE);
   }
 
   @Bean

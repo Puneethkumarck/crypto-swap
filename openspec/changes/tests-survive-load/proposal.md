@@ -8,7 +8,7 @@
 - venue-service's test profiles keep the relation they state: the `venue-order` and `withdrawal` claims grow from 7 s to 11 s, so a claim still outlasts two Binance calls of 2 s connect and 3 s read; the bindings' waits (16 s) still outlast the claim. custody-service's 3 s claim is kept: its profile states only that the binding's retries (7.5 s) outlast it.
 - Tests that prove a timeout with a stub slowed on purpose get a delay above the new timeout (4 s), and tests that measure a claim use the new claim.
 - `VenueServiceClientTest` reads with a 4 s timeout; its slow stub (5 s) still exceeds it.
-- Every service's `TestcontainersConfiguration` gives its Kafka and MySQL containers a start-up timeout of 3 minutes, named for the loaded machine it covers.
+- Every service's `TestcontainersConfiguration` gives its Kafka and MySQL containers, and exchange-service its Temporal dev server, a start-up timeout of 3 minutes, named for the loaded machine it covers.
 - No production configuration or code changes.
 
 ## Capabilities

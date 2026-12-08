@@ -214,7 +214,7 @@ class BinanceVenueAdapterIntegrationTest extends FullContextIntegrationTest {
   void shouldReportASlowAnswerAsUnavailable() {
     // given
     stubs.stubEveryMarket();
-    stubs.tickerPrice().answersEveryRequestLate(Duration.ofSeconds(2));
+    stubs.tickerPrice().answersEveryRequestLate(Duration.ofSeconds(4));
 
     // when / then
     assertThatThrownBy(() -> adapter.market(BTC_USDT))
