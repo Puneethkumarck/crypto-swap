@@ -73,9 +73,9 @@ public class TransferCommandHandler {
   @Transactional
   public void report(UUID publicId, String sendId, @Nullable String sendHash, VendorSend report) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
-    var inFlight = current.awaitsSend() || current.isAccepted();
+    var notYetSettled = current.awaitsSend() || current.isAccepted();
     switch (report) {
-      case VendorSend.Sent sent when inFlight -> {
+      case VendorSend.Sent sent when notYetSettled -> {
         var result = current.report(sent.transfer(), clock);
         if (result.transfer().equals(current)) {
           log.info("Transfer reported again as it is transferId={} status={}", publicId, current.getCurrentState());
