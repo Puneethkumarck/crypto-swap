@@ -126,6 +126,10 @@ public class ExchangeEntity {
   private @Nullable ApprovalJson approval;
 
   @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "review")
+  private @Nullable ReviewJson review;
+
+  @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "deposit_address_cooldown")
   private @Nullable DepositAddressCooldownJson depositAddressCooldown;
 

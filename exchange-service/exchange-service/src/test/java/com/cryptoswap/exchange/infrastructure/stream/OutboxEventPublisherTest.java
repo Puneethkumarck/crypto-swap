@@ -82,6 +82,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -94,6 +95,7 @@ import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
 import com.cryptoswap.ledger.api.model.Account;
 import io.namastack.outbox.Outbox;
 import java.math.BigDecimal;
@@ -139,6 +141,15 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(new ApprovalSignalEntry(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldScheduleTheReviewSignalForTheWorkflow() {
+    // when
+    publisher.publish(new ReviewDecided(SOME_EXCHANGE_ID));
+
+    // then
+    then(outbox).should().schedule(new ReviewSignalEntry(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

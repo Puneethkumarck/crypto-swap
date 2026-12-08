@@ -39,6 +39,10 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_A
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_RELEASE_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
@@ -285,6 +289,26 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       return Stream.of(awaitingApprovalExchange(), approvedExchange(), timedOutApprovalExchange(),
         unapprovedRefundingExchange(),
         screenedExchange().awaitApproval(DRIFTED_RECEIVE, SOME_APPROVAL_TIMEOUT, microseconds).exchange());
+    }
+
+    @ParameterizedTest
+    @MethodSource("reviews")
+    void shouldReadBackTheReviewDecision(Exchange given) {
+      // given
+      exchanges.save(given);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(given);
+    }
+
+    static Stream<Exchange> reviews() {
+      var microseconds = Clock.fixed(Instant.parse("2026-12-08T10:28:07.946765Z"), ZoneOffset.UTC);
+      return Stream.of(reviewReleasedExchange(), reviewRefusedExchange(),
+        heldExchange().decideReview(SOME_RELEASE_ORDER, microseconds).exchange());
     }
 
     @ParameterizedTest

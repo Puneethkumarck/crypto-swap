@@ -26,6 +26,8 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
@@ -49,6 +51,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
@@ -308,7 +311,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(activities, posting, screening);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(activities).should(inOrder).recordDeposit(EXCHANGE_ID, depositSignal(0));
@@ -331,7 +334,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(activities).should().recordDeposit(EXCHANGE_ID, depositSignal(1));
@@ -571,7 +574,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(activities).should().dropDeposit(EXCHANGE_ID, SOME_TRANSFER_ID);
@@ -599,7 +602,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(posting, screening);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(posting).should(inOrder).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
@@ -629,7 +632,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(posting).should().requestPosting(EXCHANGE_ID);
@@ -672,7 +675,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(posting);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(posting).should(inOrder).postingTimedOut(EXCHANGE_ID);
@@ -695,14 +698,15 @@ class ExchangeWorkflowImplTest {
 
     @ParameterizedTest
     @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
-    void shouldApplyAHoldOrRefusalForItsReferenceAndComplete(ScreeningDecision decision) {
+    void shouldApplyAHoldOrRefusalForItsReferenceAndWaitForTheReview(ScreeningDecision decision) {
       // given
       screened(SCREENING_REFERENCE, decision);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(screening).should().applyScreening(EXCHANGE_ID, decision);
       then(screening).should(never()).screeningTimedOut(EXCHANGE_ID);
       then(sweep).shouldHaveNoInteractions();
@@ -731,7 +735,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(screening).should().requestScreening(EXCHANGE_ID);
@@ -746,7 +750,7 @@ class ExchangeWorkflowImplTest {
       screened(SCREENING_REFERENCE, ScreeningDecision.PROCEED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.HOLD);
@@ -785,11 +789,182 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(screening);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheHold();
 
       // then
       then(screening).should(inOrder).screeningTimedOut(EXCHANGE_ID);
       then(screening).should(inOrder).applyScreening(EXCHANGE_ID, ScreeningDecision.HOLD);
+    }
+  }
+
+  @Nested
+  class WhenHeld {
+
+    private static final String REFUND = refundReference(EXCHANGE_ID);
+    private static final String REFUND_POSTING = refundPostingReference(EXCHANGE_ID);
+    private static final ResultWait REFUND_WAIT = new ResultWait(REFUND, Duration.ofHours(2));
+    private static final TransferSignal REFUNDED = new TransferSignal(REFUND, TransferOutcome.COMPLETED,
+      SOME_REFUND_HASH, SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+
+    @BeforeEach
+    void confirmAndPostTheDeposit() {
+      given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
+      given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(REFUND_POSTING,
+        POSTING_TIMEOUT));
+      start(now().plus(Duration.ofHours(24)));
+      signal(seenDeposit(2));
+      posted(POSTING_REFERENCE, PostingOutcome.POSTED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(screening).should().requestScreening(EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldGoOnToTheSweepOnceTheDepositIsReleased() {
+      // given
+      given(screening.reviewOutcome(EXCHANGE_ID)).willReturn(ReviewOutcome.RELEASE);
+      hold();
+      InOrder inOrder = Mockito.inOrder(screening, sweep);
+
+      // when
+      reviewDecided();
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
+      then(screening).should(inOrder).applyScreening(EXCHANGE_ID, ScreeningDecision.HOLD);
+      then(screening).should(inOrder).reviewOutcome(EXCHANGE_ID);
+      then(sweep).should(inOrder).checkAmountReceived(EXCHANGE_ID);
+      then(sweep).should(inOrder).requestSweep(EXCHANGE_ID);
+      then(refunds).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefundAReleasedDepositOutsideTheLimits() {
+      // given
+      given(screening.reviewOutcome(EXCHANGE_ID)).willReturn(ReviewOutcome.RELEASE);
+      given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
+      hold();
+
+      // when
+      reviewDecided();
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(
+        () -> then(refunds).should().requestRefund(EXCHANGE_ID, RefundReason.AMOUNT_OUTSIDE_LIMITS));
+      then(sweep).should(never()).requestSweep(EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRefundARefusedDepositToTheAddressOnFileThenCoolDown() {
+      // given
+      endTheCooldownAtOnce();
+      given(screening.reviewOutcome(EXCHANGE_ID)).willReturn(ReviewOutcome.REFUND);
+      given(refunds.requestRefund(EXCHANGE_ID, RefundReason.REVIEW_REFUSED)).willReturn(REFUND_WAIT);
+      hold();
+      reviewDecided();
+      await().atMost(PATIENCE).untilAsserted(
+        () -> then(refunds).should().requestRefund(EXCHANGE_ID, RefundReason.REVIEW_REFUSED));
+      settled(REFUNDED);
+      posted(REFUND_POSTING, PostingOutcome.POSTED);
+      InOrder inOrder = Mockito.inOrder(refunds, refundPosting, cooldown);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, RefundReason.REVIEW_REFUSED);
+      then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+      then(sweep).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWaitInRefundPendingForAnAddressWhenNoneIsOnFile() {
+      // given
+      given(screening.reviewOutcome(EXCHANGE_ID)).willReturn(ReviewOutcome.REFUND);
+      given(refunds.holdingMoveDueAt(EXCHANGE_ID)).willReturn(now().plus(HOLDING_MOVE_DELAY));
+      hold();
+      reviewDecided();
+      await().atMost(PATIENCE).untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
+
+      // when
+      environment.sleep(HOLDING_MOVE_DELAY.minusHours(1));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      assertThat(invocationsOf(refunds, "requestRefund")).isEqualTo(1);
+      then(refunds).should().requestRefund(EXCHANGE_ID, RefundReason.REVIEW_REFUSED);
+      then(holding).shouldHaveNoInteractions();
+      then(sweep).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldCompleteWhenThereIsNothingToRefund() {
+      // given
+      given(screening.reviewOutcome(EXCHANGE_ID)).willReturn(ReviewOutcome.REFUND);
+      hold();
+      reviewDecided();
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(refunds).should().requestRefund(EXCHANGE_ID, RefundReason.REVIEW_REFUSED);
+      then(refundPosting).shouldHaveNoInteractions();
+      then(cooldown).shouldHaveNoInteractions();
+      then(sweep).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldKeepWaitingForTheReviewForDays() {
+      // given
+      hold();
+
+      // when
+      environment.sleep(Duration.ofDays(30));
+
+      // then
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+      then(screening).should(never()).reviewOutcome(EXCHANGE_ID);
+      then(sweep).shouldHaveNoInteractions();
+      then(refunds).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldTakeADecisionSignalledBeforeTheHoldIsApplied() {
+      // given
+      given(screening.reviewOutcome(EXCHANGE_ID)).willReturn(ReviewOutcome.RELEASE);
+      reviewDecided();
+
+      // when
+      hold();
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldReadTheOutcomeOnceWhenTheDecisionIsSignalledTwice() {
+      // given
+      given(screening.reviewOutcome(EXCHANGE_ID)).willReturn(ReviewOutcome.RELEASE);
+      hold();
+
+      // when
+      reviewDecided();
+      reviewDecided();
+
+      // then
+      await().atMost(PATIENCE).untilAsserted(() -> then(sweep).should().requestSweep(EXCHANGE_ID));
+      assertThat(invocationsOf(screening, "reviewOutcome")).isEqualTo(1);
+    }
+
+    private void hold() {
+      screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
+      awaitTheHold();
+    }
+
+    private void reviewDecided() {
+      client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).reviewDecided();
     }
   }
 
@@ -2586,6 +2761,11 @@ class ExchangeWorkflowImplTest {
     then(venueCredit).should().applyVenueCredit(EXCHANGE_ID);
     then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, PostingOutcome.POSTED);
     then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, orderFailed);
+  }
+
+  private void awaitTheHold() {
+    await().atMost(PATIENCE).untilAsserted(
+      () -> then(screening).should().applyScreening(eq(EXCHANGE_ID), any(ScreeningDecision.class)));
   }
 
   private void endTheCooldownAtOnce() {

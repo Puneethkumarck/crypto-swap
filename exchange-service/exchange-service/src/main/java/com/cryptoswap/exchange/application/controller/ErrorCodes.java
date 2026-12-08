@@ -44,6 +44,7 @@ public final class ErrorCodes {
   public static final String REFUND_ADDRESS_NOT_SETTABLE = code(33);
   public static final String ACTION_LINK_NOT_WANTED = code(34);
   public static final String EMAIL_UNAVAILABLE = code(35);
+  public static final String REVIEW_NOT_OPEN = code(36);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
+import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
@@ -26,6 +27,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -76,6 +78,7 @@ public record Exchange(
   @Nullable RefundTransfer refund,
   @Nullable HoldingMove holdingMove,
   @Nullable Approval approval,
+  @Nullable Review review,
   @Nullable DepositAddressCooldown depositAddressCooldown,
   List<RefundAddressOrder> refundAddressOrders,
   @Nullable IpKey creationIpKey,
@@ -84,7 +87,7 @@ public record Exchange(
 
   public enum Stage {
 
-    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, AWAITING_APPROVAL, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED, HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_MOVE_FAILED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED, HOLDING_REFUND_TRIGGERED, EXPIRED;
+    AWAITING_DEPOSIT, DEPOSIT_CONFIRMING, DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD, DEPOSIT_RELEASED, DEPOSIT_REFUSED, AWAITING_APPROVAL, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED, VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED, VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED, VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_POSTING_TRIGGERED, PAYOUT_POSTING_COMPLETED, PAYOUT_POSTING_FAILED, REFUND_TRIGGERED, REFUND_COMPLETED, REFUND_FAILED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED, REFUND_UNAVAILABLE, REFUND_ADDRESS_MISSING, UNAPPROVED_REFUND_TRIGGERED, HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_MOVE_FAILED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED, HOLDING_REFUND_TRIGGERED, EXPIRED;
 
     public Status status() {
       return switch (this) {
@@ -106,7 +109,7 @@ public record Exchange(
         case AWAITING_APPROVAL -> Status.AWAITING_APPROVAL;
         case REFUND_COMPLETED, REFUND_POSTING_TRIGGERED, REFUND_POSTING_COMPLETED, REFUND_POSTING_FAILED ->
           Status.REFUNDED;
-        case DEPOSIT_HELD -> Status.VERIFYING;
+        case DEPOSIT_HELD, DEPOSIT_RELEASED, DEPOSIT_REFUSED -> Status.VERIFYING;
         case EXPIRED -> Status.EXPIRED;
       };
     }
@@ -142,6 +145,19 @@ public record Exchange(
     .withTransition(Stage.DEPOSIT_SCREENING_TRIGGERED, Stage.DEPOSIT_SCREENING_FAILED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_SCREENING_FAILED, Stage.DEPOSIT_SCREENING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.DEPOSIT_HELD, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_HELD, Stage.DEPOSIT_RELEASED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_HELD, Stage.DEPOSIT_REFUSED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_RELEASED, Stage.SWEEP_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_RELEASED, Stage.SWEEP_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_RELEASED, Stage.AWAITING_APPROVAL, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_RELEASED, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_RELEASED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_RELEASED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_RELEASED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_REFUSED, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_REFUSED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_REFUSED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.DEPOSIT_REFUSED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.SWEEP_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.DEPOSIT_SCREENING_COMPLETED, Stage.SWEEP_FAILED, Exchange::statusChanged)
     .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
@@ -352,7 +368,8 @@ public record Exchange(
         : DepositFit.NOT_NEWER;
       case DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED,
         DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD,
-        SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
+        DEPOSIT_RELEASED, DEPOSIT_REFUSED, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED,
+        VENUE_CREDIT_COMPLETED,
         VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
         VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
@@ -388,7 +405,8 @@ public record Exchange(
       case DEPOSIT_CONFIRMING -> DepositProgress.CONFIRMING;
       case DEPOSIT_CONFIRMED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED,
         DEPOSIT_SCREENING_TRIGGERED, DEPOSIT_SCREENING_COMPLETED, DEPOSIT_SCREENING_FAILED, DEPOSIT_HELD,
-        SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED, VENUE_CREDIT_COMPLETED,
+        DEPOSIT_RELEASED, DEPOSIT_REFUSED, SWEEP_TRIGGERED, SWEEP_COMPLETED, SWEEP_FAILED, VENUE_CREDIT_TRIGGERED,
+        VENUE_CREDIT_COMPLETED,
         VENUE_CREDIT_FAILED, SWEEP_POSTING_TRIGGERED, SWEEP_POSTING_COMPLETED, SWEEP_POSTING_FAILED,
         VENUE_ORDER_TRIGGERED, VENUE_ORDER_COMPLETED, VENUE_ORDER_FAILED, VENUE_ORDER_POSTING_TRIGGERED,
         VENUE_ORDER_POSTING_COMPLETED, VENUE_ORDER_POSTING_FAILED, PAYOUT_TRIGGERED, PAYOUT_COMPLETED, PAYOUT_FAILED,
@@ -446,6 +464,37 @@ public record Exchange(
   public boolean awaitsScreening() {
     var stage = getCurrentState();
     return stage == Stage.DEPOSIT_SCREENING_TRIGGERED || stage == Stage.DEPOSIT_SCREENING_FAILED;
+  }
+
+  public boolean awaitsReview() {
+    return getCurrentState() == Stage.DEPOSIT_HELD;
+  }
+
+  public boolean reviewDecidedWith(ReviewOrder order) {
+    if (review == null || !review.idempotencyKey().equals(order.idempotencyKey())) {
+      return false;
+    }
+    if (review.outcome() != order.outcome()) {
+      throw IdempotencyException.reviewKeyReused(order.idempotencyKey());
+    }
+    return true;
+  }
+
+  public ExchangeChangeResult decideReview(ReviewOrder order, Clock clock) {
+    Objects.requireNonNull(order, "order");
+    if (!awaitsReview()) {
+      throw ReviewNotOpenException.of(publicId);
+    }
+    var now = clock.instant();
+    var decided = toBuilder().review(Review.decided(order, now)).build().changeStage(order.outcome().stage(), now);
+    return new ExchangeChangeResult(decided.exchange(), new ReviewDecided(publicId));
+  }
+
+  public ReviewOutcome reviewOutcome() {
+    if (review == null) {
+      throw new IllegalStateException("Exchange %s has no review decision".formatted(publicId));
+    }
+    return review.outcome();
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> sweepSteps(String fundingAddress, Clock clock) {
@@ -1141,7 +1190,7 @@ public record Exchange(
   }
 
   public @Nullable VerifyingReason verifyingReason() {
-    return getCurrentState() == Stage.DEPOSIT_HELD ? VerifyingReason.DEPOSIT_SCREENING : null;
+    return getCurrentState().status() == Status.VERIFYING ? VerifyingReason.DEPOSIT_SCREENING : null;
   }
 
   public static UUID newExchangeId() {

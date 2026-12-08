@@ -26,6 +26,9 @@ import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_REASON;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.sentReissue;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_REASON;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
@@ -37,6 +40,7 @@ import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EntrySide;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.LedgerAccount;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
@@ -45,6 +49,7 @@ import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
+import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.ReviewOutcome;
 import com.cryptoswap.exchange.api.model.ScreeningDecision;
 import com.cryptoswap.exchange.api.model.ScreeningResult;
@@ -52,6 +57,7 @@ import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import java.util.List;
 import java.util.UUID;
@@ -181,6 +187,32 @@ class OpsExchangeMapperTest {
 
     // then
     assertThat(actual).isEqualTo(SOME_REFUND_ADDRESS_ORDER);
+  }
+
+  @ParameterizedTest
+  @EnumSource(com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome.class)
+  void shouldMapAReviewDecisionToItsOrder(com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome outcome) {
+    // given
+    var request = new ReviewDecisionRequest(com.cryptoswap.exchange.api.model.ReviewOutcome.valueOf(outcome.name()),
+      SOME_REVIEW_REASON);
+
+    // when
+    var actual = mapper.toReviewOrder(SOME_REVIEW_KEY, request);
+
+    // then
+    assertThat(actual).isEqualTo(reviewOrder(outcome));
+  }
+
+  @Test
+  void shouldMapAKycDocumentLinkToItsOrder() {
+    // given
+    var request = new KycDocumentLinkRequest("kyc/passport-1.pdf", "Passport sent to support");
+
+    // when
+    var actual = mapper.toKycDocumentOrder("kyc-1", request);
+
+    // then
+    assertThat(actual).isEqualTo(new KycDocumentOrder("kyc-1", "kyc/passport-1.pdf", "Passport sent to support"));
   }
 
   @Test

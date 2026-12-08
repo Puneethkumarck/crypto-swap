@@ -374,6 +374,7 @@ describe("ExchangeStatus", () => {
     it.each([
       ["ESTIMATE_DECLINED", "You declined the new Estimate, so this Exchange cannot be completed."],
       ["APPROVAL_TIMED_OUT", "No answer to the new Estimate came in time, so this Exchange cannot be completed."],
+      ["REVIEW_REFUSED", "After a review, this deposit cannot be exchanged, so this Exchange cannot be completed."],
     ])("says why the Exchange cannot complete when its reason is %s", async (failedReason, text) => {
       answers(failed({ state: "LATER" }, { failedReason }));
 
@@ -534,6 +535,18 @@ describe("ExchangeStatus", () => {
       expect(await screen.findByLabelText(FIELD)).toBeVisible();
       expect(
         screen.getByText("No answer to the new Estimate came in time, so this Exchange cannot be completed."),
+      ).toBeVisible();
+    });
+
+    it("says a review refused the deposit and asks for a Refund Address", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers({ status: 200, body: refundPendingBody("NO_REFUND_ADDRESS", { failedReason: "REVIEW_REFUSED" }) });
+
+      open();
+
+      expect(await screen.findByLabelText(FIELD)).toBeVisible();
+      expect(
+        screen.getByText("After a review, this deposit cannot be exchanged, so this Exchange cannot be completed."),
       ).toBeVisible();
     });
 

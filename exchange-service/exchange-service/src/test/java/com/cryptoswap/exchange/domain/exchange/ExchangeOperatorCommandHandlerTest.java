@@ -10,15 +10,25 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_A
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.operatorRefundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_RELEASE_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_REASON;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
+import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
+import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
 import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorAction;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
@@ -27,9 +37,14 @@ import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -148,5 +163,90 @@ class ExchangeOperatorCommandHandlerTest {
     assertThatThrownBy(() -> handler.setRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER))
       .isInstanceOf(ExchangeNotFoundException.class)
       .hasMessage("No Exchange has the Exchange ID %s".formatted(SOME_EXCHANGE_ID));
+  }
+
+  @Nested
+  class ReviewDecisionTests {
+
+    @ParameterizedTest
+    @EnumSource(ReviewOutcome.class)
+    void shouldMoveTheHeldExchangePublishTheDecisionAndRecordTheAction(ReviewOutcome outcome) {
+      // given
+      var held = heldExchange();
+      var order = reviewOrder(outcome);
+      var decided = held.decideReview(order, SOME_ACTION_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+      given(exchanges.save(decided)).willReturn(decided);
+
+      // when
+      var actual = handler.decideReview(SOME_EXCHANGE_ID, order, ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(decided);
+      InOrder inOrder = Mockito.inOrder(exchanges, publisher, actions);
+      then(exchanges).should(inOrder).save(decided);
+      then(publisher).should(inOrder).publish(new ReviewDecided(SOME_EXCHANGE_ID));
+      then(actions).should(inOrder).save(argThatIsEqualIgnoringTimestampsAnd(
+        OperatorAction.keyed(ALICE_USER, outcome == ReviewOutcome.RELEASE
+          ? OperatorActionType.RELEASE_FROM_REVIEW
+          : OperatorActionType.REFUND_FROM_REVIEW,
+          new OperatorActionSubject(SubjectType.EXCHANGE,
+            SOME_EXCHANGE_ID.toString()),
+          SOME_REVIEW_REASON, SOME_REVIEW_KEY, SOME_ACTION_CLOCK),
+        "id", "publicId"));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSameDecisionIsMadeAgain() {
+      // given
+      var released = reviewReleasedExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(released));
+
+      // when
+      var actual = handler.decideReview(SOME_EXCHANGE_ID, SOME_RELEASE_ORDER, ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(released);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(actions).shouldHaveNoInteractions();
+      then(publisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseADecisionOnAnExchangeNotHeld() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
+
+      // when / then
+      assertThatThrownBy(() -> handler.decideReview(SOME_EXCHANGE_ID, SOME_RELEASE_ORDER, ALICE_USER))
+        .isInstanceOf(ReviewNotOpenException.class);
+      then(actions).shouldHaveNoInteractions();
+      then(publisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldLetAFailedActionRecordThroughSoTheChangeRollsBack() {
+      // given
+      var held = heldExchange();
+      var decided = held.decideReview(SOME_RELEASE_ORDER, SOME_ACTION_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+      given(exchanges.save(decided)).willReturn(decided);
+      given(actions.save(any())).willThrow(new IllegalStateException("db down"));
+
+      // when / then
+      assertThatThrownBy(() -> handler.decideReview(SOME_EXCHANGE_ID, SOME_RELEASE_ORDER, ALICE_USER))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("db down");
+    }
+
+    @Test
+    void shouldRefuseADecisionOnAnExchangeNoOneHas() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+      // when / then
+      assertThatThrownBy(() -> handler.decideReview(SOME_EXCHANGE_ID, SOME_RELEASE_ORDER, ALICE_USER))
+        .isInstanceOf(ExchangeNotFoundException.class);
+    }
   }
 }

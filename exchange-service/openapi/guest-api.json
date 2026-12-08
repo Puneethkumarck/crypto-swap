@@ -212,7 +212,7 @@
             "type" : "string"
           },
           "failedReason" : {
-            "enum" : [ "AMOUNT_OUTSIDE_LIMITS", "ESTIMATE_DECLINED", "APPROVAL_TIMED_OUT" ],
+            "enum" : [ "AMOUNT_OUTSIDE_LIMITS", "ESTIMATE_DECLINED", "APPROVAL_TIMED_OUT", "REVIEW_REFUSED" ],
             "type" : "string"
           },
           "payout" : {

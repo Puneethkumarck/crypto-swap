@@ -29,4 +29,6 @@ public interface ExchangeWorkflowSignals {
   void refundAddressGiven(UUID exchangeId);
 
   void approvalAnswered(UUID exchangeId);
+
+  void reviewDecided(UUID exchangeId);
 }

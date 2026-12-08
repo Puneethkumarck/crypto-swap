@@ -5,6 +5,8 @@ import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorAction;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
@@ -46,5 +48,33 @@ public class ExchangeOperatorCommandHandler {
     log.info("Operator's Refund Address set exchangeId={} stage={} refundRequested={}", exchangeId,
       saved.getCurrentState(), event != null);
     return saved;
+  }
+
+  @Transactional
+  public Exchange decideReview(UUID exchangeId, ReviewOrder order, UserDetails operator) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    if (exchange.reviewDecidedWith(order)) {
+      log.info("Review decision replayed exchangeId={} outcome={}", exchangeId, order.outcome());
+      return exchange;
+    }
+    var change = exchange.decideReview(order, clock);
+    var saved = exchanges.save(change.exchange());
+    var event = change.event();
+    if (event != null) {
+      publisher.publish(event);
+    }
+    actions.save(OperatorAction.keyed(operator, actionOf(order.outcome()),
+      new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), order.reason(), order.idempotencyKey(),
+      clock));
+    log.info("Review decided exchangeId={} outcome={} stage={}", exchangeId, order.outcome(),
+      saved.getCurrentState());
+    return saved;
+  }
+
+  private static OperatorActionType actionOf(ReviewOutcome outcome) {
+    return switch (outcome) {
+      case RELEASE -> OperatorActionType.RELEASE_FROM_REVIEW;
+      case REFUND -> OperatorActionType.REFUND_FROM_REVIEW;
+    };
   }
 }

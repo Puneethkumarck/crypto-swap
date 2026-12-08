@@ -164,6 +164,49 @@ class TemporalExchangeWorkflowSignalsIntegrationTest extends FullContextIntegrat
       .isEqualTo(Exchange.Stage.DEPOSIT_HELD));
   }
 
+  @Test
+  void shouldKeepTheWorkflowOfAHeldExchangeRunningForTheReview() {
+    // given
+    var exchangeId = postingWithRunningWorkflow();
+    signals.depositPosted(exchangeId, postingReference(exchangeId), PostingOutcome.POSTED);
+    await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
+      .isEqualTo(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED));
+
+    // when
+    signals.depositScreened(exchangeId, screeningReference(exchangeId), ScreeningDecision.HOLD);
+
+    // then
+    await().atMost(WITHIN).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
+      .isEqualTo(Exchange.Stage.DEPOSIT_HELD));
+    assertThat(workflowClient.newUntypedWorkflowStub(exchangeId.toString()).describe().getStatus())
+      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+  }
+
+  @Test
+  void shouldDropTheReviewDecisionOfAClosedWorkflowWithoutFailing() {
+    // given
+    var exchangeId = createdWithRunningWorkflow();
+    workflowClient.newUntypedWorkflowStub(exchangeId.toString()).terminate("closed for the test");
+
+    // when
+    signals.reviewDecided(exchangeId);
+
+    // then
+    assertThat(queryHandler.get(exchangeId).getCurrentState()).isEqualTo(Exchange.Stage.AWAITING_DEPOSIT);
+  }
+
+  @Test
+  void shouldSayAWorkflowHasNotStartedSoTheReviewDecisionIsTriedAgain() {
+    // given
+    var exchangeId = UUID.randomUUID();
+
+    // when / then
+    assertThatThrownBy(() -> signals.reviewDecided(exchangeId))
+      .isInstanceOf(ExchangeWorkflowNotStartedException.class)
+      .hasMessage("The Workflow of Exchange %s has not started".formatted(exchangeId))
+      .hasCauseInstanceOf(WorkflowNotFoundException.class);
+  }
+
   private UUID postingWithRunningWorkflow() {
     var exchangeId = createdWithRunningWorkflow();
     signals.depositSeen(exchangeId, seenDeposit(2));

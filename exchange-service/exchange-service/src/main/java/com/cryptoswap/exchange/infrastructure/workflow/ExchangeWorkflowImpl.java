@@ -13,6 +13,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import io.temporal.activity.ActivityOptions;
@@ -100,6 +101,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final List<PayoutSignal> payoutResults = new ArrayList<>();
   private boolean refundAddressGiven;
   private boolean approvalAnswered;
+  private boolean reviewDecided;
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -154,8 +156,13 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       return;
     }
     if (screen(exchangeId) != ScreeningDecision.PROCEED) {
-      // TODO(#38): wait for the operator's review of a held deposit.
-      return;
+      Workflow.await(() -> reviewDecided);
+      if (screening.reviewOutcome(exchangeId) == ReviewOutcome.REFUND) {
+        if (refund(exchangeId, RefundReason.REVIEW_REFUSED) == RefundEnd.POSTED) {
+          coolDown(exchangeId);
+        }
+        return;
+      }
     }
     var check = checkAmountReceived(exchangeId);
     if (check == null) {
@@ -310,6 +317,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void approvalAnswered() {
     approvalAnswered = true;
+  }
+
+  @Override
+  public void reviewDecided() {
+    reviewDecided = true;
   }
 
   @Override

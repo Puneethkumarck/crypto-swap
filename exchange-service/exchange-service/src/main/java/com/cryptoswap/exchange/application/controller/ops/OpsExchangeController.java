@@ -2,12 +2,15 @@ package com.cryptoswap.exchange.application.controller.ops;
 
 import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
+import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
+import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.application.controller.ops.argumentresolver.OperatorIdempotencyKeyHeader;
 import com.cryptoswap.exchange.application.controller.ops.mapper.OpsExchangeMapper;
@@ -15,7 +18,9 @@ import com.cryptoswap.exchange.application.controller.ops.mapper.OpsMapper;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.KycDocumentService;
 import com.cryptoswap.exchange.domain.exchange.OperatorRefundAddressService;
+import com.cryptoswap.exchange.domain.exchange.ReviewDecisionService;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListPostingsQuery;
 import com.cryptoswap.exchange.domain.notice.ActionLinkReissueService;
@@ -52,6 +57,8 @@ class OpsExchangeController {
   private final OpsExchangeMapper mapper;
   private final OpsMapper opsMapper;
   private final ActionLinkReissueService actionLinkReissueService;
+  private final ReviewDecisionService reviewDecisionService;
+  private final KycDocumentService kycDocumentService;
 
   @Secured(Roles.OPERATOR)
   @GetMapping(path = OpsRoutes.EXCHANGES, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -105,5 +112,23 @@ class OpsExchangeController {
     var reissue = actionLinkReissueService.reissue(exchangeId, mapper.toActionLinkOrder(idempotencyKey, request),
       opsMapper.toUserDetails(operator));
     return mapper.toReissueResponse(exchangeId, reissue);
+  }
+
+  @Secured(Roles.OPERATOR)
+  @PostMapping(path = OpsRoutes.EXCHANGE_REVIEW_DECISION, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  OpsExchangeResponse decideReview(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
+    @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody ReviewDecisionRequest request) {
+    var exchange = reviewDecisionService.decide(exchangeId, mapper.toReviewOrder(idempotencyKey, request),
+      opsMapper.toUserDetails(operator));
+    return mapper.toResponse(exchange);
+  }
+
+  @Secured(Roles.OPERATOR)
+  @PostMapping(path = OpsRoutes.EXCHANGE_KYC_DOCUMENTS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  KycDocumentLinkResponse linkKycDocument(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
+    @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody KycDocumentLinkRequest request) {
+    kycDocumentService.link(exchangeId, mapper.toKycDocumentOrder(idempotencyKey, request),
+      opsMapper.toUserDetails(operator));
+    return new KycDocumentLinkResponse(exchangeId, request.documentReference());
   }
 }

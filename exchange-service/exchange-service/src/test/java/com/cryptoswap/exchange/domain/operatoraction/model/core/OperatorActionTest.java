@@ -25,6 +25,29 @@ class OperatorActionTest {
   }
 
   @Test
+  void shouldRecordAnActionWithoutAKey() {
+    // when
+    var actual = OperatorAction.record(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION, SOME_REASON,
+      SOME_ACTION_CLOCK);
+
+    // then
+    assertThat(actual.idempotencyKey()).isNull();
+  }
+
+  @Test
+  void shouldRecordAKeyedActionWithItsKey() {
+    // when
+    var actual = OperatorAction.keyed(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION, SOME_REASON,
+      "ops-1", SOME_ACTION_CLOCK);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().ignoringFields("id", "publicId")
+      .isEqualTo(new OperatorAction(SOME_OPERATOR_ACTION.id(), SOME_OPERATOR_ACTION.publicId(),
+        SOME_OPERATOR_ACTION.operator(), SOME_OPERATOR_ACTION.action(), SOME_OPERATOR_ACTION.subject(),
+        SOME_OPERATOR_ACTION.reason(), SOME_OPERATOR_ACTION.actedAt(), "ops-1"));
+  }
+
+  @Test
   void shouldGiveAnActionAPublicIdApartFromItsId() {
     // when
     var actual = OperatorAction.record(ALICE_USER, OperatorActionType.PAUSE_CREATION, BTC_ETH_CREATION, SOME_REASON,

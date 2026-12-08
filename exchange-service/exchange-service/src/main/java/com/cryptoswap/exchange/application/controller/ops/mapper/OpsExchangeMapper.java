@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
@@ -12,6 +13,7 @@ import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
+import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
@@ -20,7 +22,9 @@ import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.Posting;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
@@ -95,6 +99,15 @@ public interface OpsExchangeMapper {
 
   default RefundAddressOrder toRefundAddressOrder(String key, SetRefundAddressRequest request) {
     return new RefundAddressOrder(key, request.refundAddress(), request.reason());
+  }
+
+  default ReviewOrder toReviewOrder(String key, ReviewDecisionRequest request) {
+    return new ReviewOrder(key, com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome.valueOf(
+      request.outcome().name()), request.reason());
+  }
+
+  default KycDocumentOrder toKycDocumentOrder(String key, KycDocumentLinkRequest request) {
+    return new KycDocumentOrder(key, request.documentReference(), request.reason());
   }
 
   default ActionLinkOrder toActionLinkOrder(String key, ReissueActionLinkRequest request) {

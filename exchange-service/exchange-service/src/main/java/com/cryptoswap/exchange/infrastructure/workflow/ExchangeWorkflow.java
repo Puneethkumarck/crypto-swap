@@ -39,4 +39,7 @@ public interface ExchangeWorkflow {
 
   @SignalMethod
   void approvalAnswered();
+
+  @SignalMethod
+  void reviewDecided();
 }

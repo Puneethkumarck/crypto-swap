@@ -37,6 +37,9 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnreque
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -729,7 +732,10 @@ class ExchangeRefundTest {
       Arguments.of("Awaiting Approval", awaitingApprovalExchange()),
       Arguments.of("Refund Pending, none on file", refundAddressMissingExchange()),
       Arguments.of("screened", screenedExchange()),
-      Arguments.of("refund unrequested", refundUnrequestedExchange()));
+      Arguments.of("refund unrequested", refundUnrequestedExchange()),
+      Arguments.of("held for a review", heldExchange()),
+      Arguments.of("released by a review", reviewReleasedExchange()),
+      Arguments.of("refused by a review", reviewRefusedExchange()));
   }
 
   static Stream<Arguments> unsettableExchanges() {

@@ -6,9 +6,12 @@ import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorAction;
 import com.cryptoswap.exchange.domain.operatoraction.model.query.ListOperatorActionsQuery;
 import com.cryptoswap.exchange.infrastructure.db.operatoraction.mapper.OperatorActionEntityMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class OperatorActionRepositoryAdapter implements OperatorActionRepository {
@@ -18,7 +21,19 @@ public class OperatorActionRepositoryAdapter implements OperatorActionRepository
 
   @Override
   public OperatorAction save(OperatorAction action) {
-    return mapper.toDomain(actions.save(mapper.toEntity(action)));
+    try {
+      return mapper.toDomain(actions.saveAndFlush(mapper.toEntity(action)));
+    } catch (DataIntegrityViolationException e) {
+      var key = action.idempotencyKey();
+      if (key == null) {
+        throw e;
+      }
+      var recorded = actions.findByActionAndSubjectTypeAndSubjectAndIdempotencyKey(action.action(),
+        action.subject().type(), action.subject().reference(), key).orElseThrow(() -> e);
+      log.info("Operator action already recorded for its key action={} subjectType={} subject={}", action.action(),
+        action.subject().type(), action.subject().reference());
+      return mapper.toDomain(recorded);
+    }
   }
 
   @Override

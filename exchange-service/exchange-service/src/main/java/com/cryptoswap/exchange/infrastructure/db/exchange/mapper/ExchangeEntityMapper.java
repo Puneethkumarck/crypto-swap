@@ -17,6 +17,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.Review;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
@@ -30,6 +31,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.HoldingMoveJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ReviewJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
@@ -198,6 +200,20 @@ public interface ExchangeEntityMapper {
     return new Approval(new CryptoAmount(new BigDecimal(json.freshReceive()), json.asset()),
       Instant.parse(json.deadline()), json.answer(), key == null ? null : new IdempotencyKey(key),
       answeredAt == null ? null : Instant.parse(answeredAt));
+  }
+
+  default @Nullable ReviewJson toJson(@Nullable Review review) {
+    if (review == null) {
+      return null;
+    }
+    return new ReviewJson(review.idempotencyKey(), review.outcome(), review.decidedAt().toString());
+  }
+
+  default @Nullable Review toReview(@Nullable ReviewJson json) {
+    if (json == null) {
+      return null;
+    }
+    return new Review(json.idempotencyKey(), json.outcome(), Instant.parse(json.decidedAt()));
   }
 
   default @Nullable DepositAddressCooldownJson toJson(@Nullable DepositAddressCooldown cooldown) {

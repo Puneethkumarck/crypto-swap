@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.namastack.outbox.annotation.OutboxFallbackHandler;
@@ -49,6 +50,10 @@ class ExchangeOutboxHandler {
     }
     if (payload instanceof ApprovalSignalEntry answered) {
       workflowSignals.approvalAnswered(answered.exchangeId());
+      return;
+    }
+    if (payload instanceof ReviewSignalEntry decided) {
+      workflowSignals.reviewDecided(decided.exchangeId());
       return;
     }
     send(payload, metadata.getKey());

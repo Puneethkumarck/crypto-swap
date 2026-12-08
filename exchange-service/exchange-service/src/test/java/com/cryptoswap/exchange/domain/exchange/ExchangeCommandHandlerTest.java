@@ -106,6 +106,9 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
@@ -163,6 +166,7 @@ import static org.mockito.Mockito.times;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Margin;
 import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
@@ -183,6 +187,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -3365,6 +3370,264 @@ class ExchangeCommandHandlerTest {
 
     static Stream<Exchange> answeredApprovals() {
       return Stream.of(approvedExchange(), declinedExchange(), timedOutApprovalExchange());
+    }
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_MARGIN,
+        new ExchangeStateUpdater(), clock);
+    }
+  }
+
+  @Nested
+  class ReviewTests {
+
+    private static final String SWEEP_CAUSE = "venue-service refused the funding address query with 400";
+    private static final String REFUND_CAUSE = "custody-service refused the call with 400";
+    private static final CryptoAmount FEE_ABOVE_THE_DEPOSIT = new CryptoAmount(new BigDecimal("0.6"), Asset.BTC);
+
+    @Test
+    void shouldRequestTheSweepOfAReleasedExchange() {
+      // given
+      var released = reviewReleasedExchange();
+      var changes = new ExchangeStateUpdater().apply(released,
+        released.sweepSteps(SOME_FUNDING_ADDRESS, SOME_SWEEP_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(released));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).requestSweep(SOME_EXCHANGE_ID, SOME_FUNDING_ADDRESS);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(changes.getLast().exchange());
+      changes.forEach(change -> then(eventPublisher).should(inOrder).publish(change.event()));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSweepOfAReleasedExchangeIsRequestedAgain() {
+      // given
+      var released = reviewReleasedExchange();
+      var sweeping = new ExchangeStateUpdater().apply(released,
+        released.sweepSteps(SOME_FUNDING_ADDRESS, SOME_SWEEP_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweeping));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).requestSweep(SOME_EXCHANGE_ID, SOME_FUNDING_ADDRESS);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldMoveAReleasedExchangeWhoseEstimateDriftedToAwaitingApproval() {
+      // given
+      var released = reviewReleasedExchange();
+      var change = released.awaitApproval(DRIFTED_RECEIVE, SOME_APPROVAL_TIMEOUT, SOME_APPROVAL_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(released));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(SOME_APPROVAL_CLOCK).awaitApproval(SOME_EXCHANGE_ID, DRIFTED_RECEIVE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @ParameterizedTest
+    @MethodSource("reviewedForRefund")
+    void shouldRequestTheRefundOfAReviewedExchange(Exchange reviewed, RefundReason reason) {
+      // given
+      var changes = new ExchangeStateUpdater().apply(reviewed,
+        reviewed.refundSteps(reason, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(reviewed));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      handlerAt(SOME_REFUND_CLOCK).requestRefund(SOME_EXCHANGE_ID, reason, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(changes.getLast().exchange());
+      changes.forEach(change -> then(eventPublisher).should(inOrder).publish(change.event()));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheRefundOfARefusedExchangeIsRequestedAgain() {
+      // given
+      var refused = reviewRefusedExchange();
+      var refunding = new ExchangeStateUpdater().apply(refused,
+        refused.refundSteps(RefundReason.REVIEW_REFUSED, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_CLOCK)).getLast()
+        .exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refunding));
+
+      // when
+      handlerAt(SOME_REFUND_CLOCK).requestRefund(SOME_EXCHANGE_ID, RefundReason.REVIEW_REFUSED,
+        SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopARefusedExchangeWhoseDepositIsNoLargerThanTheFee() {
+      // given
+      var refused = reviewRefusedExchange();
+      var change = refused.stopRefundUnavailable(RefundReason.REVIEW_REFUSED, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refused));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_CLOCK).requestRefund(SOME_EXCHANGE_ID, RefundReason.REVIEW_REFUSED,
+        FEE_ABOVE_THE_DEPOSIT);
+
+      // then
+      assertThat(actual).isEmpty();
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @Test
+    void shouldStopARefusedExchangeWithoutARefundAddressToWaitForOne() {
+      // given
+      var refused = reviewRefusedExchangeWithoutRefundAddress();
+      var change = refused.stopWithoutRefundAddress(RefundReason.REVIEW_REFUSED, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refused));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_CLOCK).stopWithoutRefundAddress(SOME_EXCHANGE_ID,
+        RefundReason.REVIEW_REFUSED);
+
+      // then
+      assertThat(actual).isEmpty();
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopAReleasedExchangeInTheSweepsFailedStageWhenTheSweepCannotBeRequested(CapturedOutput output) {
+      // given
+      var released = reviewReleasedExchange();
+      var change = released.failSweepRequest(SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(released));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).sweepUnrequested(SOME_EXCHANGE_ID, SWEEP_CAUSE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep could not be requested, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID
+          + " cause=" + SWEEP_CAUSE);
+    }
+
+    @ParameterizedTest
+    @MethodSource("reviewedForRefund")
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopAReviewedExchangeInTheRefundsFailedStageWhenTheRefundCannotBeRequested(Exchange reviewed,
+      RefundReason reason, CapturedOutput output) {
+      // given
+      var change = reviewed.failRefundRequest(reason, SOME_REFUND_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(reviewed));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(SOME_REFUND_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, reason, REFUND_CAUSE);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, eventPublisher);
+      then(exchanges).should(inOrder).save(change.exchange());
+      then(eventPublisher).should(inOrder).publish(change.event());
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund could not be requested, the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID
+          + " cause=" + REFUND_CAUSE);
+    }
+
+    @ParameterizedTest
+    @MethodSource("notReleased")
+    void shouldWriteNothingWhenTheSweepCannotBeRequestedForAnExchangeNotReleased(Exchange notReleased) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(notReleased));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).sweepUnrequested(SOME_EXCHANGE_ID, SWEEP_CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheRefundCannotBeRequestedForAnExchangeStillHeld() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldExchange()));
+
+      // when
+      handlerAt(SOME_REFUND_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, RefundReason.REVIEW_REFUSED, REFUND_CAUSE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @MethodSource("decided")
+    void shouldGiveTheOutcomeOnRecord(Exchange reviewed, ReviewOutcome expected) {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(reviewed));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_CLOCK).reviewOutcome(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseToGiveAnOutcomeBeforeTheReviewIsDecided() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldExchange()));
+
+      // when / then
+      assertThatThrownBy(() -> handlerAt(SOME_REFUND_CLOCK).reviewOutcome(SOME_EXCHANGE_ID))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Exchange %s has no review decision".formatted(SOME_EXCHANGE_ID));
+    }
+
+    static Stream<Arguments> reviewedForRefund() {
+      return Stream.of(Arguments.of(reviewReleasedExchange(), RefundReason.AMOUNT_OUTSIDE_LIMITS),
+        Arguments.of(reviewRefusedExchange(), RefundReason.REVIEW_REFUSED));
+    }
+
+    static Stream<Exchange> notReleased() {
+      return Stream.of(heldExchange(), reviewRefusedExchange());
+    }
+
+    static Stream<Arguments> decided() {
+      return Stream.of(Arguments.of(reviewReleasedExchange(), ReviewOutcome.RELEASE),
+        Arguments.of(reviewRefusedExchange(), ReviewOutcome.REFUND));
     }
 
     private ExchangeCommandHandler handlerAt(Clock clock) {
