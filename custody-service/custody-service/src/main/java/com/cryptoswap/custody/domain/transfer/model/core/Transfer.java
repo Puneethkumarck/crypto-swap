@@ -136,10 +136,14 @@ public record Transfer(
 
   public boolean matches(RequestTransfer request) {
     return purpose == request.purpose() && Objects.equals(exchangeId, request.exchangeId())
-      && asset() == request.amount().asset() && amount.value().compareTo(request.amount().value()) == 0
+      && isSameAmountAs(request.amount())
       && Objects.equals(destinationAddress, request.destinationAddress())
       && Objects.equals(depositTransferId, request.depositTransferId())
       && Objects.equals(depositAddress, request.depositAddress());
+  }
+
+  private boolean isSameAmountAs(CryptoAmount other) {
+    return asset() == other.asset() && amount.value().compareTo(other.value()) == 0;
   }
 
   public boolean awaitsSend() {
@@ -201,8 +205,8 @@ public record Transfer(
   public TransferChangeResult recordSendAttempt(Clock clock, Duration claim) {
     refuseUnlessAwaitingSend();
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-    return withoutEvent(toBuilder().sendAttemptedAt(sendAttemptedAt != null ? sendAttemptedAt : now)
-      .claimedUntil(now.plus(claim)).build());
+    var firstAttemptAt = sendAttemptedAt != null ? sendAttemptedAt : now;
+    return withoutEvent(toBuilder().sendAttemptedAt(firstAttemptAt).claimedUntil(now.plus(claim)).build());
   }
 
   public @Nullable String reportedDestination() {
@@ -229,7 +233,8 @@ public record Transfer(
     if (recorded(sent)) {
       return withoutEvent(this);
     }
-    return withoutEvent(sent(sent).build());
+    var replacementRecorded = sent(sent).build();
+    return withoutEvent(replacementRecorded);
   }
 
   public boolean recordedSend(String sendId, @Nullable String sendHash) {

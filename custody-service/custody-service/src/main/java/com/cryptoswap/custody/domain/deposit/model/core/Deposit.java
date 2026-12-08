@@ -104,7 +104,7 @@ public record Deposit(
   }
 
   public Optional<DepositChangeResult> confirmedFurther(IncomingTransfer transfer, Credit credit, Clock clock) {
-    if (isDropped() || transfer.confirmations() <= confirmations) {
+    if (isDropped() || !reportsMoreConfirmations(transfer)) {
       return Optional.empty();
     }
     var changed = toBuilder()
@@ -114,6 +114,10 @@ public record Deposit(
       .updatedAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .build();
     return Optional.of(new DepositChangeResult(changed, changed.notified()));
+  }
+
+  private boolean reportsMoreConfirmations(IncomingTransfer transfer) {
+    return transfer.confirmations() > confirmations;
   }
 
   public DepositChangeResult drop(IncomingTransfer dropped, Clock clock) {

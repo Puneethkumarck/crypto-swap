@@ -198,8 +198,8 @@ public class TransferService implements EventHandler<RequestTransfer> {
       settled = true;
     }
 
-    void sendNotTaken(boolean forget) {
-      forgetSendAttempt = forget;
+    void sendNotTaken(boolean noEarlierAttempt) {
+      forgetSendAttempt = noEarlierAttempt;
     }
 
     @Override

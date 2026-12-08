@@ -73,9 +73,9 @@ public class TransferCommandHandler {
   @Transactional
   public void report(UUID publicId, String sendId, @Nullable String sendHash, VendorSend report) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
-    var open = current.awaitsSend() || current.isAccepted();
+    var inFlight = current.awaitsSend() || current.isAccepted();
     switch (report) {
-      case VendorSend.Sent sent when open -> {
+      case VendorSend.Sent sent when inFlight -> {
         var result = current.report(sent.transfer(), clock);
         if (result.transfer().equals(current)) {
           log.info("Transfer reported again as it is transferId={} status={}", publicId, current.getCurrentState());
@@ -122,7 +122,7 @@ public class TransferCommandHandler {
   @Transactional
   public boolean alertOverdue(UUID publicId) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
-    if (!current.isAccepted() || current.overdueAlertedAt() != null) {
+    if (!isAcceptedAndUnalerted(current)) {
       log.info("Transfer no longer overdue for its confirmation transferId={} status={}", publicId,
         current.getCurrentState());
       return false;
@@ -138,7 +138,7 @@ public class TransferCommandHandler {
   @Transactional
   public void countFailedOverdueAlert(UUID publicId, int maxAttempts) {
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
-    if (!current.isAccepted() || current.overdueAlertedAt() != null) {
+    if (!isAcceptedAndUnalerted(current)) {
       return;
     }
     var saved = repository.save(current.countFailedOverdueAlert().transfer());
@@ -148,6 +148,10 @@ public class TransferCommandHandler {
         + "exchangeId={} vendorTransferId={} attempts={}", saved.publicId(), saved.idempotencyReference(),
         saved.exchangeId(), saved.vendorTransferId(), saved.overdueAlertAttempts());
     }
+  }
+
+  private static boolean isAcceptedAndUnalerted(Transfer transfer) {
+    return transfer.isAccepted() && transfer.overdueAlertedAt() == null;
   }
 
   @Transactional
@@ -175,18 +179,22 @@ public class TransferCommandHandler {
   public void unclaim(Transfer held, boolean forgetSendAttempt) {
     repository.findByPublicId(held.publicId())
       .filter(Transfer::awaitsSend)
-      .filter(current -> Objects.equals(current.claimedUntil(), held.claimedUntil()))
+      .filter(current -> isStillClaimedBy(current, held))
       .ifPresent(current -> {
         var unclaimed = current.unclaim().transfer();
         repository.save(forgetSendAttempt ? unclaimed.forgetSendAttempt().transfer() : unclaimed);
       });
   }
 
-  private void settle(Transfer held, Function<Transfer, TransferChangeResult> change, boolean sent) {
+  private static boolean isStillClaimedBy(Transfer current, Transfer held) {
+    return Objects.equals(current.claimedUntil(), held.claimedUntil());
+  }
+
+  private void settle(Transfer held, Function<Transfer, TransferChangeResult> change, boolean sendAccepted) {
     var publicId = held.publicId();
     var current = repository.findByPublicId(publicId).orElseThrow(() -> TransferNotFoundException.of(publicId));
     if (!current.awaitsSend()) {
-      if (sent && current.isFailed()) {
+      if (sendAccepted && current.isFailed()) {
         log.error("Transfer sent by the vendor after its failed result was published transferId={} reference={} "
           + "exchangeId={}", publicId, current.idempotencyReference(), current.exchangeId());
       } else {
