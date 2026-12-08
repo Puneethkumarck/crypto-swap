@@ -264,9 +264,7 @@ public class ExchangeCommandHandler {
         exchange.getCurrentState());
       return Optional.of(sweepWait(exchange));
     }
-    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
-      && exchange.getCurrentState() != Exchange.Stage.DEPOSIT_RELEASED
-      && !answeredWith(exchange, ApprovalAnswer.APPROVED)) {
+    if (!sweepWasDue(exchange)) {
       log.info("Unrequested sweep changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
     }
@@ -277,6 +275,15 @@ public class ExchangeCommandHandler {
     log.error("Sweep could not be requested, the Exchange waits for an operator exchangeId={} cause={}", exchangeId,
       cause);
     return Optional.empty();
+  }
+
+  private static boolean sweepWasDue(Exchange exchange) {
+    return screenedOrReleased(exchange) || awaitsApprovalAnsweredWith(exchange, ApprovalAnswer.APPROVED);
+  }
+
+  private static boolean screenedOrReleased(Exchange exchange) {
+    return exchange.getCurrentState() == Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
+      || exchange.getCurrentState() == Exchange.Stage.DEPOSIT_RELEASED;
   }
 
   @Transactional
@@ -531,9 +538,7 @@ public class ExchangeCommandHandler {
   @Transactional
   public void venueOrderPostingTimedOut(UUID exchangeId, int number) {
     var exchange = find(exchangeId);
-    var last = exchange.lastVenueOrder();
-    if (last == null || last.number() != number
-      || exchange.getCurrentState() != Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED) {
+    if (!awaitsVenueOrderPostingResult(exchange, number)) {
       log.info("Venue Order Posting timeout changes nothing exchangeId={} number={} stage={}", exchangeId, number,
         exchange.getCurrentState());
       return;
@@ -544,6 +549,12 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Venue Order Posting timed out, the Exchange waits for an operator exchangeId={} reference={}",
       exchangeId, exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number));
+  }
+
+  private static boolean awaitsVenueOrderPostingResult(Exchange exchange, int number) {
+    var last = exchange.lastVenueOrder();
+    return last != null && last.number() == number
+      && exchange.getCurrentState() == Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED;
   }
 
   @Transactional
@@ -672,10 +683,14 @@ public class ExchangeCommandHandler {
   }
 
   public Optional<ResultWait> refundWait(Exchange exchange) {
-    if (exchange.refundReason() == null || !exchange.hasBeen(exchange.refundStage())) {
+    if (!refundTransferRequested(exchange)) {
       return Optional.empty();
     }
     return Optional.of(new ResultWait(exchange.referenceOf(exchange.refundStage()), refundTimeout.duration()));
+  }
+
+  private static boolean refundTransferRequested(Exchange exchange) {
+    return exchange.refundReason() != null && exchange.hasBeen(exchange.refundStage());
   }
 
   @Transactional
@@ -795,13 +810,7 @@ public class ExchangeCommandHandler {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
-    if (exchange.getCurrentState() != Exchange.Stage.DEPOSIT_SCREENING_COMPLETED
-      && exchange.getCurrentState() != Exchange.Stage.DEPOSIT_RELEASED
-      && exchange.getCurrentState() != Exchange.Stage.DEPOSIT_REFUSED
-      && exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING
-      && exchange.getCurrentState() != Exchange.Stage.HOLDING_POSTING_COMPLETED
-      && exchange.getCurrentState() != Exchange.Stage.HOLDING_POSTING_FAILED
-      && !answeredWith(exchange, ApprovalAnswer.DECLINED) && !answeredWith(exchange, ApprovalAnswer.TIMED_OUT)) {
+    if (!refundWasDue(exchange)) {
       log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
     }
@@ -814,7 +823,23 @@ public class ExchangeCommandHandler {
     return Optional.empty();
   }
 
-  private static boolean answeredWith(Exchange exchange, ApprovalAnswer answer) {
+  private static boolean refundWasDue(Exchange exchange) {
+    return screenedOrReleased(exchange) || exchange.getCurrentState() == Exchange.Stage.DEPOSIT_REFUSED
+      || waitsForRefundAddress(exchange) || guestTurnedDownFreshEstimate(exchange);
+  }
+
+  private static boolean waitsForRefundAddress(Exchange exchange) {
+    return exchange.getCurrentState() == Exchange.Stage.REFUND_ADDRESS_MISSING
+      || exchange.getCurrentState() == Exchange.Stage.HOLDING_POSTING_COMPLETED
+      || exchange.getCurrentState() == Exchange.Stage.HOLDING_POSTING_FAILED;
+  }
+
+  private static boolean guestTurnedDownFreshEstimate(Exchange exchange) {
+    return awaitsApprovalAnsweredWith(exchange, ApprovalAnswer.DECLINED)
+      || awaitsApprovalAnsweredWith(exchange, ApprovalAnswer.TIMED_OUT);
+  }
+
+  private static boolean awaitsApprovalAnsweredWith(Exchange exchange, ApprovalAnswer answer) {
     var approval = exchange.approval();
     return exchange.getCurrentState() == Exchange.Stage.AWAITING_APPROVAL && approval != null
       && approval.answer() == answer;
@@ -844,7 +869,7 @@ public class ExchangeCommandHandler {
   @Transactional
   public void refundTimedOut(UUID exchangeId) {
     var exchange = find(exchangeId);
-    if (exchange.refundReason() == null || exchange.getCurrentState() != exchange.refundStage()) {
+    if (!awaitsRefundResult(exchange)) {
       log.info("Refund timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return;
     }
@@ -854,6 +879,10 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Refund timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(exchange.refundStage()));
+  }
+
+  private static boolean awaitsRefundResult(Exchange exchange) {
+    return exchange.refundReason() != null && exchange.getCurrentState() == exchange.refundStage();
   }
 
   @Transactional
@@ -913,16 +942,24 @@ public class ExchangeCommandHandler {
     if (exchange.getCurrentState() == Exchange.Stage.HOLDING_MOVE_FAILED) {
       return HoldingMoveStart.stopped();
     }
-    if (exchange.getCurrentState() == Exchange.Stage.REFUND_UNAVAILABLE && exchange.refundAddress() == null) {
+    if (stoppedAsTooSmallToMove(exchange)) {
       return HoldingMoveStart.nothingToMove();
     }
     return HoldingMoveStart.addressOnFile();
   }
 
+  private static boolean stoppedAsTooSmallToMove(Exchange exchange) {
+    return exchange.getCurrentState() == Exchange.Stage.REFUND_UNAVAILABLE && exchange.refundAddress() == null;
+  }
+
+  private static boolean leftRefundPending(Exchange exchange) {
+    return exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING;
+  }
+
   @Transactional
   public HoldingMoveStart requestHoldingMove(UUID exchangeId, @Nullable CryptoAmount feeEstimate) {
     var exchange = find(exchangeId);
-    if (exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING) {
+    if (leftRefundPending(exchange)) {
       log.info("Move to the holding wallet already decided exchangeId={} stage={}", exchangeId,
         exchange.getCurrentState());
       return holdingMoveStart(exchange);
@@ -951,7 +988,7 @@ public class ExchangeCommandHandler {
   @Transactional
   public HoldingMoveStart holdingMoveUnrequested(UUID exchangeId, String cause) {
     var exchange = find(exchangeId);
-    if (exchange.getCurrentState() != Exchange.Stage.REFUND_ADDRESS_MISSING) {
+    if (leftRefundPending(exchange)) {
       log.info("Unrequested move changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return holdingMoveStart(exchange);
     }

@@ -327,7 +327,11 @@ public record Exchange(
   }
 
   public ExchangeChangeResult expire(Clock clock) {
-    return toBuilder().creationIpKey(null).build().changeStage(Stage.EXPIRED, clock.instant());
+    return releasedFromWaitingCap().changeStage(Stage.EXPIRED, clock.instant());
+  }
+
+  private Exchange releasedFromWaitingCap() {
+    return toBuilder().creationIpKey(null).build();
   }
 
   public Instant lateDepositDeadline(LateDepositWindow window) {
@@ -335,7 +339,7 @@ public record Exchange(
   }
 
   public ExchangeChangeResult recordDeposit(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
-    var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).creationIpKey(null).build();
+    var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build().releasedFromWaitingCap();
     return recorded.changeStage(Stage.DEPOSIT_CONFIRMING, clock.instant());
   }
 
@@ -451,7 +455,8 @@ public record Exchange(
     }
     var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
     steps.add(exchange -> exchange.changeStage(Stage.DEPOSIT_SCREENING_COMPLETED, clock.instant()));
-    if (decision != ScreeningDecision.PROCEED) {
+    var heldForOperatorReview = decision != ScreeningDecision.PROCEED;
+    if (heldForOperatorReview) {
       steps.add(exchange -> exchange.changeStage(Stage.DEPOSIT_HELD, clock.instant()));
     }
     return List.copyOf(steps);
@@ -602,19 +607,27 @@ public record Exchange(
   }
 
   private CryptoAmount nextVenueOrderAmount(int number) {
-    if (number == 1 && venueOrders.isEmpty() && getCurrentState() == Stage.SWEEP_POSTING_COMPLETED) {
+    if (isFirstVenueOrderAfterSweep(number)) {
       return completedSweep().amount();
     }
     var previous = lastVenueOrder();
-    if (number > 1 && previous != null && previous.number() == number - 1
-      && previous.state() == VenueOrderState.COMPLETED && previous.reprices() && isPastVenueOrder(previous)) {
+    if (number > 1 && previous != null && repricesIntoVenueOrder(previous, number)) {
       return Objects.requireNonNull(previous.tradableRemainder());
     }
     throw new IllegalStateException("Exchange %s cannot request Venue Order %d in %s".formatted(publicId, number,
       getCurrentState()));
   }
 
-  private boolean isPastVenueOrder(VenueOrder order) {
+  private boolean isFirstVenueOrderAfterSweep(int number) {
+    return number == 1 && venueOrders.isEmpty() && getCurrentState() == Stage.SWEEP_POSTING_COMPLETED;
+  }
+
+  private boolean repricesIntoVenueOrder(VenueOrder previous, int number) {
+    return previous.number() == number - 1 && previous.state() == VenueOrderState.COMPLETED && previous.reprices()
+      && isFinishedWithVenueOrder(previous);
+  }
+
+  private boolean isFinishedWithVenueOrder(VenueOrder order) {
     var stage = getCurrentState();
     return order.posts() ? stage == Stage.VENUE_ORDER_POSTING_COMPLETED : stage == Stage.VENUE_ORDER_COMPLETED;
   }
@@ -701,7 +714,8 @@ public record Exchange(
 
   public boolean hasConverted() {
     var last = lastVenueOrder();
-    return last != null && last.state() == VenueOrderState.COMPLETED && !last.reprices() && isPastVenueOrder(last);
+    return last != null && last.state() == VenueOrderState.COMPLETED && !last.reprices()
+      && isFinishedWithVenueOrder(last);
   }
 
   public CryptoAmount payoutAmount(Margin margin) {
@@ -710,11 +724,11 @@ public record Exchange(
         getCurrentState()));
     }
     var receive = pair.receive();
-    var net = completedVenueOrders().stream()
+    var proceedsLessVenueFees = completedVenueOrders().stream()
       .map(order -> Objects.requireNonNull(order.proceeds()).value()
         .subtract(Objects.requireNonNull(order.venueFee()).value()))
       .reduce(BigDecimal.ZERO, BigDecimal::add);
-    var payout = net.multiply(BigDecimal.ONE.subtract(margin.rate()))
+    var payout = proceedsLessVenueFees.multiply(BigDecimal.ONE.subtract(margin.rate()))
       .setScale(Math.min(receive.decimals(), VENUE_WITHDRAWAL_DECIMALS), RoundingMode.DOWN);
     return new CryptoAmount(payout, receive);
   }
@@ -853,10 +867,14 @@ public record Exchange(
   }
 
   public boolean isRefundDecided() {
-    return refundReason != null && !(refundAddress != null && switch (getCurrentState()) {
+    return refundReason != null && !refundStillToRequestForGivenAddress();
+  }
+
+  private boolean refundStillToRequestForGivenAddress() {
+    return refundAddress != null && switch (getCurrentState()) {
       case REFUND_ADDRESS_MISSING, HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED -> true;
       default -> false;
-    });
+    };
   }
 
   public boolean refundAddressGivenWith(String address, IdempotencyKey key) {
@@ -998,8 +1016,9 @@ public record Exchange(
   }
 
   public boolean canMoveToHolding(@Nullable CryptoAmount feeEstimate) {
-    var withheld = refundWithheld(feeEstimate);
-    return CryptoAmount.difference(amountReceived(), withheld).isGreaterThan(withheld);
+    var withheldByMoveAndAgainByRefund = refundWithheld(feeEstimate);
+    var moved = CryptoAmount.difference(amountReceived(), withheldByMoveAndAgainByRefund);
+    return moved.isGreaterThan(withheldByMoveAndAgainByRefund);
   }
 
   public ExchangeChangeResult requestHoldingMove(@Nullable CryptoAmount feeEstimate, Clock clock) {
@@ -1089,10 +1108,11 @@ public record Exchange(
       throw new IllegalArgumentException("A fresh Estimate of %s is in %s, got %s".formatted(pair, pair.receive(),
         freshReceive));
     }
-    var expected = receiveAmount.value().multiply(amountReceived().value())
+    var originalReceiveForAmountReceived = receiveAmount.value().multiply(amountReceived().value())
       .divide(sendAmount.value(), MathContext.DECIMAL128);
-    var lowest = expected.multiply(BigDecimal.ONE.subtract(threshold.fraction()));
-    return freshReceive.value().compareTo(lowest) < 0;
+    var lowestWithinThreshold = originalReceiveForAmountReceived
+      .multiply(BigDecimal.ONE.subtract(threshold.fraction()));
+    return freshReceive.value().compareTo(lowestWithinThreshold) < 0;
   }
 
   public ExchangeChangeResult awaitApproval(CryptoAmount freshReceive, ApprovalTimeout timeout, Clock clock) {
