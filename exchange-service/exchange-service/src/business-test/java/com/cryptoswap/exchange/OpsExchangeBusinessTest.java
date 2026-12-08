@@ -14,11 +14,16 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.postingR
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.systemStageHistory;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.transactionHashOf;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.exchange.api.model.Asset;
+import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
@@ -27,6 +32,9 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.OpsTransferKind;
+import com.cryptoswap.exchange.api.model.OpsTransferResponse;
+import com.cryptoswap.exchange.api.model.OpsTransferState;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
@@ -42,6 +50,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -187,6 +196,44 @@ class OpsExchangeBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual).isEqualTo(fullComplianceRecordResponse(created.exchangeId()));
+  }
+
+  @Test
+  void shouldFindASweptExchangeByItsSweepsHashAndShowTheSweep() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    givenTheVenueGivesItsFundingAddress();
+    var created = helper.createdWithRunningWorkflow();
+    var path = OpsRoutes.EXCHANGE.replace("{exchangeId}", created.exchangeId().toString());
+    var sweepHash = sweepHashOf(created.exchangeId());
+    helper.publishDeposit(created, 2);
+    awaitStage(path, ExchangeStage.DEPOSIT_POSTING_TRIGGERED);
+    helper.publishPosted(created);
+    awaitStage(path, ExchangeStage.DEPOSIT_SCREENING_TRIGGERED);
+    helper.publishDecision(created, Decision.PROCEED);
+    awaitStage(path, ExchangeStage.SWEEP_TRIGGERED);
+    helper.publishSweepCompleted(created, sweepHash);
+    awaitStage(path, ExchangeStage.VENUE_CREDIT_TRIGGERED);
+
+    // when
+    var actual = read("%s?transactionHash=%s".formatted(OpsRoutes.EXCHANGES, sweepHash), SummaryPage.class);
+
+    // then
+    assertThat(actual.content()).extracting(OpsExchangeSummaryResponse::exchangeId)
+      .containsExactly(created.exchangeId());
+    assertThat(read(path, OpsExchangeResponse.class).transfers()).containsExactly(new OpsTransferResponse(
+      OpsTransferKind.SWEEP, sweepReference(created.exchangeId()), new CryptoAmountResponse("0.5", Asset.BTC), null,
+      SOME_FUNDING_ADDRESS,
+      OpsTransferState.COMPLETED, sweepHash, new CryptoAmountResponse("0.0001", Asset.BTC), null, null, null));
+  }
+
+  private void awaitStage(String path, ExchangeStage stage) {
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(read(path, OpsExchangeResponse.class).stage())
+      .isEqualTo(stage));
+  }
+
+  private static String sweepHashOf(UUID exchangeId) {
+    return new StringBuilder(transactionHashOf(exchangeId)).reverse().toString();
   }
 
   private <T> T read(String pathAndQuery, Class<T> type) throws IOException, InterruptedException {

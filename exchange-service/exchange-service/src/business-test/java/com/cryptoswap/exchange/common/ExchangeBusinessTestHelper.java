@@ -109,7 +109,11 @@ public class ExchangeBusinessTestHelper {
   }
 
   public void publishSweepCompleted(ExchangeResponse created) {
-    publishTransferResult(completed(sweepOf(created), SOME_SWEEP_HASH, new BigDecimal("0.0001"), AssetCode.BTC));
+    publishSweepCompleted(created, SOME_SWEEP_HASH);
+  }
+
+  public void publishSweepCompleted(ExchangeResponse created, String hash) {
+    publishTransferResult(completed(sweepOf(created), hash, new BigDecimal("0.0001"), AssetCode.BTC));
   }
 
   public void publishSweepFailed(ExchangeResponse created) {

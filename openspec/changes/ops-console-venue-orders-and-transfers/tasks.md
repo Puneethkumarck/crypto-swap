@@ -9,17 +9,17 @@
 
 - [x] 2.1 Add `OpsVenueOrderResponse`, `OpsTransferResponse`, `OpsTransferKind` and `OpsTransferState` to `exchange-service-api`, and add `venueOrders` and `transfers` to `OpsExchangeResponse`. Verify `exchange-service-api` compiles
 - [x] 2.2 Map both lists in `OpsExchangeMapper` test-first in `OpsExchangeMapperTest`: a two-order converted, paid-out Exchange (every order and transfer field), a failed order (reason), and a waiting Exchange (empty lists). Extend `OpsExchangeFixtures.exchangeResponseOf` to build both lists. Verify the tests pass
-- [ ] 2.3 In `OpsExchangeControllerIntegrationTest.ViewTests`, add a test for each view scenario of the spec: orders of a converted Exchange, an order in flight, a failed order, a swept and paid-out Exchange, a sweep in flight, a failed payout, a refund, a holding move with a refund from holding, and a waiting Exchange's empty lists. Verify with `integrationTest --tests` on the class
+- [x] 2.3 In `OpsExchangeControllerIntegrationTest.ViewTests`, add a test for each view scenario of the spec: orders of a converted Exchange, an order in flight, a failed order, a swept and paid-out Exchange, a sweep in flight, a failed payout, a refund, a holding move with a refund from holding, and a waiting Exchange's empty lists. Verify with `integrationTest --tests` on the class
 
 ## 3. Search by any transfer's hash
 
-- [ ] 3.1 Add `V19__45_search_transfer_hashes.sql`: four `JSON_TYPE`-guarded stored generated columns with indexes, and `CREATE OR REPLACE VIEW exchange_search_view` selecting them. Map them in `ExchangeSearchViewEntity`, OR the five hash columns in `ExchangeSearchSpecifications`, and extend `OpsExchangeFixtures.searchViewRowOf`. Verify `compileJava` passes
-- [ ] 3.2 In `OpsExchangeControllerIntegrationTest.SearchTests`, add the transfer-hash search (sweep, payout, holding move and refund hashes, as recorded and in upper case, each listing its own Exchange with the deposit's hash) and the requested sweep not found by `transactionHash=null`. Verify with `integrationTest --tests` on the class
+- [x] 3.1 Add `V19__45_search_transfer_hashes.sql`: four `JSON_TYPE`-guarded stored generated columns with indexes, and `CREATE OR REPLACE VIEW exchange_search_view` selecting them. Map them in `ExchangeSearchViewEntity`, OR the five hash columns in `ExchangeSearchSpecifications`, and extend `OpsExchangeFixtures.searchViewRowOf`. Verify `compileJava` passes
+- [x] 3.2 In `OpsExchangeControllerIntegrationTest.SearchTests`, add the transfer-hash search (sweep, payout, holding move and refund hashes, as recorded and in upper case, each listing its own Exchange with the deposit's hash) and the requested sweep not found by `transactionHash=null`. Verify with `integrationTest --tests` on the class
 
 ## 4. Business test and docs
 
 - [ ] 4.1 In `OpsExchangeBusinessTest`, drive an Exchange to a completed sweep through `ExchangeBusinessTestHelper`, find it by the sweep's hash, and view it with its sweep `COMPLETED`, through `exchange-service-client`. Verify with `businessTest --tests OpsExchangeBusinessTest`
-- [ ] 4.2 Update the exchange-service row of `docs/agents/harness.md`'s Layout table (#36's clause) to say the view shows Venue Orders and transfers and that the hash search matches any transfer's hash. Verify by `grep -n "transaction hash" docs/agents/harness.md`
+- [x] 4.2 Update the exchange-service row of `docs/agents/harness.md`'s Layout table (#36's clause) to say the view shows Venue Orders and transfers and that the hash search matches any transfer's hash. Verify by `grep -n "transaction hash" docs/agents/harness.md`
 - [ ] 4.3 Run `make fast` and verify it exits 0
 
 ## Workflow follow-up
