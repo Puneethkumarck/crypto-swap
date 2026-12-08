@@ -393,3 +393,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A design note does not excuse an asynchronous step from its status triplet
 
 #120, 2026-12-08. #120's first design posted a failed return's fee with no status of its own, so that the deposit stayed returnable. The code review cited Architecture Standards §4, and only an ADR overrides a standard. Give every asynchronous request a `{STEP}_TRIGGERED` → `_COMPLETED`/`_FAILED` triplet from the start, and make the end states eligible for whatever the step must not block.
+
+### ledger-service answers a refused reference only once
+
+#121, 2026-12-08. `PostingCommandHandler` publishes no result for a request whose reference it already refused or posted with the same fingerprint, and a refusal (`UNBALANCED`, `AMOUNT_EXCEEDS_ASSET_DECIMALS`) depends only on the entries. A retry of a refused Posting under the same reference waits forever, and under a new one fails again unless the code that builds the entries changed. Before proposing any "retry a Posting" step, read how the retry gets its answer.
