@@ -82,7 +82,7 @@ public class WithdrawalCommandHandler {
   public void unclaim(Withdrawal held, boolean forgetSendAttempt) {
     repository.findByPublicId(held.publicId())
       .filter(Withdrawal::isSending)
-      .filter(current -> Objects.equals(current.claimedUntil(), held.claimedUntil()))
+      .filter(current -> claimUnchangedSince(current, held))
       .ifPresent(current -> {
         var unclaimed = current.unclaim().withdrawal();
         repository.save(forgetSendAttempt ? unclaimed.forgetSendAttempt().withdrawal() : unclaimed);
@@ -116,6 +116,10 @@ public class WithdrawalCommandHandler {
         + "from={} to={} reason={}", checked.publicId(), checked.exchangeId(), checked.failedChecks(),
         Withdrawal.Status.CONFIRMATION_TRIGGERED, checked.getCurrentState(), detail);
     }
+  }
+
+  private static boolean claimUnchangedSince(Withdrawal current, Withdrawal held) {
+    return Objects.equals(current.claimedUntil(), held.claimedUntil());
   }
 
   private void changeHeld(Withdrawal held, Function<Withdrawal, WithdrawalChangeResult> change) {

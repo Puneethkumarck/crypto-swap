@@ -167,8 +167,9 @@ public record VenueOrder(
   public VenueOrderChangeResult recordPlacementAttempt(Clock clock, Duration claim) {
     refuseUnlessInFlight();
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    var firstAttemptAt = placementAttemptedAt != null ? placementAttemptedAt : now;
     return withoutEvent(toBuilder()
-      .placementAttemptedAt(placementAttemptedAt != null ? placementAttemptedAt : now)
+      .placementAttemptedAt(firstAttemptAt)
       .claimedUntil(now.plus(claim))
       .build());
   }
@@ -189,14 +190,14 @@ public record VenueOrder(
       .sold(soldAmount)
       .proceeds(CryptoAmount.roundedDown(fill.proceeds(), receiveAsset))
       .venueFee(CryptoAmount.roundedUp(fill.fee(), receiveAsset))
-      .tradableRemainder(tradableOf(fill, soldAmount))
+      .tradableRemainder(tradableRemainderCappedAtUnfilled(fill, soldAmount))
       .settledAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
       .claimedUntil(null)
       .build()
       .changeState(Status.PLACE_COMPLETED, clock, null);
   }
 
-  private CryptoAmount tradableOf(VenueFill fill, CryptoAmount soldAmount) {
+  private CryptoAmount tradableRemainderCappedAtUnfilled(VenueFill fill, CryptoAmount soldAmount) {
     var tradable = CryptoAmount.roundedDown(fill.tradableRemainder(), sendAsset());
     var unfilled = CryptoAmount.difference(amount, soldAmount);
     return unfilled.isLessThan(tradable) ? unfilled : tradable;

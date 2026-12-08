@@ -47,7 +47,7 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
         if (earlier.isPresent()) {
           log.info("Withdrawal found in the Venue's history withdrawalId={}", recorded.publicId());
           commandHandler.accept(claim.withdrawal(), earlier.get());
-          claim.done();
+          claim.answerRecorded();
           return;
         }
         if (!recorded.mayResendAt(clock.instant())) {
@@ -57,7 +57,7 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
           + "sendAttemptedAt={}", recorded.publicId(), firstAttemptAt);
       }
       claim.update(commandHandler.recordSendAttempt(claim.withdrawal()));
-      claim.sending();
+      claim.keepWhileTheVenueIsAsked();
       VenueWithdrawalSend answer;
       try {
         answer = venue.send(order);
@@ -78,7 +78,7 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
           commandHandler.failSend(claim.withdrawal(), refused.reason());
         }
       }
-      claim.done();
+      claim.answerRecorded();
     }
   }
 
@@ -104,7 +104,7 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
       withdrawal = saved;
     }
 
-    void sending() {
+    void keepWhileTheVenueIsAsked() {
       state = State.KEPT;
     }
 
@@ -113,7 +113,7 @@ public class WithdrawalService implements EventHandler<RequestWithdrawal> {
       forgetSendAttempt = firstAttempt;
     }
 
-    void done() {
+    void answerRecorded() {
       state = State.DONE;
     }
 
