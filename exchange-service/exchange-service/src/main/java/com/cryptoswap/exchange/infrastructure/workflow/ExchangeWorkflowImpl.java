@@ -57,7 +57,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       .build())
     .build();
   static final int REFUND_REQUEST_ATTEMPTS = 10;
-  private static final ActivityOptions REFUND_REQUEST = ActivityOptions.newBuilder(ACTIVITY)
+  private static final ActivityOptions FEE_ESTIMATE_REQUEST = ActivityOptions.newBuilder(ACTIVITY)
     .setRetryOptions(RetryOptions.newBuilder(ACTIVITY.getRetryOptions())
       .setMaximumAttempts(REFUND_REQUEST_ATTEMPTS)
       .setDoNotRetry(DependencyRefusedException.class.getName())
@@ -70,7 +70,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final SweepActivities sweep = Workflow.newActivityStub(SweepActivities.class, ACTIVITY);
   private final SweepActivities sweepRequest = Workflow.newActivityStub(SweepActivities.class, SWEEP_REQUEST);
   private final RefundActivities refunds = Workflow.newActivityStub(RefundActivities.class, ACTIVITY);
-  private final RefundActivities refundRequest = Workflow.newActivityStub(RefundActivities.class, REFUND_REQUEST);
+  private final RefundActivities refundRequest = Workflow.newActivityStub(RefundActivities.class, FEE_ESTIMATE_REQUEST);
   private final RefundPostingActivities refundPosting = Workflow.newActivityStub(RefundPostingActivities.class,
     ACTIVITY);
   private final VenueCreditActivities venueCredit = Workflow.newActivityStub(VenueCreditActivities.class, ACTIVITY);
@@ -85,14 +85,15 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final ApprovalActivities approvals = Workflow.newActivityStub(ApprovalActivities.class, ACTIVITY);
   private final CooldownActivities cooldown = Workflow.newActivityStub(CooldownActivities.class, ACTIVITY);
   private final HoldingActivities holding = Workflow.newActivityStub(HoldingActivities.class, ACTIVITY);
-  private final HoldingActivities holdingRequest = Workflow.newActivityStub(HoldingActivities.class, REFUND_REQUEST);
+  private final HoldingActivities holdingRequest = Workflow.newActivityStub(HoldingActivities.class,
+    FEE_ESTIMATE_REQUEST);
   private final HoldingPostingActivities holdingPosting = Workflow.newActivityStub(HoldingPostingActivities.class,
     ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
   private final Map<String, DepositSignal> latestSeen = new LinkedHashMap<>();
   private final Set<String> droppedTransfers = new HashSet<>();
   private final Set<String> recordedTransfers = new HashSet<>();
-  private final SequencedSet<String> laterTransfers = new LinkedHashSet<>();
+  private final SequencedSet<String> transfersKeepingTheAddress = new LinkedHashSet<>();
   private final List<PostingSignal> postingResults = new ArrayList<>();
   private final List<ScreeningSignal> screeningResults = new ArrayList<>();
   private final List<TransferSignal> transferResults = new ArrayList<>();
@@ -108,19 +109,19 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     var exchangeId = start.exchangeId();
     var progress = DepositProgress.WAITING;
     var deadline = start.depositDeadline();
-    var expired = false;
+    var inLateDepositWindow = false;
     @Nullable
     DepositSignal applied = null;
     while (progress != DepositProgress.CONFIRMED) {
-      if (progress == DepositProgress.WAITING && !awaitDepositUntil(deadline)) {
-        if (expired) {
+      if (progress == DepositProgress.WAITING && !awaitReportUntil(deadline)) {
+        if (inLateDepositWindow) {
           keepOtherTransfersSeen(null);
           Async.procedure(() -> followReportsOnceTheDepositWaitEnded(exchangeId, null));
           coolDown(exchangeId);
           return;
         }
         deadline = activities.expire(exchangeId);
-        expired = true;
+        inLateDepositWindow = true;
         continue;
       }
       Workflow.await(() -> !reports.isEmpty());
@@ -128,18 +129,18 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         case DepositDroppedSignal drop -> {
           var before = progress;
           progress = applyDrop(exchangeId, drop, progress);
-          if (before != DepositProgress.WAITING && progress == DepositProgress.WAITING) {
+          var waitingForADepositAgain = before != DepositProgress.WAITING && progress == DepositProgress.WAITING;
+          if (waitingForADepositAgain) {
             applied = null;
             deadline = start.depositDeadline();
-            expired = false;
+            inLateDepositWindow = false;
             applyAgainOtherTransfersSeen();
           }
         }
         case DepositSignal deposit -> {
           latestSeen.merge(deposit.transferId(), deposit,
             (earlier, later) -> later.isNoNewerThan(earlier) ? earlier : later);
-          if (droppedTransfers.contains(deposit.transferId())
-            || (applied != null && deposit.isNoNewerThan(applied))) {
+          if (wasDropped(deposit.transferId()) || isStale(deposit, applied)) {
             continue;
           }
           progress = activities.recordDeposit(exchangeId, deposit);
@@ -214,14 +215,22 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private void keepOrRelease(UUID exchangeId, Instant endsAt) {
     var untilEnd = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), endsAt);
     if (untilEnd.isPositive()) {
-      Workflow.await(untilEnd, () -> !laterTransfers.isEmpty());
+      Workflow.await(untilEnd, this::anotherTransferKeepsTheAddress);
     }
-    Workflow.await(reports::isEmpty);
-    if (laterTransfers.isEmpty()) {
-      cooldown.releaseAddress(exchangeId);
+    awaitQueuedReportsFollowed();
+    if (anotherTransferKeepsTheAddress()) {
+      cooldown.holdAddress(exchangeId, transfersKeepingTheAddress.getFirst());
     } else {
-      cooldown.holdAddress(exchangeId, laterTransfers.getFirst());
+      cooldown.releaseAddress(exchangeId);
     }
+  }
+
+  private boolean anotherTransferKeepsTheAddress() {
+    return !transfersKeepingTheAddress.isEmpty();
+  }
+
+  private void awaitQueuedReportsFollowed() {
+    Workflow.await(reports::isEmpty);
   }
 
   private @Nullable PayoutOutcome payOut(UUID exchangeId) {
@@ -331,7 +340,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
   private DepositProgress applyDrop(UUID exchangeId, DepositDroppedSignal drop, DepositProgress progress) {
     droppedTransfers.add(drop.transferId());
-    if (!recordedTransfers.remove(drop.transferId())) {
+    var recordedAndNotYetDropped = recordedTransfers.remove(drop.transferId());
+    if (!recordedAndNotYetDropped) {
       return progress;
     }
     return activities.dropDeposit(exchangeId, drop.transferId());
@@ -339,7 +349,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
   private void applyAgainOtherTransfersSeen() {
     var again = latestSeen.values().stream()
-      .filter(report -> !droppedTransfers.contains(report.transferId()))
+      .filter(report -> !wasDropped(report.transferId()))
       .toList();
     for (var report : again.reversed()) {
       reports.addFirst(report);
@@ -348,8 +358,20 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
   private void keepOtherTransfersSeen(@Nullable String depositTransferId) {
     latestSeen.keySet().stream()
-      .filter(transferId -> !transferId.equals(depositTransferId) && !droppedTransfers.contains(transferId))
-      .forEach(laterTransfers::add);
+      .filter(transferId -> keepsTheAddress(transferId, depositTransferId))
+      .forEach(transfersKeepingTheAddress::add);
+  }
+
+  private boolean keepsTheAddress(String transferId, @Nullable String depositTransferId) {
+    return !transferId.equals(depositTransferId) && !wasDropped(transferId);
+  }
+
+  private boolean wasDropped(String transferId) {
+    return droppedTransfers.contains(transferId);
+  }
+
+  private static boolean isStale(DepositSignal deposit, @Nullable DepositSignal applied) {
+    return applied != null && deposit.isNoNewerThan(applied);
   }
 
   private void followReportsOnceTheDepositWaitEnded(UUID exchangeId, @Nullable String depositTransferId) {
@@ -357,13 +379,13 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       Workflow.await(() -> !reports.isEmpty());
       switch (reports.removeFirst()) {
         case DepositDroppedSignal drop -> {
-          laterTransfers.remove(drop.transferId());
+          transfersKeepingTheAddress.remove(drop.transferId());
           applyDrop(exchangeId, drop, DepositProgress.CONFIRMED);
         }
         case DepositSignal deposit -> {
           var transferId = deposit.transferId();
-          if (!transferId.equals(depositTransferId) && !droppedTransfers.contains(transferId)) {
-            laterTransfers.add(transferId);
+          if (keepsTheAddress(transferId, depositTransferId)) {
+            transfersKeepingTheAddress.add(transferId);
           }
         }
       }
@@ -401,8 +423,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     try {
       return sweepRequest.checkAmountReceived(exchangeId);
     } catch (ActivityFailure failure) {
-      var wait = sweep.sweepUnrequested(exchangeId, causeOf(failure));
-      return wait == null ? null : AmountCheckResult.of(AmountCheck.WITHIN_LIMITS);
+      var sweepWaitFromAnEarlierAttempt = sweep.sweepUnrequested(exchangeId, causeOf(failure));
+      return sweepWaitFromAnEarlierAttempt == null ? null : AmountCheckResult.of(AmountCheck.WITHIN_LIMITS);
     }
   }
 
@@ -426,8 +448,10 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         return RefundEnd.STOPPED;
       }
       var untilDue = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), dueAt);
-      var given = untilDue.isPositive() ? Workflow.await(untilDue, () -> refundAddressGiven) : refundAddressGiven;
-      if (!given) {
+      var claimedBeforeHoldingMove = untilDue.isPositive()
+        ? Workflow.await(untilDue, () -> refundAddressGiven)
+        : refundAddressGiven;
+      if (!claimedBeforeHoldingMove) {
         return holdUnclaimed(exchangeId, reason);
       }
       wait = requestRefund(exchangeId, reason);
@@ -467,12 +491,14 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       holdingPosting.applyHoldingPosting(exchangeId, first(postingResults, answers).orElseThrow().outcome());
     } else {
       holdingPosting.holdingPostingTimedOut(exchangeId);
-      Async.procedure(() -> {
-        Workflow.await(() -> first(postingResults, answers).isPresent());
-        holdingPosting.applyHoldingPosting(exchangeId, first(postingResults, answers).orElseThrow().outcome());
-      });
+      Async.procedure(() -> applyHoldingPostingWhenItArrives(exchangeId, answers));
     }
     return true;
+  }
+
+  private void applyHoldingPostingWhenItArrives(UUID exchangeId, Predicate<PostingSignal> answers) {
+    Workflow.await(() -> first(postingResults, answers).isPresent());
+    holdingPosting.applyHoldingPosting(exchangeId, first(postingResults, answers).orElseThrow().outcome());
   }
 
   private RefundEnd awaitClaim(UUID exchangeId, RefundReason reason) {
@@ -558,7 +584,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     return results.stream().filter(answers).findFirst();
   }
 
-  private boolean awaitDepositUntil(Instant deadline) {
+  private boolean awaitReportUntil(Instant deadline) {
     var untilDeadline = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), deadline);
     if (untilDeadline.isPositive()) {
       Workflow.await(untilDeadline, () -> !reports.isEmpty());

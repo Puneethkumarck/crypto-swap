@@ -64,8 +64,8 @@ public record UnassignedDeposit(
     CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED
   }
 
-  private static final Set<Status> RETURNABLE = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED, Status.RETURN_FAILED,
-    Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED);
+  private static final Set<Status> POSTED_WITH_NO_RETURN_IN_FLIGHT = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED,
+    Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED);
 
   // @formatter:off
   static final StateMachine<Status, UnassignedDeposit> STATE_MACHINE = StateMachine.<Status, UnassignedDeposit>builder()
@@ -134,8 +134,11 @@ public record UnassignedDeposit(
   }
 
   public static String keyOf(String transferId, String depositAddress) {
-    return Sha256.hex(transferId.length() + ":" + transferId + depositAddress.length() + ":" + depositAddress)
-      .substring(0, KEY_LENGTH);
+    return Sha256.hex(lengthPrefixed(transferId) + lengthPrefixed(depositAddress)).substring(0, KEY_LENGTH);
+  }
+
+  private static String lengthPrefixed(String value) {
+    return value.length() + ":" + value;
   }
 
   public static String keyOfReference(String reference) {
@@ -183,7 +186,7 @@ public record UnassignedDeposit(
   }
 
   public boolean isReturnable() {
-    return droppedAt == null && RETURNABLE.contains(getCurrentState());
+    return !reportedDropped() && POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState());
   }
 
   public boolean isReplayOf(ReturnOrder order) {
@@ -203,13 +206,14 @@ public record UnassignedDeposit(
   public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> depositSteps(SeenDeposit seen,
     Clock clock) {
     var steps = new ArrayList<Function<UnassignedDeposit, UnassignedDepositChangeResult>>();
-    if (getCurrentState() != Status.CONFIRMING) {
+    if (!stillConfirming()) {
       return List.of();
     }
     if (seen.confirmations() > confirmations) {
       steps.add(deposit -> deposit.confirmationsRose(seen.confirmations()));
     }
-    if (Math.max(seen.confirmations(), confirmations) >= requiredConfirmations) {
+    var reachesItsConfirmations = Math.max(seen.confirmations(), confirmations) >= requiredConfirmations;
+    if (reachesItsConfirmations) {
       steps.add(deposit -> deposit.confirmed(clock));
       steps.add(deposit -> deposit.depositPostingTriggered(clock));
     }
@@ -217,7 +221,7 @@ public record UnassignedDeposit(
   }
 
   public UnassignedDepositChangeResult confirmationsRose(int reported) {
-    if (getCurrentState() != Status.CONFIRMING || reported <= confirmations) {
+    if (!stillConfirming() || reported <= confirmations) {
       throw new IllegalStateException("Confirmations of unassigned deposit %s cannot move from %d to %d in %s"
         .formatted(publicId, confirmations, reported, getCurrentState()));
     }
@@ -235,7 +239,7 @@ public record UnassignedDeposit(
 
   public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> dropSteps(Clock clock) {
     var status = getCurrentState();
-    if (status == Status.DROPPED || droppedAt != null) {
+    if (status == Status.DROPPED || reportedDropped()) {
       return List.of();
     }
     if (status == Status.CONFIRMING) {
@@ -251,7 +255,7 @@ public record UnassignedDeposit(
   public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> postedSteps(PostingOutcome outcome,
     Clock clock) {
     if (getCurrentState() == Status.DEPOSIT_POSTING_TRIGGERED && outcome == PostingOutcome.POSTED
-      && droppedAt != null) {
+      && reportedDropped()) {
       return List.of(deposit -> deposit.depositPosted(outcome, clock), deposit -> deposit.dropPostingTriggered(clock));
     }
     return switch (getCurrentState()) {
@@ -275,7 +279,7 @@ public record UnassignedDeposit(
   }
 
   public UnassignedDepositChangeResult droppedAfterConfirmations(Clock clock) {
-    if (getCurrentState() == Status.CONFIRMING || droppedAt != null) {
+    if (stillConfirming() || reportedDropped()) {
       throw new IllegalStateException("Unassigned deposit %s cannot be dropped after its confirmations in %s"
         .formatted(publicId, getCurrentState()));
     }
@@ -360,6 +364,14 @@ public record UnassignedDeposit(
   @Override
   public Status getCurrentState() {
     return statusHistory.getLast().status();
+  }
+
+  private boolean stillConfirming() {
+    return getCurrentState() == Status.CONFIRMING;
+  }
+
+  private boolean reportedDropped() {
+    return droppedAt != null;
   }
 
   private CryptoAmount withheldFor(@Nullable CryptoAmount feeEstimate) {
