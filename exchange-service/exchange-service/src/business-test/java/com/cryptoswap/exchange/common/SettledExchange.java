@@ -35,6 +35,7 @@ public final class SettledExchange implements AutoCloseable {
 
   private static final Duration RELAY_INTERVAL = Duration.ofMillis(200);
   private static final long ADMIN_TIMEOUT_SECONDS = 10;
+  private static final long NO_PARTITION_ASSIGNED = -1;
   private static final List<String> SERVICE_GROUPS = List.of("exchange-service", "exchange-service-notifier");
   private static final String UNRELAYED_OUTBOX_RECORDS = """
     select count(*) from exchange_outbox_record where status not in ('COMPLETED', 'FAILED')""";
@@ -85,6 +86,10 @@ public final class SettledExchange implements AutoCloseable {
         .toList();
       var committed = admin.listConsumerGroupOffsets(group.groupId()).partitionsToOffsetAndMetadata()
         .get(ADMIN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      if (assigned.isEmpty()) {
+        lag.put(group.groupId(), NO_PARTITION_ASSIGNED);
+        continue;
+      }
       var ends = endOffsets(assigned);
       lag.put(group.groupId(), assigned.stream()
         .mapToLong(partition -> ends.get(partition) - committedOffset(committed.get(partition)))
