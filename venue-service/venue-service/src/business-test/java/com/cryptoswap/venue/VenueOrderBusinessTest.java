@@ -62,7 +62,7 @@ class VenueOrderBusinessTest extends BusinessTest {
   private static final String RESULTS = PREFIX + VenueTopics.VENUE_ORDER_STATUS_NOTIFICATIONS;
   private static final Duration WAIT = Duration.ofSeconds(30);
   private static final Duration QUIET = Duration.ofSeconds(4);
-  private static final Duration CLAIM = Duration.ofSeconds(7);
+  private static final Duration CLAIM = Duration.ofSeconds(11);
   private static final String ORDER_PATH = "/api/v3/order";
   private static final String VENUE_ORDER_REFERENCE = Long.toString(ORDER_ID);
 

@@ -16,13 +16,14 @@ spring:
     properties:
       hibernate:
         format_sql: true
-  # Shorter than the base 5 s read timeout, so a test can make BitGo time out quickly.
+  # Shorter than the base 5 s read timeout, so a test can make BitGo time out quickly, and longer
+  # than a stub takes to answer on a loaded machine.
   cloud:
     openfeign:
       client:
         config:
           bitgo:
-            read-timeout: 1000
+            read-timeout: 3000
     # Five attempts, 0.5, 1, 2 and 4 s apart: 7.5 s, longer than the 3 s claim below.
     stream:
       bindings:

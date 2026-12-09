@@ -282,7 +282,7 @@ class DiditTransactionScreeningIntegrationTest extends FullContextIntegrationTes
   void shouldBeUnavailableWhenDiditIsTooSlowAndCallItOnce() {
     // given
     diditStubs.stubTransactionScreeningDelayed(USDT_REQUEST, TransactionScreeningAnswer.screened("APPROVED", "LOW"),
-      Duration.ofSeconds(2));
+      Duration.ofSeconds(4));
 
     // when
     var actual = adapter.screenDeposit(SOME_EXCHANGE_ID, USDT_DEPOSIT);

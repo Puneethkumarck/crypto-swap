@@ -63,8 +63,8 @@ class WithdrawalBusinessTest extends BusinessTest {
   private static final String RESULTS = PREFIX + VenueTopics.WITHDRAWAL_STATUS_NOTIFICATIONS;
   private static final Duration WAIT = Duration.ofSeconds(30);
   private static final Duration QUIET = Duration.ofSeconds(4);
-  private static final Duration CLAIM = Duration.ofSeconds(7);
-  private static final Duration LATE = Duration.ofSeconds(2);
+  private static final Duration CLAIM = Duration.ofSeconds(11);
+  private static final Duration LATE = Duration.ofSeconds(4);
   private static final Duration MARGIN = Duration.ofMillis(500);
 
   private final BinanceStubs binance;

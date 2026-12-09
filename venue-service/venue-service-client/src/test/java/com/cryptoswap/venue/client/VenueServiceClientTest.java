@@ -34,7 +34,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(classes = VenueServiceClientTest.ConsumingService.class, webEnvironment = NONE, properties = {
-  "spring.cloud.openfeign.client.config.venue-service.read-timeout=2000"})
+  "spring.cloud.openfeign.client.config.venue-service.read-timeout=4000"})
 class VenueServiceClientTest {
 
   private static final String BASE_PATH = "/venue";

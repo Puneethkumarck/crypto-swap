@@ -188,7 +188,7 @@ class DiditScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
   void shouldBeUnavailableWhenDiditIsTooSlowAndCallItOnce() {
     // given
     diditStubs.stubWalletScreeningDelayed(ETH_REQUEST, WalletScreeningAnswer.screened(false, "LOW"),
-      Duration.ofSeconds(3));
+      Duration.ofSeconds(4));
 
     // when
     var actual = adapter.screenAddress(Asset.ETH, SOME_ETH_ADDRESS);
