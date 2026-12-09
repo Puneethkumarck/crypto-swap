@@ -34,6 +34,7 @@ import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.SettledExchange;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -45,7 +46,6 @@ import com.cryptoswap.venue.api.model.WithdrawCommand;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.Predicate;
@@ -56,14 +56,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class ExchangePayoutBusinessTest extends BusinessTest {
-
-  private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
+  private final JdbcTemplate jdbcTemplate;
 
   private KafkaTestProducer otherServices;
   private KafkaTestTopic statusTopic;
@@ -75,14 +75,16 @@ class ExchangePayoutBusinessTest extends BusinessTest {
   private KafkaTestTopic withdrawTopic;
   private KafkaTestTopic releaseTopic;
   private ExchangeBusinessTestHelper helper;
+  private SettledExchange settledExchange;
 
   @Autowired
   ExchangePayoutBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
-    Environment environment, EventRouting routing) {
+    Environment environment, EventRouting routing, JdbcTemplate jdbcTemplate) {
     super(port, objectMapper);
     this.objectMapper = objectMapper;
     this.workflowClient = workflowClient;
     this.context = TestContext.of(environment, routing);
+    this.jdbcTemplate = jdbcTemplate;
   }
 
   @BeforeEach
@@ -98,10 +100,12 @@ class ExchangePayoutBusinessTest extends BusinessTest {
     releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
+    settledExchange = new SettledExchange(context.kafkaBrokers(), workflowClient, jdbcTemplate);
   }
 
   @AfterEach
   void closeTopics() {
+    settledExchange.close();
     releaseTopic.close();
     withdrawTopic.close();
     orderTopic.close();
@@ -130,7 +134,8 @@ class ExchangePayoutBusinessTest extends BusinessTest {
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(finishedExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH),
@@ -153,7 +158,8 @@ class ExchangePayoutBusinessTest extends BusinessTest {
       .containsExactly(releaseDepositAddressCommand(created.exchangeId()));
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(finishedExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, SOME_PAYOUT_HASH, "8.07430021"));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH),
@@ -200,9 +206,10 @@ class ExchangePayoutBusinessTest extends BusinessTest {
       SOME_TRANSACTION_HASH, true));
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
-    assertThat(postingTopic.readFor(postingOf(created, payoutPostingReference(created.exchangeId())), QUIET))
+    settledExchange.await(created, PATIENCE);
+    assertThat(postingTopic.readToEnd(postingOf(created, payoutPostingReference(created.exchangeId()))))
       .isEmpty();
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH),

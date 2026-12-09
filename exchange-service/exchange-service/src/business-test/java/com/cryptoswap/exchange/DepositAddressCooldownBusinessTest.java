@@ -17,6 +17,7 @@ import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.SettledExchange;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 @TestPropertySource(properties = {
@@ -42,24 +44,25 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
   private static final Duration PATIENCE = Duration.ofSeconds(60);
   private static final Duration LATE_DEPOSIT_WINDOW = Duration.ofSeconds(3);
   private static final Duration TWICE_THE_COOLDOWN = Duration.ofSeconds(30);
-  private static final Duration QUIET = Duration.ofSeconds(5);
-
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
+  private final JdbcTemplate jdbcTemplate;
 
   private KafkaTestProducer custody;
   private KafkaTestTopic releaseTopic;
   private KafkaTestTopic statusTopic;
   private ExchangeBusinessTestHelper helper;
+  private SettledExchange settledExchange;
 
   @Autowired
   DepositAddressCooldownBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper,
-    WorkflowClient workflowClient, Environment environment, EventRouting routing) {
+    WorkflowClient workflowClient, Environment environment, EventRouting routing, JdbcTemplate jdbcTemplate) {
     super(port, objectMapper);
     this.objectMapper = objectMapper;
     this.workflowClient = workflowClient;
     this.context = TestContext.of(environment, routing);
+    this.jdbcTemplate = jdbcTemplate;
   }
 
   @BeforeEach
@@ -68,10 +71,12 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
     releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
     statusTopic = new KafkaTestTopic(context.kafkaBrokers(), ExchangeTopics.STATUS_NOTIFICATIONS);
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context, custody);
+    settledExchange = new SettledExchange(context.kafkaBrokers(), workflowClient, jdbcTemplate);
   }
 
   @AfterEach
   void closeTopics() {
+    settledExchange.close();
     releaseTopic.close();
     statusTopic.close();
     custody.close();
@@ -91,7 +96,8 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
       .containsExactly(releaseDepositAddressCommand(created.exchangeId()));
     assertThat(exchangeServiceClient.exchange(created.exchangeId()))
       .isEqualTo(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(expiredStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
@@ -111,7 +117,8 @@ class DepositAddressCooldownBusinessTest extends BusinessTest {
     assertThat(releaseTopic.readFor(keyedBy(created), TWICE_THE_COOLDOWN)).isEmpty();
     assertThat(exchangeServiceClient.exchange(created.exchangeId()))
       .isEqualTo(expiredExchangeResponse(created.exchangeId(), created.depositDeadline()));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(expiredStatusChanged(created.exchangeId(), Instant.EPOCH));
   }

@@ -24,11 +24,11 @@ The test profile sets `deposit-address-cooldown: PT3S`, and the Workflow's timed
 
 ## Decisions
 
-**1. A settled check over the chain, not a shorter fixed wait.** A new `SettledExchange` in `src/business-test/.../common/`, used through `ExchangeBusinessTestHelper.awaitSettled(ExchangeResponse)`. It takes a snapshot of four things:
+**1. A settled check over the chain, not a shorter fixed wait.** A new `SettledExchange` in `src/business-test/.../common/`. Each test class owns one beside its topics, as `settledExchange.await(created, PATIENCE)`, and closes its Kafka `Admin` after each test. It takes a snapshot of four things:
 - **Consumer lag.** Kafka `AdminClient`: for each partition assigned to the groups `exchange-service` and `exchange-service-notifier`, the committed offset against the end offset. A partition that holds records but has no commit counts as lag.
 - **The Workflow.** `describeWorkflowExecution` on the `WorkflowClient`'s service stubs gives the status, the pending Activity count, whether a Workflow task is pending, and the history length. The open timers come from the history: each `TIMER_STARTED` with no `TIMER_FIRED` or `TIMER_CANCELED` for its timer ID, due at its event time plus `startToFireTimeout`.
 - **The outbox.** The count of `exchange_outbox_record` rows whose status is neither `COMPLETED` nor `FAILED`.
-- **The topics.** The summed end offsets of the topics the test reads.
+- **The topics.** The summed end offsets of every topic in the context's broker.
 
 The Exchange is idle when there is no lag, the Workflow is closed or has no pending task, no pending Activity and no open timer due within 5 s, and no outbox row is still to relay. It is settled when two snapshots in a row, taken at least one relay interval (200 ms) apart, are idle and equal. Equal means the same history length, the same outbox count and the same end offsets, so nothing moved between them. That closes the gap where work moves from the outbox to the Workflow after the Workflow was read.
 

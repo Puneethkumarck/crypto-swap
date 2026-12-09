@@ -19,6 +19,7 @@ import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.SettledExchange;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -29,7 +30,6 @@ import com.cryptoswap.venue.api.model.WatchDepositCommand;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
-import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,14 +37,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class ExchangeSweepBusinessTest extends BusinessTest {
-
-  private static final Duration QUIET = Duration.ofSeconds(5);
 
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
+  private final JdbcTemplate jdbcTemplate;
 
   private KafkaTestProducer otherServices;
   private KafkaTestTopic statusTopic;
@@ -54,14 +54,16 @@ class ExchangeSweepBusinessTest extends BusinessTest {
   private KafkaTestTopic watchTopic;
   private KafkaTestTopic orderTopic;
   private ExchangeBusinessTestHelper helper;
+  private SettledExchange settledExchange;
 
   @Autowired
   ExchangeSweepBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
-    Environment environment, EventRouting routing) {
+    Environment environment, EventRouting routing, JdbcTemplate jdbcTemplate) {
     super(port, objectMapper);
     this.objectMapper = objectMapper;
     this.workflowClient = workflowClient;
     this.context = TestContext.of(environment, routing);
+    this.jdbcTemplate = jdbcTemplate;
   }
 
   @BeforeEach
@@ -75,10 +77,12 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     orderTopic = new KafkaTestTopic(context.kafkaBrokers(), context.orderRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
+    settledExchange = new SettledExchange(context.kafkaBrokers(), workflowClient, jdbcTemplate);
   }
 
   @AfterEach
   void closeTopics() {
+    settledExchange.close();
     orderTopic.close();
     watchTopic.close();
     transferTopic.close();
@@ -136,7 +140,8 @@ class ExchangeSweepBusinessTest extends BusinessTest {
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(exchangingExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, false));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         exchangingStatusChanged(created.exchangeId(), Instant.EPOCH));
@@ -153,7 +158,8 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     // then
     helper.awaitAnswer(exchangingExchangeResponse(created.exchangeId(), created.depositDeadline(),
       SOME_TRANSACTION_HASH, true));
-    assertThat(watchTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    settledExchange.await(created, PATIENCE);
+    assertThat(watchTopic.readToEnd(keyedBy(created))).isEmpty();
   }
 
   @Test
@@ -175,7 +181,8 @@ class ExchangeSweepBusinessTest extends BusinessTest {
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(exchangingExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, true));
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
     assertThat(venueService.fundingAddressQueries(com.cryptoswap.venue.api.model.Asset.BTC)).isEqualTo(1);
   }
 
@@ -190,8 +197,9 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     helper.publishCredited(created);
 
     // then
-    assertThat(watchTopic.readFor(keyedBy(created), QUIET)).hasSize(1);
-    assertThat(postingTopic.readFor(sweepPostingOf(created), QUIET)).hasSize(1);
+    settledExchange.await(created, PATIENCE);
+    assertThat(watchTopic.readToEnd(keyedBy(created))).hasSize(1);
+    assertThat(postingTopic.readToEnd(sweepPostingOf(created))).hasSize(1);
   }
 
   private ExchangeResponse sweepRequested() {

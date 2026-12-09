@@ -12,7 +12,7 @@ exchange-service's `businessTest` is the critical path of `make check` (#143). T
   - the outbox holds no record still to relay.
 - After the Exchange is settled, a topic is read up to its end offsets, so every record already published is seen.
 - A test that read two topics waits once, not twice.
-- `KafkaTestTopic.readFor(…, Duration)` and every class's `QUIET` constant go once no test uses them. The Postmark wait in `ExchangeRefundBusinessTest` checks Postmark once the Exchange is settled.
+- Every class's `QUIET` constant goes. `KafkaTestTopic.readFor(…, Duration)` stays for the one wait that is not a quiet wait (`DepositAddressCooldownBusinessTest`'s `TWICE_THE_COOLDOWN`). The Postmark wait in `ExchangeRefundBusinessTest` checks Postmark once the Exchange is settled.
 - Each changed wait is shown to fail with a late extra record: a temporary, uncommitted change to the service that publishes the record 2 to 3 s after the end state. One violation is run for each way a record reaches a topic: a redelivered inbound record, an Activity, a timer, and a slow outbox relay. The pull request lists which violation covers which tests.
 
 ## Capabilities

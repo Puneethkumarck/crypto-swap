@@ -37,6 +37,7 @@ import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.SettledExchange;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -45,7 +46,6 @@ import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -57,10 +57,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class ExchangeApprovalBusinessTest extends BusinessTest {
 
-  private static final Duration QUIET = Duration.ofSeconds(5);
   private static final String FRESH_RECEIVE = "9.69054875";
 
   private static final VenueQuoteResponse LOWER_PRICE_QUOTE = new VenueQuoteResponse(
@@ -72,6 +72,7 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
+  private final JdbcTemplate jdbcTemplate;
 
   private KafkaTestProducer otherServices;
   private KafkaTestTopic statusTopic;
@@ -79,6 +80,7 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
   private KafkaTestTopic screeningTopic;
   private KafkaTestTopic transferTopic;
   private ExchangeBusinessTestHelper helper;
+  private SettledExchange settledExchange;
   private String key;
 
   private record Refusal(int httpStatus, Optional<ApiError> error) {
@@ -90,11 +92,12 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
 
   @Autowired
   ExchangeApprovalBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
-    Environment environment, EventRouting routing) {
+    Environment environment, EventRouting routing, JdbcTemplate jdbcTemplate) {
     super(port, objectMapper);
     this.objectMapper = objectMapper;
     this.workflowClient = workflowClient;
     this.context = TestContext.of(environment, routing);
+    this.jdbcTemplate = jdbcTemplate;
   }
 
   @BeforeEach
@@ -106,11 +109,13 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
     transferTopic = new KafkaTestTopic(context.kafkaBrokers(), context.transferRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
+    settledExchange = new SettledExchange(context.kafkaBrokers(), workflowClient, jdbcTemplate);
     key = UUID.randomUUID().toString();
   }
 
   @AfterEach
   void closeTopics() {
+    settledExchange.close();
     transferTopic.close();
     screeningTopic.close();
     postingTopic.close();
@@ -129,7 +134,8 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
     // then
     var awaiting = awaitAwaitingApproval(created);
     assertThat(awaiting).isEqualTo(awaitingApproval(created, deadlineOf(awaiting), null));
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
   }
 
   @Test
@@ -148,7 +154,8 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
     assertThat(transferTopic.await(keyedBy(created), 1, PATIENCE))
       .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
       .containsExactly(sweepRequest(created.exchangeId(), AssetCode.BTC, "0.5", SOME_FUNDING_ADDRESS));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         awaitingApprovalStatusChanged(created.exchangeId(), Instant.EPOCH),
@@ -193,7 +200,8 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
         AssetCode.BTC, "0.4999", SOME_REFUND_ADDRESS));
     helper.awaitAnswer(unapprovedRefundExchangeResponse(created.exchangeId(), created.depositDeadline(),
       SOME_TRANSACTION_HASH, FailedReason.ESTIMATE_DECLINED, refundResponse(RefundState.REFUNDING, "0.4999", null)));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         awaitingApprovalStatusChanged(created.exchangeId(), Instant.EPOCH),
@@ -216,7 +224,8 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
       ErrorCodes.ACTION_SECRET_REFUSED, "The action secret does not allow acting on Exchange %s"
         .formatted(created.exchangeId())))));
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(awaiting);
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
   }
 
   private ExchangeResponse screeningRequested() {
