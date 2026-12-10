@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.common;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.google.protobuf.util.Durations;
 import com.google.protobuf.util.Timestamps;
+import io.grpc.StatusRuntimeException;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.history.v1.HistoryEvent;
@@ -28,6 +29,7 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionTimeoutException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 public final class SettledExchange implements AutoCloseable {
@@ -53,18 +55,35 @@ public final class SettledExchange implements AutoCloseable {
 
   public void await(ExchangeResponse exchange, Duration patience) {
     var previous = new AtomicReference<Snapshot>();
-    var latest = new AtomicReference<Snapshot>();
+    var failedPass = new AtomicReference<Exception>();
     try {
       Awaitility.await().atMost(patience).pollDelay(Duration.ZERO).pollInterval(RELAY_INTERVAL).until(() -> {
-        var current = snapshot(exchange.exchangeId());
-        latest.set(current);
-        return current.idle() && current.equals(previous.getAndSet(current));
+        Snapshot current;
+        try {
+          current = snapshot(exchange.exchangeId());
+        } catch (ExecutionException | TimeoutException | StatusRuntimeException e) {
+          failedPass.set(e);
+          previous.set(null);
+          return false;
+        }
+        failedPass.set(null);
+        var before = previous.getAndSet(current);
+        return current.idle() && current.equals(before);
       });
     } catch (ConditionTimeoutException e) {
-      var last = latest.get();
-      throw new AssertionError("Exchange %s did not settle within %s: %s; last seen %s".formatted(
-        exchange.exchangeId(), patience, last == null ? "no pass finished" : last.unsettled(), last), e);
+      throw new AssertionError("Exchange %s did not settle within %s: %s".formatted(exchange.exchangeId(), patience,
+        lastPass(previous.get(), failedPass.get())), e);
     }
+  }
+
+  private static String lastPass(@Nullable Snapshot last, @Nullable Exception failed) {
+    if (failed != null) {
+      return "the last pass could not read the Exchange's state (%s)".formatted(failed);
+    }
+    if (last == null) {
+      return "no pass finished";
+    }
+    return "%s; last seen %s".formatted(last.unsettled(), last);
   }
 
   @Override

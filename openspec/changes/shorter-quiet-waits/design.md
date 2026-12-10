@@ -25,7 +25,7 @@ The test profile sets `deposit-address-cooldown: PT3S`, and the Workflow's timed
 ## Decisions
 
 **1. A settled check over the chain, not a shorter fixed wait.** A new `SettledExchange` in `src/business-test/.../common/`. Each test class owns one beside its topics, as `settledExchange.await(created, PATIENCE)`, and closes its Kafka `Admin` after each test. It takes a snapshot of four things:
-- **Consumer lag.** Kafka `AdminClient`: for each partition assigned to the groups `exchange-service` and `exchange-service-notifier`, the committed offset against the end offset. A partition that holds records but has no commit counts as lag.
+- **Consumer lag.** Kafka `AdminClient`: for each partition assigned to the groups `exchange-service` and `exchange-service-notifier`, the committed offset against the end offset. A partition that holds records but has no commit counts as lag. A group with no partition assigned (before its first assignment, or during a rebalance) is not idle, since its lag cannot be read.
 - **The Workflow.** `describeWorkflowExecution` on the `WorkflowClient`'s service stubs gives the status, the pending Activity count, whether a Workflow task is pending, and the history length. The open timers come from the history: each `TIMER_STARTED` with no `TIMER_FIRED` or `TIMER_CANCELED` for its timer ID, due at its event time plus `startToFireTimeout`.
 - **The outbox.** The count of `exchange_outbox_record` rows whose status is neither `COMPLETED` nor `FAILED`.
 - **The topics.** The summed end offsets of every topic in the context's broker.
@@ -39,7 +39,7 @@ The Exchange is idle when there is no lag, the Workflow is closed or has no pend
 
 **2. Read to the end offset.** `KafkaTestTopic.readToEnd(matching)` takes the topic's end offsets and polls until the consumer's position reaches them on every partition. Once the Exchange has settled, nothing more is coming, and the read returns as soon as it has caught up.
 
-**3. Context-wide lag and outbox, Exchange-scoped Workflow.** `record_key` is not the Exchange ID for every record type (a Posting reference, for example). So the outbox and lag checks cover the whole context. An earlier test's Exchange whose 3 s cooldown fires can delay settling, but it cannot make a test pass wrongly. The check waits at most `PATIENCE` (30 s). On timeout it fails the test and names the condition that still held (lag per group, Workflow state, outbox count). It never falls through to the read.
+**3. Context-wide lag and outbox, Exchange-scoped Workflow.** `record_key` is not the Exchange ID for every record type (a Posting reference, for example). So the outbox and lag checks cover the whole context. An earlier test's Exchange whose 3 s cooldown fires can delay settling, but it cannot make a test pass wrongly. A pass that cannot read the state (a Kafka Admin or Temporal error) is not idle and is tried again. The check waits at most `PATIENCE` (30 s). On timeout it fails the test and names the condition that still held (lag per group, Workflow state, outbox count). It never falls through to the read.
 
 **4. One settle for several topics.** A test that asserts on several topics settles once and then reads each to its end.
 
