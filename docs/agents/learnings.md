@@ -407,7 +407,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### ledger-service answers a refused reference only once
 
-#121, 2026-12-08. `PostingCommandHandler` publishes no result for a request whose reference it already refused or posted with the same fingerprint, and a refusal (`UNBALANCED`, `AMOUNT_EXCEEDS_ASSET_DECIMALS`) depends only on the entries. A retry of a refused Posting under the same reference waits forever, and under a new one fails again unless the code that builds the entries changed. Before proposing any "retry a Posting" step, read how the retry gets its answer.
+#121, 2026-12-08. `PostingCommandHandler` publishes no result for a request whose reference it already refused or posted with the same fingerprint, and a refusal (`UNBALANCED`, `AMOUNT_EXCEEDS_ASSET_DECIMALS`) depends only on the entries. A retry of a refused Posting under the same reference waits forever, and under a new one fails again unless the code that builds the entries changed. Before proposing any "retry a Posting" step, read how the retry gets its answer. The settled rule (ADR-0024, #40 for an Exchange, #121 for an unassigned deposit): a retry after a refusal rebuilds the Posting and sends it under the next numbered reference, and `awaitedReference()` must name that number so a late result for the earlier reference is ignored.
 
 ### Read the gate file, not the background command's exit code
 
@@ -436,3 +436,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### An exchange-service business test stubs the checks before it creates the Exchange
 
 #40, 2026-12-10. `ExchangeBusinessTestHelper.createdWithRunningWorkflow()` calls the quote and validation stubs at creation. When `givenEveryCheckPasses()` runs only afterwards, `POST /v1/guest/exchanges` answers 500 `CSW-EXC-0500` and no other cause is shown. Put the check and Venue stubs in `@BeforeEach`, as `RecoveryBusinessTest` does.
+
+### Edits made by a script skip the format hook: run `make fmt` before the turn ends
+
+#121, 2026-12-11. The hook formats only files changed through the Edit and Write tools, so test files changed with `python3` or `perl -pi` kept new static imports out of order, and the stop hook's `make fast` failed on `spotlessJavaCheck`. Run `make fmt` after a scripted edit, once no other Gradle build is running.
