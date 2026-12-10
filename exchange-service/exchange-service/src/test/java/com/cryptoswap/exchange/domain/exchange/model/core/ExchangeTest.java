@@ -99,6 +99,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOu
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_RETURN;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostingExchange;
@@ -754,7 +755,8 @@ class ExchangeTest {
       expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_COMPLETED,
         Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED),
         new VenueReturnPostingRequested(SOME_EXCHANGE_ID, venueReturnPostingReference(SOME_EXCHANGE_ID),
-          SOME_RETURNED, SOME_RETURN_FEE));
+          SOME_RETURNED, SOME_RETURN_FEE,
+          SOME_RETURN_LEFTOVER));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();

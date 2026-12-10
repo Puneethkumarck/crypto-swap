@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
@@ -17,6 +18,8 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVE
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedWithoutRefundAddressExchange;
@@ -43,9 +46,11 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CRE
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.UNFILLED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderTimedOutExchange;
@@ -69,6 +74,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -144,6 +151,25 @@ class ExchangeRecoveryTest {
 
       // when
       var actual = posted.openRecovery();
+
+      // then
+      assertThat(actual).isNull();
+    }
+
+    @Test
+    void shouldNotOpenALapsedOrderAgainWhenTheSameStopComesBack() {
+      // given
+      var later = Clock.offset(SOME_SWEEP_CLOCK, Duration.ofMinutes(5));
+      var ordered = ordered(firstOrderTimedOutExchange(), SOME_RETRY_ORDER);
+      var lateResult = new ExchangeStateUpdater().apply(ordered, ordered.venueOrderResultSteps(1, UNFILLED_ORDER,
+        later)).getLast().exchange();
+      var repriced = new ExchangeStateUpdater().apply(lateResult, lateResult.venueOrderSteps(2, later)).getLast()
+        .exchange();
+      var failedAgain = new ExchangeStateUpdater().apply(repriced, repriced.venueOrderResultSteps(2, FAILED_ORDER,
+        later)).getLast().exchange();
+
+      // when
+      var actual = failedAgain.openRecovery();
 
       // then
       assertThat(actual).isNull();
@@ -522,6 +548,28 @@ class ExchangeRecoveryTest {
     }
 
     @Test
+    void shouldCarryWhatTheRoundingLeftAtTheVenueIntoTheReturnsPosting() {
+      // given
+      var swept = new CryptoAmount(new BigDecimal("1.123456789012"), Asset.ETH);
+      var failed = orderFailedExchange().toBuilder()
+        .sweep(new SweepTransfer("sweep", swept, "0xabc", TransferState.COMPLETED, "0xhash",
+          new CryptoAmount(new BigDecimal("0.0001"), Asset.ETH)))
+        .build();
+      var ordered = ordered(failed, SOME_RETURN_ORDER);
+      var returning = apply(ordered, ordered.venueReturnSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+      var returned = apply(returning, returning.venueReturnResultSteps(PayoutResult.completed(
+        returning.venueReturnAmount(), SOME_BINANCE_WITHDRAWAL_ID, SOME_RETURN_HASH,
+        new CryptoAmount(new BigDecimal("0.0004"), Asset.ETH)), SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // when
+      var actual = returned.requestVenueReturnPosting(SOME_SWEEP_CLOCK).event();
+
+      // then
+      assertThat(actual).isInstanceOfSatisfying(VenueReturnPostingRequested.class, event -> assertThat(
+        event.leftover()).isEqualTo(new CryptoAmount(new BigDecimal("0.000000009012"), Asset.ETH)));
+    }
+
+    @Test
     void shouldWaitForAnAddressWhenNoneIsOnFile() {
       // given
       var ordered = ordered(orderFailedWithoutRefundAddressExchange(), SOME_RETURN_ORDER);
@@ -656,7 +704,8 @@ class ExchangeRecoveryTest {
       var returned = returnSettledExchange(COMPLETED_RETURN);
       var expected = new ExchangeChangeResult(withStages(returned, Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED),
         new VenueReturnPostingRequested(SOME_EXCHANGE_ID, venueReturnPostingReference(SOME_EXCHANGE_ID),
-          SOME_RETURNED, SOME_RETURN_FEE));
+          SOME_RETURNED, SOME_RETURN_FEE,
+          SOME_RETURN_LEFTOVER));
 
       // when
       var actual = returned.requestVenueReturnPosting(SOME_SWEEP_CLOCK);

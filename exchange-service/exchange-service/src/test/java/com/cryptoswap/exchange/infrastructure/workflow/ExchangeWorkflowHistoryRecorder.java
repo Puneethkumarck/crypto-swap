@@ -189,6 +189,46 @@ class ExchangeWorkflowHistoryRecorder {
   }
 
   @Test
+  void shouldRecordAFailedPayoutRetried() throws IOException {
+    // given
+    var payout = payoutReference(EXCHANGE_ID);
+    var notPaidOut = new PayoutSignal(payout, PayoutOutcome.FAILED, Asset.ETH, new BigDecimal("15.1"), null, null,
+      null, "INSUFFICIENT_BALANCE");
+    var orderPosting = venueOrderPostingReference(EXCHANGE_ID, 1);
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
+      Duration.ofMinutes(30)));
+    given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, ORDER_FILLED)).willReturn(ConversionStep.POST_THEN_END);
+    given(venueOrderPosting.requestVenueOrderPosting(EXCHANGE_ID, 1)).willReturn(new ResultWait(orderPosting,
+      POSTING_TIMEOUT));
+    given(payouts.requestPayout(EXCHANGE_ID)).willReturn(new ResultWait(payout, Duration.ofHours(2)));
+    given(payouts.applyPayout(EXCHANGE_ID, notPaidOut)).willReturn(PayoutOutcome.FAILED);
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(payout + ":2", Duration.ofHours(2)), 0));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(SWEPT);
+    workflow().venueCredited(new CreditSignal(CREDIT_REFERENCE));
+    workflow().depositPosted(new PostingSignal(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().venueOrderSettled(ORDER_FILLED);
+    workflow().depositPosted(new PostingSignal(orderPosting, PostingOutcome.POSTED));
+    workflow().payoutSettled(notPaidOut);
+    await().atMost(PATIENCE).untilAsserted(() -> then(payouts).should().applyPayout(EXCHANGE_ID, notPaidOut));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE).untilAsserted(() -> then(recovery).should().carryOut(EXCHANGE_ID,
+      Exchange.Stage.PAYOUT_FAILED));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("payout-failed-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
   void shouldRecordAFailedOrderReturnedFromTheVenue() throws IOException {
     // given
     var returnReference = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";

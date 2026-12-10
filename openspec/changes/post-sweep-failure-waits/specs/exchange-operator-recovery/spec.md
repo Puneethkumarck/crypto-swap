@@ -200,7 +200,11 @@ A completed withdrawal under the return's reference SHALL record the hash, the n
 - **THEN** venue-service is sent the withdrawal again under `{exchangeId}:VENUE_RETURN_TRIGGERED:2`
 
 ### Requirement: A completed return is posted with the payout's legs
-A completed return SHALL request its Posting under `{exchangeId}:VENUE_RETURN_POSTING_TRIGGERED`, in the send Asset. It debits `OWED_TO_GUESTS` and credits `VENUE` for the amount received, and debits `NETWORK_FEES` and credits `VENUE` for the fee. It also debits `OWED_TO_GUESTS` and credits `NETWORK_FEES` for the fee. Zero figures SHALL be left out.
+A completed return SHALL request its Posting under `{exchangeId}:VENUE_RETURN_POSTING_TRIGGERED`, in the send Asset. It debits `OWED_TO_GUESTS` and credits `VENUE` for the amount received, and debits `NETWORK_FEES` and credits `VENUE` for the fee. It also debits `OWED_TO_GUESTS` and credits `NETWORK_FEES` for the fee, and debits `OWED_TO_GUESTS` and credits `MARGIN` for what rounding the return down to the Venue's decimals left at the Venue, as the payout does. Zero figures SHALL be left out.
+
+#### Scenario: Rounding left at the Venue
+- **WHEN** 1.123456789012 ETH was swept and 1.12345678 ETH is returned
+- **THEN** the return's Posting also debits `OWED_TO_GUESTS` and credits `MARGIN` for 0.000000009012 ETH
 
 #### Scenario: Return posted
 - **WHEN** ledger-service records the return's Posting

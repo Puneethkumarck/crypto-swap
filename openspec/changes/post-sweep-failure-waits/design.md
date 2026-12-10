@@ -119,7 +119,7 @@ New Stages and their Statuses:
 - **The transfer copy.** `VenueReturnTransfer` is a sibling of `PayoutTransfer`: reference, attempt, amount, Refund Address, state, the Venue's withdrawal reference, hash, network fee, amount received and failure reason. It is kept in a JSON column, `venue_return`.
 - **The reason.** The new `RefundReason.EXCHANGE_FAILED` maps to the guest API's `FailedReason.EXCHANGE_FAILED`. Its `refundStage()` is `VENUE_RETURN_TRIGGERED`, but the custody refund paths never use it.
 - **The amount.** It is the completed sweep's amount, rounded down to `min(asset decimals, 8)` as the payout is. The rounding remainder is not posted: it stays owed to the Guest on `OWED_TO_GUESTS` against `VENUE`, which is true, rather than booked as Margin, which the decision rules out.
-- **The Posting.** `VenueReturnPostingRequested` is mapped by `ExchangeEventMapper` to the payout's first three legs in the send Asset.
+- **The Posting.** `VenueReturnPostingRequested` is mapped by `ExchangeEventMapper` to the payout's first three legs in the send Asset, plus `OWED_TO_GUESTS` to `MARGIN` for what rounding down left at the Venue (found in review).
 - **The waits.** The withdrawal waits up to `EXCHANGE_PAYOUT_TIMEOUT`, and the Posting up to `EXCHANGE_POSTING_TIMEOUT`.
 - **The Workflow's return path:**
   1. `ReturnActivities.requestReturn` either moves the Exchange to `VENUE_RETURN_TRIGGERED` with the request, or moves it to `VENUE_RETURN_ADDRESS_MISSING`. Either way it marks the RETURN order carried out.

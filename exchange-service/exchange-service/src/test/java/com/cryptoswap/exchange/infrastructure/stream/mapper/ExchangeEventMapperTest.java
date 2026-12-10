@@ -34,6 +34,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.twoOrdersPaid
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
@@ -760,7 +761,8 @@ class ExchangeEventMapperTest {
   void shouldMapAReturnsPostingToItsThreeLegs() {
     // when
     var actual = MAPPER.toPostingRequest(new VenueReturnPostingRequested(SOME_EXCHANGE_ID,
-      venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE));
+      venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE,
+      SOME_RETURN_LEFTOVER));
 
     // then
     assertThat(actual.entries()).extracting(PostingEntry::account, PostingEntry::side, PostingEntry::amount)
@@ -771,5 +773,19 @@ class ExchangeEventMapperTest {
         tuple(Account.VENUE, Side.CREDIT, new BigDecimal("0.00002")),
         tuple(Account.OWED_TO_GUESTS, Side.DEBIT, new BigDecimal("0.00002")),
         tuple(Account.NETWORK_FEES, Side.CREDIT, new BigDecimal("0.00002")));
+  }
+
+  @Test
+  void shouldPostWhatTheReturnLeftAtTheVenueAsMargin() {
+    // when
+    var actual = MAPPER.toPostingRequest(new VenueReturnPostingRequested(SOME_EXCHANGE_ID,
+      venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE,
+      new CryptoAmount(new BigDecimal("0.00000001"), com.cryptoswap.exchange.domain.common.model.Asset.BTC)));
+
+    // then
+    assertThat(actual.entries().subList(6, 8)).extracting(PostingEntry::account, PostingEntry::side,
+      PostingEntry::amount).containsExactly(
+        tuple(Account.OWED_TO_GUESTS, Side.DEBIT, new BigDecimal("0.00000001")),
+        tuple(Account.MARGIN, Side.CREDIT, new BigDecimal("0.00000001")));
   }
 }

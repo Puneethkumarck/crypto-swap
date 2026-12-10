@@ -1292,7 +1292,10 @@ public record Exchange(
       return null;
     }
     var last = recoveries.getLast();
-    return !last.isCarriedOut() && last.stage() == getCurrentState() ? last : null;
+    var enteredAt = stageHistory.getLast().changedAt().toInstant();
+    return !last.isCarriedOut() && last.stage() == getCurrentState() && !last.orderedAt().isBefore(enteredAt)
+      ? last
+      : null;
   }
 
   public boolean retryOffered() {
@@ -1698,7 +1701,8 @@ public record Exchange(
     var returned = changed.completedVenueReturn();
     return new VenueReturnPostingRequested(changed.publicId(),
       changed.referenceOf(Stage.VENUE_RETURN_POSTING_TRIGGERED),
-      Objects.requireNonNull(returned.amountReceived()), Objects.requireNonNull(returned.networkFee()));
+      Objects.requireNonNull(returned.amountReceived()), Objects.requireNonNull(returned.networkFee()),
+      CryptoAmount.difference(changed.completedSweep().amount(), returned.amount()));
   }
 
   private static StateChangedEvent refundPostingRequested(Exchange changed) {

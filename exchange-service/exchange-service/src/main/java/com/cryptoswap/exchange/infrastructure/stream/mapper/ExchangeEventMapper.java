@@ -124,6 +124,7 @@ public interface ExchangeEventMapper {
     addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE, event.received());
     addPair(entries, Account.NETWORK_FEES, Account.VENUE, event.networkFee());
     addPair(entries, Account.OWED_TO_GUESTS, Account.NETWORK_FEES, event.networkFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.MARGIN, event.leftover());
     return PostingRequestedEvent.builder()
       .exchangeId(event.publicId())
       .reference(event.reference())

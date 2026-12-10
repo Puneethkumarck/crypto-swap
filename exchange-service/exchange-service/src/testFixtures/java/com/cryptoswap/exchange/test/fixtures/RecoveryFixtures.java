@@ -42,6 +42,7 @@ public final class RecoveryFixtures {
     SOME_RECOVERY_REASON);
 
   public static final CryptoAmount SOME_RETURN_FEE = new CryptoAmount(new BigDecimal("0.00002"), Asset.BTC);
+  public static final CryptoAmount SOME_RETURN_LEFTOVER = new CryptoAmount(BigDecimal.ZERO, Asset.BTC);
   public static final CryptoAmount SOME_RETURNED = new CryptoAmount(new BigDecimal("0.49998"), Asset.BTC);
   public static final String SOME_RETURN_HASH = "9c8f1bd4a1e3c5e3f0a3c7c1a7b5f1e2d3c4b5a6978877665544332211009988";
   public static final String SOME_RETURN_FAILURE = "Binance refused the withdrawal with 400 and code -4026";

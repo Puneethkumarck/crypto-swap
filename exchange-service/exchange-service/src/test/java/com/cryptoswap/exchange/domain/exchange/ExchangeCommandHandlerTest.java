@@ -89,6 +89,7 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_R
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
@@ -2446,6 +2447,20 @@ class ExchangeCommandHandlerTest {
       }
 
       @Test
+      @ExtendWith(OutputCaptureExtension.class)
+      void shouldReportTheRetriedPayoutsReferenceWhenItTimesOut(CapturedOutput output) {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(retried(payoutRefusedExchange())));
+
+        // when
+        handler.payoutTimedOut(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(output.getAll()).containsPattern("ERROR .*Payout timed out, the Exchange waits for an operator "
+          + "exchangeId=" + SOME_EXCHANGE_ID + " reference=" + SOME_PAYOUT_REFERENCE + ":2");
+      }
+
+      @Test
       void shouldWriteNothingOnceTheResultIsApplied() {
         // given
         given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(paidOutExchange()));
@@ -4485,7 +4500,8 @@ class ExchangeCommandHandlerTest {
       assertThat(actual).isEqualTo(new ResultWait(venueReturnPostingReference(SOME_EXCHANGE_ID),
         SOME_POSTING_TIMEOUT));
       then(eventPublisher).should().publish(new VenueReturnPostingRequested(SOME_EXCHANGE_ID,
-        venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE));
+        venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE,
+        SOME_RETURN_LEFTOVER));
     }
 
     @Test

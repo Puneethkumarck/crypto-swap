@@ -31,6 +31,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
@@ -424,7 +425,8 @@ class OutboxEventPublisherTest {
   void shouldAskLedgerServiceForTheReturnPostingKeyedByTheExchangeId() {
     // when
     publisher.publish(new VenueReturnPostingRequested(SOME_EXCHANGE_ID, venueReturnPostingReference(SOME_EXCHANGE_ID),
-      SOME_RETURNED, SOME_RETURN_FEE));
+      SOME_RETURNED, SOME_RETURN_FEE,
+      SOME_RETURN_LEFTOVER));
 
     // then
     then(outbox).should().schedule(PostingRequestedEvent.builder()

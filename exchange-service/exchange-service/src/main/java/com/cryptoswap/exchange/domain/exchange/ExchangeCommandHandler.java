@@ -602,7 +602,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (result.outcome() == PayoutOutcome.FAILED) {
       log.error("Payout failed, the Exchange waits for an operator exchangeId={} reference={} reason={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED), result.failureReason());
+        Objects.requireNonNull(exchange.payout()).reference(), result.failureReason());
     } else {
       log.info("Payout result applied exchangeId={} transactionHash={} fee={}", exchangeId, result.transactionHash(),
         result.fee());
@@ -630,7 +630,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Payout timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED));
+      Objects.requireNonNull(exchange.payout()).reference());
   }
 
   @Transactional
