@@ -58,4 +58,4 @@ Operator actions follow ADR-0025 (key) and ADR-0026 (recorded in the transaction
 
 ## Migration Plan
 
-Flyway `V21` creates the child table. Existing rows have no retries, so every reference they derive is unchanged. Rollback is the previous image: nothing reads the table.
+Flyway `V21` creates the child table. Existing rows have no retries, so every reference they derive is unchanged. Rolling back to the previous image is safe only while no deposit waits on a retried Posting: the old image derives the first reference, so it would ignore the `…:2` result and leave the deposit in `*_POSTING_TRIGGERED` with no retry route. Before a rollback, check that no deposit in `DEPOSIT_POSTING_TRIGGERED` or `RETURN_POSTING_TRIGGERED` has a row in `exchange_unassigned_deposit_posting_retry`, or wait for those results.

@@ -209,13 +209,13 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     // given
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, RETRIED_ADDRESS, unassignedDepositNotification(RETRIED_ADDRESS,
       RETRIED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
-    var refused = posting(RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED");
+    var refused = posting(RETRIED_ADDRESS, RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED");
     publish(context.postingResults(), RETRIED_ADDRESS, refused(refused, RefusalReason.UNBALANCED));
     var failed = awaitStatus(RETRIED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_FAILED);
 
     // when
     var retried = retryPosting(failed.id(), "business-retry-1");
-    var retriedPosting = posting(RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED:2");
+    var retriedPosting = posting(RETRIED_ADDRESS, RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED:2");
     publish(context.postingResults(), RETRIED_ADDRESS, posted(retriedPosting));
 
     // then
@@ -237,20 +237,20 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, RETURN_RETRIED_ADDRESS, unassignedDepositNotification(
       RETURN_RETRIED_ADDRESS, RETURN_RETRIED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
     publish(context.postingResults(), RETURN_RETRIED_ADDRESS,
-      posted(posting(RETURN_RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED")));
+      posted(posting(RETURN_RETRIED_ADDRESS, RETURN_RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED")));
     var recorded = awaitStatus(RETURN_RETRIED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
     requestReturn(recorded.id());
     var transfer = only(transferRequests.await(record -> RETURN_RETRIED_ADDRESS.equals(record.key()), 1, PATIENCE),
       RequestTransferCommand.class);
     publish(CustodyTopics.TRANSFER_RESULTS, RETURN_RETRIED_ADDRESS, transferSettled(transfer,
       TransferOutcome.COMPLETED, RETURN_HASH, new BigDecimal("0.00004"), AssetCode.BTC, null, SOME_TIME));
-    var refused = posting(RETURN_RETRIED_KEY + ":RETURN_POSTING_TRIGGERED:1");
+    var refused = posting(RETURN_RETRIED_ADDRESS, RETURN_RETRIED_KEY + ":RETURN_POSTING_TRIGGERED:1");
     publish(context.postingResults(), RETURN_RETRIED_ADDRESS, refused(refused, RefusalReason.UNBALANCED));
     awaitStatus(RETURN_RETRIED_TRANSFER_ID, UnassignedDepositStatus.RETURN_POSTING_FAILED);
 
     // when
     var retried = retryPosting(recorded.id(), "business-retry-return");
-    var retriedPosting = posting(RETURN_RETRIED_KEY + ":RETURN_POSTING_TRIGGERED:1:2");
+    var retriedPosting = posting(RETURN_RETRIED_ADDRESS, RETURN_RETRIED_KEY + ":RETURN_POSTING_TRIGGERED:1:2");
     publish(context.postingResults(), RETURN_RETRIED_ADDRESS, posted(retriedPosting));
 
     // then
@@ -267,7 +267,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, NOT_RETRIED_ADDRESS, unassignedDepositNotification(
       NOT_RETRIED_ADDRESS, NOT_RETRIED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
     publish(context.postingResults(), NOT_RETRIED_ADDRESS,
-      posted(posting(NOT_RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED")));
+      posted(posting(NOT_RETRIED_ADDRESS, NOT_RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED")));
     var recorded = awaitStatus(NOT_RETRIED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
 
     // when
@@ -324,9 +324,10 @@ class UnassignedDepositBusinessTest extends BusinessTest {
       .orElse(null);
   }
 
-  private PostingRequestedEvent posting(String reference) {
-    return only(postingRequests.await(record -> reference.equals(objectMapper.readValue(record.value(),
-      PostingRequestedEvent.class).reference()), 1, PATIENCE), PostingRequestedEvent.class);
+  private PostingRequestedEvent posting(String depositAddress, String reference) {
+    return only(postingRequests.await(record -> depositAddress.equals(record.key()) && reference.equals(
+      objectMapper.readValue(record.value(), PostingRequestedEvent.class).reference()), 1, PATIENCE),
+      PostingRequestedEvent.class);
   }
 
   private HttpResponse<String> retryPosting(UUID id, String key) throws IOException, InterruptedException {

@@ -661,9 +661,8 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     }
 
     @ParameterizedTest
-    @EnumSource(value = UnassignedDeposit.Status.class, names = {"CONFIRMING", "DROPPED", "DEPOSIT_POSTING_TRIGGERED",
-      "RETURN_TRIGGERED", "RETURN_COMPLETED", "RETURN_POSTING_TRIGGERED", "DROP_POSTING_TRIGGERED",
-      "DROP_POSTING_COMPLETED", "DROP_POSTING_FAILED", "RETURN_FEE_POSTING_TRIGGERED"})
+    @EnumSource(value = UnassignedDeposit.Status.class, mode = EnumSource.Mode.EXCLUDE, names = {
+      "DEPOSIT_POSTING_FAILED", "RETURN_POSTING_FAILED"})
     void shouldRefuseAStatusThatOffersNoRetry(UnassignedDeposit.Status status) throws Exception {
       // given
       var deposit = deposits.save(inStatus(status));
@@ -925,6 +924,21 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
         SOME_DEPOSIT_CLOCK).unassignedDeposit();
       case RETURN_FEE_POSTING_TRIGGERED -> returnFeePostingTriggered(posted.returnRequested(order, fee,
         SOME_ACTION_CLOCK).unassignedDeposit());
+      case CONFIRMED -> confirming.confirmed(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      case DEPOSIT_POSTING_COMPLETED -> posted;
+      case RETURN_FAILED -> posted.returnRequested(order, fee, SOME_ACTION_CLOCK).unassignedDeposit()
+        .returnFailed(null, "The custody vendor reports the send as failed", null, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit();
+      case RETURN_POSTING_COMPLETED -> posted.returnRequested(order, fee, SOME_ACTION_CLOCK).unassignedDeposit()
+        .returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit()
+        .returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit()
+        .returnPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      case RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED -> returnFeePostingTriggered(
+        posted.returnRequested(order, fee, SOME_ACTION_CLOCK).unassignedDeposit())
+        .returnFeePosted(status == UnassignedDeposit.Status.RETURN_FEE_POSTING_COMPLETED
+          ? PostingOutcome.POSTED
+          : PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit();
       default -> throw new IllegalArgumentException("No such deposit in the test: " + status);
     };
   }

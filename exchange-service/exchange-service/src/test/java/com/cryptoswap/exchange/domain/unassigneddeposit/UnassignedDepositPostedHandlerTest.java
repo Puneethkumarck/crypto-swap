@@ -163,6 +163,34 @@ class UnassignedDepositPostedHandlerTest {
   }
 
   @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldAlertAnOperatorOfARetriedPostingRefusedAgain(CapturedOutput output) {
+    // given
+    var deposit = depositPostingRetried();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, DEPOSIT_REFERENCE + ":2", PostingOutcome.REFUSED));
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*ledger-service refused an unassigned deposit's Posting, it "
+      + "waits for an operator publicId=" + deposit.publicId() + " reference=" + DEPOSIT_REFERENCE + ":2");
+  }
+
+  @Test
+  void shouldIgnoreARefusalOfTheReturnPostingsEarlierReferenceAfterARetry() {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(returnPostingRetried()));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, RETURN_REFERENCE, PostingOutcome.REFUSED));
+
+    // then
+    then(deposits).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
   void shouldIgnoreAPostingResultNamingTheReturnsTransfer() {
     // given
     given(deposits.findByKey(KEY)).willReturn(Optional.of(returnTriggered()));

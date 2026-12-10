@@ -27,4 +27,20 @@ class PostingRetryOrderTest {
       .isInstanceOf(NullPointerException.class)
       .hasMessage("idempotencyKey");
   }
+
+  @Test
+  void shouldRefuseAMissingReason() {
+    // when / then
+    assertThatThrownBy(() -> new PostingRetryOrder(SOME_RETRY_KEY, null, ALICE_USER))
+      .isInstanceOf(NullPointerException.class)
+      .hasMessage("reason");
+  }
+
+  @Test
+  void shouldRefuseAMissingOperator() {
+    // when / then
+    assertThatThrownBy(() -> new PostingRetryOrder(SOME_RETRY_KEY, RETRY_REASON, null))
+      .isInstanceOf(NullPointerException.class)
+      .hasMessage("operator");
+  }
 }

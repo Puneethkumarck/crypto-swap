@@ -7,7 +7,12 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SO
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class PostingRetryTest {
 
@@ -79,5 +84,24 @@ class PostingRetryTest {
     assertThatThrownBy(() -> PostingRetry.of(SOME_POSTING_RETRY_ORDER, RetriedPosting.RETURN, 0))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A retry of a return Posting names its return attempt, from 1");
+  }
+
+  @ParameterizedTest
+  @MethodSource("retriesMissingAField")
+  void shouldRefuseAMissingField(Supplier<PostingRetry> retry, String field) {
+    // when / then
+    assertThatThrownBy(retry::get).isInstanceOf(NullPointerException.class).hasMessage(field);
+  }
+
+  static Stream<Arguments> retriesMissingAField() {
+    return Stream.of(
+      Arguments.of((Supplier<PostingRetry>) () -> new PostingRetry(null, RetriedPosting.DEPOSIT, null, RETRY_REASON,
+        ALICE_USER), "idempotencyKey"),
+      Arguments.of((Supplier<PostingRetry>) () -> new PostingRetry(SOME_RETRY_KEY, null, null, RETRY_REASON,
+        ALICE_USER), "posting"),
+      Arguments.of((Supplier<PostingRetry>) () -> new PostingRetry(SOME_RETRY_KEY, RetriedPosting.DEPOSIT, null, null,
+        ALICE_USER), "reason"),
+      Arguments.of((Supplier<PostingRetry>) () -> new PostingRetry(SOME_RETRY_KEY, RetriedPosting.DEPOSIT, null,
+        RETRY_REASON, null), "operator"));
   }
 }
