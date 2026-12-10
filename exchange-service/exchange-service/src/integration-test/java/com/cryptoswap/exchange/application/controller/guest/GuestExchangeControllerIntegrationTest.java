@@ -44,6 +44,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAY
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayingOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueReturnAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
@@ -1028,6 +1029,44 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
         .ignoringFields("version")
         .isEqualTo(pending.giveRefundAddress(SOME_REFUND_ADDRESS, IdempotencyKey.parse(key)).exchange());
+    }
+
+    @Test
+    void shouldHoldTheAddressForAnOperatorWhileAReturnFromTheVenueWaitsForOne() throws Exception {
+      // given
+      var missing = uniqueReturnAddressMissingExchange();
+      exchanges.save(missing);
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+
+      // when
+      var result = giveRefundAddress(missing.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, ExchangeResponse.class).refund())
+        .isEqualTo(refundResponse(RefundState.ADDRESS_HELD));
+      assertThat(exchanges.findByPublicId(missing.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version")
+        .isEqualTo(missing.giveRefundAddress(SOME_REFUND_ADDRESS, IdempotencyKey.parse(key)).exchange());
+    }
+
+    @Test
+    void shouldAnswerTheSameAddressUnderTheSameKeyForAHeldReturnAsHeldAndChangeNothing() throws Exception {
+      // given
+      var missing = uniqueReturnAddressMissingExchange();
+      exchanges.save(missing);
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      giveRefundAddress(missing.publicId(), key, REFUND_ADDRESS_REQUEST);
+      var held = exchanges.findByPublicId(missing.publicId()).orElseThrow();
+
+      // when
+      var result = giveRefundAddress(missing.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, ExchangeResponse.class).refund())
+        .isEqualTo(refundResponse(RefundState.ADDRESS_HELD));
+      assertThat(exchanges.findByPublicId(missing.publicId())).get().usingRecursiveComparison().isEqualTo(held);
     }
 
     @Test

@@ -205,7 +205,7 @@ class ExchangePayoutBusinessTest extends BusinessTest {
     helper.awaitAnswer(sendingExchangeResponse(created.exchangeId(), created.depositDeadline(),
       SOME_TRANSACTION_HASH, true));
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
-      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING));
     settledExchange.await(created, PATIENCE);
     assertThat(postingTopic.readToEnd(postingOf(created, payoutPostingReference(created.exchangeId()))))
       .isEmpty();

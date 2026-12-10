@@ -143,6 +143,10 @@ public class ExchangeBusinessTestHelper {
     publishPostingResult(posted(request));
   }
 
+  public void publishRefused(PostingRequestedEvent request) {
+    publishPostingResult(refused(request, RefusalReason.UNBALANCED));
+  }
+
   public void awaitAnswer(ExchangeResponse expected) {
     awaitAnswer(expected, PATIENCE);
   }

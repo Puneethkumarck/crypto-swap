@@ -195,6 +195,10 @@ public final class RefundFixtures {
     return screened.stopRefundUnavailable(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();
   }
 
+  public static Exchange uniqueScreenedExchangeWithoutRefundAddress() {
+    return screenedWithoutRefundAddress(Exchange.newExchangeId(), new IdempotencyKey(UUID.randomUUID()));
+  }
+
   public static Exchange uniqueRefundAddressMissingExchange() {
     return screenedWithoutRefundAddress(Exchange.newExchangeId(), new IdempotencyKey(UUID.randomUUID()))
       .stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_CLOCK).exchange();

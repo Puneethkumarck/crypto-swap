@@ -4,12 +4,14 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueScreenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.swept;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.uniqueSweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.ordering;
@@ -84,8 +86,17 @@ public final class RecoveryFixtures {
   }
 
   public static Exchange orderFailedWithoutRefundAddressExchange() {
+    return orderFailedWithoutRefundAddress(screenedExchangeWithoutRefundAddress());
+  }
+
+  public static Exchange uniqueReturnAddressMissingExchange() {
+    var ordered = ordered(orderFailedWithoutRefundAddress(uniqueScreenedExchangeWithoutRefundAddress()),
+      SOME_RETURN_ORDER);
+    return new ExchangeStateUpdater().apply(ordered, ordered.venueReturnSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+  }
+
+  private static Exchange orderFailedWithoutRefundAddress(Exchange screened) {
     var updater = new ExchangeStateUpdater();
-    var screened = screenedExchangeWithoutRefundAddress();
     var swept = swept(sweepEntered(screened).getLast().exchange(), COMPLETED_SWEEP).getLast().exchange();
     var crediting = swept.requestVenueCredit(SOME_SWEEP_CLOCK).exchange();
     var credited = updater.apply(crediting, crediting.venueCreditSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
@@ -136,5 +147,37 @@ public final class RecoveryFixtures {
 
   public static Exchange returnPostingFailedExchange() {
     return returnPostingExchange(COMPLETED_RETURN).failVenueReturnPosting(SOME_SWEEP_CLOCK).exchange();
+  }
+
+  public static Exchange uniqueSweepPostingRefusedExchange() {
+    var posting = uniqueSweepPostingExchange();
+    return new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.REFUSED,
+      SOME_SWEEP_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange uniqueOrderFailedExchange() {
+    var posting = uniqueSweepPostingExchange();
+    var sweepPosted = new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.POSTED,
+      SOME_SWEEP_CLOCK)).getLast().exchange();
+    return settled(ordering(sweepPosted, 1), 1, FAILED_ORDER);
+  }
+
+  public static Exchange uniqueReturnedExchange() {
+    var ordered = ordered(uniqueOrderFailedExchange(), SOME_RETURN_ORDER);
+    var updater = new ExchangeStateUpdater();
+    var returning = updater.apply(ordered, ordered.venueReturnSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+    var returned = updater.apply(returning, returning.venueReturnResultSteps(COMPLETED_RETURN, SOME_SWEEP_CLOCK))
+      .getLast().exchange();
+    var posting = returned.requestVenueReturnPosting(SOME_SWEEP_CLOCK).exchange();
+    return updater.apply(posting, posting.venueReturnPostingSteps(PostingOutcome.POSTED, SOME_SWEEP_CLOCK)).getLast()
+      .exchange();
+  }
+
+  private static Exchange uniqueSweepPostingExchange() {
+    var updater = new ExchangeStateUpdater();
+    var swept = swept(uniqueSweepingExchange(), COMPLETED_SWEEP).getLast().exchange();
+    var crediting = swept.requestVenueCredit(SOME_SWEEP_CLOCK).exchange();
+    var credited = updater.apply(crediting, crediting.venueCreditSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+    return credited.requestSweepPosting(SOME_SWEEP_CLOCK).exchange();
   }
 }

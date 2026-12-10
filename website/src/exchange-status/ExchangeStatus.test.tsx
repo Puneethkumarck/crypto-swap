@@ -404,6 +404,18 @@ describe("ExchangeStatus", () => {
       expect(screen.getByText("0.4999 BTC is being returned to your Refund Address.", { exact: false })).toBeVisible();
     });
 
+    it("says the exchange could not be completed and the amount being returned from the Venue", async () => {
+      answers(
+        failed({ state: "REFUNDING", amount: { value: "0.5", asset: "BTC" } }, { failedReason: "EXCHANGE_FAILED" }),
+      );
+
+      open();
+
+      await screen.findByText("This Exchange cannot complete");
+      expect(screen.getByText("The exchange could not be completed, so your deposit is returned.")).toBeVisible();
+      expect(screen.getByText("0.5 BTC is being returned to your Refund Address.", { exact: false })).toBeVisible();
+    });
+
     it("says nothing can be refunded and shows no amount when the deposit is smaller than the fee", async () => {
       answers(failed({ state: "NOTHING_TO_REFUND" }));
 
@@ -556,6 +568,20 @@ describe("ExchangeStatus", () => {
       expect(
         screen.getByText("No answer to the new Estimate came in time, so this Exchange cannot be completed."),
       ).toBeVisible();
+    });
+
+    it("says a held Refund Address is being checked and shows no form", async () => {
+      openedAt(`#secret=${SECRET}`);
+      answers({ status: 200, body: refundPendingBody("ADDRESS_HELD", { failedReason: "EXCHANGE_FAILED" }) });
+
+      open();
+
+      expect(
+        await screen.findByText("Your Refund Address was received and is being checked before your refund is sent."),
+      ).toBeVisible();
+      expect(screen.getByText("The exchange could not be completed, so your deposit is returned.")).toBeVisible();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByText(RECEIVED)).not.toBeInTheDocument();
     });
 
     it("says a review refused the deposit and asks for a Refund Address", async () => {
@@ -1085,6 +1111,25 @@ describe("ExchangeStatus", () => {
 
       await screen.findByText("Confirming");
       expect(screen.getByText(DELAYED_NOTICE)).toBeInTheDocument();
+    });
+
+    it.each(["EXCHANGING", "SENDING"])("also says the funds are safe in %s", async (status) => {
+      answers(
+        exchange({ status, deposit: depositBody({ confirmations: 2, requiredConfirmations: 2 }), delayed: true }),
+      );
+
+      open();
+
+      expect(await screen.findByText(`${DELAYED_NOTICE} Your funds are safe.`)).toBeInTheDocument();
+    });
+
+    it("does not mention the funds while confirming", async () => {
+      answers(exchange({ status: "CONFIRMING", deposit: depositBody({ confirmations: 2 }), delayed: true }));
+
+      open();
+
+      await screen.findByText("Confirming");
+      expect(screen.queryByText("Your funds are safe.", { exact: false })).not.toBeInTheDocument();
     });
 
     it("says nothing of it when the Exchange is not delayed", async () => {

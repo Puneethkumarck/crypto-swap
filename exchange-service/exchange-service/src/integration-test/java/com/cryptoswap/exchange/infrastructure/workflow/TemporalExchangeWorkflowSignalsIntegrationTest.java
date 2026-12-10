@@ -207,6 +207,31 @@ class TemporalExchangeWorkflowSignalsIntegrationTest extends FullContextIntegrat
       .hasCauseInstanceOf(WorkflowNotFoundException.class);
   }
 
+  @Test
+  void shouldDropTheRecoveryOrderOfAClosedWorkflowWithoutFailing() {
+    // given
+    var exchangeId = createdWithRunningWorkflow();
+    workflowClient.newUntypedWorkflowStub(exchangeId.toString()).terminate("closed for the test");
+
+    // when
+    signals.recoveryOrdered(exchangeId);
+
+    // then
+    assertThat(queryHandler.get(exchangeId).getCurrentState()).isEqualTo(Exchange.Stage.AWAITING_DEPOSIT);
+  }
+
+  @Test
+  void shouldSayAWorkflowHasNotStartedSoTheRecoveryOrderIsTriedAgain() {
+    // given
+    var exchangeId = UUID.randomUUID();
+
+    // when / then
+    assertThatThrownBy(() -> signals.recoveryOrdered(exchangeId))
+      .isInstanceOf(ExchangeWorkflowNotStartedException.class)
+      .hasMessage("The Workflow of Exchange %s has not started".formatted(exchangeId))
+      .hasCauseInstanceOf(WorkflowNotFoundException.class);
+  }
+
   private UUID postingWithRunningWorkflow() {
     var exchangeId = createdWithRunningWorkflow();
     signals.depositSeen(exchangeId, seenDeposit(2));

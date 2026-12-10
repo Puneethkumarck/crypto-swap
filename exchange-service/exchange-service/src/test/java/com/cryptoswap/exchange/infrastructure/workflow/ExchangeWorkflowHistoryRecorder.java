@@ -3,12 +3,14 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSignal;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.venueCreditReference;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -17,12 +19,16 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.withSettings;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
@@ -37,6 +43,7 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.TestEnvironmentOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -73,6 +80,11 @@ class ExchangeWorkflowHistoryRecorder {
   private static final String VENUE_ORDER_REFERENCE = venueOrderReference(EXCHANGE_ID, 1);
   private static final TransferSignal SWEPT = new TransferSignal(SWEEP_REFERENCE, TransferOutcome.COMPLETED,
     SOME_SWEEP_HASH, SOME_SWEEP_FEE.value(), SOME_SWEEP_FEE.asset());
+  private static final VenueOrderSignal ORDER_FILLED = new VenueOrderSignal(VENUE_ORDER_REFERENCE,
+    VenueOrderOutcome.COMPLETED, "12569099453", Asset.BTC,
+    new BigDecimal("0.5"), new BigDecimal("0"), new BigDecimal("0"),
+    Asset.ETH, new BigDecimal("8.1234"), new BigDecimal("0.0081234"),
+    null);
   private static final VenueOrderSignal ORDER_REFUSED = new VenueOrderSignal(VENUE_ORDER_REFERENCE,
     VenueOrderOutcome.FAILED, null, null, null, null, null, null, null, null, "refused");
 
@@ -84,6 +96,12 @@ class ExchangeWorkflowHistoryRecorder {
   private RefundActivities refunds;
   private ScreeningActivities screening;
   private ApprovalActivities approvals;
+  private SweepPostingActivities sweepPosting;
+  private VenueOrderPostingActivities venueOrderPosting;
+  private PayoutActivities payouts;
+  private CooldownActivities cooldown;
+  private RecoveryActivities recovery;
+  private ReturnActivities returns;
 
   @BeforeEach
   void startEnvironment() {
@@ -95,7 +113,12 @@ class ExchangeWorkflowHistoryRecorder {
     screening = mock(ScreeningActivities.class, withSettings().withoutAnnotations());
     sweep = mock(SweepActivities.class, withSettings().withoutAnnotations());
     var venueCredit = mock(VenueCreditActivities.class, withSettings().withoutAnnotations());
-    var sweepPosting = mock(SweepPostingActivities.class, withSettings().withoutAnnotations());
+    sweepPosting = mock(SweepPostingActivities.class, withSettings().withoutAnnotations());
+    venueOrderPosting = mock(VenueOrderPostingActivities.class, withSettings().withoutAnnotations());
+    payouts = mock(PayoutActivities.class, withSettings().withoutAnnotations());
+    cooldown = mock(CooldownActivities.class, withSettings().withoutAnnotations());
+    recovery = mock(RecoveryActivities.class, withSettings().withoutAnnotations());
+    returns = mock(ReturnActivities.class, withSettings().withoutAnnotations());
     venueOrders = mock(VenueOrderActivities.class, withSettings().withoutAnnotations());
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
     approvals = mock(ApprovalActivities.class, withSettings().withoutAnnotations());
@@ -112,14 +135,12 @@ class ExchangeWorkflowHistoryRecorder {
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
-      venueOrders, mock(VenueOrderPostingActivities.class, withSettings().withoutAnnotations()),
-      mock(PayoutActivities.class, withSettings().withoutAnnotations()),
+      venueOrders, venueOrderPosting, payouts,
       mock(PayoutPostingActivities.class, withSettings().withoutAnnotations()), refunds,
       mock(RefundPostingActivities.class, withSettings().withoutAnnotations()),
-      approvals,
-      mock(CooldownActivities.class, withSettings().withoutAnnotations()),
+      approvals, cooldown,
       mock(HoldingActivities.class, withSettings().withoutAnnotations()),
-      mock(HoldingPostingActivities.class, withSettings().withoutAnnotations()));
+      mock(HoldingPostingActivities.class, withSettings().withoutAnnotations()), recovery, returns);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -127,6 +148,83 @@ class ExchangeWorkflowHistoryRecorder {
   @AfterEach
   void stopEnvironment() {
     environment.close();
+  }
+
+  @Test
+  void shouldRecordASweepPostingRefusedThenRetried() throws IOException {
+    // given
+    var secondAttempt = SWEEP_POSTING_REFERENCE + ":2";
+    var orderPosting = venueOrderPostingReference(EXCHANGE_ID, 1);
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(secondAttempt, POSTING_TIMEOUT), 0));
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
+      Duration.ofMinutes(30)));
+    given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, ORDER_FILLED)).willReturn(ConversionStep.POST_THEN_END);
+    given(venueOrderPosting.requestVenueOrderPosting(EXCHANGE_ID, 1)).willReturn(new ResultWait(orderPosting,
+      POSTING_TIMEOUT));
+    given(payouts.requestPayout(EXCHANGE_ID)).willReturn(new ResultWait(payoutReference(EXCHANGE_ID),
+      Duration.ofHours(2)));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(SWEPT);
+    workflow().venueCredited(new CreditSignal(CREDIT_REFERENCE));
+    workflow().depositPosted(new PostingSignal(SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(sweepPosting).should().applySweepPosting(EXCHANGE_ID,
+      SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().depositPosted(new PostingSignal(secondAttempt, PostingOutcome.POSTED));
+    workflow().venueOrderSettled(ORDER_FILLED);
+    workflow().depositPosted(new PostingSignal(orderPosting, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("sweep-posting-refused-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAFailedOrderReturnedFromTheVenue() throws IOException {
+    // given
+    var returnReference = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";
+    var returnPosting = EXCHANGE_ID + ":VENUE_RETURN_POSTING_TRIGGERED";
+    var returned = new PayoutSignal(returnReference, PayoutOutcome.COMPLETED, Asset.BTC, new BigDecimal("0.5"),
+      "b6ae22b3aa844210a7041aee7589627c", SOME_SWEEP_HASH, new BigDecimal("0.00002"), null);
+    given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
+      Duration.ofMinutes(30)));
+    given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, ORDER_REFUSED)).willReturn(ConversionStep.STOP);
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED)).willReturn(Recovery.returning());
+    given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(new ResultWait(returnReference, Duration.ofHours(2)));
+    given(returns.applyVenueReturn(EXCHANGE_ID, returned)).willReturn(PayoutOutcome.COMPLETED);
+    given(returns.requestVenueReturnPosting(EXCHANGE_ID)).willReturn(new ResultWait(returnPosting,
+      POSTING_TIMEOUT));
+    start();
+    given(cooldown.startCooldown(EXCHANGE_ID)).willReturn(now());
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(SWEPT);
+    workflow().venueCredited(new CreditSignal(CREDIT_REFERENCE));
+    workflow().depositPosted(new PostingSignal(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().venueOrderSettled(ORDER_REFUSED);
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, ORDER_REFUSED));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().payoutSettled(returned);
+    workflow().depositPosted(new PostingSignal(returnPosting, PostingOutcome.POSTED));
+    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+    // when
+    var history = write("returned-from-venue.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
   }
 
   @Test
@@ -143,7 +241,9 @@ class ExchangeWorkflowHistoryRecorder {
     workflow().venueCredited(new CreditSignal(CREDIT_REFERENCE));
     workflow().depositPosted(new PostingSignal(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED));
     workflow().venueOrderSettled(ORDER_REFUSED);
-    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+    await().atMost(PATIENCE)
+      .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, ORDER_REFUSED));
+    awaitTheWorkflowAtRest();
 
     // when
     var history = write("converted-then-stopped.json");
