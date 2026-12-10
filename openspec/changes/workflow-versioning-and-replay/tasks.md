@@ -2,7 +2,7 @@
 
 ## 1. Replay test
 
-- [ ] 1.1 Add `ExchangeWorkflowReplayTest` in `exchange-service/exchange-service/src/test/.../infrastructure/workflow/`:
+- [x] 1.1 Add `ExchangeWorkflowReplayTest` in `exchange-service/exchange-service/src/test/.../infrastructure/workflow/`:
   - one parameterized case per JSON file under `src/test/resources/workflow-histories/`, named after the file, which replays it with `WorkflowReplayer.replayWorkflowExecution(WorkflowExecutionHistory.fromJson(...), ExchangeWorkflowImpl.class)`;
   - a test that the directory holds at least one history and at least one whose last event is not a close event.
 
@@ -10,13 +10,13 @@
 
 ## 2. Recorder and histories
 
-- [ ] 2.1 Add `ExchangeWorkflowHistoryRecorder` in the same test package. Gate it with `@EnabledIfSystemProperty(named = "workflowHistories.record", matches = "true")` and give it a fixed client identity `exchange-workflow-history-recorder`. Its four scenarios are the ones in design decision 5. Each scenario reaches its end (`getResult` for the completed one, an `await` on the last Activity call for the running ones), fetches the history with `fetchHistory` and writes `toJson(true)` to the directory the system property `workflowHistories.directory` names. Verify that a plain `--tests '*ExchangeWorkflowHistoryRecorder'` run reports it skipped.
-- [ ] 2.2 Add the `recordWorkflowHistories` Gradle task to exchange-service's build. It is a `Test` task on the test source set, filtered to the recorder, sets both system properties with the directory `src/test/resources/workflow-histories`, and never caches its result. Verify that running it writes the four files.
-- [ ] 2.3 Check the files for any `identity` other than the fixed one, and for any host name or user path (`grep -n '"identity"'`, and `grep -n -i "$(hostname -s)"` finding nothing). Then run 1.1's test until it passes on the four histories, and commit them.
+- [x] 2.1 Add `ExchangeWorkflowHistoryRecorder` in the same test package. Gate it with `@EnabledIfSystemProperty(named = "workflowHistories.record", matches = "true")` and give it a fixed client identity `exchange-workflow-history-recorder`. Its four scenarios are the ones in design decision 5. Each scenario reaches its end (`getResult` for the completed one, an `await` on the last Activity call for the running ones), fetches the history with `fetchHistory` and writes `toJson(true)` to the directory the system property `workflowHistories.directory` names. Verify that a plain `--tests '*ExchangeWorkflowHistoryRecorder'` run reports it skipped.
+- [x] 2.2 Add the `recordWorkflowHistories` Gradle task to exchange-service's build. It is a `Test` task on the test source set, filtered to the recorder, sets both system properties with the directory `src/test/resources/workflow-histories`, and never caches its result. Verify that running it writes the four files.
+- [x] 2.3 Check the files for any `identity` other than the fixed one, and for any host name or user path (`grep -n '"identity"'`, and `grep -n -i "$(hostname -s)"` finding nothing). Then run 1.1's test until it passes on the four histories, and commit them.
 
 ## 3. Proof
 
-- [ ] 3.1 Check that `converted-then-stopped.json` holds `checkAmountReceived` with its `AmountCheckResult` and the Signals of the walk, and that each running file's last event is not a close event. Verify by grepping the files for the Activity type and for `WorkflowExecutionSignaled`.
+- [x] 3.1 Check that `converted-then-stopped.json` holds `checkAmountReceived` with its `AmountCheckResult` and the Signals of the walk, and that each running file's last event is not a close event. Verify by grepping the files for the Activity type and for `WorkflowExecutionSignaled`.
 - [ ] 3.2 Run `make fast` once with the histories committed. It must pass, including the fixed-port and comment checks.
 - [ ] 3.3 Apply design decision 6's two deliberate violations one at a time:
   - `checkAmountReceived` returns `AmountCheck`;
