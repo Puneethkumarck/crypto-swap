@@ -24,7 +24,6 @@ import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_REISSUE_REASON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -43,6 +42,7 @@ import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.client.ExchangeServiceException;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.SettledExchange;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -58,7 +58,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -71,10 +70,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class ExchangeRefundBusinessTest extends BusinessTest {
-
-  private static final Duration QUIET = Duration.ofSeconds(5);
 
   private static final VenueQuoteResponse LOWER_MAXIMUM_QUOTE = new VenueQuoteResponse(
     com.cryptoswap.venue.api.model.Asset.BTC, com.cryptoswap.venue.api.model.Asset.ETH, "20",
@@ -91,6 +89,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
+  private final JdbcTemplate jdbcTemplate;
 
   private KafkaTestProducer otherServices;
   private KafkaTestTopic statusTopic;
@@ -98,6 +97,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
   private KafkaTestTopic screeningTopic;
   private KafkaTestTopic transferTopic;
   private ExchangeBusinessTestHelper helper;
+  private SettledExchange settledExchange;
   private String key;
 
   private record Refusal(int httpStatus, Optional<ApiError> error) {
@@ -109,11 +109,12 @@ class ExchangeRefundBusinessTest extends BusinessTest {
 
   @Autowired
   ExchangeRefundBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
-    Environment environment, EventRouting routing) {
+    Environment environment, EventRouting routing, JdbcTemplate jdbcTemplate) {
     super(port, objectMapper);
     this.objectMapper = objectMapper;
     this.workflowClient = workflowClient;
     this.context = TestContext.of(environment, routing);
+    this.jdbcTemplate = jdbcTemplate;
   }
 
   @BeforeEach
@@ -125,11 +126,13 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     transferTopic = new KafkaTestTopic(context.kafkaBrokers(), context.transferRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
+    settledExchange = new SettledExchange(context.kafkaBrokers(), workflowClient, jdbcTemplate);
     key = UUID.randomUUID().toString();
   }
 
   @AfterEach
   void closeTopics() {
+    settledExchange.close();
     transferTopic.close();
     screeningTopic.close();
     postingTopic.close();
@@ -177,7 +180,8 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(refundExchangeResponse(
       created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.REFUNDED,
       refundResponse(RefundState.REFUNDED, "0.4999", SOME_REFUND_HASH), false));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         failedStatusChanged(created.exchangeId(), Instant.EPOCH),
@@ -197,8 +201,9 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     // then
     helper.awaitAnswer(refundExchangeResponse(created.exchangeId(), created.depositDeadline(),
       SOME_TRANSACTION_HASH, ExchangeStatus.FAILED, refundResponse(RefundState.NOTHING_TO_REFUND), false));
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
-    assertThat(postingTopic.readFor(refundPostingOf(created), QUIET)).isEmpty();
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
+    assertThat(postingTopic.readToEnd(refundPostingOf(created))).isEmpty();
   }
 
   @Test
@@ -218,7 +223,8 @@ class ExchangeRefundBusinessTest extends BusinessTest {
 
     // then
     assertThat(postingTopic.await(refundPostingOf(created), 1, PATIENCE)).hasSize(1);
-    assertThat(postingTopic.readFor(refundPostingOf(created), QUIET)).hasSize(1);
+    settledExchange.await(created, PATIENCE);
+    assertThat(postingTopic.readToEnd(refundPostingOf(created))).hasSize(1);
   }
 
   @Test
@@ -232,7 +238,8 @@ class ExchangeRefundBusinessTest extends BusinessTest {
 
     // then
     helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
   }
 
   @Test
@@ -247,7 +254,8 @@ class ExchangeRefundBusinessTest extends BusinessTest {
 
     // then
     helper.awaitAnswer(refundPending(created, RefundState.NO_REFUND_ADDRESS));
-    await().during(QUIET).atMost(QUIET.plusSeconds(5)).until(() -> postmark.sentAbout(created.exchangeId()).isEmpty());
+    settledExchange.await(created, PATIENCE);
+    assertThat(postmark.sentAbout(created.exchangeId())).isEmpty();
   }
 
   @Test
@@ -268,7 +276,8 @@ class ExchangeRefundBusinessTest extends BusinessTest {
         .formatted(created.exchangeId())))));
     assertThat(exchangeServiceClient.exchange(created.exchangeId()))
       .isEqualTo(refundPending(created, RefundState.NO_REFUND_ADDRESS));
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
   }
 
   @Test
@@ -368,7 +377,8 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     exchangeServiceClient.giveRefundAddress(created.exchangeId(), key, REFUND_ADDRESS_REQUEST);
 
     // then
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET))
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created)))
       .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
       .containsExactly(refundOf(created));
   }
@@ -392,7 +402,8 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(postingTopic.await(refundPostingOf(created), 1, PATIENCE)).hasSize(1);
     helper.awaitAnswer(refundExchangeResponse(created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH,
       ExchangeStatus.REFUNDED, refundResponse(RefundState.REFUNDED, "0.4999", SOME_REFUND_HASH), false));
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),

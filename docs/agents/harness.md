@@ -145,6 +145,7 @@ The build files come from the Project Structure standard. They differ in these w
   - `publish-lib.gradle` sets repository credentials only when `MAVEN_REPOSITORY_URL` is set. Gradle rejects empty credentials on the local `build/repo` fallback.
   - `FullContextIntegrationTest` takes the `ObjectMapper` through its constructor, because `ArchitectureTest` forbids field injection and sees the test fixtures.
   - `BusinessTest` starts the service on a random port (`RANDOM_PORT`), not on 8080, and a subclass passes the port to its constructor from `@LocalServerPort`. WireMock, when a test needs it, is one server per test JVM on a dynamic port, whose URL reaches the application through `@DynamicPropertySource` (ADR-0016). `businessTest` does not wait for `integrationTest`.
+  - An exchange-service business test shows that no further record follows, or no email is sent, by waiting for `SettledExchange.await` and then reading with `KafkaTestTopic.readToEnd`, not by reading for a fixed period (#145). The Exchange is settled when, in two equal passes 200 ms apart, the consumer groups `exchange-service` and `exchange-service-notifier` have no lag, the Workflow has no pending task, no pending Activity and no timer due within 5 s, and the outbox holds no record still to relay. A Workflow timer due later than that is not covered, as the old 5 s read never covered it.
 
 ## Checks beyond the standards
 

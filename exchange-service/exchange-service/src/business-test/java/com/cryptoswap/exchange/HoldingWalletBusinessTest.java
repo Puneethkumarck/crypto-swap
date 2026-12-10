@@ -36,6 +36,7 @@ import com.cryptoswap.exchange.api.model.RefundResponse;
 import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.SettledExchange;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -58,6 +59,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 @TestPropertySource(properties = {
@@ -65,7 +67,6 @@ import org.springframework.test.context.TestPropertySource;
   "application.exchange.deposit-address-cooldown=PT3S"})
 class HoldingWalletBusinessTest extends BusinessTest {
 
-  private static final Duration QUIET = Duration.ofSeconds(5);
   private static final Duration TIMERS = Duration.ofSeconds(60);
 
   private static final VenueQuoteResponse LOWER_MAXIMUM_QUOTE = new VenueQuoteResponse(
@@ -80,6 +81,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
   private final TestContext context;
+  private final JdbcTemplate jdbcTemplate;
 
   private KafkaTestProducer otherServices;
   private KafkaTestTopic statusTopic;
@@ -88,14 +90,16 @@ class HoldingWalletBusinessTest extends BusinessTest {
   private KafkaTestTopic transferTopic;
   private KafkaTestTopic releaseTopic;
   private ExchangeBusinessTestHelper helper;
+  private SettledExchange settledExchange;
 
   @Autowired
   HoldingWalletBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
-    Environment environment, EventRouting routing) {
+    Environment environment, EventRouting routing, JdbcTemplate jdbcTemplate) {
     super(port, objectMapper);
     this.objectMapper = objectMapper;
     this.workflowClient = workflowClient;
     this.context = TestContext.of(environment, routing);
+    this.jdbcTemplate = jdbcTemplate;
   }
 
   @BeforeEach
@@ -108,10 +112,12 @@ class HoldingWalletBusinessTest extends BusinessTest {
     releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
+    settledExchange = new SettledExchange(context.kafkaBrokers(), workflowClient, jdbcTemplate);
   }
 
   @AfterEach
   void closeTopics() {
+    settledExchange.close();
     releaseTopic.close();
     transferTopic.close();
     screeningTopic.close();
@@ -166,8 +172,9 @@ class HoldingWalletBusinessTest extends BusinessTest {
       SOME_REFUND_HASH)));
     await().atMost(PATIENCE).until(
       () -> helper.workflowStatus(created.exchangeId()) == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
-    assertThat(releaseTopic.readFor(keyedBy(created), QUIET)).hasSize(1);
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(releaseTopic.readToEnd(keyedBy(created))).hasSize(1);
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
@@ -186,8 +193,9 @@ class HoldingWalletBusinessTest extends BusinessTest {
     // then
     helper.awaitAnswer(answer(created, ExchangeStatus.FAILED, refundResponse(RefundState.NOTHING_TO_REFUND)), TIMERS);
     assertThat(releaseTopic.await(keyedBy(created), 1, TIMERS)).hasSize(1);
-    assertThat(transferTopic.readFor(keyedBy(created), QUIET)).isEmpty();
-    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), QUIET)))
+    settledExchange.await(created, PATIENCE);
+    assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
+    assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
