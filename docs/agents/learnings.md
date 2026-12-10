@@ -416,3 +416,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### custody-service's address validation test can fail only in the full run
 
 #151, 2026-12-08. `InternalAddressControllerIntegrationTest.shouldAnswerAVendorRefusalWithoutItsDetail` answered 503 instead of 500 once in a full `make check`, and passed alone and on the next run, on a branch that did not touch address validation. Treat it as flaky the first time: rerun the class alone, then the gate once.
+
+### A new `Test` task in exchange-service runs in `check` and feeds the coverage gate unless excluded
+
+#132, 2026-12-10. `jacocoTestCoverageVerification` depends on `tasks.withType(Test)` and reads every `build/jacoco/*.exec`, so a tool registered as a `Test` task (`recordWorkflowHistories`) would run in `make check`, and a leftover run would lift the gate's coverage. Exclude the task from that `dependsOn` and set `jacoco.enabled = false` on it, as `exchange-service/exchange-service/build.gradle` does. Give it the unit-test timeout too, since only `tasks.named('test')` sets it.
+
+### A Workflow change shows up in the replay test only where a history has recorded that step
+
+#132, 2026-12-10. `ExchangeWorkflowReplayTest` checks the commands the code issues against the events a history holds. A command added after the last event of a running history passes, and so does one on a path no history takes. When a change touches a step, run the test with a deliberate break at that step and see a history fail. If none fails, add a recorder scenario: delete the file to record it again, because the recorder refuses to overwrite one (ADR-0030). A deliberate break that changes an Activity's signature does not compile, because the Workflow tests stub that Activity. Break the shape of its result type instead.
