@@ -17,8 +17,8 @@
 ## 3. Proof
 
 - [x] 3.1 Check that `converted-then-stopped.json` holds `checkAmountReceived` with its `AmountCheckResult` and the Signals of the walk, and that each running file's last event is not a close event. Verify by grepping the files for the Activity type and for `WorkflowExecutionSignaled`.
-- [ ] 3.2 Run `make fast` once with the histories committed. It must pass, including the fixed-port and comment checks.
-- [ ] 3.3 Apply design decision 6's two deliberate violations one at a time:
+- [x] 3.2 Run `make fast` once with the histories committed. It must pass, including the fixed-port and comment checks.
+- [x] 3.3 Apply design decision 6's two deliberate violations one at a time:
   - `checkAmountReceived` returns `AmountCheck`;
   - a second `checkAmountReceived` call before the sweep.
 
@@ -26,5 +26,5 @@
 
 ## 4. Documentation
 
-- [ ] 4.1 Write `docs/adr/0030-exchange-workflow-changes-replay-recorded-histories.md` as design decision 1 lists. It covers what is incompatible, `getVersion` as the default, a new type only for a rewrite, and the switch at the first environment that keeps Exchanges across a deploy. It also covers re-recording before the switch, said in the pull request; adding a history exported from that environment; and why #30 and #32 need no branch. Use the format of the other ADRs. Verify that the ADR names `getVersion`, `recordWorkflowHistories` and `ExchangeWorkflowReplayTest`.
-- [ ] 4.2 Add a row to `docs/agents/harness.md` › Checks beyond the standards: "Workflow replay". It proves that committed histories of the Exchange Workflow replay on the current code (ADR-0030), runs in `fast`, and is checked by `ExchangeWorkflowReplayTest`, with the histories recorded by `recordWorkflowHistories`. Verify that the row names the ADR and both names.
+- [x] 4.1 Write `docs/adr/0030-exchange-workflow-changes-replay-recorded-histories.md` as design decision 1 lists. It covers what is incompatible, `getVersion` as the default, a new type only for a rewrite, and the switch at the first environment that keeps Exchanges across a deploy. It also covers re-recording before the switch, said in the pull request; adding a history exported from that environment; and why #30 and #32 need no branch. Use the format of the other ADRs. Verify that the ADR names `getVersion`, `recordWorkflowHistories` and `ExchangeWorkflowReplayTest`.
+- [x] 4.2 Add a row to `docs/agents/harness.md` › Checks beyond the standards: "Workflow replay". It proves that committed histories of the Exchange Workflow replay on the current code (ADR-0030), runs in `fast`, and is checked by `ExchangeWorkflowReplayTest`, with the histories recorded by `recordWorkflowHistories`. Verify that the row names the ADR and both names.
