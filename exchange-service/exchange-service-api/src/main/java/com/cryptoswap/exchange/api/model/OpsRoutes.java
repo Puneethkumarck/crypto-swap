@@ -18,6 +18,7 @@ public final class OpsRoutes {
   public static final String EXCHANGE_REFUND_ADDRESS = "/ops/v1/exchanges/{exchangeId}/refund-address";
   public static final String EXCHANGE_ACTION_LINK = "/ops/v1/exchanges/{exchangeId}/action-link";
   public static final String EXCHANGE_REVIEW_DECISION = "/ops/v1/exchanges/{exchangeId}/review-decision";
+  public static final String EXCHANGE_RECOVERY = "/ops/v1/exchanges/{exchangeId}/recovery";
   public static final String EXCHANGE_KYC_DOCUMENTS = "/ops/v1/exchanges/{exchangeId}/kyc-documents";
   public static final String UNASSIGNED_DEPOSITS = "/ops/v1/unassigned-deposits";
   public static final String RETURN_UNASSIGNED_DEPOSIT = "/ops/v1/unassigned-deposits/{unassignedDepositId}/return";

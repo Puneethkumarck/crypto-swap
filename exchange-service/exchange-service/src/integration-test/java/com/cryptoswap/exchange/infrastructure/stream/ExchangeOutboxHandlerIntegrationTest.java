@@ -427,7 +427,8 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     commandHandler.requestVenueOrder(created, 1);
     commandHandler.applyVenueOrder(created, 1, FILLED_ORDER);
     commandHandler.requestVenueOrderPosting(created, 1);
-    commandHandler.applyVenueOrderPosting(created, 1, PostingOutcome.POSTED);
+    commandHandler.applyVenueOrderPosting(created, 1, created + ":VENUE_ORDER_POSTING_TRIGGERED:1",
+      PostingOutcome.POSTED);
     return created;
   }
 
@@ -438,7 +439,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     commandHandler.requestVenueCredit(created);
     commandHandler.applyVenueCredit(created);
     commandHandler.requestSweepPosting(created);
-    commandHandler.applySweepPosting(created, PostingOutcome.POSTED);
+    commandHandler.applySweepPosting(created, created + ":SWEEP_POSTING_TRIGGERED", PostingOutcome.POSTED);
     return created;
   }
 

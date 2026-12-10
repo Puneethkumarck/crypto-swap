@@ -11,6 +11,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RecoveryOrdered;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
@@ -20,12 +21,15 @@ import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
 import io.namastack.outbox.Outbox;
@@ -86,6 +90,12 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
         answered.publicId().toString());
       case ReviewDecided decided -> outbox.schedule(new ReviewSignalEntry(decided.publicId()),
         decided.publicId().toString());
+      case RecoveryOrdered ordered -> outbox.schedule(new RecoverySignalEntry(ordered.publicId()),
+        ordered.publicId().toString());
+      case VenueReturnRequested requested -> outbox.schedule(mapper.toWithdrawCommand(requested),
+        requested.publicId().toString());
+      case VenueReturnPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
+        requested.publicId().toString());
       case UnassignedDepositPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.depositAddress());
       case UnassignedDepositReturnRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),

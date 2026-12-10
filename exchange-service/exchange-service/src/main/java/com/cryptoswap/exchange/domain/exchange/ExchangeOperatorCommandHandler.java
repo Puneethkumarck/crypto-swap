@@ -4,6 +4,8 @@ import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
+import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
@@ -68,6 +70,34 @@ public class ExchangeOperatorCommandHandler {
     log.info("Review decided exchangeId={} outcome={} stage={}", exchangeId, order.outcome(),
       saved.getCurrentState());
     return saved;
+  }
+
+  @Transactional
+  public Exchange orderRecovery(UUID exchangeId, RecoveryOrder order, UserDetails operator) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    if (exchange.recoveryOrderedWith(order)) {
+      log.info("Recovery order replayed exchangeId={} action={}", exchangeId, order.action());
+      return exchange;
+    }
+    var change = exchange.orderRecovery(order, clock);
+    var saved = exchanges.save(change.exchange());
+    var event = change.event();
+    if (event != null) {
+      publisher.publish(event);
+    }
+    actions.save(OperatorAction.keyed(operator, actionOf(order.action()),
+      new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), order.reason(), order.idempotencyKey(),
+      clock));
+    log.info("Recovery ordered exchangeId={} action={} stage={}", exchangeId, order.action(),
+      saved.getCurrentState());
+    return saved;
+  }
+
+  private static OperatorActionType actionOf(RecoveryAction action) {
+    return switch (action) {
+      case RETRY -> OperatorActionType.RETRY_STEP;
+      case RETURN -> OperatorActionType.RETURN_FROM_VENUE;
+    };
   }
 
   private static OperatorActionType actionOf(ReviewOutcome outcome) {

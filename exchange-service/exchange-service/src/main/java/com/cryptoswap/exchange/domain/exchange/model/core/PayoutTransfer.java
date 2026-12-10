@@ -42,7 +42,8 @@ public record PayoutTransfer(
 
   public static PayoutTransfer requested(String reference, int attempt, CryptoAmount amount,
     String recipientAddress) {
-    return new PayoutTransfer(reference, attempt, amount, recipientAddress, TransferState.REQUESTED, null, null, null, null,
+    return new PayoutTransfer(reference, attempt, amount, recipientAddress, TransferState.REQUESTED, null, null, null,
+      null,
       null);
   }
 

@@ -19,8 +19,8 @@ class SweepPostingActivitiesImpl implements SweepPostingActivities {
   }
 
   @Override
-  public void applySweepPosting(UUID exchangeId, PostingOutcome outcome) {
-    commandHandler.applySweepPosting(exchangeId, outcome);
+  public void applySweepPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
+    commandHandler.applySweepPosting(exchangeId, reference, outcome);
   }
 
   @Override

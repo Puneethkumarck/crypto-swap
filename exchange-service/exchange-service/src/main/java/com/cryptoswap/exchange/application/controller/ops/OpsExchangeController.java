@@ -9,6 +9,7 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.RecoveryOrderRequest;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
 import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
@@ -17,6 +18,7 @@ import com.cryptoswap.exchange.application.controller.ops.mapper.OpsExchangeMapp
 import com.cryptoswap.exchange.application.controller.ops.mapper.OpsMapper;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
+import com.cryptoswap.exchange.domain.exchange.ExchangeOperatorCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
 import com.cryptoswap.exchange.domain.exchange.KycDocumentService;
 import com.cryptoswap.exchange.domain.exchange.OperatorRefundAddressService;
@@ -59,6 +61,7 @@ class OpsExchangeController {
   private final ActionLinkReissueService actionLinkReissueService;
   private final ReviewDecisionService reviewDecisionService;
   private final KycDocumentService kycDocumentService;
+  private final ExchangeOperatorCommandHandler operatorCommandHandler;
 
   @Secured(Roles.OPERATOR)
   @GetMapping(path = OpsRoutes.EXCHANGES, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -119,6 +122,15 @@ class OpsExchangeController {
   OpsExchangeResponse decideReview(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
     @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody ReviewDecisionRequest request) {
     var exchange = reviewDecisionService.decide(exchangeId, mapper.toReviewOrder(idempotencyKey, request),
+      opsMapper.toUserDetails(operator));
+    return mapper.toResponse(exchange);
+  }
+
+  @Secured(Roles.OPERATOR)
+  @PostMapping(path = OpsRoutes.EXCHANGE_RECOVERY, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  OpsExchangeResponse orderRecovery(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
+    @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody RecoveryOrderRequest request) {
+    var exchange = operatorCommandHandler.orderRecovery(exchangeId, mapper.toRecoveryOrder(idempotencyKey, request),
       opsMapper.toUserDetails(operator));
     return mapper.toResponse(exchange);
   }

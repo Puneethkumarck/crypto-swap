@@ -29,6 +29,10 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_R
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_VENUE_FEES;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
@@ -79,6 +83,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RecoveryOrdered;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
@@ -88,15 +93,22 @@ import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
 import com.cryptoswap.ledger.api.model.Account;
+import com.cryptoswap.ledger.api.model.PostingEntry;
+import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.ledger.api.model.Side;
+import com.cryptoswap.venue.api.model.WithdrawCommand;
 import io.namastack.outbox.Outbox;
 import java.math.BigDecimal;
 import java.util.List;
@@ -385,5 +397,49 @@ class OutboxEventPublisherTest {
   }
 
   private record Unknown(UUID publicId) implements StateChangedEvent {
+  }
+
+  @Test
+  void shouldScheduleTheRecoverySignalForTheWorkflow() {
+    // when
+    publisher.publish(new RecoveryOrdered(SOME_EXCHANGE_ID));
+
+    // then
+    then(outbox).should().schedule(new RecoverySignalEntry(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskVenueServiceToWithdrawTheReturnToTheRefundAddressKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new VenueReturnRequested(SOME_EXCHANGE_ID, venueReturnReference(SOME_EXCHANGE_ID),
+      SOME_SWEPT_AMOUNT, SOME_REFUND_ADDRESS));
+
+    // then
+    then(outbox).should().schedule(new WithdrawCommand(SOME_EXCHANGE_ID, venueReturnReference(SOME_EXCHANGE_ID),
+      com.cryptoswap.venue.api.model.Asset.BTC, SOME_SWEPT_AMOUNT.value(), SOME_REFUND_ADDRESS),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForTheReturnPostingKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new VenueReturnPostingRequested(SOME_EXCHANGE_ID, venueReturnPostingReference(SOME_EXCHANGE_ID),
+      SOME_RETURNED, SOME_RETURN_FEE));
+
+    // then
+    then(outbox).should().schedule(PostingRequestedEvent.builder()
+      .exchangeId(SOME_EXCHANGE_ID)
+      .reference(venueReturnPostingReference(SOME_EXCHANGE_ID))
+      .description("Return from the Venue to the Guest")
+      .entries(List.of(
+        btcEntry(Account.OWED_TO_GUESTS, Side.DEBIT, "0.49998"), btcEntry(Account.VENUE, Side.CREDIT, "0.49998"),
+        btcEntry(Account.NETWORK_FEES, Side.DEBIT, "0.00002"), btcEntry(Account.VENUE, Side.CREDIT, "0.00002"),
+        btcEntry(Account.OWED_TO_GUESTS, Side.DEBIT, "0.00002"),
+        btcEntry(Account.NETWORK_FEES, Side.CREDIT, "0.00002")))
+      .build(), SOME_EXCHANGE_ID.toString());
+  }
+
+  private static PostingEntry btcEntry(Account account, Side side, String amount) {
+    return new PostingEntry(account, side, com.cryptoswap.ledger.api.model.Asset.BTC, new BigDecimal(amount));
   }
 }

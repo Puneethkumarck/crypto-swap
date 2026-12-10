@@ -520,6 +520,32 @@ class TemporalExchangeWorkflowSignalsTest {
       .doesNotContain("ERROR");
   }
 
+  @Test
+  void shouldSignalThatARecoveryIsOrdered() {
+    // when
+    signals.recoveryOrdered(SOME_EXCHANGE_ID);
+
+    // then
+    then(workflow).should().recoveryOrdered();
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldReportARecoveryOrderAClosedWorkflowCannotTake(CapturedOutput output) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).recoveryOrdered();
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED));
+
+    // when
+    signals.recoveryOrdered(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*Signal dropped: the Exchange Workflow has closed, so an "
+      + "operator must carry out the order exchangeId=" + SOME_EXCHANGE_ID
+      + " status=WORKFLOW_EXECUTION_STATUS_TERMINATED signal=\\[Recovery ordered]");
+  }
+
   private static WorkflowExecutionDescription described(WorkflowExecutionStatus status) {
     var response = DescribeWorkflowExecutionResponse.newBuilder()
       .setWorkflowExecutionInfo(WorkflowExecutionInfo.newBuilder().setExecution(EXECUTION).setStatus(status))

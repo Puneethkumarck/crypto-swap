@@ -24,9 +24,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
+import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.util.UUID;
-import lombok.NoArgsConstructor;
 
 @NoArgsConstructor(access = PRIVATE)
 public final class RecoveryFixtures {

@@ -45,9 +45,11 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
@@ -120,6 +122,8 @@ class ExchangeWorkflowImplTest {
   private CooldownActivities cooldown;
   private HoldingActivities holding;
   private HoldingPostingActivities holdingPosting;
+  private RecoveryActivities recovery;
+  private ReturnActivities returns;
 
   @BeforeEach
   void startEnvironment() {
@@ -142,6 +146,8 @@ class ExchangeWorkflowImplTest {
     cooldown = mock(CooldownActivities.class, withSettings().withoutAnnotations());
     holding = mock(HoldingActivities.class, withSettings().withoutAnnotations());
     holdingPosting = mock(HoldingPostingActivities.class, withSettings().withoutAnnotations());
+    recovery = mock(RecoveryActivities.class, withSettings().withoutAnnotations());
+    returns = mock(ReturnActivities.class, withSettings().withoutAnnotations());
     given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.WITHIN_LIMITS));
     given(sweep.requestSweep(EXCHANGE_ID)).willReturn(new ResultWait(SWEEP_REFERENCE, SWEEP_TIMEOUT));
     given(venueCredit.requestVenueCredit(EXCHANGE_ID)).willReturn(new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT));
@@ -151,7 +157,7 @@ class ExchangeWorkflowImplTest {
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
       venueOrders, venueOrderPosting, payouts, payoutPosting, refunds, refundPosting, approvals, cooldown, holding,
-      holdingPosting);
+      holdingPosting, recovery, returns);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -990,15 +996,15 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(sweep, venueCredit, sweepPosting);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheFirstOrder();
 
       // then
       then(sweep).should(inOrder).applySweep(EXCHANGE_ID, COMPLETED);
       then(venueCredit).should(inOrder).requestVenueCredit(EXCHANGE_ID);
       then(venueCredit).should(inOrder).applyVenueCredit(EXCHANGE_ID);
       then(sweepPosting).should(inOrder).requestSweepPosting(EXCHANGE_ID);
-      then(sweepPosting).should(inOrder).applySweepPosting(EXCHANGE_ID, PostingOutcome.POSTED);
-      then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 1);
+      then(sweepPosting).should(inOrder).applySweepPosting(EXCHANGE_ID, SWEEP_POSTING_REFERENCE,
+        PostingOutcome.POSTED);
     }
 
     @Test
@@ -1026,7 +1032,7 @@ class ExchangeWorkflowImplTest {
       posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheFirstOrder();
 
       // then
       then(sweep).should().checkAmountReceived(EXCHANGE_ID);
@@ -1074,7 +1080,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(sweep);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheFirstOrder();
 
       // then
       then(sweep).should(inOrder).sweepTimedOut(EXCHANGE_ID);
@@ -1110,7 +1116,7 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(venueCredit);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      awaitTheFirstOrder();
 
       // then
       then(venueCredit).should(inOrder).venueCreditTimedOut(EXCHANGE_ID);
@@ -1130,23 +1136,25 @@ class ExchangeWorkflowImplTest {
 
       // then
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
-      then(sweepPosting).should(never()).applySweepPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(sweepPosting).should(never()).applySweepPosting(EXCHANGE_ID, POSTING_REFERENCE, PostingOutcome.POSTED);
     }
 
     @Test
-    void shouldApplyARefusedSweepPostingAndComplete() {
+    void shouldStopForAnOperatorOnARefusedSweepPosting() {
       // given
       settled(COMPLETED);
       credited(CREDIT_REFERENCE);
       posted(SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      environment.sleep(Duration.ofMinutes(1));
 
       // then
-      then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(sweepPosting).should()
+        .applySweepPosting(EXCHANGE_ID, SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(venueOrders).shouldHaveNoInteractions();
-      then(cooldown).shouldHaveNoInteractions();
+      then(recovery).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1164,6 +1172,116 @@ class ExchangeWorkflowImplTest {
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(sweepPosting).should().sweepPostingTimedOut(EXCHANGE_ID));
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    }
+
+    @Nested
+    class WhenTheVenueCreditStops {
+
+      @Test
+      void shouldWatchAgainOnARetryAndGoOnOnceCredited() {
+        // given
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_CREDIT_FAILED)).willReturn(Recovery.retried(
+          new ResultWait(CREDIT_REFERENCE, CREDIT_TIMEOUT), 0));
+        settled(COMPLETED);
+        environment.sleep(CREDIT_TIMEOUT.plusMinutes(1));
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(venueCredit).should().venueCreditTimedOut(EXCHANGE_ID));
+        orderRecovery();
+        credited(CREDIT_REFERENCE);
+        posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+
+        // when
+        awaitTheFirstOrder();
+
+        // then
+        then(venueCredit).should().applyVenueCredit(EXCHANGE_ID);
+      }
+    }
+
+    @Nested
+    class WhenTheSweepPostingStops {
+
+      private static final String SECOND_ATTEMPT = SWEEP_POSTING_REFERENCE + ":2";
+
+      @BeforeEach
+      void credit() {
+        settled(COMPLETED);
+        credited(CREDIT_REFERENCE);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(sweepPosting).should().requestSweepPosting(EXCHANGE_ID));
+      }
+
+      @Test
+      void shouldPostUnderTheSecondReferenceOnARetryAfterARefusal() {
+        // given
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED)).willReturn(Recovery.retried(
+          new ResultWait(SECOND_ATTEMPT, POSTING_TIMEOUT), 0));
+        posted(SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(sweepPosting).should()
+          .applySweepPosting(EXCHANGE_ID, SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED));
+        orderRecovery();
+        posted(SECOND_ATTEMPT, PostingOutcome.POSTED);
+
+        // when
+        awaitTheFirstOrder();
+
+        // then
+        then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, SECOND_ATTEMPT, PostingOutcome.POSTED);
+      }
+
+      @Test
+      void shouldApplyALateResultWithNoOrder() {
+        // given
+        environment.sleep(POSTING_TIMEOUT.plusMinutes(1));
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(sweepPosting).should().sweepPostingTimedOut(EXCHANGE_ID));
+        posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+
+        // when
+        awaitTheFirstOrder();
+
+        // then
+        then(recovery).shouldHaveNoInteractions();
+      }
+
+      @Test
+      void shouldWaitAgainForTheSameReferenceOnARetryAfterATimeout() {
+        // given
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED)).willReturn(Recovery.retried(
+          new ResultWait(SWEEP_POSTING_REFERENCE, POSTING_TIMEOUT), 0));
+        environment.sleep(POSTING_TIMEOUT.plusMinutes(1));
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(sweepPosting).should().sweepPostingTimedOut(EXCHANGE_ID));
+        orderRecovery();
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(recovery).should().carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED));
+        posted(SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+
+        // when
+        awaitTheFirstOrder();
+
+        // then
+        then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
+      }
+
+      @Test
+      void shouldWaitForTheNextOrderWhenNoneIsOpen() {
+        // given
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED)).willReturn(Recovery.none(),
+          Recovery.retried(new ResultWait(SECOND_ATTEMPT, POSTING_TIMEOUT), 0));
+        posted(SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED);
+        orderRecovery();
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(recovery).should().carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED));
+        orderRecovery();
+        posted(SECOND_ATTEMPT, PostingOutcome.POSTED);
+
+        // when
+        awaitTheFirstOrder();
+
+        // then
+        then(recovery).should(times(2)).carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED);
+      }
     }
   }
 
@@ -1217,16 +1335,18 @@ class ExchangeWorkflowImplTest {
       InOrder inOrder = Mockito.inOrder(venueOrders, venueOrderPosting);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
 
       // then
       then(venueOrders).should(inOrder).applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED);
       then(venueOrderPosting).should(inOrder).requestVenueOrderPosting(EXCHANGE_ID, 1);
-      then(venueOrderPosting).should(inOrder).applyVenueOrderPosting(EXCHANGE_ID, 1, PostingOutcome.POSTED);
+      then(venueOrderPosting).should(inOrder).applyVenueOrderPosting(EXCHANGE_ID, 1, FIRST_ORDER_POSTING,
+        PostingOutcome.POSTED);
       then(venueOrders).should(inOrder).requestVenueOrder(EXCHANGE_ID, 2);
       then(venueOrders).should(inOrder).applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED);
       then(venueOrderPosting).should(inOrder).requestVenueOrderPosting(EXCHANGE_ID, 2);
-      then(venueOrderPosting).should(inOrder).applyVenueOrderPosting(EXCHANGE_ID, 2, PostingOutcome.POSTED);
+      then(venueOrderPosting).should(inOrder).applyVenueOrderPosting(EXCHANGE_ID, 2, SECOND_ORDER_POSTING,
+        PostingOutcome.POSTED);
       then(venueOrders).should(never()).requestVenueOrder(EXCHANGE_ID, 3);
     }
 
@@ -1251,12 +1371,15 @@ class ExchangeWorkflowImplTest {
       orderSettled(FIRST_FAILED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      environment.sleep(Duration.ofMinutes(1));
 
       // then
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, FIRST_FAILED));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(venueOrderPosting).shouldHaveNoInteractions();
       then(venueOrders).should(never()).requestVenueOrder(EXCHANGE_ID, 2);
-      then(cooldown).shouldHaveNoInteractions();
+      then(recovery).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1268,32 +1391,35 @@ class ExchangeWorkflowImplTest {
       posted(FIRST_ORDER_POSTING, PostingOutcome.REFUSED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      environment.sleep(Duration.ofMinutes(1));
 
       // then
-      then(venueOrderPosting).should().applyVenueOrderPosting(EXCHANGE_ID, 1, PostingOutcome.REFUSED);
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(venueOrderPosting).should()
+        .applyVenueOrderPosting(EXCHANGE_ID, 1, FIRST_ORDER_POSTING, PostingOutcome.REFUSED));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(venueOrders).should(never()).requestVenueOrder(EXCHANGE_ID, 2);
-      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
-    void shouldCompleteWhenTheCapStopsTheNextOrder() {
+    void shouldStopForAnOperatorWhenTheCapStopsTheNextOrder() {
       // given
       given(venueOrders.requestVenueOrder(EXCHANGE_ID, 2)).willReturn(null);
       given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(ConversionStep.REPRICE);
       orderSettled(FIRST_PART_FILLED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      environment.sleep(Duration.ofMinutes(1));
 
       // then
-      then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 2);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 2));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(venueOrders).should(never()).applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED);
-      then(cooldown).shouldHaveNoInteractions();
+      then(recovery).shouldHaveNoInteractions();
     }
 
     @Test
-    void shouldCompleteWithoutWaitingWhenThePayoutCannotBeRequested() {
+    void shouldStopForAnOperatorWhenThePayoutCannotBeRequested() {
       // given
       given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(ConversionStep.POST_THEN_END);
       given(payouts.requestPayout(EXCHANGE_ID)).willReturn(null);
@@ -1301,13 +1427,13 @@ class ExchangeWorkflowImplTest {
       posted(FIRST_ORDER_POSTING, PostingOutcome.POSTED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      environment.sleep(Duration.ofMinutes(1));
 
       // then
-      then(payouts).should().requestPayout(EXCHANGE_ID);
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(payouts).shouldHaveNoMoreInteractions();
       then(payoutPosting).shouldHaveNoInteractions();
-      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1327,19 +1453,20 @@ class ExchangeWorkflowImplTest {
     }
 
     @Test
-    void shouldApplyAFailedResultThatArrivesAfterTheTimeoutAndComplete() {
+    void shouldApplyAFailedResultThatArrivesAfterTheTimeoutAndKeepWaiting() {
       // given
       given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_FAILED)).willReturn(ConversionStep.STOP);
       environment.sleep(ORDER_TIMEOUT.plusMinutes(1));
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(venueOrders).should().venueOrderTimedOut(EXCHANGE_ID, 1));
-      orderSettled(FIRST_FAILED);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      orderSettled(FIRST_FAILED);
 
       // then
-      then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, FIRST_FAILED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, FIRST_FAILED));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     }
 
     @Test
@@ -1358,6 +1485,195 @@ class ExchangeWorkflowImplTest {
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED);
       then(venueOrders).should(never()).applyVenueOrder(EXCHANGE_ID, 2, FIRST_PART_FILLED);
+    }
+
+    @Test
+    void shouldRequestTheNextOrderOnARetryOfAFailedOrder() {
+      // given
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_FAILED)).willReturn(ConversionStep.STOP);
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED)).willReturn(ConversionStep.POST_THEN_END);
+      given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED)).willReturn(Recovery.retried(
+        new ResultWait(SECOND_ORDER, ORDER_TIMEOUT), 2));
+      orderSettled(FIRST_FAILED);
+      orderRecovery();
+      orderSettled(SECOND_FILLED);
+      posted(SECOND_ORDER_POSTING, PostingOutcome.POSTED);
+
+      // when
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+
+      // then
+      then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED);
+      then(venueOrders).should(never()).requestVenueOrder(EXCHANGE_ID, 2);
+    }
+
+    @Test
+    void shouldPlaceOneMoreOrderOnARetryAtTheCap() {
+      // given
+      given(venueOrders.requestVenueOrder(EXCHANGE_ID, 2)).willReturn(null);
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(ConversionStep.REPRICE);
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED)).willReturn(ConversionStep.END);
+      given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED)).willReturn(Recovery.retried(
+        new ResultWait(SECOND_ORDER, ORDER_TIMEOUT), 2));
+      orderSettled(FIRST_PART_FILLED);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 2));
+      orderRecovery();
+      orderSettled(SECOND_FILLED);
+
+      // when
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+
+      // then
+      then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 2, SECOND_FILLED);
+    }
+
+    @Test
+    void shouldPostUnderTheSecondReferenceOnARetryOfARefusedOrderPosting() {
+      // given
+      var secondAttempt = FIRST_ORDER_POSTING + ":2";
+      given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_PART_FILLED)).willReturn(ConversionStep.POST_THEN_END);
+      given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_POSTING_FAILED)).willReturn(Recovery.retried(
+        new ResultWait(secondAttempt, POSTING_TIMEOUT), 1));
+      orderSettled(FIRST_PART_FILLED);
+      posted(FIRST_ORDER_POSTING, PostingOutcome.REFUSED);
+      orderRecovery();
+      posted(secondAttempt, PostingOutcome.POSTED);
+
+      // when
+      await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> then(payouts).should().requestPayout(EXCHANGE_ID));
+
+      // then
+      then(venueOrderPosting).should().applyVenueOrderPosting(EXCHANGE_ID, 1, secondAttempt, PostingOutcome.POSTED);
+    }
+
+    @Nested
+    class WhenReturningFromTheVenue {
+
+      private static final String RETURN = EXCHANGE_ID + ":VENUE_RETURN_TRIGGERED";
+      private static final String RETURN_POSTING = EXCHANGE_ID + ":VENUE_RETURN_POSTING_TRIGGERED";
+      private static final Duration RETURN_TIMEOUT = Duration.ofHours(2);
+      private static final PayoutSignal RETURNED = new PayoutSignal(RETURN, PayoutOutcome.COMPLETED, Asset.BTC,
+        new BigDecimal("0.5"), "b6ae22b3aa844210a7041aee7589627c", "0x9c8f", new BigDecimal("0.00002"), null);
+      private static final PayoutSignal NOT_RETURNED = new PayoutSignal(RETURN, PayoutOutcome.FAILED, Asset.BTC,
+        new BigDecimal("0.5"), null, null, null, "refused");
+
+      @BeforeEach
+      void orderTheReturn() {
+        given(venueOrders.applyVenueOrder(EXCHANGE_ID, 1, FIRST_FAILED)).willReturn(ConversionStep.STOP);
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED)).willReturn(Recovery.returning());
+        given(returns.requestVenueReturnPosting(EXCHANGE_ID)).willReturn(new ResultWait(RETURN_POSTING,
+          POSTING_TIMEOUT));
+        endTheCooldownAtOnce();
+        orderSettled(FIRST_FAILED);
+      }
+
+      @Test
+      void shouldReturnThenPostTheReturnAndCoolDown() {
+        // given
+        given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(new ResultWait(RETURN, RETURN_TIMEOUT));
+        given(returns.applyVenueReturn(EXCHANGE_ID, RETURNED)).willReturn(PayoutOutcome.COMPLETED);
+        orderRecovery();
+        paidOut(RETURNED);
+        posted(RETURN_POSTING, PostingOutcome.POSTED);
+        InOrder inOrder = Mockito.inOrder(returns, cooldown);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(inOrder).requestVenueReturn(EXCHANGE_ID);
+        then(returns).should(inOrder).applyVenueReturn(EXCHANGE_ID, RETURNED);
+        then(returns).should(inOrder).requestVenueReturnPosting(EXCHANGE_ID);
+        then(returns).should(inOrder).applyVenueReturnPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+        then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
+        then(payouts).shouldHaveNoInteractions();
+      }
+
+      @Test
+      void shouldReturnOnceTheOperatorGivesAnAddress() {
+        // given
+        given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(null, new ResultWait(RETURN, RETURN_TIMEOUT));
+        given(returns.applyVenueReturn(EXCHANGE_ID, RETURNED)).willReturn(PayoutOutcome.COMPLETED);
+        orderRecovery();
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(returns).should().requestVenueReturn(EXCHANGE_ID));
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).refundAddressGiven();
+        paidOut(RETURNED);
+        posted(RETURN_POSTING, PostingOutcome.POSTED);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(times(2)).requestVenueReturn(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldReturnOnceTheOperatorReleasesAHeldAddress() {
+        // given
+        given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(null, new ResultWait(RETURN, RETURN_TIMEOUT));
+        given(returns.applyVenueReturn(EXCHANGE_ID, RETURNED)).willReturn(PayoutOutcome.COMPLETED);
+        orderRecovery();
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(returns).should().requestVenueReturn(EXCHANGE_ID));
+        orderRecovery();
+        paidOut(RETURNED);
+        posted(RETURN_POSTING, PostingOutcome.POSTED);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should(times(2)).requestVenueReturn(EXCHANGE_ID);
+      }
+
+      @Test
+      void shouldReturnUnderTheSecondReferenceOnARetryOfAFailedReturn() {
+        // given
+        var secondAttempt = RETURN + ":2";
+        var returnedAgain = new PayoutSignal(secondAttempt, PayoutOutcome.COMPLETED, Asset.BTC,
+          new BigDecimal("0.5"), "b6ae22b3aa844210a7041aee7589627c", "0x9c8f", new BigDecimal("0.00002"), null);
+        given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(new ResultWait(RETURN, RETURN_TIMEOUT));
+        given(returns.applyVenueReturn(EXCHANGE_ID, NOT_RETURNED)).willReturn(PayoutOutcome.FAILED);
+        given(returns.applyVenueReturn(EXCHANGE_ID, returnedAgain)).willReturn(PayoutOutcome.COMPLETED);
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_FAILED)).willReturn(Recovery.retried(
+          new ResultWait(secondAttempt, RETURN_TIMEOUT), 0));
+        orderRecovery();
+        paidOut(NOT_RETURNED);
+        await().atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> then(returns).should().applyVenueReturn(EXCHANGE_ID, NOT_RETURNED));
+        orderRecovery();
+        paidOut(returnedAgain);
+        posted(RETURN_POSTING, PostingOutcome.POSTED);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should().applyVenueReturn(EXCHANGE_ID, returnedAgain);
+      }
+
+      @Test
+      void shouldCoolDownAfterARefusedReturnPosting() {
+        // given
+        given(returns.requestVenueReturn(EXCHANGE_ID)).willReturn(new ResultWait(RETURN, RETURN_TIMEOUT));
+        given(returns.applyVenueReturn(EXCHANGE_ID, RETURNED)).willReturn(PayoutOutcome.COMPLETED);
+        orderRecovery();
+        paidOut(RETURNED);
+        posted(RETURN_POSTING, PostingOutcome.REFUSED);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(returns).should().applyVenueReturnPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+        then(cooldown).should().startCooldown(EXCHANGE_ID);
+      }
+
+      private void paidOut(PayoutSignal result) {
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).payoutSettled(result);
+      }
     }
 
     private void orderSettled(VenueOrderSignal result) {
@@ -1417,7 +1733,8 @@ class ExchangeWorkflowImplTest {
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
       // then
-      then(venueOrderPosting).should(inOrder).applyVenueOrderPosting(EXCHANGE_ID, 1, PostingOutcome.POSTED);
+      then(venueOrderPosting).should(inOrder).applyVenueOrderPosting(EXCHANGE_ID, 1, ORDER_POSTING,
+        PostingOutcome.POSTED);
       then(payouts).should(inOrder).requestPayout(EXCHANGE_ID);
       then(payouts).should(inOrder).applyPayout(EXCHANGE_ID, PAID_OUT);
       then(payoutPosting).should(inOrder).requestPayoutPosting(EXCHANGE_ID);
@@ -1431,12 +1748,13 @@ class ExchangeWorkflowImplTest {
       paidOut(NOT_PAID_OUT);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      environment.sleep(Duration.ofMinutes(1));
 
       // then
-      then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(payoutPosting).shouldHaveNoInteractions();
-      then(cooldown).shouldHaveNoInteractions();
     }
 
     @Test
@@ -1471,19 +1789,20 @@ class ExchangeWorkflowImplTest {
     }
 
     @Test
-    void shouldApplyAFailedPayoutThatArrivesAfterTheTimeoutAndComplete() {
+    void shouldApplyAFailedPayoutThatArrivesAfterTheTimeoutAndKeepWaiting() {
       // given
       given(payouts.applyPayout(EXCHANGE_ID, NOT_PAID_OUT)).willReturn(PayoutOutcome.FAILED);
       environment.sleep(PAYOUT_TIMEOUT.plusMinutes(1));
       await().atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> then(payouts).should().payoutTimedOut(EXCHANGE_ID));
-      paidOut(NOT_PAID_OUT);
 
       // when
-      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+      paidOut(NOT_PAID_OUT);
 
       // then
-      then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT);
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payouts).should().applyPayout(EXCHANGE_ID, NOT_PAID_OUT));
+      assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(payoutPosting).shouldHaveNoInteractions();
     }
 
@@ -1533,6 +1852,53 @@ class ExchangeWorkflowImplTest {
       // then
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
       then(payouts).should(never()).applyPayout(EXCHANGE_ID, other);
+    }
+
+    @Test
+    void shouldPayOutUnderTheSecondReferenceOnARetryOfAFailedPayout() {
+      // given
+      endTheCooldownAtOnce();
+      var secondAttempt = PAYOUT + ":2";
+      var paidOutAgain = new PayoutSignal(secondAttempt, PayoutOutcome.COMPLETED, Asset.ETH,
+        new BigDecimal("8.07470021"), "b6ae22b3aa844210a7041aee7589627c", "0x9fc7", new BigDecimal("0.0004"), null);
+      given(payouts.applyPayout(EXCHANGE_ID, NOT_PAID_OUT)).willReturn(PayoutOutcome.FAILED);
+      given(payouts.applyPayout(EXCHANGE_ID, paidOutAgain)).willReturn(PayoutOutcome.COMPLETED);
+      given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED)).willReturn(Recovery.retried(
+        new ResultWait(secondAttempt, PAYOUT_TIMEOUT), 0));
+      paidOut(NOT_PAID_OUT);
+      orderRecovery();
+      paidOut(paidOutAgain);
+      posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(payouts).should().applyPayout(EXCHANGE_ID, paidOutAgain);
+      then(payoutPosting).should().applyPayoutPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    }
+
+    @Test
+    void shouldRequestTheSamePayoutAgainOnARetryAfterATimeout() {
+      // given
+      endTheCooldownAtOnce();
+      given(payouts.applyPayout(EXCHANGE_ID, PAID_OUT)).willReturn(PayoutOutcome.COMPLETED);
+      given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED)).willReturn(Recovery.retried(
+        new ResultWait(PAYOUT, PAYOUT_TIMEOUT), 0));
+      environment.sleep(PAYOUT_TIMEOUT.plusMinutes(1));
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(payouts).should().payoutTimedOut(EXCHANGE_ID));
+      orderRecovery();
+      await().atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> then(recovery).should().carryOut(EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED));
+      paidOut(PAID_OUT);
+      posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+
+      // when
+      client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+      // then
+      then(payouts).should().applyPayout(EXCHANGE_ID, PAID_OUT);
     }
 
     @Nested
@@ -2757,19 +3123,28 @@ class ExchangeWorkflowImplTest {
     signal(seenDeposit(2));
 
     // when
-    client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+    await().atMost(Duration.ofSeconds(10))
+      .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, orderFailed));
 
     // then
     then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
     then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.PROCEED);
     then(sweep).should().applySweep(EXCHANGE_ID, COMPLETED);
     then(venueCredit).should().applyVenueCredit(EXCHANGE_ID);
-    then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, PostingOutcome.POSTED);
-    then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, orderFailed);
+    then(sweepPosting).should().applySweepPosting(EXCHANGE_ID, SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
   }
 
   private void awaitTheHold(ScreeningDecision decision) {
     await().atMost(PATIENCE).untilAsserted(() -> then(screening).should().applyScreening(EXCHANGE_ID, decision));
+  }
+
+  private void awaitTheFirstOrder() {
+    await().atMost(Duration.ofSeconds(10))
+      .untilAsserted(() -> then(venueOrders).should().requestVenueOrder(EXCHANGE_ID, 1));
+  }
+
+  private void orderRecovery() {
+    client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).recoveryOrdered();
   }
 
   private void endTheCooldownAtOnce() {

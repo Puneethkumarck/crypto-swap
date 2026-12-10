@@ -1696,7 +1696,8 @@ public record Exchange(
 
   private static StateChangedEvent venueReturnPostingRequested(Exchange changed) {
     var returned = changed.completedVenueReturn();
-    return new VenueReturnPostingRequested(changed.publicId(), changed.referenceOf(Stage.VENUE_RETURN_POSTING_TRIGGERED),
+    return new VenueReturnPostingRequested(changed.publicId(),
+      changed.referenceOf(Stage.VENUE_RETURN_POSTING_TRIGGERED),
       Objects.requireNonNull(returned.amountReceived()), Objects.requireNonNull(returned.networkFee()));
   }
 

@@ -131,7 +131,8 @@ public interface ExchangeEntityMapper {
     if (payout == null) {
       return null;
     }
-    return new PayoutJson(payout.reference(), payout.attempt(), payout.amount().toPlainString(), payout.amount().asset(),
+    return new PayoutJson(payout.reference(), payout.attempt(), payout.amount().toPlainString(),
+      payout.amount().asset(),
       payout.recipientAddress(), payout.state(), payout.venueWithdrawalReference(), payout.transactionHash(),
       plainOf(payout.networkFee()), plainOf(payout.paidOut()), payout.failureReason());
   }
@@ -141,7 +142,8 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var attempt = json.attempt();
-    return new PayoutTransfer(json.reference(), attempt == null ? 1 : attempt, new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    return new PayoutTransfer(json.reference(), attempt == null ? 1 : attempt,
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.recipientAddress(), json.state(), json.venueWithdrawalReference(), json.transactionHash(),
       amountOf(json.networkFee(), json.asset()), amountOf(json.paidOut(), json.asset()), json.failureReason());
   }

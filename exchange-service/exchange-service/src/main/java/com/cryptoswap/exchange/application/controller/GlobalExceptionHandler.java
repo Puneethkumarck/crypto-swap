@@ -23,6 +23,7 @@ import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidClientAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
@@ -208,6 +209,12 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleReviewNotOpen(ReviewNotOpenException exception) {
     return conflict(ErrorCodes.REVIEW_NOT_OPEN, exception);
+  }
+
+  @ExceptionHandler(RecoveryNotOfferedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleRecoveryNotOffered(RecoveryNotOfferedException exception) {
+    return conflict(ErrorCodes.RECOVERY_NOT_OFFERED, exception);
   }
 
   @ExceptionHandler(ActionLinkNotWantedException.class)

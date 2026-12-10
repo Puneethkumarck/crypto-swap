@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
@@ -54,6 +55,10 @@ class ExchangeOutboxHandler {
     }
     if (payload instanceof ReviewSignalEntry decided) {
       workflowSignals.reviewDecided(decided.exchangeId());
+      return;
+    }
+    if (payload instanceof RecoverySignalEntry ordered) {
+      workflowSignals.recoveryOrdered(ordered.exchangeId());
       return;
     }
     send(payload, metadata.getKey());

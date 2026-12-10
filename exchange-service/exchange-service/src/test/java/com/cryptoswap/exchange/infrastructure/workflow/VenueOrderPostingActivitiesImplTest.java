@@ -41,10 +41,11 @@ class VenueOrderPostingActivitiesImplTest {
   @Test
   void shouldApplyTheResult() {
     // when
-    activities.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, PostingOutcome.REFUSED);
+    activities.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, FIRST_ORDER_POSTING_REFERENCE, PostingOutcome.REFUSED);
 
     // then
-    then(commandHandler).should().applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, PostingOutcome.REFUSED);
+    then(commandHandler).should().applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, FIRST_ORDER_POSTING_REFERENCE,
+      PostingOutcome.REFUSED);
   }
 
   @Test
