@@ -10,6 +10,7 @@ import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
 import io.temporal.client.WorkflowClient;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,8 +61,9 @@ public final class SettledExchange implements AutoCloseable {
         return current.idle() && current.equals(previous.getAndSet(current));
       });
     } catch (ConditionTimeoutException e) {
-      throw new AssertionError("Exchange %s did not settle within %s; last seen %s"
-        .formatted(exchange.exchangeId(), patience, latest.get()), e);
+      var last = latest.get();
+      throw new AssertionError("Exchange %s did not settle within %s: %s; last seen %s".formatted(
+        exchange.exchangeId(), patience, last == null ? "no pass finished" : last.unsettled(), last), e);
     }
   }
 
@@ -155,8 +157,24 @@ public final class SettledExchange implements AutoCloseable {
     boolean pendingWorkflowTask, long timersDueSoon) {
 
     boolean idle() {
-      return status != WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING
-        || (pendingActivities == 0 && !pendingWorkflowTask && timersDueSoon == 0);
+      return unsettled().isEmpty();
+    }
+
+    List<String> unsettled() {
+      if (status != WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING) {
+        return List.of();
+      }
+      var unsettled = new ArrayList<String>();
+      if (pendingActivities > 0) {
+        unsettled.add("%d Activities pending".formatted(pendingActivities));
+      }
+      if (pendingWorkflowTask) {
+        unsettled.add("a Workflow task pending");
+      }
+      if (timersDueSoon > 0) {
+        unsettled.add("%d timers due within %s".formatted(timersDueSoon, TIMER_HORIZON));
+      }
+      return unsettled;
     }
   }
 
@@ -166,6 +184,22 @@ public final class SettledExchange implements AutoCloseable {
     boolean idle() {
       return lagByGroup.values().stream().allMatch(lag -> lag == 0) && workflow.idle()
         && unrelayedOutboxRecords == 0;
+    }
+
+    String unsettled() {
+      var unsettled = new ArrayList<String>();
+      lagByGroup.forEach((group, lag) -> {
+        if (lag == NO_PARTITION_ASSIGNED) {
+          unsettled.add("consumer group %s has no partition assigned".formatted(group));
+        } else if (lag != 0) {
+          unsettled.add("consumer group %s has %d records to consume".formatted(group, lag));
+        }
+      });
+      unsettled.addAll(workflow.unsettled());
+      if (unrelayedOutboxRecords > 0) {
+        unsettled.add("%d outbox records still to relay".formatted(unrelayedOutboxRecords));
+      }
+      return unsettled.isEmpty() ? "idle, but something moved since the pass before" : String.join(", ", unsettled);
     }
   }
 }
