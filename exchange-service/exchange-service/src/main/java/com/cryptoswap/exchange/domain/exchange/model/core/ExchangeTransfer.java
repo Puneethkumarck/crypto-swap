@@ -41,6 +41,12 @@ public record ExchangeTransfer(
       payout.venueWithdrawalReference(), payout.paidOut(), payout.failureReason());
   }
 
+  public static ExchangeTransfer of(VenueReturnTransfer venueReturn) {
+    return new ExchangeTransfer(TransferKind.VENUE_RETURN, venueReturn.reference(), venueReturn.amount(), null,
+      venueReturn.refundAddress(), venueReturn.state(), venueReturn.transactionHash(), venueReturn.networkFee(),
+      venueReturn.venueWithdrawalReference(), venueReturn.amountReceived(), venueReturn.failureReason());
+  }
+
   public static ExchangeTransfer of(HoldingMove move) {
     return new ExchangeTransfer(TransferKind.HOLDING_MOVE, move.reference(), move.amount(), move.withheld(), null,
       move.state(), move.transactionHash(), move.networkFee(), null, null, null);

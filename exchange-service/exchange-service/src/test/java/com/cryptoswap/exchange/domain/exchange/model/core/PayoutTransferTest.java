@@ -28,7 +28,7 @@ class PayoutTransferTest {
     var actual = PayoutTransfer.requested(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS);
 
     // then
-    assertThat(actual).isEqualTo(new PayoutTransfer(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT,
+    assertThat(actual).isEqualTo(new PayoutTransfer(SOME_PAYOUT_REFERENCE, 1, SOME_PAYOUT_AMOUNT,
       SOME_RECIPIENT_ADDRESS, TransferState.REQUESTED, null, null, null, null, null));
   }
 
@@ -38,7 +38,7 @@ class PayoutTransferTest {
     var actual = REQUESTED.settled(COMPLETED_PAYOUT);
 
     // then
-    assertThat(actual).isEqualTo(new PayoutTransfer(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT,
+    assertThat(actual).isEqualTo(new PayoutTransfer(SOME_PAYOUT_REFERENCE, 1, SOME_PAYOUT_AMOUNT,
       SOME_RECIPIENT_ADDRESS, TransferState.COMPLETED, SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, SOME_PAYOUT_FEE,
       SOME_PAID_OUT, null));
   }
@@ -49,7 +49,7 @@ class PayoutTransferTest {
     var actual = REQUESTED.settled(FAILED_PAYOUT);
 
     // then
-    assertThat(actual).isEqualTo(new PayoutTransfer(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT,
+    assertThat(actual).isEqualTo(new PayoutTransfer(SOME_PAYOUT_REFERENCE, 1, SOME_PAYOUT_AMOUNT,
       SOME_RECIPIENT_ADDRESS, TransferState.FAILED, null, null, null, null, SOME_PAYOUT_FAILURE));
   }
 
@@ -64,7 +64,7 @@ class PayoutTransferTest {
   @Test
   void shouldRefuseACompletedPayoutWithoutItsHash() {
     // when / then
-    assertThatThrownBy(() -> new PayoutTransfer(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS,
+    assertThatThrownBy(() -> new PayoutTransfer(SOME_PAYOUT_REFERENCE, 1, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS,
       TransferState.COMPLETED, SOME_BINANCE_WITHDRAWAL_ID, null, SOME_PAYOUT_FEE, SOME_PAID_OUT, null))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A completed payout has its hash, network fee and amount paid out");
@@ -73,7 +73,7 @@ class PayoutTransferTest {
   @Test
   void shouldRefuseAnAmountPaidOutInAnotherAsset() {
     // when / then
-    assertThatThrownBy(() -> new PayoutTransfer(SOME_PAYOUT_REFERENCE, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS,
+    assertThatThrownBy(() -> new PayoutTransfer(SOME_PAYOUT_REFERENCE, 1, SOME_PAYOUT_AMOUNT, SOME_RECIPIENT_ADDRESS,
       TransferState.COMPLETED, SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, SOME_PAYOUT_FEE, btc("1"), null))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A payout pays out a positive amount of ETH, got 1 BTC");

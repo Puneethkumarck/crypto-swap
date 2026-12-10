@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 public record PayoutTransfer(
   String reference,
+  int attempt,
   CryptoAmount amount,
   String recipientAddress,
   TransferState state,
@@ -20,6 +21,9 @@ public record PayoutTransfer(
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(recipientAddress, "recipientAddress");
     Objects.requireNonNull(state, "state");
+    if (attempt < 1) {
+      throw new IllegalArgumentException("A payout's attempt is 1 or more, got " + attempt);
+    }
     if (!amount.isPositive()) {
       throw new IllegalArgumentException("A payout has a positive amount, got " + amount);
     }
@@ -33,17 +37,22 @@ public record PayoutTransfer(
   }
 
   public static PayoutTransfer requested(String reference, CryptoAmount amount, String recipientAddress) {
-    return new PayoutTransfer(reference, amount, recipientAddress, TransferState.REQUESTED, null, null, null, null,
+    return requested(reference, 1, amount, recipientAddress);
+  }
+
+  public static PayoutTransfer requested(String reference, int attempt, CryptoAmount amount,
+    String recipientAddress) {
+    return new PayoutTransfer(reference, attempt, amount, recipientAddress, TransferState.REQUESTED, null, null, null, null,
       null);
   }
 
   public PayoutTransfer settled(PayoutResult result) {
     if (result.outcome() == PayoutOutcome.COMPLETED) {
       var fee = Objects.requireNonNull(result.fee(), "fee");
-      return new PayoutTransfer(reference, amount, recipientAddress, TransferState.COMPLETED,
+      return new PayoutTransfer(reference, attempt, amount, recipientAddress, TransferState.COMPLETED,
         result.venueWithdrawalReference(), result.transactionHash(), fee, CryptoAmount.difference(amount, fee), null);
     }
-    return new PayoutTransfer(reference, amount, recipientAddress, TransferState.FAILED,
+    return new PayoutTransfer(reference, attempt, amount, recipientAddress, TransferState.FAILED,
       result.venueWithdrawalReference(), null, null, null, result.failureReason());
   }
 }

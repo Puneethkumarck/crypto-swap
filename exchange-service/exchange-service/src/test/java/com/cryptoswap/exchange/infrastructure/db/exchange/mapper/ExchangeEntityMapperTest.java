@@ -288,7 +288,7 @@ class ExchangeEntityMapperTest {
   @Test
   void shouldStoreTheCompletedPayoutWithItsAmountsAsText() {
     // given
-    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
+    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, 1, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
       TransferState.COMPLETED, SOME_BINANCE_WITHDRAWAL_ID, SOME_PAYOUT_HASH, "0.0004", "8.07430021", null);
 
     // when
@@ -301,7 +301,7 @@ class ExchangeEntityMapperTest {
   @Test
   void shouldStoreARequestedPayoutWithNothingReported() {
     // given
-    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
+    var expected = new PayoutJson(SOME_PAYOUT_REFERENCE, 1, "8.07470021", Asset.ETH, SOME_RECIPIENT_ADDRESS,
       TransferState.REQUESTED, null, null, null, null, null);
 
     // when
