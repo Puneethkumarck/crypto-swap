@@ -428,3 +428,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A deliberate violation proves a "no further record" wait only when it fails at the read after the wait
 
 #145, 2026-12-10. A violation that duplicates every record, or copies records onto other topics, fails most business tests at an earlier `await` or in a value matcher (a copied record with null fields throws in `postingOf`), which proves nothing about the wait. Classify each failure by the line it failed at against the line of `settledExchange.await` (the JUnit XML under `build/test-results/businessTest/` holds the stack), then narrow the violation for the rest: a same-topic duplicate, one record type, or an Activity that writes a record 2.5 s later for an `isEmpty` read. Post each run's results on the issue as they come in; a paused session's local notes do not survive.
+
+### An order that waits on a Stage must be tied to the Stage entry it answers
+
+#40, 2026-12-10. Some Stops repeat (`VENUE_ORDER_FAILED` once per Venue Order). An operator's order matched by Stage alone therefore lapses when a late result moves the Exchange on, then counts as open again at the next identical Stop. It blocks the operator's real order with 409 and can be carried out with nobody asking. `Exchange.openRecovery()` counts an order as open only when it was given after the current Stage was entered. A domain test should walk lapse, move on, and the same Stop again.
+
+### An exchange-service business test stubs the checks before it creates the Exchange
+
+#40, 2026-12-10. `ExchangeBusinessTestHelper.createdWithRunningWorkflow()` calls the quote and validation stubs at creation. When `givenEveryCheckPasses()` runs only afterwards, `POST /v1/guest/exchanges` answers 500 `CSW-EXC-0500` and no other cause is shown. Put the check and Venue stubs in `@BeforeEach`, as `RecoveryBusinessTest` does.
