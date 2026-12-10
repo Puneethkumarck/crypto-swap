@@ -63,7 +63,8 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
       "[POST] /ops/v1/exchanges/{exchangeId}/review-decision", "[POST] /ops/v1/exchanges/{exchangeId}/kyc-documents",
       "[POST] /ops/v1/exchanges/{exchangeId}/recovery",
       "[GET] /ops/v1/unassigned-deposits",
-      "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/return");
+      "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/return",
+      "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/posting-retry");
   }
 
   @Test
@@ -150,10 +151,11 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/ops/v1/unassigned-deposits",
-      "/ops/v1/unassigned-deposits/0b6f3f0e-7c1d-4b8e-9a2f-3c4d5e6f7a8b/return"})
+      "/ops/v1/unassigned-deposits/0b6f3f0e-7c1d-4b8e-9a2f-3c4d5e6f7a8b/return",
+      "/ops/v1/unassigned-deposits/0b6f3f0e-7c1d-4b8e-9a2f-3c4d5e6f7a8b/posting-retry"})
     void shouldRefuseTheUnassignedDepositRoutesWithoutAKey(String path) throws Exception {
       // when
-      var result = mockMvc.perform(path.endsWith("/return") ? post(path) : get(path)).andReturn();
+      var result = mockMvc.perform(path.endsWith("/unassigned-deposits") ? get(path) : post(path)).andReturn();
 
       // then
       assertNotAdmitted(result);

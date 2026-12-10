@@ -10,11 +10,14 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_PAID;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETRY_REASON;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -31,6 +34,7 @@ import com.cryptoswap.exchange.api.model.DepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OperatorActionResponse;
 import com.cryptoswap.exchange.api.model.OperatorActionType;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.RetryUnassignedPostingRequest;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.SubjectType;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
@@ -46,7 +50,10 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDep
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
+import com.cryptoswap.exchange.test.fixtures.InvalidRetryUnassignedPostingRequestProvider;
 import com.cryptoswap.exchange.test.fixtures.InvalidReturnUnassignedDepositRequestProvider;
+import com.cryptoswap.ledger.api.model.Account;
+import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -106,6 +113,7 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
   private final UnassignedDepositRepository deposits;
   private final String kafkaBrokers;
   private final String transferTopic;
+  private final String postingTopic;
 
   @Autowired
   UnassignedDepositControllerIntegrationTest(ObjectMapper objectMapper, MockMvc mockMvc, JdbcTemplate jdbcTemplate,
@@ -115,6 +123,7 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     this.deposits = deposits;
     this.kafkaBrokers = Objects.requireNonNull(environment.getProperty(TestcontainersConfiguration.KAFKA_BROKERS));
     this.transferTopic = routing.outputFor(RequestTransferCommand.class).destination();
+    this.postingTopic = routing.outputFor(PostingRequestedEvent.class).destination();
   }
 
   @BeforeEach
@@ -607,14 +616,220 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
         .getStatus();
     }
 
-    private List<Integer> race(Callable<Integer> first, Callable<Integer> second) throws Exception {
-      try (var executor = Executors.newFixedThreadPool(2)) {
-        var statuses = new ArrayList<Integer>();
-        for (var answer : executor.invokeAll(List.of(first, second), 30, TimeUnit.SECONDS)) {
-          statuses.add(answer.get());
-        }
-        return statuses;
-      }
+  }
+
+  @Nested
+  class WhenRetryingAPosting {
+
+    @Test
+    void shouldRetryARefusedDepositPostingAndRecordTheAction() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-1", retryBody(RETRY_REASON));
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, UnassignedDepositResponse.class).status())
+        .isEqualTo(UnassignedDepositStatus.DEPOSIT_POSTING_TRIGGERED);
+      assertThat(postingRequests(deposit, 1)).singleElement().usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(new PostingRequestedEvent(null, BTC_DEPOSIT_ADDRESS, deposit.key() + ":DEPOSIT_POSTING_TRIGGERED:2",
+          UnassignedDeposit.DEPOSIT_RECEIVED, List.of(
+            debit(Account.CUSTODY, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"),
+            credit(Account.OWED_TO_UNKNOWN_SENDERS, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"))));
+      assertThat(actionsOn(deposit)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
+        .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETRY_UNASSIGNED_POSTING,
+          SubjectType.UNASSIGNED_DEPOSIT, deposit.publicId().toString(), RETRY_REASON, Instant.EPOCH));
+    }
+
+    @Test
+    void shouldRetryARefusedReturnPostingUnderTheAttemptsNextNumber() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.RETURN_POSTING_TRIGGERED)
+        .returnPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-return", retryBody(RETRY_REASON));
+
+      // then
+      assertThat(responseReader.read(result, UnassignedDepositResponse.class).status())
+        .isEqualTo(UnassignedDepositStatus.RETURN_POSTING_TRIGGERED);
+      assertThat(postingRequests(deposit, 1)).extracting(PostingRequestedEvent::reference)
+        .containsExactly(deposit.key() + ":RETURN_POSTING_TRIGGERED:1:2");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UnassignedDeposit.Status.class, names = {"CONFIRMING", "DROPPED", "DEPOSIT_POSTING_TRIGGERED",
+      "RETURN_TRIGGERED", "RETURN_COMPLETED", "RETURN_POSTING_TRIGGERED", "DROP_POSTING_TRIGGERED",
+      "DROP_POSTING_COMPLETED", "DROP_POSTING_FAILED", "RETURN_FEE_POSTING_TRIGGERED"})
+    void shouldRefuseAStatusThatOffersNoRetry(UnassignedDeposit.Status status) throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(status));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-not-offered", retryBody(RETRY_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.POSTING_RETRY_NOT_OFFERED,
+        "Unassigned deposit %s offers no Posting retry in status %s".formatted(deposit.publicId(), status));
+      assertNotRetried(deposit);
+    }
+
+    @Test
+    void shouldAnswerNotFoundForAnUnknownDeposit() throws Exception {
+      // given
+      var unknown = UUID.randomUUID();
+
+      // when
+      var result = postRetry(unknown, ALICE_KEY, "op-retry-unknown", retryBody(RETRY_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.UNASSIGNED_DEPOSIT_NOT_FOUND,
+        "No unassigned deposit has the ID " + unknown);
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(InvalidRetryUnassignedPostingRequestProvider.class)
+    void shouldRefuseTheFieldAtFaultAndRecordNothing(RetryUnassignedPostingRequest request,
+      Map<String, List<String>> errors) throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-invalid",
+        objectMapper.writeValueAsString(request));
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid", errors);
+      assertNotRetried(deposit);
+    }
+
+    @Test
+    void shouldRefuseAReasonThatIsNotWellFormedUnicode() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-surrogate",
+        "{\"reason\": \"Ledger \\ud800 fixed\"}");
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST, "The request is invalid",
+        Map.of("reason", List.of("must be well-formed Unicode")));
+      assertNotRetried(deposit);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ab", "a23456789012345678901234567890123456z"})
+    void shouldRefuseAKeyThatIsNotThreeToThirtySixVisibleCharacters(String key) throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, key, retryBody(RETRY_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "The Idempotency-Key header must be 3 to 36 visible ASCII characters");
+      assertNotRetried(deposit);
+    }
+
+    @Test
+    void shouldRefuseARetryWithoutAKey() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, null, retryBody(RETRY_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST,
+        "Required header 'Idempotency-Key' is not present.");
+      assertNotRetried(deposit);
+    }
+
+    @Test
+    void shouldRefuseAPathIdThatIsNotAUuid() throws Exception {
+      // when
+      var result = mockMvc.perform(post("/ops/v1/unassigned-deposits/not-a-uuid/posting-retry")
+        .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY)).header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "op-path")
+        .contentType(MediaType.APPLICATION_JSON).content(retryBody(RETRY_REASON))).andReturn();
+
+      // then
+      assertRefused(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REQUEST);
+    }
+
+    @Test
+    void shouldRefuseTheRetryWithoutAnOperatorKey() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+
+      // when
+      var result = mockMvc.perform(post(OpsRoutes.RETRY_UNASSIGNED_POSTING, deposit.publicId())
+        .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "op-no-operator").contentType(MediaType.APPLICATION_JSON)
+        .content(retryBody(RETRY_REASON))).andReturn();
+
+      // then
+      assertApiError(result, HttpStatus.UNAUTHORIZED, ErrorCodes.NOT_ADMITTED, "The caller is not admitted");
+      assertNotRetried(deposit);
+    }
+
+    @Test
+    void shouldAnswerAReplayAndChangeNothingMore() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+      var first = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-replay", retryBody(RETRY_REASON));
+
+      // when
+      var second = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-replay", retryBody(RETRY_REASON));
+
+      // then
+      assertThat(second.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(second, UnassignedDepositResponse.class)).usingRecursiveComparison()
+        .isEqualTo(responseReader.read(first, UnassignedDepositResponse.class));
+      assertThat(onlyPostingRequests(deposit)).hasSize(1);
+      assertThat(actionsOn(deposit)).hasSize(1);
+    }
+
+    @Test
+    void shouldRefuseAKeyReusedWithAnotherReason() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+      postRetry(deposit.publicId(), ALICE_KEY, "op-retry-reused", retryBody(RETRY_REASON));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-reused", retryBody("Another reason"));
+
+      // then
+      assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
+        "The Idempotency-Key op-retry-reused was already used for a different Posting retry");
+      assertThat(onlyPostingRequests(deposit)).hasSize(1);
+      assertThat(actionsOn(deposit)).hasSize(1);
+    }
+
+    @Test
+    void shouldApplyOneOfTwoRetriesSentAtOnce() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+      var barrier = new CyclicBarrier(2);
+      Callable<Integer> alice = () -> retryAfter(barrier, deposit, ALICE_KEY, "op-retry-alice");
+      Callable<Integer> bob = () -> retryAfter(barrier, deposit, BOB_KEY, "op-retry-bob");
+
+      // when
+      var statuses = race(alice, bob);
+
+      // then
+      assertThat(statuses).containsExactlyInAnyOrder(HttpStatus.OK.value(), HttpStatus.CONFLICT.value());
+      assertThat(onlyPostingRequests(deposit)).hasSize(1);
+      assertThat(actionsOn(deposit)).hasSize(1);
+    }
+
+    private int retryAfter(CyclicBarrier barrier, UnassignedDeposit deposit, String operatorKey, String key)
+      throws Exception {
+      barrier.await(10, TimeUnit.SECONDS);
+      return postRetry(deposit.publicId(), operatorKey, key, retryBody(RETRY_REASON)).getResponse().getStatus();
     }
   }
 
@@ -647,6 +862,30 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR,
         HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
       assertUnchanged(deposit);
+    }
+
+    @Test
+    void shouldLeaveARefusedPostingAsItWasAndPublishNoRetry() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-refused", retryBody(REFUSED_REASON));
+
+      // then
+      assertApiError(result, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR,
+        HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
+      assertNotRetried(deposit);
+    }
+  }
+
+  private static List<Integer> race(Callable<Integer> first, Callable<Integer> second) throws Exception {
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var statuses = new ArrayList<Integer>();
+      for (var answer : executor.invokeAll(List.of(first, second), 30, TimeUnit.SECONDS)) {
+        statuses.add(answer.get());
+      }
+      return statuses;
     }
   }
 
@@ -713,6 +952,50 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
       request.header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, key);
     }
     return mockMvc.perform(request).andReturn();
+  }
+
+  private String retryBody(String reason) {
+    return objectMapper.writeValueAsString(new RetryUnassignedPostingRequest(reason));
+  }
+
+  private MvcResult postRetry(UUID publicId, String operatorKey, @Nullable String key, String body) throws Exception {
+    var request = post(OpsRoutes.RETRY_UNASSIGNED_POSTING, publicId)
+      .header(HttpHeaders.AUTHORIZATION, bearer(operatorKey)).contentType(MediaType.APPLICATION_JSON).content(body);
+    if (key != null) {
+      request.header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, key);
+    }
+    return mockMvc.perform(request).andReturn();
+  }
+
+  private List<PostingRequestedEvent> postingRequests(UnassignedDeposit deposit, int count) {
+    try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
+      return topic.await(record -> isPostingFor(deposit, record.key(), record.value()), count, RELAYED_WITHIN)
+        .stream().map(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class)).toList();
+    }
+  }
+
+  private List<PostingRequestedEvent> onlyPostingRequests(UnassignedDeposit deposit) {
+    postingRequests(deposit, 1);
+    try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
+      return topic.readFor(record -> isPostingFor(deposit, record.key(), record.value()), NOTHING_WITHIN).stream()
+        .map(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class)).toList();
+    }
+  }
+
+  private boolean isPostingFor(UnassignedDeposit deposit, String key, String value) {
+    return deposit.depositAddress().equals(key)
+      && objectMapper.readValue(value, PostingRequestedEvent.class).reference().startsWith(deposit.key() + ":");
+  }
+
+  private void assertNotRetried(UnassignedDeposit deposit) throws Exception {
+    var stored = deposits.findByPublicId(deposit.publicId()).orElseThrow();
+    assertThat(stored.getCurrentState()).isEqualTo(deposit.getCurrentState());
+    assertThat(stored.postingRetries()).isEqualTo(deposit.postingRetries());
+    assertThat(actionsOn(deposit)).isEmpty();
+    try (var topic = new KafkaTestTopic(kafkaBrokers, postingTopic)) {
+      assertThat(topic.readFor(record -> isPostingFor(deposit, record.key(), record.value()), NOTHING_WITHIN))
+        .isEmpty();
+    }
   }
 
   private ReadPage list(String query) throws Exception {

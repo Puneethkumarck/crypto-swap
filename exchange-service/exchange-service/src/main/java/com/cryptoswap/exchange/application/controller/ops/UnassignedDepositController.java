@@ -1,12 +1,14 @@
 package com.cryptoswap.exchange.application.controller.ops;
 
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.RetryUnassignedPostingRequest;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
 import com.cryptoswap.exchange.application.controller.ops.argumentresolver.OperatorIdempotencyKeyHeader;
 import com.cryptoswap.exchange.application.controller.ops.mapper.UnassignedDepositMapper;
 import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
+import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositCommandHandler;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositQueryHandler;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositReturnService;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.query.ListUnassignedDepositsQuery;
@@ -36,6 +38,7 @@ class UnassignedDepositController {
 
   private final UnassignedDepositQueryHandler queryHandler;
   private final UnassignedDepositReturnService returnService;
+  private final UnassignedDepositCommandHandler commandHandler;
   private final UnassignedDepositMapper mapper;
 
   @Secured(Roles.OPERATOR)
@@ -55,6 +58,16 @@ class UnassignedDepositController {
     @Valid @RequestBody ReturnUnassignedDepositRequest request) {
     var deposit = returnService.requestReturn(unassignedDepositId,
       mapper.toReturnOrder(idempotencyKey, request, operator));
+    return mapper.toResponse(deposit);
+  }
+
+  @Secured(Roles.OPERATOR)
+  @PostMapping(path = OpsRoutes.RETRY_UNASSIGNED_POSTING, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  UnassignedDepositResponse retryUnassignedPosting(@AuthenticationPrincipal Operator operator,
+    @PathVariable UUID unassignedDepositId, @OperatorIdempotencyKeyHeader String idempotencyKey,
+    @Valid @RequestBody RetryUnassignedPostingRequest request) {
+    var deposit = commandHandler.retryPosting(unassignedDepositId,
+      mapper.toPostingRetryOrder(idempotencyKey, request, operator));
     return mapper.toResponse(deposit);
   }
 }
