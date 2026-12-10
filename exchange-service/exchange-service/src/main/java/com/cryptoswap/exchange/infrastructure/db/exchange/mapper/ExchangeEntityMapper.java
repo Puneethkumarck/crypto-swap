@@ -14,6 +14,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositAddressCooldown
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMove;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.OperatorRecovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
@@ -21,6 +22,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Review;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueReturnTransfer;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ApprovalJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositAddressCooldownJson;
@@ -28,6 +30,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.HoldingMoveJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.OperatorRecoveryJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
@@ -35,6 +38,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.ReviewJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.VenueReturnJson;
 import com.github.f4b6a3.uuid.UuidCreator;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -50,7 +54,7 @@ import org.mapstruct.Mapping;
 
 @Mapper(builder = @Builder(disableBuilder = true), imports = {BigDecimal.class, CryptoAmount.class, Objects.class,
   Pair.class,
-  UuidCreator.class})
+  UuidCreator.class, List.class})
 public interface ExchangeEntityMapper {
 
   @Mapping(target = "idempotencyKey", source = "idempotencyKey.value")
@@ -62,6 +66,8 @@ public interface ExchangeEntityMapper {
   @Mapping(target = "actionSecretHash", source = "actionSecretHash.value")
   @Mapping(target = "creationIpKey", source = "creationIpKey.value")
   @Mapping(target = "stage", expression = "java(exchange.getCurrentState())")
+  @Mapping(target = "refusedPostings", expression = "java(exchange.refusedPostings().isEmpty() ? null : "
+    + "exchange.refusedPostings())")
   ExchangeEntity toEntity(Exchange exchange);
 
   @Mapping(target = "pair", expression = "java(new Pair(Objects.requireNonNull(entity.getSendAsset()), "
@@ -70,6 +76,8 @@ public interface ExchangeEntityMapper {
     + "Objects.requireNonNull(entity.getSendAsset())))")
   @Mapping(target = "receiveAmount", expression = "java(new CryptoAmount("
     + "Objects.requireNonNull(entity.getReceiveAmount()), Objects.requireNonNull(entity.getReceiveAsset())))")
+  @Mapping(target = "refusedPostings", expression = "java(entity.getRefusedPostings() == null ? List.of() : "
+    + "entity.getRefusedPostings())")
   Exchange toDomain(ExchangeEntity entity);
 
   @Mapping(target = "exchangeId", source = "publicId")
@@ -123,7 +131,8 @@ public interface ExchangeEntityMapper {
     if (payout == null) {
       return null;
     }
-    return new PayoutJson(payout.reference(), payout.amount().toPlainString(), payout.amount().asset(),
+    return new PayoutJson(payout.reference(), payout.attempt(), payout.amount().toPlainString(),
+      payout.amount().asset(),
       payout.recipientAddress(), payout.state(), payout.venueWithdrawalReference(), payout.transactionHash(),
       plainOf(payout.networkFee()), plainOf(payout.paidOut()), payout.failureReason());
   }
@@ -132,9 +141,55 @@ public interface ExchangeEntityMapper {
     if (json == null) {
       return null;
     }
-    return new PayoutTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    var attempt = json.attempt();
+    return new PayoutTransfer(json.reference(), attempt == null ? 1 : attempt,
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.recipientAddress(), json.state(), json.venueWithdrawalReference(), json.transactionHash(),
       amountOf(json.networkFee(), json.asset()), amountOf(json.paidOut(), json.asset()), json.failureReason());
+  }
+
+  default @Nullable VenueReturnJson toJson(@Nullable VenueReturnTransfer venueReturn) {
+    if (venueReturn == null) {
+      return null;
+    }
+    return new VenueReturnJson(venueReturn.reference(), venueReturn.attempt(), venueReturn.amount().toPlainString(),
+      venueReturn.amount().asset(), venueReturn.refundAddress(), venueReturn.state(),
+      venueReturn.venueWithdrawalReference(), venueReturn.transactionHash(), plainOf(venueReturn.networkFee()),
+      plainOf(venueReturn.amountReceived()), venueReturn.failureReason());
+  }
+
+  default @Nullable VenueReturnTransfer toVenueReturn(@Nullable VenueReturnJson json) {
+    if (json == null) {
+      return null;
+    }
+    return new VenueReturnTransfer(json.reference(), json.attempt(),
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()), json.refundAddress(), json.state(),
+      json.venueWithdrawalReference(), json.transactionHash(), amountOf(json.networkFee(), json.asset()),
+      amountOf(json.amountReceived(), json.asset()), json.failureReason());
+  }
+
+  default @Nullable List<OperatorRecoveryJson> toRecoveryJson(List<OperatorRecovery> recoveries) {
+    return recoveries.isEmpty()
+      ? null
+      : recoveries.stream()
+        .map(order -> {
+          var carriedOutAt = order.carriedOutAt();
+          return new OperatorRecoveryJson(order.idempotencyKey(), order.action(), order.reason(), order.stage(),
+            order.orderedAt().toString(), carriedOutAt == null ? null : carriedOutAt.toString());
+        })
+        .toList();
+  }
+
+  default List<OperatorRecovery> toRecoveries(@Nullable List<OperatorRecoveryJson> json) {
+    return json == null
+      ? List.of()
+      : json.stream()
+        .map(order -> {
+          var carriedOutAt = order.carriedOutAt();
+          return new OperatorRecovery(order.idempotencyKey(), order.action(), order.reason(), order.stage(),
+            Instant.parse(order.orderedAt()), carriedOutAt == null ? null : Instant.parse(carriedOutAt));
+        })
+        .toList();
   }
 
   default @Nullable RefundJson toJson(@Nullable RefundTransfer refund) {

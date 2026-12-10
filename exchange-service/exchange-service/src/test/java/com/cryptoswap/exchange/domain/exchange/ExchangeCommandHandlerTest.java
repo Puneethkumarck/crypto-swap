@@ -83,7 +83,27 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExch
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutEntered;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_RETURN;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnOrderedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.sweepPostingRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
@@ -121,9 +141,11 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEE
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.FAILED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditFailedExchange;
@@ -154,6 +176,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posting;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.secondOrderingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.settled;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderRequested;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderSettled;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -184,6 +207,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
@@ -199,6 +223,9 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleas
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -1404,7 +1431,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      handler.applySweepPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+      handler.applySweepPosting(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, PostingOutcome.POSTED);
 
       // then
       then(exchanges).should().save(change.exchange());
@@ -1415,12 +1442,12 @@ class ExchangeCommandHandlerTest {
     void shouldSaveTheFailedSweepPostingAndReportThatAnOperatorIsAwaitedWhenRefused(CapturedOutput output) {
       // given
       var posting = sweepPostingExchange();
-      var change = posting.failSweepPosting(SOME_SWEEP_CLOCK);
+      var change = posting.refusePosting(SOME_SWEEP_POSTING_REFERENCE).exchange().failSweepPosting(SOME_SWEEP_CLOCK);
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      handler.applySweepPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+      handler.applySweepPosting(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED);
 
       // then
       then(exchanges).should().save(change.exchange());
@@ -1435,7 +1462,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepPostedExchange()));
 
       // when
-      handler.applySweepPosting(SOME_EXCHANGE_ID, outcome);
+      handler.applySweepPosting(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, outcome);
 
       // then
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
@@ -2104,7 +2131,7 @@ class ExchangeCommandHandlerTest {
         given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
         // when
-        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, PostingOutcome.POSTED);
+        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, FIRST_ORDER_POSTING_REFERENCE, PostingOutcome.POSTED);
 
         // then
         then(exchanges).should().save(change.exchange());
@@ -2115,12 +2142,13 @@ class ExchangeCommandHandlerTest {
       void shouldSaveTheFailedPostingAndReportThatAnOperatorIsAwaitedWhenRefused(CapturedOutput output) {
         // given
         var posting = firstOrderPostingExchange();
-        var change = posting.failVenueOrderPosting(SOME_SWEEP_CLOCK);
+        var change = posting.refusePosting(FIRST_ORDER_POSTING_REFERENCE).exchange()
+          .failVenueOrderPosting(SOME_SWEEP_CLOCK);
         given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
         given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
         // when
-        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, PostingOutcome.REFUSED);
+        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, FIRST_ORDER_POSTING_REFERENCE, PostingOutcome.REFUSED);
 
         // then
         then(exchanges).should().save(change.exchange());
@@ -2137,10 +2165,10 @@ class ExchangeCommandHandlerTest {
         given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting),
           Optional.of(change.exchange()));
         given(exchanges.save(change.exchange())).willReturn(change.exchange());
-        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 2, PostingOutcome.POSTED);
+        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 2, SECOND_ORDER_POSTING_REFERENCE, PostingOutcome.POSTED);
 
         // when
-        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 2, PostingOutcome.POSTED);
+        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 2, SECOND_ORDER_POSTING_REFERENCE, PostingOutcome.POSTED);
 
         // then
         then(exchanges).should().save(change.exchange());
@@ -2153,7 +2181,7 @@ class ExchangeCommandHandlerTest {
         given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(firstOrderPostedExchange()));
 
         // when
-        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, outcome);
+        handler.applyVenueOrderPosting(SOME_EXCHANGE_ID, 1, venueOrderPostingReference(SOME_EXCHANGE_ID, 1), outcome);
 
         // then
         then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
@@ -2416,6 +2444,20 @@ class ExchangeCommandHandlerTest {
         then(exchanges).should().save(change.exchange());
         assertThat(output.getAll()).containsPattern("ERROR .*Payout timed out, the Exchange waits for an operator "
           + "exchangeId=" + SOME_EXCHANGE_ID + " reference=" + SOME_PAYOUT_REFERENCE);
+      }
+
+      @Test
+      @ExtendWith(OutputCaptureExtension.class)
+      void shouldReportTheRetriedPayoutsReferenceWhenItTimesOut(CapturedOutput output) {
+        // given
+        given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(retried(payoutRefusedExchange())));
+
+        // when
+        handler.payoutTimedOut(SOME_EXCHANGE_ID);
+
+        // then
+        assertThat(output.getAll()).containsPattern("ERROR .*Payout timed out, the Exchange waits for an operator "
+          + "exchangeId=" + SOME_EXCHANGE_ID + " reference=" + SOME_PAYOUT_REFERENCE + ":2");
       }
 
       @Test
@@ -4227,6 +4269,289 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should().save(change.exchange());
       then(eventPublisher).should().publish(change.event());
       assertThat(output.getAll()).containsPattern("ERROR .*Refund could not be requested");
+    }
+  }
+
+  @Nested
+  class RecoveryTests {
+
+    @Test
+    void shouldPostTheSweepUnderTheSecondReferenceAndAnswerItsWait() {
+      // given
+      var ordered = ordered(sweepPostingRefusedExchange(), SOME_RETRY_ORDER);
+      var changes = new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+      var retried = changes.getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(retried)).willReturn(retried);
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(SOME_SWEEP_POSTING_REFERENCE + ":2",
+        SOME_POSTING_TIMEOUT), 0));
+      then(eventPublisher).should().publish(new SweepPostingRequested(SOME_EXCHANGE_ID,
+        SOME_SWEEP_POSTING_REFERENCE + ":2", SOME_SWEPT_AMOUNT, SOME_SWEEP_FEE));
+    }
+
+    @Test
+    void shouldRequestTheNextOrderAndAnswerItsNumber() {
+      // given
+      var ordered = ordered(orderFailedExchange(), SOME_RETRY_ORDER);
+      var retried = new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK))
+        .getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(retried)).willReturn(retried);
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(SECOND_ORDER_REFERENCE, SOME_VENUE_ORDER_TIMEOUT),
+        2));
+    }
+
+    @Test
+    void shouldRequestAFailedPayoutUnderTheSecondReference() {
+      // given
+      var ordered = ordered(payoutRefusedExchange(), SOME_RETRY_ORDER);
+      var retried = new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK))
+        .getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(retried)).willReturn(retried);
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.PAYOUT_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(SOME_PAYOUT_REFERENCE + ":2", SOME_PAYOUT_TIMEOUT),
+        0));
+    }
+
+    @Test
+    void shouldAnswerTheReturnWithNoWrite() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnOrderedExchange()));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_ORDER_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.returning());
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerNoneWithoutAnOpenOrder() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(sweepPostingRefusedExchange()));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.none());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingAndAnswerTheWaitWhenCarriedOutAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(retried(sweepPostingRefusedExchange())));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.SWEEP_POSTING_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(SOME_SWEEP_POSTING_REFERENCE + ":2",
+        SOME_POSTING_TIMEOUT), 0));
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_MARGIN,
+        new ExchangeStateUpdater(), clock);
+    }
+  }
+
+  @Nested
+  class VenueReturnTests {
+
+    @Test
+    void shouldRequestTheReturnAndAnswerItsWait() {
+      // given
+      var ordered = returnOrderedExchange();
+      var returning = new ExchangeStateUpdater().apply(ordered, ordered.venueReturnSteps(SOME_SWEEP_CLOCK)).getLast()
+        .exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(returning)).willReturn(returning);
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).requestVenueReturn(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).contains(new ResultWait(venueReturnReference(SOME_EXCHANGE_ID), SOME_PAYOUT_TIMEOUT));
+      then(eventPublisher).should().publish(new VenueReturnRequested(SOME_EXCHANGE_ID,
+        venueReturnReference(SOME_EXCHANGE_ID), SOME_SWEPT_AMOUNT, SOME_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnIsRequestedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returningExchange()));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).requestVenueReturn(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).contains(new ResultWait(venueReturnReference(SOME_EXCHANGE_ID), SOME_PAYOUT_TIMEOUT));
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWaitForAnAddressWithNoneOnFile() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnAddressMissingExchange()));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).requestVenueReturn(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldSaveACompletedReturn() {
+      // given
+      var returning = returningExchange();
+      var returned = new ExchangeStateUpdater().apply(returning, returning.venueReturnResultSteps(COMPLETED_RETURN,
+        SOME_SWEEP_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returning));
+      given(exchanges.save(returned)).willReturn(returned);
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).applyVenueReturn(SOME_EXCHANGE_ID, COMPLETED_RETURN);
+
+      // then
+      assertThat(actual).isEqualTo(PayoutOutcome.COMPLETED);
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnResultIsAppliedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnSettledExchange(
+        COMPLETED_RETURN)));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).applyVenueReturn(SOME_EXCHANGE_ID, COMPLETED_RETURN);
+
+      // then
+      assertThat(actual).isEqualTo(PayoutOutcome.COMPLETED);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldStopATimedOutReturn() {
+      // given
+      var returning = returningExchange();
+      var timedOut = returning.failVenueReturn(SOME_SWEEP_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returning));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).venueReturnTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(timedOut);
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnTimesOutAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnTimedOutExchange()));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).venueReturnTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRequestTheReturnPosting() {
+      // given
+      var returned = returnSettledExchange(COMPLETED_RETURN);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returned));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).requestVenueReturnPosting(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(new ResultWait(venueReturnPostingReference(SOME_EXCHANGE_ID),
+        SOME_POSTING_TIMEOUT));
+      then(eventPublisher).should().publish(new VenueReturnPostingRequested(SOME_EXCHANGE_ID,
+        venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE,
+        SOME_RETURN_LEFTOVER));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnPostingIsRequestedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnPostingExchange(
+        COMPLETED_RETURN)));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).requestVenueReturnPosting(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnPostingResultIsAppliedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnPostedExchange()));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).applyVenueReturnPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnPostingTimesOutAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnPostingFailedExchange()));
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).venueReturnPostingTimedOut(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_MARGIN,
+        new ExchangeStateUpdater(), clock);
     }
   }
 }

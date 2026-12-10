@@ -80,6 +80,9 @@ public class ExchangeSearchViewEntity {
   @Column(name = "holding_move_transaction_hash", length = 128)
   private @Nullable String holdingMoveTransactionHash;
 
+  @Column(name = "venue_return_transaction_hash", length = 128)
+  private @Nullable String venueReturnTransactionHash;
+
   @Column(name = "created_at", nullable = false)
   private @Nullable Instant createdAt;
 }

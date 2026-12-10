@@ -128,6 +128,7 @@ public class NoticeComposer {
       case ESTIMATE_DECLINED -> "You declined the new estimate, so your deposit will be refunded.";
       case APPROVAL_TIMED_OUT -> "The new estimate was not answered in time, so your deposit will be refunded.";
       case REVIEW_REFUSED -> "After a review, your deposit cannot be exchanged and will be refunded.";
+      case EXCHANGE_FAILED -> "We could not complete your exchange, so your deposit will be refunded.";
     };
   }
 }

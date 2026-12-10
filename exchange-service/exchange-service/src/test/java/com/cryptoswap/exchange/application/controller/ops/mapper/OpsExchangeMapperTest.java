@@ -28,6 +28,8 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.depositP
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.fullComplianceRecord;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.twoOrdersPaidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_OPERATOR_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReissueFixtures.SOME_ACTION_LINK_ORDER;
@@ -60,6 +62,7 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
+import com.cryptoswap.exchange.api.model.RecoveryOrderRequest;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
 import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.ReviewOutcome;
@@ -71,6 +74,7 @@ import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import java.time.Instant;
 import java.util.List;
@@ -255,6 +259,20 @@ class OpsExchangeMapperTest {
 
     // then
     assertThat(actual).isEqualTo(reviewOrder(outcome));
+  }
+
+  @ParameterizedTest
+  @EnumSource(com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction.class)
+  void shouldMapARecoveryRequestToItsOrder(com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction action) {
+    // given
+    var request = new RecoveryOrderRequest(com.cryptoswap.exchange.api.model.RecoveryAction.valueOf(action.name()),
+      SOME_RECOVERY_REASON);
+
+    // when
+    var actual = mapper.toRecoveryOrder(SOME_RECOVERY_KEY, request);
+
+    // then
+    assertThat(actual).isEqualTo(new RecoveryOrder(SOME_RECOVERY_KEY, action, SOME_RECOVERY_REASON));
   }
 
   @Test

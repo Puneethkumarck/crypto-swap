@@ -203,6 +203,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       {exchange.delayed && (
         <p className="exchange-status__note" role="status">
           This Exchange is taking longer than usual. Our team has been told and is looking into it.
+          {FUNDS_SAFE_STATUSES.has(exchange.status) && " Your funds are safe."}
         </p>
       )}
       {exchange.status === "VERIFYING" && (
@@ -400,7 +401,12 @@ const FAILED_REASONS: Record<string, string> = {
   APPROVAL_TIMED_OUT: "No answer to the new Estimate came in time, so this Exchange cannot be completed.",
   REVIEW_REFUSED:
     "After a review, this deposit cannot be exchanged and is returned, so this Exchange cannot be completed.",
+  EXCHANGE_FAILED: "The exchange could not be completed, so your deposit is returned.",
 };
+
+// Once the deposit has been swept, a delay holds funds the Guest cannot see moving (#40), so the notice says they are
+// safe; before that the deposit is on its own network for the Guest to follow.
+const FUNDS_SAFE_STATUSES: ReadonlySet<string> = new Set(["EXCHANGING", "SENDING"]);
 const CANNOT_COMPLETE = "This Exchange cannot be completed.";
 
 const FEES_NOTE = "Network fees are deducted from a refund, and no Margin is taken.";
@@ -409,7 +415,9 @@ const FEES_NOTE = "Network fees are deducted from a refund, and no Margin is tak
 // fees are deducted and no Margin is taken, and the form that gives the Refund Address, shown only with the action
 // secret, which the server render never holds. Once the address is received, that the refund is being sent. A refund
 // after the Guest declined a new Estimate or did not answer it (#32) is in Refund Pending while in flight: with a Refund
-// Address given at creation there is nothing to claim, so it only says the refund is being sent.
+// Address given at creation there is nothing to claim, so it only says the refund is being sent. A Refund Address
+// given while a return from the Venue waits for one is held for an operator to check (#40): no form, only that it is
+// being checked.
 function RefundPending({
   exchange,
   actionSecret,
@@ -426,9 +434,10 @@ function RefundPending({
   const state = exchange.refund?.state;
   const reason = exchange.failedReason;
   const unapproved = state === "REFUNDING" && (reason === "ESTIMATE_DECLINED" || reason === "APPROVAL_TIMED_OUT");
+  const held = state === "ADDRESS_HELD";
   return (
     <section className="exchange-status__deposit" aria-labelledby="exchange-status-refund-pending">
-      <h2 id="exchange-status-refund-pending">{unapproved ? "Your refund" : "Claim your refund"}</h2>
+      <h2 id="exchange-status-refund-pending">{unapproved || held ? "Your refund" : "Claim your refund"}</h2>
       <p className="exchange-status__note">{(reason && FAILED_REASONS[reason]) ?? CANNOT_COMPLETE}</p>
       <p className="exchange-status__note">{FEES_NOTE}</p>
       {state === "REFUNDING" && (
@@ -436,6 +445,11 @@ function RefundPending({
           {unapproved
             ? "Your refund is being sent to your Refund Address."
             : "Your Refund Address was received, and your refund is being sent."}
+        </p>
+      )}
+      {held && (
+        <p className="exchange-status__note">
+          Your Refund Address was received and is being checked before your refund is sent.
         </p>
       )}
       {state === "NO_REFUND_ADDRESS" &&

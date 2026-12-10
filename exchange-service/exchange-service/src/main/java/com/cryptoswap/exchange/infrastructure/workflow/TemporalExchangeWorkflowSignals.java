@@ -110,6 +110,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
       "an operator must act on the decision");
   }
 
+  @Override
+  public void recoveryOrdered(UUID exchangeId) {
+    signal(exchangeId, ExchangeWorkflow::recoveryOrdered, "Recovery ordered",
+      "an operator must carry out the order");
+  }
+
   private void signal(UUID exchangeId, Consumer<ExchangeWorkflow> signal, String what) {
     signal(exchangeId, signal, what, null);
   }

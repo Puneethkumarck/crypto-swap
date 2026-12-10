@@ -15,6 +15,7 @@ import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsTransferResponse;
 import com.cryptoswap.exchange.api.model.OpsVenueOrderResponse;
+import com.cryptoswap.exchange.api.model.RecoveryOrderRequest;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
 import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
 import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
@@ -28,6 +29,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
@@ -114,6 +116,13 @@ public interface OpsExchangeMapper {
   default RefundAddressOrder toRefundAddressOrder(String key, SetRefundAddressRequest request) {
     return new RefundAddressOrder(key, request.refundAddress(), request.reason());
   }
+
+  default RecoveryOrder toRecoveryOrder(String key, RecoveryOrderRequest request) {
+    return new RecoveryOrder(key, toDomain(request.action()), request.reason());
+  }
+
+  com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction toDomain(
+    com.cryptoswap.exchange.api.model.RecoveryAction action);
 
   default ReviewOrder toReviewOrder(String key, ReviewDecisionRequest request) {
     return new ReviewOrder(key, toDomain(request.outcome()), request.reason());

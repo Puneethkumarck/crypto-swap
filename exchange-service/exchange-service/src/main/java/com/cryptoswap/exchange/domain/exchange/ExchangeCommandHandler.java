@@ -23,6 +23,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
+import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
@@ -378,13 +380,13 @@ public class ExchangeCommandHandler {
       eventPublisher.publish(change.event());
       logStageChanges(exchange, List.of(change));
     }
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED), postingTimeout.duration());
+    return new ResultWait(exchange.sweepPostingReference(), postingTimeout.duration());
   }
 
   @Transactional
-  public void applySweepPosting(UUID exchangeId, PostingOutcome outcome) {
+  public void applySweepPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.sweepPostingSteps(outcome, clock));
+    var changes = stateUpdater.apply(exchange, exchange.sweepPostingSteps(reference, outcome, clock));
     if (changes.isEmpty()) {
       log.info("Sweep Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
         exchange.getCurrentState());
@@ -395,7 +397,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (outcome == PostingOutcome.REFUSED) {
       log.error("Sweep Posting refused, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED));
+        reference);
       return;
     }
     log.info("Sweep Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
@@ -414,7 +416,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Sweep Posting timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.SWEEP_POSTING_TRIGGERED));
+      exchange.sweepPostingReference());
   }
 
   @Transactional
@@ -511,14 +513,13 @@ public class ExchangeCommandHandler {
       eventPublisher.publish(change.event());
       logStageChanges(exchange, List.of(change));
     }
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number),
-      postingTimeout.duration());
+    return new ResultWait(exchange.venueOrderPostingReference(number), postingTimeout.duration());
   }
 
   @Transactional
-  public void applyVenueOrderPosting(UUID exchangeId, int number, PostingOutcome outcome) {
+  public void applyVenueOrderPosting(UUID exchangeId, int number, String reference, PostingOutcome outcome) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.venueOrderPostingSteps(number, outcome, clock));
+    var changes = stateUpdater.apply(exchange, exchange.venueOrderPostingSteps(number, reference, outcome, clock));
     if (changes.isEmpty()) {
       log.info("Venue Order Posting result changes nothing exchangeId={} number={} outcome={} stage={}", exchangeId,
         number, outcome, exchange.getCurrentState());
@@ -529,7 +530,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (outcome == PostingOutcome.REFUSED) {
       log.error("Venue Order Posting refused, the Exchange waits for an operator exchangeId={} reference={}",
-        exchangeId, exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number));
+        exchangeId, reference);
       return;
     }
     log.info("Venue Order Posting result applied exchangeId={} number={} outcome={}", exchangeId, number, outcome);
@@ -548,7 +549,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Venue Order Posting timed out, the Exchange waits for an operator exchangeId={} reference={}",
-      exchangeId, exchange.referenceOf(Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED, number));
+      exchangeId, exchange.venueOrderPostingReference(number));
   }
 
   private static boolean awaitsVenueOrderPostingResult(Exchange exchange, int number) {
@@ -601,7 +602,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (result.outcome() == PayoutOutcome.FAILED) {
       log.error("Payout failed, the Exchange waits for an operator exchangeId={} reference={} reason={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED), result.failureReason());
+        Objects.requireNonNull(exchange.payout()).reference(), result.failureReason());
     } else {
       log.info("Payout result applied exchangeId={} transactionHash={} fee={}", exchangeId, result.transactionHash(),
         result.fee());
@@ -629,7 +630,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Payout timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.PAYOUT_TRIGGERED));
+      Objects.requireNonNull(exchange.payout()).reference());
   }
 
   @Transactional
@@ -680,6 +681,194 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, List.of(change));
     log.error("Payout Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
       exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED));
+  }
+
+  @Transactional
+  public Recovery carryOutRecovery(UUID exchangeId, Exchange.Stage stop) {
+    var exchange = find(exchangeId);
+    var open = exchange.openRecovery();
+    if (open == null) {
+      return recoveryCarriedOut(exchange, stop);
+    }
+    if (open.action() == RecoveryAction.RETURN) {
+      log.info("Return from the Venue ordered exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return Recovery.returning();
+    }
+    var changes = stateUpdater.apply(exchange, exchange.retrySteps(margin, clock));
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (saved.getCurrentState() == exchange.getCurrentState()) {
+      log.error("Retry changes nothing, the Exchange waits for an operator exchangeId={} stage={}", exchangeId,
+        saved.getCurrentState());
+      return Recovery.none();
+    }
+    var recovery = retried(saved, stop);
+    log.info("Step retried exchangeId={} stage={} reference={}", exchangeId, saved.getCurrentState(),
+      Objects.requireNonNull(recovery.resultWait()).reference());
+    return recovery;
+  }
+
+  private Recovery recoveryCarriedOut(Exchange exchange, Exchange.Stage stop) {
+    var last = exchange.recoveries().isEmpty() ? null : exchange.recoveries().getLast();
+    if (last == null || !last.isCarriedOut() || last.stage() != stop || exchange.getCurrentState() == stop) {
+      log.info("No recovery order to carry out exchangeId={} stage={}", exchange.publicId(),
+        exchange.getCurrentState());
+      return Recovery.none();
+    }
+    log.info("Recovery order already carried out exchangeId={} action={} stage={}", exchange.publicId(),
+      last.action(), exchange.getCurrentState());
+    return last.action() == RecoveryAction.RETURN ? Recovery.returning() : retried(exchange, stop);
+  }
+
+  private Recovery retried(Exchange exchange, Exchange.Stage stop) {
+    return switch (stop) {
+      case VENUE_CREDIT_FAILED -> Recovery.retried(new ResultWait(
+        exchange.referenceOf(Exchange.Stage.VENUE_CREDIT_TRIGGERED), venueCreditTimeout.duration()), 0);
+      case SWEEP_POSTING_FAILED -> Recovery.retried(new ResultWait(exchange.sweepPostingReference(),
+        postingTimeout.duration()), 0);
+      case VENUE_ORDER_FAILED -> {
+        var order = Objects.requireNonNull(exchange.lastVenueOrder(), "a retried Venue Order");
+        yield Recovery.retried(new ResultWait(order.reference(), venueOrderTimeout.duration()), order.number());
+      }
+      case VENUE_ORDER_POSTING_FAILED -> {
+        var number = Objects.requireNonNull(exchange.lastVenueOrder(), "a retried Venue Order").number();
+        yield Recovery.retried(new ResultWait(exchange.venueOrderPostingReference(number), postingTimeout.duration()),
+          number);
+      }
+      case PAYOUT_FAILED -> Recovery.retried(new ResultWait(
+        Objects.requireNonNull(exchange.payout(), "a retried payout").reference(), payoutTimeout.duration()), 0);
+      case VENUE_RETURN_FAILED -> Recovery.retried(new ResultWait(
+        Objects.requireNonNull(exchange.venueReturn(), "a retried return").reference(), payoutTimeout.duration()), 0);
+      default -> throw new IllegalStateException("Exchange %s has no retry from %s".formatted(exchange.publicId(),
+        stop));
+    };
+  }
+
+  @Transactional
+  public Optional<ResultWait> requestVenueReturn(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    var requested = exchange.venueReturn();
+    if (requested != null) {
+      log.info("Return from the Venue already requested exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return Optional.of(new ResultWait(requested.reference(), payoutTimeout.duration()));
+    }
+    var changes = stateUpdater.apply(exchange, exchange.venueReturnSteps(clock));
+    if (changes.isEmpty()) {
+      log.info("Return from the Venue waits for an address exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return Optional.empty();
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    var venueReturn = saved.venueReturn();
+    if (venueReturn == null) {
+      log.error("No Refund Address for the return from the Venue, the Exchange waits for an operator exchangeId={}",
+        exchangeId);
+      return Optional.empty();
+    }
+    log.info("Return from the Venue requested exchangeId={} reference={} amount={}", exchangeId,
+      venueReturn.reference(), venueReturn.amount());
+    return Optional.of(new ResultWait(venueReturn.reference(), payoutTimeout.duration()));
+  }
+
+  @Transactional
+  public PayoutOutcome applyVenueReturn(UUID exchangeId, PayoutResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.venueReturnResultSteps(result, clock));
+    if (changes.isEmpty()) {
+      log.info("Return result changes nothing exchangeId={} outcome={} stage={}", exchangeId, result.outcome(),
+        exchange.getCurrentState());
+      return venueReturnOutcomeOf(exchange);
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (result.outcome() == PayoutOutcome.FAILED) {
+      log.error("Return from the Venue failed, the Exchange waits for an operator exchangeId={} reference={} "
+        + "reason={}", exchangeId, Objects.requireNonNull(exchange.venueReturn()).reference(),
+        result.failureReason());
+    } else {
+      log.info("Return result applied exchangeId={} transactionHash={} fee={}", exchangeId,
+        result.transactionHash(), result.fee());
+    }
+    return venueReturnOutcomeOf(saved);
+  }
+
+  private static PayoutOutcome venueReturnOutcomeOf(Exchange exchange) {
+    var venueReturn = exchange.venueReturn();
+    if (venueReturn == null || venueReturn.state() == TransferState.REQUESTED) {
+      throw new IllegalStateException("Exchange %s has no reported return".formatted(exchange.publicId()));
+    }
+    return venueReturn.state() == TransferState.COMPLETED ? PayoutOutcome.COMPLETED : PayoutOutcome.FAILED;
+  }
+
+  @Transactional
+  public void venueReturnTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.VENUE_RETURN_TRIGGERED) {
+      log.info("Return timeout changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failVenueReturn(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Return from the Venue timed out, the Exchange waits for an operator exchangeId={} reference={}",
+      exchangeId, Objects.requireNonNull(exchange.venueReturn()).reference());
+  }
+
+  @Transactional
+  public ResultWait requestVenueReturnPosting(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.hasBeen(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED)) {
+      log.info("Return Posting already requested exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+    } else {
+      var change = exchange.requestVenueReturnPosting(clock);
+      exchanges.save(change.exchange());
+      eventPublisher.publish(change.event());
+      logStageChanges(exchange, List.of(change));
+    }
+    return new ResultWait(exchange.referenceOf(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED),
+      postingTimeout.duration());
+  }
+
+  @Transactional
+  public void applyVenueReturnPosting(UUID exchangeId, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.venueReturnPostingSteps(outcome, clock));
+    if (changes.isEmpty()) {
+      log.info("Return Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("Return Posting refused, an operator must record it exchangeId={} reference={}", exchangeId,
+        exchange.referenceOf(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED));
+      return;
+    }
+    log.info("Return Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
+  }
+
+  @Transactional
+  public void venueReturnPostingTimedOut(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.getCurrentState() != Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED) {
+      log.info("Return Posting timeout changes nothing exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return;
+    }
+    var change = exchange.failVenueReturnPosting(clock);
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    logStageChanges(exchange, List.of(change));
+    log.error("Return Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
+      exchange.referenceOf(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED));
   }
 
   public Optional<ResultWait> refundWait(Exchange exchange) {

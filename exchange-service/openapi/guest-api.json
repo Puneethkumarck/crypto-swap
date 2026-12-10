@@ -212,7 +212,7 @@
             "type" : "string"
           },
           "failedReason" : {
-            "enum" : [ "AMOUNT_OUTSIDE_LIMITS", "ESTIMATE_DECLINED", "APPROVAL_TIMED_OUT", "REVIEW_REFUSED" ],
+            "enum" : [ "AMOUNT_OUTSIDE_LIMITS", "ESTIMATE_DECLINED", "APPROVAL_TIMED_OUT", "REVIEW_REFUSED", "EXCHANGE_FAILED" ],
             "type" : "string"
           },
           "payout" : {
@@ -314,7 +314,7 @@
             "$ref" : "#/components/schemas/CryptoAmountResponse"
           },
           "state" : {
-            "enum" : [ "REFUNDING", "REFUNDED", "NOTHING_TO_REFUND", "NO_REFUND_ADDRESS" ],
+            "enum" : [ "REFUNDING", "REFUNDED", "NOTHING_TO_REFUND", "NO_REFUND_ADDRESS", "ADDRESS_HELD" ],
             "type" : "string"
           },
           "transactionHash" : {

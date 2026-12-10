@@ -34,6 +34,10 @@ import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchange
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressHeldExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.sweepPostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.OTHER_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
@@ -214,6 +218,59 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(paid);
+    }
+
+    @Test
+    void shouldReadBackTheRecoveryOrdersAndTheReturnFromTheVenue() {
+      // given
+      var returned = returnPostedExchange();
+      exchanges.save(returned);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(returned);
+    }
+
+    @Test
+    void shouldReadBackTheRefusedPostingsAndACarriedOutRecovery() {
+      // given
+      var retried = retried(sweepPostingRefusedExchange());
+      exchanges.save(retried);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(retried);
+    }
+
+    @Test
+    void shouldReadBackAHeldRefundAddress() {
+      // given
+      var held = returnAddressHeldExchange();
+      exchanges.save(held);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(held);
+    }
+
+    @Test
+    void shouldStoreTheReturnAsJsonWithItsAmountsAsText() {
+      // given
+      exchanges.save(returnPostedExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(venue_return, '$.amountReceived')) from exchange where public_id = ?",
+        String.class, SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("0.49998");
     }
 
     @Test

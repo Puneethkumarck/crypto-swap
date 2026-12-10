@@ -61,6 +61,7 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
       "[GET] /ops/v1/exchanges/{exchangeId}/compliance-record",
       "[POST] /ops/v1/exchanges/{exchangeId}/refund-address", "[POST] /ops/v1/exchanges/{exchangeId}/action-link",
       "[POST] /ops/v1/exchanges/{exchangeId}/review-decision", "[POST] /ops/v1/exchanges/{exchangeId}/kyc-documents",
+      "[POST] /ops/v1/exchanges/{exchangeId}/recovery",
       "[GET] /ops/v1/unassigned-deposits",
       "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/return");
   }

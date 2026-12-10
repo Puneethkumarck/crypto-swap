@@ -12,7 +12,8 @@ import org.springframework.data.jpa.domain.Specification;
 final class ExchangeSearchSpecifications {
 
   private static final List<String> TRANSACTION_HASH_FIELDS = List.of("depositTransactionHash",
-    "sweepTransactionHash", "payoutTransactionHash", "refundTransactionHash", "holdingMoveTransactionHash");
+    "sweepTransactionHash", "payoutTransactionHash", "refundTransactionHash", "holdingMoveTransactionHash",
+    "venueReturnTransactionHash");
 
   private ExchangeSearchSpecifications() {
   }

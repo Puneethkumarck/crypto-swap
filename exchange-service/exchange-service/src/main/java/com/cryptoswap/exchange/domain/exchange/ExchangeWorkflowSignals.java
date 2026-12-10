@@ -31,4 +31,6 @@ public interface ExchangeWorkflowSignals {
   void approvalAnswered(UUID exchangeId);
 
   void reviewDecided(UUID exchangeId);
+
+  void recoveryOrdered(UUID exchangeId);
 }

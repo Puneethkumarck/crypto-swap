@@ -8,9 +8,12 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
+import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
@@ -37,6 +40,8 @@ import java.util.Optional;
 import java.util.SequencedSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -89,6 +94,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     FEE_ESTIMATE_REQUEST);
   private final HoldingPostingActivities holdingPosting = Workflow.newActivityStub(HoldingPostingActivities.class,
     ACTIVITY);
+  private final RecoveryActivities recovery = Workflow.newActivityStub(RecoveryActivities.class, ACTIVITY);
+  private final ReturnActivities returns = Workflow.newActivityStub(ReturnActivities.class, ACTIVITY);
   private final Deque<DepositReport> reports = new ArrayDeque<>();
   private final Map<String, DepositSignal> latestSeen = new LinkedHashMap<>();
   private final Set<String> droppedTransfers = new HashSet<>();
@@ -103,6 +110,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private boolean refundAddressGiven;
   private boolean approvalAnswered;
   private boolean reviewDecided;
+  private int recoveryOrders;
+  private int recoveryOrdersHandled;
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -153,7 +162,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     keepOtherTransfersSeen(depositTransferId);
     Async.procedure(() -> followReportsOnceTheDepositWaitEnded(exchangeId, depositTransferId));
     if (post(exchangeId) == PostingOutcome.REFUSED) {
-      // TODO(#40): wait for the operator's retry of a refused Posting.
+      // TODO(#167): wait for the operator's retry of a refused Posting.
       return;
     }
     if (screen(exchangeId) != ScreeningDecision.PROCEED) {
@@ -167,7 +176,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     }
     var check = checkAmountReceived(exchangeId);
     if (check == null) {
-      // TODO(#40): wait for the operator's retry of a check whose limits could not be read.
+      // TODO(#167): wait for the operator's retry of a check whose limits could not be read.
       return;
     }
     if (check.check() == AmountCheck.OUTSIDE_LIMITS) {
@@ -189,21 +198,16 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       }
     }
     if (sweep(exchangeId) != TransferOutcome.COMPLETED) {
-      // TODO(#40): wait for the operator's retry of a failed or unrequested sweep, or the return of the deposit.
+      // TODO(#167): wait for the operator's retry of a failed or unrequested sweep, or the return of the deposit.
       return;
     }
     awaitVenueCredit(exchangeId);
-    if (postSweep(exchangeId) == PostingOutcome.REFUSED) {
-      // TODO(#40): wait for the operator's retry of a refused sweep Posting.
-      return;
-    }
+    postSweep(exchangeId);
     if (!convert(exchangeId)) {
+      returnFromTheVenue(exchangeId);
       return;
     }
-    if (payOut(exchangeId) != PayoutOutcome.COMPLETED) {
-      // TODO(#40): wait for the operator's retry of a failed or unrequested payout.
-      return;
-    }
+    payOut(exchangeId);
     postPayout(exchangeId);
     coolDown(exchangeId);
   }
@@ -233,14 +237,14 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     Workflow.await(reports::isEmpty);
   }
 
-  private @Nullable PayoutOutcome payOut(UUID exchangeId) {
+  private void payOut(UUID exchangeId) {
     var wait = payouts.requestPayout(exchangeId);
     if (wait == null) {
-      return null;
+      wait = Objects.requireNonNull(awaitRecovery(exchangeId, Exchange.Stage.PAYOUT_FAILED).resultWait());
     }
-    var result = await(wait, payoutResults, signal -> signal.answers(wait.reference()),
-      () -> payouts.payoutTimedOut(exchangeId));
-    return payouts.applyPayout(exchangeId, result);
+    untilApplied(exchangeId, Exchange.Stage.PAYOUT_FAILED, wait, 0, payoutResults, PayoutSignal::answers,
+      number -> payouts.payoutTimedOut(exchangeId),
+      (number, result) -> payouts.applyPayout(exchangeId, result) == PayoutOutcome.COMPLETED ? true : null);
   }
 
   private void postPayout(UUID exchangeId) {
@@ -251,36 +255,139 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   private boolean convert(UUID exchangeId) {
-    for (var number = 1;; number++) {
-      var order = number;
-      var wait = venueOrders.requestVenueOrder(exchangeId, order);
+    var number = 1;
+    var wait = venueOrders.requestVenueOrder(exchangeId, number);
+    while (true) {
       if (wait == null) {
-        // TODO(#40): wait for the operator once the cap of Venue Orders is reached.
+        var atTheCap = awaitRecovery(exchangeId, Exchange.Stage.VENUE_ORDER_FAILED);
+        if (atTheCap.kind() == RecoveryKind.RETURN) {
+          return false;
+        }
+        wait = Objects.requireNonNull(atTheCap.resultWait());
+        number = atTheCap.number();
+      }
+      var end = untilApplied(exchangeId, Exchange.Stage.VENUE_ORDER_FAILED, wait, number, venueOrderResults,
+        VenueOrderSignal::answers, order -> venueOrders.venueOrderTimedOut(exchangeId, order),
+        (order, result) -> {
+          var step = venueOrders.applyVenueOrder(exchangeId, order, result);
+          return step == ConversionStep.STOP ? null : step;
+        });
+      if (end.returned()) {
         return false;
       }
-      var result = await(wait, venueOrderResults, signal -> signal.answers(wait.reference()),
-        () -> venueOrders.venueOrderTimedOut(exchangeId, order));
-      var step = venueOrders.applyVenueOrder(exchangeId, order, result);
-      if (step == ConversionStep.STOP) {
-        // TODO(#40): wait for the operator's retry of a failed Venue Order.
-        return false;
-      }
-      if (step.posts() && postVenueOrder(exchangeId, order) == PostingOutcome.REFUSED) {
-        // TODO(#40): wait for the operator's retry of a refused Venue Order Posting.
-        return false;
+      number = end.number();
+      var step = Objects.requireNonNull(end.value());
+      if (step.posts()) {
+        postVenueOrder(exchangeId, number);
       }
       if (!step.reprices()) {
         return true;
       }
+      number++;
+      wait = venueOrders.requestVenueOrder(exchangeId, number);
     }
   }
 
-  private PostingOutcome postVenueOrder(UUID exchangeId, int number) {
+  private void postVenueOrder(UUID exchangeId, int number) {
     var wait = venueOrderPosting.requestVenueOrderPosting(exchangeId, number);
-    var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
-      () -> venueOrderPosting.venueOrderPostingTimedOut(exchangeId, number)).outcome();
-    venueOrderPosting.applyVenueOrderPosting(exchangeId, number, outcome);
-    return outcome;
+    untilApplied(exchangeId, Exchange.Stage.VENUE_ORDER_POSTING_FAILED, wait, number, postingResults,
+      PostingSignal::answers, order -> venueOrderPosting.venueOrderPostingTimedOut(exchangeId, order),
+      (order, result) -> {
+        venueOrderPosting.applyVenueOrderPosting(exchangeId, order, result.reference(), result.outcome());
+        return result.outcome() == PostingOutcome.POSTED ? true : null;
+      });
+  }
+
+  private void returnFromTheVenue(UUID exchangeId) {
+    var addressHandled = refundAddressGiven;
+    var wait = returns.requestVenueReturn(exchangeId);
+    while (wait == null) {
+      var handled = addressHandled;
+      Workflow.await(() -> (refundAddressGiven && !handled) || hasNewRecoveryOrder());
+      addressHandled = refundAddressGiven;
+      recoveryOrdersHandled = recoveryOrders;
+      wait = returns.requestVenueReturn(exchangeId);
+    }
+    untilApplied(exchangeId, Exchange.Stage.VENUE_RETURN_FAILED, wait, 0, payoutResults, PayoutSignal::answers,
+      number -> returns.venueReturnTimedOut(exchangeId),
+      (number, result) -> returns.applyVenueReturn(exchangeId, result) == PayoutOutcome.COMPLETED ? true : null);
+    var postingWait = returns.requestVenueReturnPosting(exchangeId);
+    Predicate<PostingSignal> answers = posted -> posted.answers(postingWait.reference());
+    if (Workflow.await(postingWait.timeout(), () -> first(postingResults, answers).isPresent())) {
+      returns.applyVenueReturnPosting(exchangeId, first(postingResults, answers).orElseThrow().outcome());
+    } else {
+      returns.venueReturnPostingTimedOut(exchangeId);
+      Async.procedure(() -> applyVenueReturnPostingWhenItArrives(exchangeId, answers));
+    }
+    coolDown(exchangeId);
+  }
+
+  private void applyVenueReturnPostingWhenItArrives(UUID exchangeId, Predicate<PostingSignal> answers) {
+    Workflow.await(() -> first(postingResults, answers).isPresent());
+    returns.applyVenueReturnPosting(exchangeId, first(postingResults, answers).orElseThrow().outcome());
+  }
+
+  private interface Applier<T, R> {
+
+    @Nullable
+    R apply(int number, T result);
+  }
+
+  private record StepEnd<R>(@Nullable R value, int number, boolean returned) {
+  }
+
+  private <T, R> StepEnd<R> untilApplied(UUID exchangeId, Exchange.Stage stop, ResultWait firstWait, int firstNumber,
+    List<T> results, BiPredicate<T, String> answersTo, IntConsumer onTimeout, Applier<T, R> applier) {
+    var wait = firstWait;
+    var number = firstNumber;
+    var timedOut = false;
+    while (true) {
+      var reference = wait.reference();
+      Predicate<T> answers = result -> answersTo.test(result, reference);
+      if (!timedOut && !Workflow.await(wait.timeout(), () -> first(results, answers).isPresent())) {
+        onTimeout.accept(number);
+        timedOut = true;
+      }
+      if (timedOut) {
+        Workflow.await(() -> first(results, answers).isPresent() || hasNewRecoveryOrder());
+      }
+      var result = first(results, answers);
+      Recovery next;
+      if (result.isPresent()) {
+        var applied = applier.apply(number, result.get());
+        if (applied != null) {
+          return new StepEnd<>(applied, number, false);
+        }
+        next = awaitRecovery(exchangeId, stop);
+      } else {
+        recoveryOrdersHandled++;
+        next = recovery.carryOut(exchangeId, stop);
+        if (next.kind() == RecoveryKind.NONE) {
+          continue;
+        }
+      }
+      if (next.kind() == RecoveryKind.RETURN) {
+        return new StepEnd<>(null, number, true);
+      }
+      wait = Objects.requireNonNull(next.resultWait());
+      number = next.number() == 0 ? number : next.number();
+      timedOut = false;
+    }
+  }
+
+  private Recovery awaitRecovery(UUID exchangeId, Exchange.Stage stop) {
+    while (true) {
+      Workflow.await(this::hasNewRecoveryOrder);
+      recoveryOrdersHandled++;
+      var next = recovery.carryOut(exchangeId, stop);
+      if (next.kind() != RecoveryKind.NONE) {
+        return next;
+      }
+    }
+  }
+
+  private boolean hasNewRecoveryOrder() {
+    return recoveryOrders > recoveryOrdersHandled;
   }
 
   @Override
@@ -331,6 +438,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void reviewDecided() {
     reviewDecided = true;
+  }
+
+  @Override
+  public void recoveryOrdered() {
+    recoveryOrders++;
   }
 
   @Override
@@ -470,7 +582,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         coolDown(exchangeId);
         yield RefundEnd.HOLDING_DONE;
       }
-      // TODO(#40): wait for the operator's retry of an unrequested move.
+      // TODO(#167): wait for the operator's retry of an unrequested move.
       case STOPPED -> RefundEnd.STOPPED;
       case MOVE_REQUESTED -> moved(exchangeId, Objects.requireNonNull(start.resultWait()))
         ? awaitClaim(exchangeId, reason)
@@ -482,7 +594,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     var result = await(moveWait, transferResults, signal -> signal.answers(moveWait.reference()),
       () -> holding.moveTimedOut(exchangeId));
     if (!holding.applyMove(exchangeId, result)) {
-      // TODO(#40): wait for the operator's retry of a failed move.
+      // TODO(#167): wait for the operator's retry of a failed move.
       return false;
     }
     var postingWait = holdingPosting.requestHoldingPosting(exchangeId);
@@ -526,7 +638,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       () -> refunds.refundTimedOut(exchangeId));
     refunds.applyRefund(exchangeId, result);
     if (result.outcome() != TransferOutcome.COMPLETED) {
-      // TODO(#40): wait for the operator's retry of a failed refund.
+      // TODO(#167): wait for the operator's retry of a failed refund.
       return false;
     }
     var postingWait = refundPosting.requestRefundPosting(exchangeId);
@@ -559,17 +671,22 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
   private void awaitVenueCredit(UUID exchangeId) {
     var wait = venueCredit.requestVenueCredit(exchangeId);
-    await(wait, credits, signal -> signal.answers(wait.reference()),
-      () -> venueCredit.venueCreditTimedOut(exchangeId));
-    venueCredit.applyVenueCredit(exchangeId);
+    untilApplied(exchangeId, Exchange.Stage.VENUE_CREDIT_FAILED, wait, 0, credits, CreditSignal::answers,
+      number -> venueCredit.venueCreditTimedOut(exchangeId),
+      (number, result) -> {
+        venueCredit.applyVenueCredit(exchangeId);
+        return true;
+      });
   }
 
-  private PostingOutcome postSweep(UUID exchangeId) {
+  private void postSweep(UUID exchangeId) {
     var wait = sweepPosting.requestSweepPosting(exchangeId);
-    var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
-      () -> sweepPosting.sweepPostingTimedOut(exchangeId)).outcome();
-    sweepPosting.applySweepPosting(exchangeId, outcome);
-    return outcome;
+    untilApplied(exchangeId, Exchange.Stage.SWEEP_POSTING_FAILED, wait, 0, postingResults, PostingSignal::answers,
+      number -> sweepPosting.sweepPostingTimedOut(exchangeId),
+      (number, result) -> {
+        sweepPosting.applySweepPosting(exchangeId, result.reference(), result.outcome());
+        return result.outcome() == PostingOutcome.POSTED ? true : null;
+      });
   }
 
   private static <T> T await(ResultWait wait, List<T> results, Predicate<T> answers, Runnable onTimeout) {

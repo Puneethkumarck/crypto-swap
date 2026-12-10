@@ -96,6 +96,18 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_RETURN;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
@@ -208,6 +220,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import java.time.Clock;
@@ -261,6 +274,8 @@ class ExchangeTest {
         .sweep(null)
         .venueOrders(List.of())
         .refundAddressOrders(List.of())
+        .refusedPostings(List.of())
+        .recoveries(List.of())
         .creationIpKey(SOME_IP_KEY)
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
@@ -481,6 +496,13 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.HOLDING_POSTING_COMPLETED, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.HOLDING_POSTING_FAILED, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.HOLDING_REFUND_TRIGGERED, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_COMPLETED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_POSTING_FAILED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.AWAITING_APPROVAL, Exchange.Status.AWAITING_APPROVAL),
         Map.entry(Exchange.Stage.REFUND_COMPLETED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
@@ -620,6 +642,27 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.HOLDING_POSTING_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
       new StateMachine.Transition<>(Exchange.Stage.HOLDING_REFUND_TRIGGERED, Exchange.Stage.REFUND_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.HOLDING_REFUND_TRIGGERED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_FAILED, Exchange.Stage.SWEEP_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
+        Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.PAYOUT_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_RETURN_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING, Exchange.Stage.VENUE_RETURN_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Stage.VENUE_RETURN_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Stage.VENUE_RETURN_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Stage.VENUE_RETURN_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Stage.VENUE_RETURN_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_COMPLETED,
+        Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_FAILED,
+        Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -697,6 +740,23 @@ class ExchangeTest {
         Exchange.Stage.HOLDING_POSTING_TRIGGERED),
         new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
           SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_FAILED,
+        Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+        new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, Asset.BTC, SOME_SWEEP_HASH));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_FAILED,
+        Exchange.Stage.SWEEP_POSTING_TRIGGERED),
+        new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT, SOME_SWEEP_FEE));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED,
+        Exchange.Stage.VENUE_ORDER_TRIGGERED), firstOrder);
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
+        Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED),
+        new VenueOrderPostingRequested(SOME_EXCHANGE_ID, FIRST_ORDER_POSTING_REFERENCE, 1, btc("0.3"), eth("4.8"),
+          eth("0.0048"), btc("0.01")));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_COMPLETED,
+        Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED),
+        new VenueReturnPostingRequested(SOME_EXCHANGE_ID, venueReturnPostingReference(SOME_EXCHANGE_ID),
+          SOME_RETURNED, SOME_RETURN_FEE,
+          SOME_RETURN_LEFTOVER));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -771,6 +831,13 @@ class ExchangeTest {
         case HOLDING_POSTING_COMPLETED -> holdingPostedExchange();
         case HOLDING_POSTING_FAILED -> holdingPostingFailedExchange();
         case HOLDING_REFUND_TRIGGERED -> holdingRefundingExchange();
+        case VENUE_RETURN_ADDRESS_MISSING -> returnAddressMissingExchange();
+        case VENUE_RETURN_TRIGGERED -> returningExchange();
+        case VENUE_RETURN_COMPLETED -> returnSettledExchange(COMPLETED_RETURN);
+        case VENUE_RETURN_FAILED -> returnTimedOutExchange();
+        case VENUE_RETURN_POSTING_TRIGGERED -> returnPostingExchange(COMPLETED_RETURN);
+        case VENUE_RETURN_POSTING_COMPLETED -> returnPostedExchange();
+        case VENUE_RETURN_POSTING_FAILED -> returnPostingFailedExchange();
         case EXPIRED -> expiredExchange();
       };
     }
@@ -1222,7 +1289,8 @@ class ExchangeTest {
         .of(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_FAILED,
           Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
           Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
-          Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_MOVE_FAILED)
+          Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_MOVE_FAILED,
+          Exchange.Stage.VENUE_RETURN_FAILED)
         .contains(stage));
     }
 
@@ -1707,8 +1775,8 @@ class ExchangeTest {
     void shouldFailTheSweepPostingWhenRefused() {
       // given
       var posting = sweepPostingExchange();
-      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.SWEEP_POSTING_FAILED),
-        null));
+      var expected = List.of(new ExchangeChangeResult(withStages(posting.toBuilder()
+        .refusedPostings(List.of(SOME_SWEEP_POSTING_REFERENCE)).build(), Exchange.Stage.SWEEP_POSTING_FAILED), null));
 
       // when
       var actual = new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.REFUSED,
@@ -1716,15 +1784,6 @@ class ExchangeTest {
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
-    }
-
-    @Test
-    void shouldTakeNoStepForARefusalAfterTheSweepPostingTimedOut() {
-      // when
-      var actual = sweepPostingFailedExchange().sweepPostingSteps(PostingOutcome.REFUSED, SOME_SWEEP_CLOCK);
-
-      // then
-      assertThat(actual).isEmpty();
     }
 
     @ParameterizedTest
@@ -2428,7 +2487,8 @@ class ExchangeTest {
       void shouldFailTheStepWhenRefused() {
         // given
         var posting = firstOrderPostingExchange();
-        var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.VENUE_ORDER_POSTING_FAILED),
+        var expected = List.of(new ExchangeChangeResult(withStages(posting.toBuilder()
+          .refusedPostings(List.of(FIRST_ORDER_POSTING_REFERENCE)).build(), Exchange.Stage.VENUE_ORDER_POSTING_FAILED),
           null));
 
         // when
@@ -2443,8 +2503,6 @@ class ExchangeTest {
         return Stream.of(
           Arguments.of("recorded again", (Supplier<Exchange>) () -> firstOrderPostedExchange(), 1,
             PostingOutcome.POSTED),
-          Arguments.of("refused once failed", (Supplier<Exchange>) () -> firstOrderPostingFailedExchange(), 1,
-            PostingOutcome.REFUSED),
           Arguments.of("of another order", (Supplier<Exchange>) () -> firstOrderPostingExchange(), 2,
             PostingOutcome.POSTED),
           Arguments.of("of an earlier order", (Supplier<Exchange>) () -> secondOrderingExchange(), 1,

@@ -32,6 +32,11 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_V
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.twoOrdersPaidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.withdrawCommand;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
@@ -75,6 +80,7 @@ import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.postingRequestedEventBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
@@ -99,6 +105,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
@@ -106,6 +114,7 @@ import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.Side;
+import com.cryptoswap.venue.api.model.WithdrawCommand;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumMap;
@@ -735,5 +744,48 @@ class ExchangeEventMapperTest {
         .reduce(BigDecimal.ZERO, BigDecimal::add));
     }
     return balances;
+  }
+
+  @Test
+  void shouldMapARequestedReturnToAWithdrawalToTheRefundAddress() {
+    // when
+    var actual = MAPPER.toWithdrawCommand(new VenueReturnRequested(SOME_EXCHANGE_ID,
+      venueReturnReference(SOME_EXCHANGE_ID), SOME_SWEPT_AMOUNT, SOME_REFUND_ADDRESS));
+
+    // then
+    assertThat(actual).isEqualTo(new WithdrawCommand(SOME_EXCHANGE_ID, venueReturnReference(SOME_EXCHANGE_ID),
+      com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal("0.5"), SOME_REFUND_ADDRESS));
+  }
+
+  @Test
+  void shouldMapAReturnsPostingToItsThreeLegs() {
+    // when
+    var actual = MAPPER.toPostingRequest(new VenueReturnPostingRequested(SOME_EXCHANGE_ID,
+      venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE,
+      SOME_RETURN_LEFTOVER));
+
+    // then
+    assertThat(actual.entries()).extracting(PostingEntry::account, PostingEntry::side, PostingEntry::amount)
+      .containsExactly(
+        tuple(Account.OWED_TO_GUESTS, Side.DEBIT, new BigDecimal("0.49998")),
+        tuple(Account.VENUE, Side.CREDIT, new BigDecimal("0.49998")),
+        tuple(Account.NETWORK_FEES, Side.DEBIT, new BigDecimal("0.00002")),
+        tuple(Account.VENUE, Side.CREDIT, new BigDecimal("0.00002")),
+        tuple(Account.OWED_TO_GUESTS, Side.DEBIT, new BigDecimal("0.00002")),
+        tuple(Account.NETWORK_FEES, Side.CREDIT, new BigDecimal("0.00002")));
+  }
+
+  @Test
+  void shouldPostWhatTheReturnLeftAtTheVenueAsMargin() {
+    // when
+    var actual = MAPPER.toPostingRequest(new VenueReturnPostingRequested(SOME_EXCHANGE_ID,
+      venueReturnPostingReference(SOME_EXCHANGE_ID), SOME_RETURNED, SOME_RETURN_FEE,
+      new CryptoAmount(new BigDecimal("0.00000001"), com.cryptoswap.exchange.domain.common.model.Asset.BTC)));
+
+    // then
+    assertThat(actual.entries().subList(6, 8)).extracting(PostingEntry::account, PostingEntry::side,
+      PostingEntry::amount).containsExactly(
+        tuple(Account.OWED_TO_GUESTS, Side.DEBIT, new BigDecimal("0.00000001")),
+        tuple(Account.MARGIN, Side.CREDIT, new BigDecimal("0.00000001")));
   }
 }

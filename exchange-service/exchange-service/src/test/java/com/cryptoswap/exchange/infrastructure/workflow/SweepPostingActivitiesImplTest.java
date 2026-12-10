@@ -41,10 +41,11 @@ class SweepPostingActivitiesImplTest {
   @Test
   void shouldApplyTheResult() {
     // when
-    activities.applySweepPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+    activities.applySweepPosting(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, PostingOutcome.REFUSED);
 
     // then
-    then(commandHandler).should().applySweepPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+    then(commandHandler).should().applySweepPosting(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE,
+      PostingOutcome.REFUSED);
   }
 
   @Test

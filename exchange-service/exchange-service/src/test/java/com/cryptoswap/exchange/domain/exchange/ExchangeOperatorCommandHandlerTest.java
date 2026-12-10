@@ -5,6 +5,11 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_OPERATOR_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.operatorRefundAddressGivenExchange;
@@ -15,6 +20,7 @@ import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_R
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -22,9 +28,11 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.events.RecoveryOrdered;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
 import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
@@ -248,6 +256,106 @@ class ExchangeOperatorCommandHandlerTest {
 
       // when / then
       assertThatThrownBy(() -> handler.decideReview(SOME_EXCHANGE_ID, SOME_RELEASE_ORDER, ALICE_USER))
+        .isInstanceOf(ExchangeNotFoundException.class);
+    }
+  }
+
+  @Nested
+  class RecoveryOrderTests {
+
+    @Test
+    void shouldRecordARetryPublishItAndRecordTheActionWithTheKey() {
+      // given
+      var stopped = sweepPostingFailedExchange();
+      var ordered = stopped.orderRecovery(SOME_RETRY_ORDER, SOME_ACTION_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(stopped));
+      given(exchanges.save(ordered)).willReturn(ordered);
+
+      // when
+      var actual = handler.orderRecovery(SOME_EXCHANGE_ID, SOME_RETRY_ORDER, ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(ordered);
+      InOrder inOrder = Mockito.inOrder(exchanges, publisher, actions);
+      then(exchanges).should(inOrder).save(ordered);
+      then(publisher).should(inOrder).publish(new RecoveryOrdered(SOME_EXCHANGE_ID));
+      then(actions).should(inOrder).save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
+        OperatorActionType.RETRY_STEP, new OperatorActionSubject(SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString()),
+        SOME_RECOVERY_REASON, SOME_RECOVERY_KEY, SOME_ACTION_CLOCK), "id", "publicId"));
+    }
+
+    @Test
+    void shouldRecordAReturnFromTheVenue() {
+      // given
+      var stopped = orderFailedExchange();
+      var ordered = stopped.orderRecovery(SOME_RETURN_ORDER, SOME_ACTION_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(stopped));
+      given(exchanges.save(ordered)).willReturn(ordered);
+
+      // when
+      handler.orderRecovery(SOME_EXCHANGE_ID, SOME_RETURN_ORDER, ALICE_USER);
+
+      // then
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
+        OperatorActionType.RETURN_FROM_VENUE, new OperatorActionSubject(SubjectType.EXCHANGE,
+          SOME_EXCHANGE_ID.toString()),
+        SOME_RECOVERY_REASON, SOME_RECOVERY_KEY, SOME_ACTION_CLOCK), "id",
+        "publicId"));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSameOrderIsGivenAgain() {
+      // given
+      var ordered = sweepPostingFailedExchange().orderRecovery(SOME_RETRY_ORDER, SOME_ACTION_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+
+      // when
+      var actual = handler.orderRecovery(SOME_EXCHANGE_ID, SOME_RETRY_ORDER, ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(ordered);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(actions).shouldHaveNoInteractions();
+      then(publisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseAnOrderThatIsNotOffered() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderRecovery(SOME_EXCHANGE_ID, SOME_RETRY_ORDER, ALICE_USER))
+        .isInstanceOf(RecoveryNotOfferedException.class);
+      then(actions).shouldHaveNoInteractions();
+      then(publisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldLetAFailedActionRecordThroughSoTheOrderRollsBack() {
+      // given
+      var stopped = sweepPostingFailedExchange();
+      var ordered = stopped.orderRecovery(SOME_RETRY_ORDER, SOME_ACTION_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(stopped));
+      given(exchanges.save(ordered)).willReturn(ordered);
+      given(actions.save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
+        OperatorActionType.RETRY_STEP, new OperatorActionSubject(SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString()),
+        SOME_RECOVERY_REASON, SOME_RECOVERY_KEY, SOME_ACTION_CLOCK), "id", "publicId")))
+        .willThrow(new IllegalStateException("db down"));
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderRecovery(SOME_EXCHANGE_ID, SOME_RETRY_ORDER, ALICE_USER))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("db down");
+    }
+
+    @Test
+    void shouldRefuseAnOrderOnAnExchangeNoOneHas() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderRecovery(SOME_EXCHANGE_ID, SOME_RETRY_ORDER, ALICE_USER))
         .isInstanceOf(ExchangeNotFoundException.class);
     }
   }
