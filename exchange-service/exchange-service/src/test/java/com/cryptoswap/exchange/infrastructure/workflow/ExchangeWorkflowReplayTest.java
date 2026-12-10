@@ -1,7 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.common.WorkflowExecutionHistory;
@@ -37,17 +37,20 @@ class ExchangeWorkflowReplayTest {
     // given
     var recorded = read(history);
 
-    // when / then
-    assertThatCode(() -> WorkflowReplayer.replayWorkflowExecution(recorded, ExchangeWorkflowImpl.class))
-      .doesNotThrowAnyException();
+    // when
+    var failure = catchThrowable(() -> WorkflowReplayer.replayWorkflowExecution(recorded, ExchangeWorkflowImpl.class));
+
+    // then
+    assertThat(failure).isNull();
   }
 
   @Test
   void shouldKeepAWorkflowThatIsStillRunningAmongTheHistories() {
+    // given
+    var lastEvents = histories().map(history -> read(history).getLastEvent().getEventType()).toList();
+
     // when
-    var running = histories().map(ExchangeWorkflowReplayTest::read)
-      .filter(history -> !CLOSE_EVENTS.contains(history.getLastEvent().getEventType()))
-      .count();
+    var running = lastEvents.stream().filter(event -> !CLOSE_EVENTS.contains(event)).count();
 
     // then
     assertThat(running).isPositive();

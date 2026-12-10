@@ -58,13 +58,14 @@ These signatures were read from the SDK jars, because the documentation service 
    | --- | --- | --- |
    | `converted-then-stopped.json` | completed | deposit, Posting, screening, `checkAmountReceived` within limits and the wait after it, sweep, Venue credit, sweep Posting, a Venue Order that stops. Signals arrive before their waits, as in `ExchangeWorkflowImplTest.shouldApplyResultsThatArriveBeforeTheirWait` |
    | `waiting-for-refund-address.json` | running | `checkAmountReceived` outside the limits, no Refund Address on file, waiting for `refundAddressGiven` |
+   | `waiting-for-approval.json` | running | `checkAmountReceived` drifted, waiting for `approvalAnswered` or the approval timer: the wait #32 added |
    | `held-for-review.json` | running | the deposit screened and held, waiting for `reviewDecided` |
    | `expired-in-late-window.json` | running | no deposit, expired at the deadline, its late-deposit window timer open |
 
    The recorder keeps its own small Signal helpers. `ExchangeWorkflowImplTest` is not changed: its walks assert behaviour per test, while the recorder's are one walk per history, so no walk is shared between them.
 
 6. **Proof by deliberate violation** (`harness.md`: a new rule is seen to fail). Two temporary edits, each reverted, with their failures recorded for the pull request:
-   - `checkAmountReceived` returns `AmountCheck` again, which is #32 in reverse, so the recorded `AmountCheckResult` no longer deserializes.
+   - A new required field on `AmountCheckResult`, so the recorded result no longer deserializes. Returning `AmountCheck` again, #32 in reverse, was the first plan, but the Workflow tests that stub `checkAmountReceived` would no longer compile.
    - The Workflow calls `checkAmountReceived` twice before the sweep, which adds an Activity at a recorded step.
 
 ## Risks / Trade-offs

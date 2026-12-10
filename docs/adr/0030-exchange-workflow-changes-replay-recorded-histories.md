@@ -14,10 +14,10 @@ Temporal runs the Exchange Workflow (ADR-0005) by replaying its recorded history
 - **A new Workflow type is the exception.** It is used only for a rewrite that version branches cannot express. The old type stays registered on the worker until its last Workflow closes.
 - **The check is the replay test.** `ExchangeWorkflowReplayTest` replays every history under exchange-service's `src/test/resources/workflow-histories/` against the current `ExchangeWorkflowImpl`, in `make fast` and so in `make check`. The histories cover:
   - an Exchange that converted and finished;
-  - Exchanges still running, waiting for a Refund Address, held for review, and expired in their late-deposit window;
-  - Signals, and `checkAmountReceived` with the wait after it.
+  - Exchanges still running: waiting for a Refund Address, waiting for the Guest's approval after a drifted `checkAmountReceived` (the wait #32 added), held for review, and expired in their late-deposit window;
+  - Signals.
 
-  `./gradlew :exchange-service:exchange-service:recordWorkflowHistories` records them again on Temporal's test environment, with a fixed client identity. Neither `fast` nor `check` runs it.
+  `./gradlew :exchange-service:exchange-service:recordWorkflowHistories` records them again on Temporal's test environment, with a fixed client identity. Neither `fast` nor `check` runs it. It refuses to overwrite a history, so recording one again means deleting it first, which is a visible act in the diff.
 - **When the rule binds.** It binds from the first environment that keeps Exchanges in flight across a deploy. From then on:
   - a committed history is never edited or re-recorded;
   - an incompatible change takes a version branch, and the replay test passes on the old histories and on a new one recorded with the change;
@@ -34,8 +34,8 @@ Temporal runs the Exchange Workflow (ADR-0005) by replaying its recorded history
 
 ## Consequences
 
-- When the replay test was added, two deliberate violations proved it. Each made it fail on `converted-then-stopped.json` and `waiting-for-refund-address.json`, the two histories that hold the step:
-  - a new required field on `AmountCheckResult` failed with a `DataConverterException`;
+- When the replay test was added, two deliberate violations proved it. Each made it fail on the histories that hold the step (`converted-then-stopped.json`, `waiting-for-refund-address.json` and, since the review, `waiting-for-approval.json`):
+  - a new required field on `AmountCheckResult` failed with a `DataConverterException`, because the recorded result no longer deserializes. Changing `checkAmountReceived` back to returning `AmountCheck`, #32 in reverse, could not be tried on its own, since the Workflow tests that stub it would no longer compile;
   - a second `checkAmountReceived` before the sweep failed with a `NonDeterministicException`.
-- A change the recorded histories do not reach, such as a step no history has taken yet, is not caught. A Workflow change adds or re-records a history that reaches the step it changes, and review holds it to that.
+- A change the recorded histories do not reach is not caught. That includes a step no history has taken yet. It also includes a command a still-running history has not recorded: replay checks the new code's commands only against the events the history holds, so an Activity added after the last recorded event of `held-for-review.json` passes. A Workflow change adds or re-records a history that reaches the step it changes, and review holds it to that.
 - A history recorded on the test environment and one exported from a real server hold the same events, so the replay test reads both.

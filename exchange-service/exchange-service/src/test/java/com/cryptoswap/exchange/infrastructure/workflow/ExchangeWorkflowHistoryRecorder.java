@@ -19,6 +19,7 @@ import static org.mockito.Mockito.withSettings;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheck;
 import com.cryptoswap.exchange.domain.exchange.model.core.AmountCheckResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -27,6 +28,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
+import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
+import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionResponse;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowOptions;
@@ -35,6 +39,7 @@ import io.temporal.testing.TestWorkflowEnvironment;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -56,6 +61,7 @@ class ExchangeWorkflowHistoryRecorder {
   private static final DepositSignalMapper MAPPER = Mappers.getMapper(DepositSignalMapper.class);
   private static final Duration LATE_DEPOSIT_WINDOW = Duration.ofDays(7);
   private static final Duration HOLDING_MOVE_DELAY = Duration.ofDays(7);
+  private static final Duration APPROVAL_TIMEOUT = Duration.ofHours(24);
   private static final Duration DEPOSIT_WINDOW = Duration.ofHours(24);
   private static final Duration PATIENCE = Duration.ofSeconds(30);
   private static final Duration POSTING_TIMEOUT = Duration.ofMinutes(20);
@@ -77,6 +83,7 @@ class ExchangeWorkflowHistoryRecorder {
   private VenueOrderActivities venueOrders;
   private RefundActivities refunds;
   private ScreeningActivities screening;
+  private ApprovalActivities approvals;
 
   @BeforeEach
   void startEnvironment() {
@@ -91,6 +98,7 @@ class ExchangeWorkflowHistoryRecorder {
     var sweepPosting = mock(SweepPostingActivities.class, withSettings().withoutAnnotations());
     venueOrders = mock(VenueOrderActivities.class, withSettings().withoutAnnotations());
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
+    approvals = mock(ApprovalActivities.class, withSettings().withoutAnnotations());
     given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
     given(posting.requestPosting(EXCHANGE_ID)).willReturn(new ResultWait(POSTING_REFERENCE, POSTING_TIMEOUT));
     given(screening.requestScreening(EXCHANGE_ID)).willReturn(new ResultWait(SCREENING_REFERENCE,
@@ -108,7 +116,7 @@ class ExchangeWorkflowHistoryRecorder {
       mock(PayoutActivities.class, withSettings().withoutAnnotations()),
       mock(PayoutPostingActivities.class, withSettings().withoutAnnotations()), refunds,
       mock(RefundPostingActivities.class, withSettings().withoutAnnotations()),
-      mock(ApprovalActivities.class, withSettings().withoutAnnotations()),
+      approvals,
       mock(CooldownActivities.class, withSettings().withoutAnnotations()),
       mock(HoldingActivities.class, withSettings().withoutAnnotations()),
       mock(HoldingPostingActivities.class, withSettings().withoutAnnotations()));
@@ -122,7 +130,7 @@ class ExchangeWorkflowHistoryRecorder {
   }
 
   @Test
-  void recordAnExchangeConvertedThenStopped() throws IOException {
+  void shouldRecordAnExchangeConvertedThenStopped() throws IOException {
     // given
     given(venueOrders.requestVenueOrder(EXCHANGE_ID, 1)).willReturn(new ResultWait(VENUE_ORDER_REFERENCE,
       Duration.ofMinutes(30)));
@@ -145,7 +153,7 @@ class ExchangeWorkflowHistoryRecorder {
   }
 
   @Test
-  void recordAnExchangeWaitingForARefundAddress() throws IOException {
+  void shouldRecordAnExchangeWaitingForARefundAddress() throws IOException {
     // given
     given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
     given(refunds.holdingMoveDueAt(EXCHANGE_ID)).willReturn(now().plus(HOLDING_MOVE_DELAY));
@@ -154,6 +162,7 @@ class ExchangeWorkflowHistoryRecorder {
     workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
     workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
     await().atMost(PATIENCE).untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
 
     // when
     var history = write("waiting-for-refund-address.json");
@@ -163,7 +172,26 @@ class ExchangeWorkflowHistoryRecorder {
   }
 
   @Test
-  void recordAnExchangeHeldForReview() throws IOException {
+  void shouldRecordAnExchangeWaitingForTheGuestsApproval() throws IOException {
+    // given
+    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.drifted(now().plus(APPROVAL_TIMEOUT)));
+    given(approvals.closeApproval(EXCHANGE_ID)).willReturn(ApprovalAnswer.APPROVED);
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(sweep).should().checkAmountReceived(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("waiting-for-approval.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAnExchangeHeldForReview() throws IOException {
     // given
     start();
     workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
@@ -171,6 +199,7 @@ class ExchangeWorkflowHistoryRecorder {
     workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.HOLD));
     await().atMost(PATIENCE)
       .untilAsserted(() -> then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.HOLD));
+    awaitTheWorkflowAtRest();
 
     // when
     var history = write("held-for-review.json");
@@ -180,11 +209,12 @@ class ExchangeWorkflowHistoryRecorder {
   }
 
   @Test
-  void recordAnExchangeExpiredInItsLateDepositWindow() throws IOException {
+  void shouldRecordAnExchangeExpiredInItsLateDepositWindow() throws IOException {
     // given
     start();
     environment.sleep(DEPOSIT_WINDOW.plusSeconds(1));
     await().atMost(PATIENCE).untilAsserted(() -> then(activities).should().expire(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
 
     // when
     var history = write("expired-in-late-window.json");
@@ -205,10 +235,26 @@ class ExchangeWorkflowHistoryRecorder {
     return client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString());
   }
 
+  private void awaitTheWorkflowAtRest() {
+    await().atMost(PATIENCE).until(() -> {
+      var described = describe();
+      return described.getPendingActivitiesCount() == 0 && !described.hasPendingWorkflowTask();
+    });
+  }
+
+  private DescribeWorkflowExecutionResponse describe() {
+    var request = DescribeWorkflowExecutionRequest.newBuilder()
+      .setNamespace(environment.getNamespace())
+      .setExecution(WorkflowExecution.newBuilder().setWorkflowId(EXCHANGE_ID.toString()))
+      .build();
+    return environment.getWorkflowServiceStubs().blockingStub().describeWorkflowExecution(request);
+  }
+
   private Path write(String name) throws IOException {
     var directory = Path.of(System.getProperty(DIRECTORY));
     Files.createDirectories(directory);
-    return Files.writeString(directory.resolve(name), client.fetchHistory(EXCHANGE_ID.toString()).toJson(true));
+    return Files.writeString(directory.resolve(name), client.fetchHistory(EXCHANGE_ID.toString()).toJson(true),
+      StandardOpenOption.CREATE_NEW);
   }
 
   private Instant now() {

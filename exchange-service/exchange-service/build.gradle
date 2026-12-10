@@ -175,7 +175,9 @@ tasks.named('test') {
 }
 
 // Records the Exchange Workflow histories ExchangeWorkflowReplayTest replays (ADR-0030). Neither
-// `fast` nor `check` runs it; the recorder skips itself without the system property.
+// `fast` nor `check` runs it; the recorder skips itself without the system property, and refuses
+// to overwrite a history: delete one first to record it again, which ADR-0030 allows only before
+// the first environment that keeps Exchanges across a deploy.
 tasks.register('recordWorkflowHistories', Test) {
   group = 'verification'
   description = 'Records the Exchange Workflow histories into src/test/resources/workflow-histories.'
@@ -187,6 +189,8 @@ tasks.register('recordWorkflowHistories', Test) {
   systemProperty 'workflowHistories.record', 'true'
   systemProperty 'workflowHistories.directory',
     layout.projectDirectory.dir('src/test/resources/workflow-histories').asFile.absolutePath
+  systemProperty 'junit.jupiter.execution.timeout.default', '2 m'
+  jacoco.enabled = false
   outputs.upToDateWhen { false }
   outputs.cacheIf { false }
 }
