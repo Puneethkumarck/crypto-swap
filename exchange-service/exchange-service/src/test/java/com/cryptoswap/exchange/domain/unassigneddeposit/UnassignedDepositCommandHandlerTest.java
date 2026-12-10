@@ -25,6 +25,7 @@ import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.PostingRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositNotFoundException;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.operatoraction.OperatorActionRepository;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorAction;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
@@ -184,6 +185,22 @@ class UnassignedDepositCommandHandlerTest {
 
       // then
       assertThat(actual).isEqualTo(deposit);
+    }
+
+    @Test
+    void shouldWriteNothingForARetryReplayedAfterItsPostingWasRecorded() {
+      // given
+      var deposit = depositPostingRetried().depositPosted(PostingOutcome.POSTED, SOME_ACTION_CLOCK)
+        .unassignedDeposit();
+      given(deposits.getAndLock(deposit.publicId())).willReturn(Optional.of(deposit));
+
+      // when
+      handler.retryPosting(deposit.publicId(), SOME_POSTING_RETRY_ORDER);
+
+      // then
+      then(deposits).shouldHaveNoMoreInteractions();
+      then(actions).shouldHaveNoInteractions();
+      then(publisher).shouldHaveNoInteractions();
     }
 
     @Test

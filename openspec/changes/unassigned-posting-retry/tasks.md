@@ -42,6 +42,6 @@
 
 ## 4. Business tests and docs
 
-- [ ] 4.1 Add business tests to `UnassignedDepositBusinessTest`: deposit Posting refused, retried and recorded; return Posting refused, retried and recorded; retry from `DEPOSIT_POSTING_COMPLETED` answering 409. Each uses its own transfer ID and address, and verify they pass
+- [x] 4.1 Add business tests to `UnassignedDepositBusinessTest`: deposit Posting refused, retried and recorded; return Posting refused, retried and recorded; retry from `DEPOSIT_POSTING_COMPLETED` answering 409. Each uses its own transfer ID and address, and verify they pass
 - [x] 4.2 Update the exchange-service row of `docs/agents/harness.md`'s Layout table with the retry route, its numbered references and its action. Verify with `grep -n posting-retry docs/agents/harness.md`
-- [ ] 4.3 Run `make fast` and verify it exits 0
+- [x] 4.3 Run `make fast` and verify it exits 0

@@ -10,26 +10,25 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.BOB_USER;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.OTHER_POSTING_RETRY_ORDER;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETRY_REASON;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_POSTING_RETRY_ORDER;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETRY_KEY;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingFailed;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingRetried;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingFailed;
-import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.DEPOSIT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FAILURE_REASON;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_PAID;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.OTHER_POSTING_RETRY_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.OTHER_RETURN_KEY;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETRY_REASON;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_POSTING_RETRY_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETRY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_KEY;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.bothPostingsRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedDeposit;
@@ -37,6 +36,8 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dr
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
@@ -814,26 +815,16 @@ class UnassignedDepositTest {
         first.entries()));
     }
 
-    @Test
-    void shouldOfferNoRetryInAnyOtherStatus() {
+    @ParameterizedTest
+    @EnumSource(value = UnassignedDeposit.Status.class, mode = EnumSource.Mode.EXCLUDE, names = {
+      "DEPOSIT_POSTING_FAILED", "RETURN_POSTING_FAILED"})
+    void shouldOfferNoRetryInAnyOtherStatus(UnassignedDeposit.Status status) {
       // given
-      var offered = Set.of(UnassignedDeposit.Status.DEPOSIT_POSTING_FAILED,
-        UnassignedDeposit.Status.RETURN_POSTING_FAILED);
-      var deposits = Stream.of(UnassignedDeposit.Status.values()).filter(status -> !offered.contains(status))
-        .map(status -> withStatus(returnTriggered(), status, null, SOME_DEPOSIT_CLOCK)).toList();
+      var deposit = withStatus(returnTriggered(), status, null, SOME_DEPOSIT_CLOCK);
 
-      // when
-      var refused = deposits.stream().filter(deposit -> {
-        try {
-          deposit.postingRetried(SOME_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK);
-          return false;
-        } catch (PostingRetryNotOfferedException e) {
-          return true;
-        }
-      }).toList();
-
-      // then
-      assertThat(refused).isEqualTo(deposits);
+      // when / then
+      assertThatThrownBy(() -> deposit.postingRetried(SOME_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK))
+        .isInstanceOf(PostingRetryNotOfferedException.class);
     }
 
     @Test
@@ -863,18 +854,11 @@ class UnassignedDepositTest {
 
     @Test
     void shouldNumberTheReturnPostingsRetriesApartFromTheDeposits() {
-      // given
-      var returnRefused = depositPostingRetried().depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK)
-        .unassignedDeposit().returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK).unassignedDeposit()
-        .returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit()
-        .returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit()
-        .returnPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
-
       // when
-      var actual = returnRefused.postingRetried(OTHER_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK);
+      var actual = bothPostingsRetried().awaitedReference();
 
       // then
-      assertThat(actual.event()).extracting("reference").isEqualTo(KEY + ":RETURN_POSTING_TRIGGERED:1:2");
+      assertThat(actual).contains(KEY + ":RETURN_POSTING_TRIGGERED:1:2");
     }
 
     @Test
@@ -894,13 +878,21 @@ class UnassignedDepositTest {
     }
 
     @Test
-    void shouldAwaitTheRetriedReference() {
+    void shouldAwaitTheRetriedDepositPostingsReference() {
       // when
-      var actual = List.of(depositPostingRetried().awaitedReference(), returnPostingRetried().awaitedReference());
+      var actual = depositPostingRetried().awaitedReference();
 
       // then
-      assertThat(actual).containsExactly(Optional.of(KEY + ":DEPOSIT_POSTING_TRIGGERED:2"),
-        Optional.of(KEY + ":RETURN_POSTING_TRIGGERED:1:2"));
+      assertThat(actual).contains(KEY + ":DEPOSIT_POSTING_TRIGGERED:2");
+    }
+
+    @Test
+    void shouldAwaitTheRetriedReturnPostingsReference() {
+      // when
+      var actual = returnPostingRetried().awaitedReference();
+
+      // then
+      assertThat(actual).contains(KEY + ":RETURN_POSTING_TRIGGERED:1:2");
     }
 
     @Test
@@ -936,21 +928,41 @@ class UnassignedDepositTest {
       assertThat(actual.getLast().event()).extracting("reference").isEqualTo(KEY + ":DEPOSIT_DROPPED");
     }
 
-    @Test
-    void shouldKnowAReplayOfAnyEarlierRetry() {
+    @ParameterizedTest
+    @MethodSource("retryOrders")
+    void shouldKnowAReplayOfEveryEarlierRetryAfterTheDepositMovedOn(PostingRetryOrder order) {
       // given
-      var refusedAgain = depositPostingRetried().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
-        .unassignedDeposit();
-      var retriedTwice = refusedAgain.postingRetried(OTHER_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK)
-        .unassignedDeposit().depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+      var retriedTwice = depositPostingRetried().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
+        .unassignedDeposit().postingRetried(OTHER_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK).unassignedDeposit()
+        .depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
 
       // when
-      var actual = List.of(retriedTwice.isReplayOf(SOME_POSTING_RETRY_ORDER),
-        retriedTwice.isReplayOf(OTHER_POSTING_RETRY_ORDER), refusedAgain.isReplayOf(OTHER_POSTING_RETRY_ORDER),
-        depositPostingFailed().isReplayOf(SOME_POSTING_RETRY_ORDER));
+      var actual = retriedTwice.isReplayOf(order);
 
       // then
-      assertThat(actual).containsExactly(true, true, false, false);
+      assertThat(actual).isTrue();
+    }
+
+    static Stream<PostingRetryOrder> retryOrders() {
+      return Stream.of(SOME_POSTING_RETRY_ORDER, OTHER_POSTING_RETRY_ORDER);
+    }
+
+    @Test
+    void shouldNotTakeANewKeyForAReplay() {
+      // when
+      var actual = depositPostingRetried().isReplayOf(OTHER_POSTING_RETRY_ORDER);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldNotTakeTheFirstRetryForAReplay() {
+      // when
+      var actual = depositPostingFailed().isReplayOf(SOME_POSTING_RETRY_ORDER);
+
+      // then
+      assertThat(actual).isFalse();
     }
 
     @Test

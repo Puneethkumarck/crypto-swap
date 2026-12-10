@@ -8,8 +8,11 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.DEPOSIT_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETRY_REASON;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_POSTING_RETRY_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETRY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_KEY;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
@@ -21,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cryptoswap.exchange.api.model.Asset;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.DepositReturnResponse;
+import com.cryptoswap.exchange.api.model.RetryUnassignedPostingRequest;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
 import com.cryptoswap.exchange.api.model.UnassignedDepositStatus;
@@ -120,5 +124,17 @@ class UnassignedDepositMapperTest {
     // then
     assertThat(actual).isEqualTo(SOME_RETURN_ORDER);
     assertThat(actual.operator()).isEqualTo(ALICE_USER);
+  }
+
+  @Test
+  void shouldTakeTheRetrysOperatorFromTheKeyThatAdmittedTheRequest() {
+    // given
+    var request = new RetryUnassignedPostingRequest(RETRY_REASON);
+
+    // when
+    var actual = mapper.toPostingRetryOrder(SOME_RETRY_KEY, request, new Operator(ALICE));
+
+    // then
+    assertThat(actual).isEqualTo(SOME_POSTING_RETRY_ORDER);
   }
 }
