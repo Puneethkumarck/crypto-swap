@@ -1,10 +1,10 @@
-# Spec Delta
+# exchange-operator-recovery Specification
 
 ## Purpose
 
 How an Exchange that stopped after its deposit was swept to the Venue waits for an operator, and how the operator's retry and return orders move it on: the references a retry uses, the return of the deposit from the Venue with its Posting, and a return that waits for a Refund Address.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A stop after the sweep waits for an operator
 When a step after the sweep fails, is refused or times out, the Exchange SHALL stop in that step's `_FAILED` Stage: `VENUE_CREDIT_FAILED`, `SWEEP_POSTING_FAILED`, `VENUE_ORDER_FAILED`, `VENUE_ORDER_POSTING_FAILED`, `PAYOUT_FAILED` or `VENUE_RETURN_FAILED`. The stop SHALL be logged at ERROR. The Workflow SHALL then wait, with no timeout, for the step's late result or an operator's order, and SHALL NOT end.
