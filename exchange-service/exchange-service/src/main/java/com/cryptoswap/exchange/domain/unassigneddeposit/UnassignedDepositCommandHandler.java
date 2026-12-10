@@ -9,11 +9,13 @@ import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSu
 import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionType;
 import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.PostingRetryOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.ReturnOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -44,6 +46,26 @@ public class UnassignedDepositCommandHandler {
       new OperatorActionSubject(SubjectType.UNASSIGNED_DEPOSIT, publicId.toString()), order.reason(), clock));
     log.info("Unassigned deposit status changed publicId={} from={} to={} reference={}", publicId,
       deposit.getCurrentState(), saved.getCurrentState(), saved.returnReference());
+    return saved;
+  }
+
+  @Transactional
+  public UnassignedDeposit retryPosting(UUID publicId, PostingRetryOrder order) {
+    var deposit = deposits.getAndLock(publicId).orElseThrow(() -> UnassignedDepositNotFoundException.of(publicId));
+    if (deposit.isReplayOf(order)) {
+      log.info("Posting retry of an unassigned deposit replayed publicId={} key={} status={}", publicId,
+        order.idempotencyKey(), deposit.getCurrentState());
+      return deposit;
+    }
+    var change = deposit.postingRetried(order, clock);
+    var saved = deposits.save(change.unassignedDeposit());
+    publisher.publish(Objects.requireNonNull(change.event(), "A Posting retry publishes its request"));
+    actions.save(OperatorAction.keyed(order.operator(), OperatorActionType.RETRY_UNASSIGNED_POSTING,
+      new OperatorActionSubject(SubjectType.UNASSIGNED_DEPOSIT, publicId.toString()), order.reason(),
+      order.idempotencyKey(), clock));
+    log.info("Unassigned deposit status changed publicId={} from={} to={} key={} reference={}", publicId,
+      deposit.getCurrentState(), saved.getCurrentState(), order.idempotencyKey(), saved.awaitedReference()
+        .orElse(null));
     return saved;
   }
 }

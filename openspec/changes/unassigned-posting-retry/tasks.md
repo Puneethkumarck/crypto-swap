@@ -2,8 +2,8 @@
 
 ## 1. Domain
 
-- [ ] 1.1 Add `RetriedPosting`, `PostingRetry` and `PostingRetryOrder`, each with its own unit test of its guards, and verify the tests pass
-- [ ] 1.2 Add `postingRetries` to `UnassignedDeposit` and the two transitions (`DEPOSIT_POSTING_FAILED → DEPOSIT_POSTING_TRIGGERED`, `RETURN_POSTING_FAILED → RETURN_POSTING_TRIGGERED`). Add `postingRetried(order, clock)` with its status guard (`PostingRetryNotOfferedException`), and `isReplayOf(PostingRetryOrder)` (`IdempotencyException.postingRetryKeyReused`). Verify with `UnassignedDepositTest` cases for:
+- [x] 1.1 Add `RetriedPosting`, `PostingRetry` and `PostingRetryOrder`, each with its own unit test of its guards, and verify the tests pass
+- [x] 1.2 Add `postingRetries` to `UnassignedDeposit` and the two transitions (`DEPOSIT_POSTING_FAILED → DEPOSIT_POSTING_TRIGGERED`, `RETURN_POSTING_FAILED → RETURN_POSTING_TRIGGERED`). Add `postingRetried(order, clock)` with its status guard (`PostingRetryNotOfferedException`), and `isReplayOf(PostingRetryOrder)` (`IdempotencyException.postingRetryKeyReused`). Verify with `UnassignedDepositTest` cases for:
   - both retries, with their published requests compared whole;
   - every status that is not offered, `DROP_POSTING_FAILED` included;
   - replay and key reuse;
@@ -12,14 +12,14 @@
   - a return attempt 2 retry giving `…:2:2`;
   - a dropped deposit's retried Posting `POSTED` chaining to the mirror;
   - `awaitedReference()` naming the numbered reference
-- [ ] 1.3 Add the transition-table test for the two new transitions in the state machine test, and verify it passes
-- [ ] 1.4 Add `UnassignedDepositCommandHandler.retryPosting`: replay, then guard, then save, publish and the `RETRY_UNASSIGNED_POSTING` action keyed by the key. Add `RETRY_UNASSIGNED_POSTING` to both `OperatorActionType` enums. Verify with `UnassignedDepositCommandHandlerTest` cases:
+- [x] 1.3 Add the transition-table test for the two new transitions in the state machine test, and verify it passes
+- [x] 1.4 Add `UnassignedDepositCommandHandler.retryPosting`: replay, then guard, then save, publish and the `RETRY_UNASSIGNED_POSTING` action keyed by the key. Add `RETRY_UNASSIGNED_POSTING` to both `OperatorActionType` enums. Verify with `UnassignedDepositCommandHandlerTest` cases:
   - the write;
   - `shouldWriteNothing…` for a replay;
   - 422 key reuse;
   - not offered;
   - not found
-- [ ] 1.5 Add a `UnassignedDepositPostedHandlerTest` case: a refusal of the earlier reference after a retry changes nothing; `POSTED` for the retried reference completes. Verify it passes
+- [x] 1.5 Add a `UnassignedDepositPostedHandlerTest` case: a refusal of the earlier reference after a retry changes nothing; `POSTED` for the retried reference completes. Verify it passes
 
 ## 2. Persistence
 
