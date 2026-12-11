@@ -1,4 +1,10 @@
-## ADDED Requirements
+# cooldown-deposit-review Specification
+
+## Purpose
+
+TBD - created by archiving change cooldown-deposit-review. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: An operator decides the review of a held cooldown deposit
 exchange-service SHALL answer `POST /ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/review-decision` for an operator admitted by the operator key (ADR-0025), with an `Idempotency-Key` header of 3 to 36 visible ASCII characters and a body of an outcome (`REFUND` or `KEEP`) and a reason (not blank, at most 200 characters). It SHALL act on the `COOLDOWN` record of that transfer when the record is in `SCREENING_HELD` (the state a `HOLD` or a `REFUSE` leaves it in), and, for `REFUND` only, in `KEPT`. It SHALL answer 200 with the record's Ops Console view. A transfer with no `COOLDOWN` record on the Exchange SHALL be answered 404 `CSW-EXC-0042`; a decision on a record in any other state, and `KEEP` on a record already `KEPT`, SHALL be answered 409 `CSW-EXC-0043`, with nothing recorded in compliance-service or the audit trail and nothing published. An outcome other than `REFUND` or `KEEP`, `RELEASE` included, SHALL be answered 400 `CSW-EXC-0001`.
