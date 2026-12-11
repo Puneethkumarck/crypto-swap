@@ -83,6 +83,7 @@ public record UnassignedDeposit(
       UnassignedDeposit::dropPostingRequest)
     .withTransitionsFrom(Status.DROP_POSTING_TRIGGERED,
       Set.of(Status.DROP_POSTING_COMPLETED, Status.DROP_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.DROP_POSTING_FAILED, Status.DROP_POSTING_TRIGGERED, UnassignedDeposit::dropPostingRequest)
     .withTransition(Status.RETURN_FAILED, Status.RETURN_TRIGGERED, UnassignedDeposit::returnRequest)
     .withTransition(Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_TRIGGERED,
       UnassignedDeposit::returnFeePostingRequest)
@@ -177,7 +178,7 @@ public record UnassignedDeposit(
   }
 
   public String dropPostingReference() {
-    return key() + ":" + DEPOSIT_DROPPED_SEGMENT;
+    return numbered(key() + ":" + DEPOSIT_DROPPED_SEGMENT, RetriedPosting.DROP, null);
   }
 
   public String returnFeePostingReference() {
@@ -234,13 +235,16 @@ public record UnassignedDeposit(
     var retry = switch (getCurrentState()) {
       case DEPOSIT_POSTING_FAILED -> PostingRetry.of(order, RetriedPosting.DEPOSIT, null);
       case RETURN_POSTING_FAILED -> PostingRetry.of(order, RetriedPosting.RETURN, requireReturn().attempt());
+      case DROP_POSTING_FAILED -> PostingRetry.of(order, RetriedPosting.DROP, null);
       default -> throw PostingRetryNotOfferedException.of(this);
     };
     var retries = new ArrayList<>(postingRetries);
     retries.add(retry);
-    var next = retry.posting() == RetriedPosting.DEPOSIT
-      ? Status.DEPOSIT_POSTING_TRIGGERED
-      : Status.RETURN_POSTING_TRIGGERED;
+    var next = switch (retry.posting()) {
+      case DEPOSIT -> Status.DEPOSIT_POSTING_TRIGGERED;
+      case RETURN -> Status.RETURN_POSTING_TRIGGERED;
+      case DROP -> Status.DROP_POSTING_TRIGGERED;
+    };
     return toBuilder().postingRetries(retries).build().changeState(next, order.operator(), order.reason(), clock);
   }
 

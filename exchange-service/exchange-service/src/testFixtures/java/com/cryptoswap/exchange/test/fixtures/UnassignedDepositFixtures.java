@@ -157,6 +157,14 @@ public final class UnassignedDepositFixtures {
     return depositPostingFailed().postingRetried(SOME_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK).unassignedDeposit();
   }
 
+  public static UnassignedDeposit dropPostingFailed() {
+    return dropPostingTriggered().dropPosted(PostingOutcome.REFUSED, SOME_DROP_CLOCK).unassignedDeposit();
+  }
+
+  public static UnassignedDeposit dropPostingRetried() {
+    return dropPostingFailed().postingRetried(SOME_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK).unassignedDeposit();
+  }
+
   public static UnassignedDeposit returnPostingFailed() {
     return returnPostingTriggered().returnPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
   }

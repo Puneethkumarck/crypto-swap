@@ -9,6 +9,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UN
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedWhilePostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
@@ -133,6 +134,32 @@ class UnassignedDepositPostedHandlerTest {
     // then
     then(deposits).shouldHaveNoMoreInteractions();
     then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldIgnoreARefusalOfTheEarlierDropReferenceAfterARetry() {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(dropPostingRetried()));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, DROP_REFERENCE, PostingOutcome.REFUSED));
+
+    // then
+    then(deposits).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldCompleteARetriedDropPosting() {
+    // given
+    var deposit = dropPostingRetried();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, DROP_REFERENCE + ":2", PostingOutcome.POSTED));
+
+    // then
+    then(deposits).should().save(deposit.dropPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit());
   }
 
   @Test

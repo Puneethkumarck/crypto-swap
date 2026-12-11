@@ -16,8 +16,8 @@ public record PostingRetry(
     Objects.requireNonNull(posting, "posting");
     Objects.requireNonNull(reason, "reason");
     Objects.requireNonNull(operator, "operator");
-    if (posting == RetriedPosting.DEPOSIT && returnAttempt != null) {
-      throw new IllegalArgumentException("A retry of the deposit Posting names no return attempt");
+    if (posting != RetriedPosting.RETURN && returnAttempt != null) {
+      throw new IllegalArgumentException("Only a retry of a return Posting names a return attempt");
     }
     if (posting == RetriedPosting.RETURN && (returnAttempt == null || returnAttempt < 1)) {
       throw new IllegalArgumentException("A retry of a return Posting names its return attempt, from 1");
