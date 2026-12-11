@@ -177,11 +177,12 @@ class ExchangeSweepBusinessTest extends BusinessTest {
     helper.publishDecision(created, Decision.PROCEED);
 
     // then
-    await().atMost(PATIENCE).untilAsserted(() -> assertThat(helper.workflowStatus(created.exchangeId()))
-      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
-    assertThat(exchangeServiceClient.exchange(created.exchangeId())).isEqualTo(exchangingExchangeResponse(
-      created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH, true));
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(exchangeServiceClient.exchange(created.exchangeId()))
+      .isEqualTo(exchangingExchangeResponse(created.exchangeId(), created.depositDeadline(), SOME_TRANSACTION_HASH,
+        true)));
     settledExchange.await(created, PATIENCE);
+    assertThat(helper.workflowStatus(created.exchangeId()))
+      .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     assertThat(transferTopic.readToEnd(keyedBy(created))).isEmpty();
     assertThat(venueService.fundingAddressQueries(com.cryptoswap.venue.api.model.Asset.BTC)).isEqualTo(1);
   }

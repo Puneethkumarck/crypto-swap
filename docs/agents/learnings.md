@@ -375,7 +375,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### A Workflow that now waits for a signal hangs every test that waited for its result
 
-#38, 2026-12-08. Making a step wait on an operator's signal with no timeout (`DEPOSIT_HELD` waits for `reviewDecided`) keeps the Workflow running, so existing tests that called `getResult` after reaching that step, in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`, wait until they time out. Grep the Workflow tests for the Stage or Activity that now waits and have them await that Activity call (`awaitTheHold`) or the Stage instead of the result.
+#38, 2026-12-08. Making a step wait on an operator's signal with no timeout (`DEPOSIT_HELD` waits for `reviewDecided`) keeps the Workflow running, so existing tests that called `getResult` after reaching that step, in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`, wait until they time out. Grep the Workflow tests for the Stage or Activity that now waits and have them await that Activity call (`awaitTheHold`) or the Stage instead of the result. Business tests are hit too: one that asserts `WORKFLOW_EXECUTION_STATUS_COMPLETED` after reaching the stop fails only in the gate's `businessTest` (#167, `ExchangeSweepBusinessTest`), so grep `src/business-test` for that status as well and have it await the Guest's read and assert `RUNNING`.
 
 ### `QrScanner.test.tsx` can fail once under `make fast` and pass alone
 
