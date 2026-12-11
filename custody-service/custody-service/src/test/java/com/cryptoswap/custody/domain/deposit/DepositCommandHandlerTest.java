@@ -18,6 +18,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedDeposi
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.TEST_THRESHOLDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -59,7 +60,8 @@ class DepositCommandHandlerTest {
 
   @BeforeEach
   void setUp() {
-    handler = new DepositCommandHandler(deposits, depositAddresses, publisher, droppedPublisher, CONFIRM_CLOCK);
+    handler = new DepositCommandHandler(deposits, depositAddresses, publisher, droppedPublisher, TEST_THRESHOLDS,
+      CONFIRM_CLOCK);
   }
 
   @Test

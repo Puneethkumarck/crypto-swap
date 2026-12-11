@@ -13,6 +13,7 @@ import static com.cryptoswap.custody.test.fixtures.TransferContractFixtures.with
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_SEND_HASH;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.SOME_VENDOR_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.VENUE_ADDRESS;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_CONFIRMATIONS;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.CONFIRMED;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_COIN;
 import static com.cryptoswap.custody.test.stubs.bitgo.BitGoStubs.ETH_PASSPHRASE;
@@ -138,7 +139,7 @@ class TransferConfirmationBusinessTest extends BusinessTest {
   @Test
   void shouldSendAnotherReturnOfADepositWhoseAcceptedReturnFailedOnChain() throws Exception {
     // given
-    deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 3));
+    deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, ETH_CONFIRMATIONS));
     var first = returnOfTheDeposit();
     var second = returnOfTheDeposit();
     bitGo.stubSendCoins(new SendCoinsCall(ETH_COIN, ETH_WALLET_ID, VENUE_ADDRESS, "400000000000000000",

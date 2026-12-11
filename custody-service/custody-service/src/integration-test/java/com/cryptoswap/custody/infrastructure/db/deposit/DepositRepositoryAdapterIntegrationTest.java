@@ -9,6 +9,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.OTHER_TRANSFE
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.credit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.deposit;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.depositRecordedBefore176;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
@@ -53,6 +54,20 @@ class DepositRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
   }
 
   @Test
+  void shouldReadBackADepositRecordedBeforeItsRequiredConfirmationsWereKept() {
+    // given
+    var legacy = depositRecordedBefore176(SOME_ETH_ADDRESS, eth("0.5"), 3);
+
+    // when
+    var saved = deposits.save(legacy);
+
+    // then
+    assertThat(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).get()
+      .extracting(Deposit::requiredConfirmations).isNull();
+    assertThat(saved.requiredConfirmations()).isNull();
+  }
+
+  @Test
   void shouldReadBackWhatItSavedByTransferAndAddress() {
     // given
     var saved = deposits.save(seenDeposit(SOME_ETH_ADDRESS, eth("0.123456789012345678"), SOME_EXCHANGE_ID, 0));
@@ -89,7 +104,8 @@ class DepositRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
 
     // then
     var expected = new Deposit(further.id(), further.publicId(), 1L, further.transferId(), further.address(),
-      further.exchangeId(), further.amount(), further.transactionHash(), 4, further.firstSeenAt(),
+      further.exchangeId(), further.amount(), further.transactionHash(), 4, further.requiredConfirmations(),
+      further.firstSeenAt(),
       further.updatedAt(), further.statusHistory());
     assertThat(saved).isEqualTo(expected);
     assertThat(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).contains(expected);
@@ -107,7 +123,7 @@ class DepositRepositoryAdapterIntegrationTest extends FullContextIntegrationTest
     // then
     var expected = new Deposit(dropped.id(), dropped.publicId(), 1L, dropped.transferId(), dropped.address(),
       dropped.exchangeId(), dropped.amount(), dropped.transactionHash(), dropped.confirmations(),
-      dropped.firstSeenAt(), dropped.updatedAt(), dropped.statusHistory());
+      dropped.requiredConfirmations(), dropped.firstSeenAt(), dropped.updatedAt(), dropped.statusHistory());
     assertThat(saved).isEqualTo(expected);
     assertThat(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS)).contains(expected);
     assertThat(jdbcTemplate.queryForObject("SELECT status FROM deposit WHERE id = ?", String.class,
