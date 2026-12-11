@@ -28,8 +28,11 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_D
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
@@ -404,6 +407,33 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(posted);
+    }
+
+    @Test
+    void shouldReadBackAHeldAddressAndEveryDecisionOnItInOrder() {
+      // given
+      var decided = holdingRefusedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY)
+        .exchange().decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
+      exchanges.save(decided);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(decided);
+    }
+
+    @Test
+    void shouldReadBackAnAddressHeldAfterTheMove() {
+      // given
+      var held = holdingHeldExchange();
+      exchanges.save(held);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(held);
     }
 
     @Test

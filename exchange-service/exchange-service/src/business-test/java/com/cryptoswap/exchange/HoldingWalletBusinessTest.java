@@ -12,12 +12,17 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExch
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
+import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_HASH;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRequest;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPosting;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundRequest;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -28,13 +33,18 @@ import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
+import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
+import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
+import com.cryptoswap.exchange.api.model.HeldRefundAddressOutcome;
+import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.RefundResponse;
 import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.application.config.EventRouting;
+import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.SettledExchange;
 import com.cryptoswap.exchange.common.TestContext;
@@ -47,7 +57,12 @@ import com.cryptoswap.venue.api.model.VenueQuoteResponse;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -59,6 +74,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
@@ -77,6 +95,9 @@ class HoldingWalletBusinessTest extends BusinessTest {
 
   private static final CreateExchangeRequest WITHOUT_REFUND_ADDRESS = createExchangeRequestBuilder().refundAddress(null)
     .build();
+
+  private record Refusal(int httpStatus, ApiError error) {
+  }
 
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
@@ -127,7 +148,8 @@ class HoldingWalletBusinessTest extends BusinessTest {
   }
 
   @Test
-  void shouldMoveAnUnclaimedDepositToTheHoldingWalletReleaseTheAddressAndRefundALaterClaimFromThere() {
+  void shouldMoveAnUnclaimedDepositToTheHoldingWalletReleaseTheAddressAndRefundALaterClaimOnceAnOperatorReleasesIt()
+    throws Exception {
     // given
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     givenEveryCheckPasses();
@@ -156,8 +178,15 @@ class HoldingWalletBusinessTest extends BusinessTest {
       .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
 
     // when
-    exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
+    var held = exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
       REFUND_ADDRESS_REQUEST);
+
+    // then
+    assertThat(held).isEqualTo(answer(created, ExchangeStatus.REFUND_PENDING,
+      refundResponse(RefundState.ADDRESS_HELD)));
+
+    // when
+    var released = decide(created, "business-held-release", HeldRefundAddressOutcome.RELEASE, SOME_REFUND_ADDRESS);
     var refund = transferTopic.await(keyedBy(created), 2, PATIENCE).getLast();
     otherServices.send(context.transferResults(), created.exchangeId().toString(), objectMapper.writeValueAsString(
       completed(holdingRefundRequest(created.exchangeId(), AssetCode.BTC, "0.4998", SOME_REFUND_ADDRESS),
@@ -166,6 +195,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
       PATIENCE).getFirst().value(), PostingRequestedEvent.class));
 
     // then
+    assertThat(released.statusCode()).as(released.body()).isEqualTo(200);
     assertThat(objectMapper.readValue(refund.value(), RequestTransferCommand.class))
       .isEqualTo(holdingRefundRequest(created.exchangeId(), AssetCode.BTC, "0.4998", SOME_REFUND_ADDRESS));
     helper.awaitAnswer(answer(created, ExchangeStatus.REFUNDED, refundResponse(RefundState.REFUNDED, "0.4998",
@@ -179,6 +209,38 @@ class HoldingWalletBusinessTest extends BusinessTest {
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundedStatusChanged(created.exchangeId(), Instant.EPOCH));
+  }
+
+  @Test
+  void shouldAskForARefundAddressAgainOnceAnOperatorRefusesALateOne() throws Exception {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    givenEveryCheckPasses();
+    var created = movedToTheHoldingWallet();
+    var key = UUID.randomUUID().toString();
+    exchangeServiceClient.giveRefundAddress(created.exchangeId(), key, REFUND_ADDRESS_REQUEST);
+
+    // when
+    var refused = decide(created, "business-held-refuse", HeldRefundAddressOutcome.REFUSE, SOME_REFUND_ADDRESS);
+
+    // then
+    assertThat(refused.statusCode()).as(refused.body()).isEqualTo(200);
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()))
+      .isEqualTo(answer(created, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.NO_REFUND_ADDRESS)));
+
+    // when
+    var heldAgain = exchangeServiceClient.giveRefundAddress(created.exchangeId(), key, REFUND_ADDRESS_REQUEST);
+    var staleRelease = decide(created, "business-held-stale", HeldRefundAddressOutcome.RELEASE, OTHER_REFUND_ADDRESS);
+
+    // then
+    assertThat(heldAgain).isEqualTo(answer(created, ExchangeStatus.REFUND_PENDING,
+      refundResponse(RefundState.ADDRESS_HELD)));
+    assertThat(new Refusal(staleRelease.statusCode(), objectMapper.readValue(staleRelease.body(), ApiError.class)))
+      .isEqualTo(new Refusal(409, apiError(HttpStatus.CONFLICT, ErrorCodes.HELD_REFUND_ADDRESS_NOT_OPEN,
+        "Exchange %s holds no such Refund Address for an operator's decision".formatted(created.exchangeId()))));
+    assertThat(transferTopic.readToEnd(keyedBy(created)))
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class))
+      .containsExactly(holdingMoveRequest(created.exchangeId(), AssetCode.BTC, "0.4999"));
   }
 
   @Test
@@ -200,6 +262,30 @@ class HoldingWalletBusinessTest extends BusinessTest {
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
         failedStatusChanged(created.exchangeId(), Instant.EPOCH));
+  }
+
+  private ExchangeResponse movedToTheHoldingWallet() {
+    var created = refundPending();
+    transferTopic.await(keyedBy(created), 1, TIMERS);
+    otherServices.send(context.transferResults(), created.exchangeId().toString(), objectMapper.writeValueAsString(
+      completed(holdingMoveRequest(created.exchangeId(), AssetCode.BTC, "0.4999"), SOME_HOLDING_MOVE_HASH,
+        new BigDecimal("0.00009"), AssetCode.BTC)));
+    helper.publishPosted(objectMapper.readValue(postingTopic.await(postingOf(created, "HOLDING_POSTING_TRIGGERED"), 1,
+      PATIENCE).getFirst().value(), PostingRequestedEvent.class));
+    return created;
+  }
+
+  private HttpResponse<String> decide(ExchangeResponse created, String key, HeldRefundAddressOutcome outcome,
+    String address) throws IOException, InterruptedException {
+    var path = OpsRoutes.EXCHANGE_HELD_REFUND_ADDRESS.replace("{exchangeId}", created.exchangeId().toString());
+    return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, key)
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
+        new HeldRefundAddressDecisionRequest(outcome, address, SOME_HELD_ADDRESS_REASON))))
+      .build(), HttpResponse.BodyHandlers.ofString());
   }
 
   private ExchangeResponse refundPending() {

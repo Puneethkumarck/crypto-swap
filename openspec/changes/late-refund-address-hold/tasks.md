@@ -7,12 +7,12 @@
 
 ## 2. Persistence
 
-- [ ] 2.1 Flyway `V22__135_add_exchange_held_refund_address_orders.sql` and the entity/mapper JSON column. Verify: `ExchangeRepositoryAdapterIntegrationTest` reads back a held address and both decisions in order
+- [x] 2.1 Flyway `V22__135_add_exchange_held_refund_address_orders.sql` and the entity/mapper JSON column. Verify: `ExchangeRepositoryAdapterIntegrationTest` reads back a held address and both decisions in order
 
 ## 3. Ops Console route
 
-- [ ] 3.1 `OpsRoutes.EXCHANGE_HELD_REFUND_ADDRESS`, `HeldRefundAddressDecisionRequest` (+ `-api` `HeldRefundAddressOutcome`), `ErrorCodes.HELD_REFUND_ADDRESS_NOT_OPEN` (0039) in `GlobalExceptionHandler`, mapper, controller; `OpsExchangeResponse.heldRefundAddress`. Verify: request validation test with an invalid-request provider in test fixtures; mapper test; `RouteAdmissionIntegrationTest` pins the route
-- [ ] 3.2 `OpsExchangeControllerIntegrationTest` nested group: release (outbox signal), refuse (guest read `NO_REFUND_ADDRESS`), re-give after refuse held again, replay (one action), 422, 409 another address, 409 per non-holding Stage, 400s, 401, 404, audit write fails rolls back, read-back through operator-actions, view shows `heldRefundAddress`; guest route integration test answers `ADDRESS_HELD` after the move
+- [x] 3.1 `OpsRoutes.EXCHANGE_HELD_REFUND_ADDRESS`, `HeldRefundAddressDecisionRequest` (+ `-api` `HeldRefundAddressOutcome`), `ErrorCodes.HELD_REFUND_ADDRESS_NOT_OPEN` (0039) in `GlobalExceptionHandler`, mapper, controller; `OpsExchangeResponse.heldRefundAddress`. Verify: request validation test with an invalid-request provider in test fixtures; mapper test; `RouteAdmissionIntegrationTest` pins the route
+- [x] 3.2 `OpsExchangeControllerIntegrationTest` nested group: release (outbox signal), refuse (guest read `NO_REFUND_ADDRESS`), re-give after refuse held again, replay (one action), 422, 409 another address, 409 per non-holding Stage, 400s, 401, 404, audit write fails rolls back, read-back through operator-actions, view shows `heldRefundAddress`; guest route integration test answers `ADDRESS_HELD` after the move
 
 ## 4. Business tests and docs
 

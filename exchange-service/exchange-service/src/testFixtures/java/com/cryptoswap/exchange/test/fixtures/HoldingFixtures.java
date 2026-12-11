@@ -22,6 +22,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_N
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
@@ -175,6 +176,18 @@ public final class HoldingFixtures {
 
   public static Exchange holdingPostingFailedExchange() {
     return holdingPostingExchange().failHoldingPosting(SOME_HOLDING_MOVE_CLOCK).exchange();
+  }
+
+  public static Exchange uniqueHoldingPostedExchange() {
+    var moving = uniqueRefundAddressMissingExchange().requestHoldingMove(SOME_REFUND_FEE_ESTIMATE,
+      SOME_HOLDING_MOVE_CLOCK).exchange();
+    var posting = moved(moving, COMPLETED_HOLDING_MOVE).requestHoldingPosting(SOME_HOLDING_MOVE_CLOCK).exchange();
+    return new ExchangeStateUpdater().apply(posting, posting.holdingPostingSteps(PostingOutcome.POSTED,
+      SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange uniqueHoldingHeldExchange() {
+    return uniqueHoldingPostedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
   }
 
   public static Exchange holdingHeldExchange() {
