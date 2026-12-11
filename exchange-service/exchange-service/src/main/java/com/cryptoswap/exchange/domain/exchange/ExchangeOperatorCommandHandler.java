@@ -3,7 +3,10 @@ package com.cryptoswap.exchange.domain.exchange;
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
@@ -114,6 +117,37 @@ public class ExchangeOperatorCommandHandler {
     log.info("Held Refund Address decided exchangeId={} outcome={} stage={}", exchangeId, order.outcome(),
       saved.getCurrentState());
     return saved;
+  }
+
+  @Transactional
+  public Exchange orderExtraDeposit(UUID exchangeId, UUID depositId, ExtraDepositOrder order, UserDetails operator) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    var record = exchange.extraDepositById(depositId)
+      .orElseThrow(() -> ExtraDepositNotFoundException.of(exchangeId, depositId));
+    if (record.isReplayOf(order)) {
+      log.info("Extra deposit order replayed exchangeId={} depositId={} kind={}", exchangeId, depositId,
+        order.kind());
+      return exchange;
+    }
+    var change = exchange.orderExtraDeposit(depositId, order);
+    var saved = exchanges.save(change.exchange());
+    var event = change.event();
+    if (event != null) {
+      publisher.publish(event);
+    }
+    actions.save(OperatorAction.keyed(operator, actionOf(order.kind()),
+      new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()),
+      "extra deposit %s: %s".formatted(depositId, order.reason()), order.idempotencyKey(), clock));
+    log.info("Extra deposit order recorded exchangeId={} depositId={} kind={}", exchangeId, depositId, order.kind());
+    return saved;
+  }
+
+  private static OperatorActionType actionOf(ExtraDepositOrderKind kind) {
+    return switch (kind) {
+      case RETURN -> OperatorActionType.RETURN_EXTRA_DEPOSIT;
+      case CLOSE -> OperatorActionType.CLOSE_EXTRA_DEPOSIT;
+      case RETRY -> OperatorActionType.RETRY_EXTRA_DEPOSIT_STEP;
+    };
   }
 
   private static OperatorActionType actionOf(HeldRefundAddressOutcome outcome) {

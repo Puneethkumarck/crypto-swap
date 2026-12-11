@@ -7,8 +7,10 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmoun
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import lombok.NoArgsConstructor;
 
@@ -29,5 +31,21 @@ public final class ExtraDepositFixtures {
   public static ExtraDeposit firstSeenBy(Exchange exchange, SeenDeposit seen) {
     return ExtraDeposit.firstSeen(exchange.publicId(), exchange.depositAddress(), seen, REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
+  }
+
+  public static Exchange withPostedExtraDeposit(Exchange exchange) {
+    var updater = new ExchangeStateUpdater();
+    var opened = updater.apply(exchange, exchange.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+    var triggered = updater.apply(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK)).getLast()
+      .exchange();
+    var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return updater.apply(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
+      PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange withConfirmingExtraDeposit(Exchange exchange) {
+    return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
   }
 }
