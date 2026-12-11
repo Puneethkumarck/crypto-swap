@@ -9,3 +9,5 @@ Temporal is our first choice for a lifecycle that waits, retries or times out, a
 - A test proves that every Stage maps to exactly one Status, and that a state machine allows exactly its listed transitions.
 
 An extra deposit (#39) refines this: every Stage still maps to one Status, but the Status shown is Verifying (`verifyingReason` `IRREGULAR_DEPOSIT`) while an extra deposit record counts as open; `ownStatus` keeps the Stage's own Status, which the Workflow, the Notifier and the status page's panels decide from.
+
+A cooldown deposit (#168) refines this again: it is an extra deposit record of the kind `COOLDOWN`, which keeps the Deposit Address but never counts as open, so the Status stays the Stage's own and no Status change is published for it.

@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper.depositOf;
 import static com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper.referenceOf;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.completedWithdrawal;
@@ -13,6 +14,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
@@ -188,6 +190,40 @@ class ExtraDepositBusinessTest extends BusinessTest {
     assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), Duration.ofSeconds(3))))
       .filteredOn(change -> change.status() == ExchangeStatus.FINISHED)
       .hasSize(1);
+  }
+
+  @Test
+  void shouldScreenRefundLessTheFeeAndReleaseAfterTheRestartedCooldownADepositToAnExpiredExchange() {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var oldEnd = created.depositDeadline().plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN);
+    var cooling = created.depositDeadline().plus(LATE_DEPOSIT_WINDOW).plusSeconds(1);
+    await().atMost(PATIENCE).until(() -> Instant.now().isAfter(cooling));
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    var transferId = "transfer-cooldown-" + UUID.randomUUID();
+
+    // when
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.BTC, "0.01", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
+    var screening = extra.screeningRequest(created, referenceOf(created, transferId, "SCREENING:1"));
+    helper.publishDecision(created, screening.reference(), Decision.PROCEED);
+    var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
+    helper.publishTransferResult(completed(request, "0xrefund", new BigDecimal("0.00005"), AssetCode.BTC));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
+    var settled = Instant.now();
+
+    // then
+    assertThat(settled).as("the refund settles inside the first cooldown").isBefore(oldEnd);
+    assertThat(screening.amount()).isEqualByComparingTo("0.01");
+    assertThat(request.amount()).isEqualByComparingTo("0.0099");
+    assertThat(request.destinationAddress()).isEqualTo(SOME_REFUND_ADDRESS);
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
+    assertThat(releaseTopic.readFor(keyedBy(created), Duration.between(Instant.now(), oldEnd.plusSeconds(3))))
+      .isEmpty();
+    assertThat(releaseTopic.await(keyedBy(created), 1, PATIENCE)).hasSize(1);
+    assertThat(Instant.now()).isAfter(settled.plus(COOLDOWN).minusSeconds(1));
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
   }
 
   private ExchangeResponse expired() {

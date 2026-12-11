@@ -33,3 +33,5 @@ ADR-0005 has Temporal drive the Exchange lifecycle but leaves open how an Activi
 - **The Deposit Address release asks for no result** (#33): ADR-0029 exempts that one request from the result wait and the triplet, under the conditions it lists.
 
 An extra deposit (#39) refines this the same way: a deposit an Exchange did not take as its own gets a second Workflow type, `ExtraDepositWorkflow`, for its separate lifecycle. It has its own Workflow ID (`extra-deposit-{exchangeId}-{12 hex}`), is started by signal-with-start through the outbox, has its own recorded histories under `ExtraDepositWorkflowReplayTest` from its first commit, and its results reach it by reference (`{exchangeId}:X{10 hex}:{STEP}:{N}`).
+
+A cooldown deposit (#168) is admitted on the refund's terms too: before its refund is ordered, the extra deposit's Activity reads custody-service's network-fee estimate for BTC and ETH, outside the transaction, to send the deposit less the fee. A refused read, or an estimate at least the amount, stops the record in `REFUND_UNAVAILABLE` for an operator; an unavailable one is retried.

@@ -12,6 +12,7 @@ import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCool
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.refundedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueCooledExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -29,6 +30,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
@@ -280,6 +282,25 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(stored).isEqualTo("0.49998");
+    }
+
+    @Test
+    void shouldReadBackACooldownDepositKeepingTheAddressOutsideTheOverlay() {
+      // given
+      var cooling = exchanges.save(uniqueCooledExchange());
+      var screening = withScreeningCooldownDeposit(cooling);
+      exchanges.save(screening);
+
+      // when
+      var actual = exchanges.findByPublicId(cooling.publicId());
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(screening);
+      assertThat(jdbcTemplate.queryForObject(
+        "select d.kind from exchange_extra_deposit d join exchange e on e.id = d.exchange_id where e.public_id = ?",
+        String.class, cooling.publicId().toString())).isEqualTo("COOLDOWN");
+      assertThat(jdbcTemplate.queryForObject("select open_extra_deposits from exchange where public_id = ?",
+        Integer.class, cooling.publicId().toString())).isZero();
     }
 
     @Test

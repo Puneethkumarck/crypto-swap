@@ -25,7 +25,7 @@ None.
 
 ## Impact
 
-- exchange-service: `Exchange.fitOf`, `ExtraDeposit` (kind, screening, refund), `ExtraDepositWorkflowImpl` (screening signal, release after a restart), `ExtraDepositActivities`, the screening result consumer, `ExchangeCommandHandler.releaseAddress`, a migration adding `kind` and `screening_decision` to `exchange_extra_deposit`, the ops mapper and `-api` (`OpsExtraDepositResponse.kind`, new `ExtraDepositStatus` values).
+- exchange-service: `Exchange.fitOf`, `ExtraDeposit` (kind, screening, refund), `ExtraDepositWorkflowImpl` (screening signal, release after a restart), `ExtraDepositActivities`, the screening result consumer, `ExchangeCommandHandler.releaseAddress`, a migration adding `kind` to `exchange_extra_deposit` (the screening decision is the status history's reason), the ops mapper and `-api` (`OpsExtraDepositResponse.kind`, `ExtraDepositKind`, new `ExtraDepositStatus` values), and `ExtraDepositStepper`, which reads the fee outside the transaction.
 - No change to compliance-service, custody-service, ledger-service or the website. compliance-service already keys a deposit screening by its reference, and custody-service's `RETURN_DEPOSIT` already refuses an unconfirmed or dropped deposit (#176).
 - Docs: ADR-0011 (a record that keeps the address without the overlay), ADR-0024 (the cooldown refund's fee read), ADR-0029 (the release after a restart), CONTEXT.md (**Cooldown deposit**).
 - The refund sends funds out, so the pull request waits for a human merge.

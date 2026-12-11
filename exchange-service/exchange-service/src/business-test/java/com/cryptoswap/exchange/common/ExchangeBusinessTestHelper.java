@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.compliance.api.model.DepositScreeningDecision;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.DepositNotification;
@@ -106,6 +107,11 @@ public class ExchangeBusinessTestHelper {
   public void publishDecision(ExchangeResponse created, Decision decision) {
     otherServices.send(context.screeningResults(), created.exchangeId().toString(),
       objectMapper.writeValueAsString(depositScreeningDecision(created.exchangeId(), decision)));
+  }
+
+  public void publishDecision(ExchangeResponse created, String reference, Decision decision) {
+    otherServices.send(context.screeningResults(), created.exchangeId().toString(),
+      objectMapper.writeValueAsString(new DepositScreeningDecision(created.exchangeId(), reference, decision)));
   }
 
   public void publishSweepCompleted(ExchangeResponse created) {

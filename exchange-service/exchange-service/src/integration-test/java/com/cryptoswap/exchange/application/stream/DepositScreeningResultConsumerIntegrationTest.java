@@ -1,13 +1,22 @@
 package com.cryptoswap.exchange.application.stream;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueCooledExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningDecision;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 
 import com.cryptoswap.compliance.api.model.Decision;
@@ -15,7 +24,9 @@ import com.cryptoswap.compliance.api.model.DepositScreeningDecision;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -47,6 +58,10 @@ class DepositScreeningResultConsumerIntegrationTest extends FullContextIntegrati
 
   @MockitoSpyBean
   private ExchangeWorkflowSignals signals;
+  @MockitoSpyBean
+  private ExtraDepositWorkflowSignals extraDepositSignals;
+  @Autowired
+  private ExchangeRepository exchanges;
 
   private final String kafkaBrokers;
   private final String topic;
@@ -94,6 +109,21 @@ class DepositScreeningResultConsumerIntegrationTest extends FullContextIntegrati
     // then
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
       .isEqualTo(Exchange.Stage.DEPOSIT_HELD));
+  }
+
+  @Test
+  void shouldHandACooldownDepositsDecisionToItsOwnWorkflow() {
+    // given
+    var exchange = exchanges.save(withScreeningCooldownDeposit(uniqueCooledExchange()));
+    var reference = cooldownScreeningReference(exchange);
+
+    // when
+    send(new DepositScreeningDecision(exchange.publicId(), reference, Decision.PROCEED));
+
+    // then
+    then(extraDepositSignals).should(timeout(PATIENCE.toMillis())).screeningResult(exchange.publicId(),
+      EXTRA_TRANSFER_ID, reference, ScreeningDecision.PROCEED);
+    then(signals).should(never()).depositScreened(eq(exchange.publicId()), anyString(), any());
   }
 
   @Test
