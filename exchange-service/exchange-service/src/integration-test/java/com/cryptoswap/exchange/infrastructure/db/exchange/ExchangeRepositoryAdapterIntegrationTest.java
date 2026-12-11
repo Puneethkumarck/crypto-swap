@@ -30,6 +30,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
@@ -68,13 +71,16 @@ import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.CreationRequestRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
+import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.StatusFilter;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
@@ -464,6 +470,31 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(given);
+    }
+
+    @Test
+    void shouldReadBackTheReviewOfAHeldCooldownDepositAndCountItUnderTheOverlay() {
+      // given
+      var microseconds = Clock.fixed(Instant.parse("2026-12-04T10:28:07.946765Z"), ZoneOffset.UTC);
+      var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var kept = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        cooldownReview(CooldownReviewAction.Kind.KEEP, "cooldown-keep", cooldownScreeningReference(held), false,
+          microseconds),
+        microseconds)).getLast().exchange();
+      var reported = new ExchangeStateUpdater().apply(kept, kept.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        new CooldownReviewAction(CooldownReviewAction.Kind.REPORT, "cooldown-report", "SAR filed", "ops-alice", null,
+          false, Instant.parse("2026-12-03T09:00:00.123457Z"), microseconds.instant()),
+        microseconds))
+        .getLast().exchange();
+      exchanges.save(reported);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(reported);
+      assertThat(jdbcTemplate.queryForObject("select open_extra_deposits from exchange where public_id = ?",
+        Integer.class, SOME_EXCHANGE_ID.toString())).isEqualTo(1);
     }
 
     static Stream<Exchange> cooldowns() {

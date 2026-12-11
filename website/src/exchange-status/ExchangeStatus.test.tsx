@@ -1119,6 +1119,31 @@ describe("ExchangeStatus", () => {
       );
     });
 
+    it("says only that a later deposit is under review", async () => {
+      answers(
+        exchange({
+          status: "VERIFYING",
+          verifyingReason: "DEPOSIT_REVIEW",
+          ownStatus: "FINISHED",
+          deposit: depositBody(),
+        }),
+      );
+
+      open();
+
+      await screen.findByText("Verifying");
+      const notice = screen.getByRole("region", { name: "A later deposit to this address" });
+      expect(notice).toHaveTextContent("A later deposit to this address is under review. Our team is handling it.");
+      expect(notice.textContent).not.toMatch(/compliance|screen|refund|return|held/i);
+      expect(screen.getByRole("link", { name: SUPPORT_EMAIL })).toHaveAttribute(
+        "href",
+        supportMailto(SUPPORT_EMAIL, {
+          message: "I have a question about a later deposit to my Exchange's address.",
+          exchangeId: EXCHANGE_ID,
+        }),
+      );
+    });
+
     it("still says the funds are safe of a delayed Sending Exchange under the overlay", async () => {
       answers(exchange(overlaid({ status: "SENDING", deposit: depositBody(), delayed: true })));
 

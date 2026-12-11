@@ -15,6 +15,7 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exchange.ComplianceReviewRecorder;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
@@ -47,6 +48,20 @@ class ComplianceServiceReviewAdapterIntegrationTest extends FullContextIntegrati
     // when / then
     assertThatNoException().isThrownBy(
       () -> recorder.recordReviewDecision(SOME_EXCHANGE_ID, SOME_REVIEW_KEY, outcome, ALICE_USER));
+    assertThat(complianceService.review().reviewCalls(SOME_EXCHANGE_ID)).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = CooldownReviewAction.Kind.class, names = {"REFUND", "KEEP"})
+  void shouldRecordACooldownDepositDecisionNamingTheDeposit(CooldownReviewAction.Kind outcome) {
+    // given
+    var reference = SOME_EXCHANGE_ID + ":Xab12cd34ef:SCREENING:1";
+    complianceService.review().recordsReview(SOME_EXCHANGE_ID, SOME_REVIEW_KEY, new ReviewDecisionRequest(
+      com.cryptoswap.compliance.api.model.ReviewOutcome.valueOf(outcome.name()), ALICE_USER.name(), reference));
+
+    // when / then
+    assertThatNoException().isThrownBy(() -> recorder.recordCooldownDepositDecision(SOME_EXCHANGE_ID,
+      SOME_REVIEW_KEY, outcome, reference, ALICE_USER));
     assertThat(complianceService.review().reviewCalls(SOME_EXCHANGE_ID)).isEqualTo(1);
   }
 

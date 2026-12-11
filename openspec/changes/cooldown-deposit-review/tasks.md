@@ -11,9 +11,9 @@
 
 ## 3. exchange-service persistence, adapters and routes
 
-- [ ] 3.1 Migration: `review_actions` JSON column on `exchange_extra_deposit`; comment on `open_extra_deposits`'s new meaning; `CooldownReviewActionJson`; entity mapper; the column written from the overlay count. Verify: `ExchangeEntityMapperTest`, `ExchangeRepositoryAdapterIntegrationTest` round trip (odd microseconds), search by Verifying finds a held cooldown deposit.
-- [ ] 3.2 `ComplianceServiceReviewAdapter` sends the deposit reference; compliance record reader exposes the deposit screenings' result. Verify: `ComplianceServiceReviewAdapterIntegrationTest`, `ComplianceServiceRecordAdapterIntegrationTest`.
-- [ ] 3.3 `-api`: `OpsRoutes` paths, `CooldownDepositReviewRequest` (`REFUND`/`KEEP` enum of its own), `CooldownDepositRescreenRequest`, `CooldownDepositReportRequest`, `OpsExtraDepositResponse` (`underReview`, `reviewActions`, `reportDue`, `reportMadeAt`), `ExtraDepositStatus.KEPT`/`REFUND_DECIDED`, `VerifyingReason.DEPOSIT_REVIEW`, `OperatorActionType` values; `CooldownDepositController`; error codes 0043–0045 in `GlobalExceptionHandler`; mappers; OpenAPI document. Verify: `CooldownDepositControllerIntegrationTest` (200, 401, 404, 409s, 422, 400 for `RELEASE` and a future time, 503), `OpsExchangeMapperTest`, `GuestMapperTest`, OpenAPI drift.
+- [x] 3.1 Migration: `review_actions` JSON column on `exchange_extra_deposit`; comment on `open_extra_deposits`'s new meaning; `CooldownReviewActionJson`; entity mapper; the column written from the overlay count. Verify: `ExchangeEntityMapperTest`, `ExchangeRepositoryAdapterIntegrationTest` round trip (odd microseconds), search by Verifying finds a held cooldown deposit.
+- [x] 3.2 `ComplianceServiceReviewAdapter` sends the deposit reference; compliance record reader exposes the deposit screenings' result. Verify: `ComplianceServiceReviewAdapterIntegrationTest`, `ComplianceServiceRecordAdapterIntegrationTest`.
+- [x] 3.3 `-api`: `OpsRoutes` paths, `CooldownDepositReviewRequest` (`REFUND`/`KEEP` enum of its own), `CooldownDepositRescreenRequest`, `CooldownDepositReportRequest`, `OpsExtraDepositResponse` (`underReview`, `reviewActions`, `reportDue`, `reportMadeAt`), `ExtraDepositStatus.KEPT`/`REFUND_DECIDED`, `VerifyingReason.DEPOSIT_REVIEW`, `OperatorActionType` values; `CooldownDepositController`; error codes 0043–0045 in `GlobalExceptionHandler`; mappers; OpenAPI document. Verify: `CooldownDepositControllerIntegrationTest` (200, 401, 404, 409s, 422, 400 for `RELEASE` and a future time, 503), `OpsExchangeMapperTest`, `GuestMapperTest`, OpenAPI drift.
 
 ## 4. Workflow history
 
@@ -21,7 +21,7 @@
 
 ## 5. Website
 
-- [ ] 5.1 Regenerate the API types; `DEPOSIT_REVIEW` copy: a later deposit is under review, with the support link, naming no compliance, screening, refund or return. Verify: `ExchangeStatus.test.tsx`.
+- [x] 5.1 Regenerate the API types; `DEPOSIT_REVIEW` copy: a later deposit is under review, with the support link, naming no compliance, screening, refund or return. Verify: `ExchangeStatus.test.tsx`.
 
 ## 6. Business tests and docs
 
