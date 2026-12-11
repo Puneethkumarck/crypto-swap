@@ -1,13 +1,19 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositNotified;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -19,6 +25,10 @@ class DepositNotifiedHandlerTest {
 
   @Mock
   private ExchangeWorkflowSignals workflows;
+  @Mock
+  private ExchangeRepository exchanges;
+  @Mock
+  private ExchangeCommandHandler commandHandler;
 
   @InjectMocks
   private DepositNotifiedHandler handler;
@@ -33,6 +43,32 @@ class DepositNotifiedHandlerTest {
 
     // then
     then(workflows).should().depositSeen(SOME_EXCHANGE_ID, seenDeposit(0));
+  }
+
+  @Test
+  void shouldRecordAnExtraDepositWithoutTheExchangesWorkflow() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmedExchange()));
+
+    // when
+    handler.handle(new DepositNotified(SOME_EXCHANGE_ID, wrongAssetSeen(0)));
+
+    // then
+    then(commandHandler).should().recordDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0));
+    then(workflows).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldHandACandidateToTheExchangesWorkflow() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmingExchange()));
+
+    // when
+    handler.handle(new DepositNotified(SOME_EXCHANGE_ID, sameAssetSeen(0)));
+
+    // then
+    then(workflows).should().depositSeen(SOME_EXCHANGE_ID, sameAssetSeen(0));
+    then(commandHandler).shouldHaveNoInteractions();
   }
 
   @Test

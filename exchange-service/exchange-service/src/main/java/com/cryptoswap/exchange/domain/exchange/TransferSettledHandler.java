@@ -10,9 +10,13 @@ import org.springframework.stereotype.Service;
 public class TransferSettledHandler implements EventHandler<TransferSettled> {
 
   private final ExchangeWorkflowSignals workflows;
+  private final ExtraDepositResults extraDeposits;
 
   @Override
   public void handle(TransferSettled event) {
+    if (extraDeposits.transferResult(event.exchangeId(), event.reference(), event.result())) {
+      return;
+    }
     workflows.transferSettled(event.exchangeId(), event.reference(), event.result());
   }
 }

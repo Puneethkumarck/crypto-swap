@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEE
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.FAILED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
@@ -21,6 +22,8 @@ class TransferSettledHandlerTest {
 
   @Mock
   private ExchangeWorkflowSignals workflows;
+  @Mock
+  private ExtraDepositResults extraDeposits;
 
   @InjectMocks
   private TransferSettledHandler handler;
@@ -35,6 +38,18 @@ class TransferSettledHandlerTest {
 
     // then
     then(workflows).should().transferSettled(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, COMPLETED_SWEEP);
+  }
+
+  @Test
+  void shouldHandAnExtraDepositsReturnToItsOwnWorkflow() {
+    // given
+    given(extraDeposits.transferResult(SOME_EXCHANGE_ID, "x:Xabcdef0123:RETURN:1", COMPLETED_SWEEP)).willReturn(true);
+
+    // when
+    handler.handle(new TransferSettled(SOME_EXCHANGE_ID, "x:Xabcdef0123:RETURN:1", COMPLETED_SWEEP));
+
+    // then
+    then(workflows).shouldHaveNoInteractions();
   }
 
   @Test

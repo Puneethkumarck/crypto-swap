@@ -230,6 +230,11 @@ public class ExchangeCommandHandler {
     var saved = exchanges.save(changes.getLast().exchange());
     changes.forEach(change -> eventPublisher.publish(change.event()));
     logStageChanges(exchange, changes);
+    if (fit == DropFit.NOT_RECORDED) {
+      log.info("Transfer seen while the deposit confirmed dropped exchangeId={} transferId={}", exchangeId,
+        transferId);
+      return saved.depositProgress();
+    }
     log.warn("Deposit dropped, the Exchange waits for a deposit again exchangeId={} transferId={}", exchangeId,
       transferId);
     return saved.depositProgress();

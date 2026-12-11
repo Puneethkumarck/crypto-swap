@@ -1,8 +1,14 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,6 +36,9 @@ class DepositDroppedHandlerTest {
   @Mock
   private ExchangeWorkflowSignals workflows;
 
+  @Mock
+  private ExchangeCommandHandler commandHandler;
+
   @InjectMocks
   private DepositDroppedHandler handler;
 
@@ -43,6 +52,22 @@ class DepositDroppedHandlerTest {
 
     // then
     then(workflows).should().depositDropped(SOME_EXCHANGE_ID, SOME_TRANSFER_ID);
+  }
+
+  @Test
+  void shouldWriteTheDropOfAnExtraDepositToItsRecord() {
+    // given
+    var exchange = createdExchange();
+    var opened = new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(wrongAssetSeen(0),
+      REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(opened));
+
+    // when
+    handler.handle(new DepositDropped(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+
+    // then
+    then(commandHandler).should().dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+    then(workflows).shouldHaveNoInteractions();
   }
 
   @Test

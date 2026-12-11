@@ -1,0 +1,84 @@
+package com.cryptoswap.exchange.domain.exchange;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class ExtraDepositResultsTest {
+
+  private static final String REFERENCE = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID)
+    + ":DEPOSIT:1";
+
+  @Mock
+  private ExchangeRepository exchanges;
+  @Mock
+  private ExtraDepositWorkflowSignals signals;
+
+  @InjectMocks
+  private ExtraDepositResults results;
+
+  private static Exchange opened() {
+    var exchange = createdExchange();
+    return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+
+  @Test
+  void shouldSendAPostingResultToTheWorkflowOfTheTransferItNames() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(opened()));
+
+    // when
+    var actual = results.postingResult(SOME_EXCHANGE_ID, REFERENCE, PostingOutcome.POSTED);
+
+    // then
+    assertThat(actual).isTrue();
+    then(signals).should().postingResult(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, REFERENCE, PostingOutcome.POSTED);
+  }
+
+  @Test
+  void shouldLeaveAnyOtherReferenceToTheExchangesWorkflow() {
+    // when
+    var actual = results.transferResult(SOME_EXCHANGE_ID, SOME_EXCHANGE_ID + ":SWEEP_TRIGGERED",
+      new TransferResult(TransferOutcome.COMPLETED, "0xsweep", null));
+
+    // then
+    assertThat(actual).isFalse();
+    then(exchanges).shouldHaveNoInteractions();
+    then(signals).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldDropAResultForNoRecordOfTheExchange() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
+
+    // when
+    var actual = results.transferResult(SOME_EXCHANGE_ID, REFERENCE,
+      new TransferResult(TransferOutcome.COMPLETED, "0xreturn", null));
+
+    // then
+    assertThat(actual).isTrue();
+    then(signals).shouldHaveNoInteractions();
+  }
+}

@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
@@ -20,6 +21,8 @@ class DepositPostedHandlerTest {
 
   @Mock
   private ExchangeWorkflowSignals workflows;
+  @Mock
+  private ExtraDepositResults extraDeposits;
 
   @InjectMocks
   private DepositPostedHandler handler;
@@ -34,6 +37,19 @@ class DepositPostedHandlerTest {
 
     // then
     then(workflows).should().depositPosted(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.POSTED);
+  }
+
+  @Test
+  void shouldHandAnExtraDepositsResultToItsOwnWorkflow() {
+    // given
+    given(extraDeposits.postingResult(SOME_EXCHANGE_ID, "x:Xabcdef0123:DEPOSIT:1", PostingOutcome.POSTED))
+      .willReturn(true);
+
+    // when
+    handler.handle(new DepositPosted(SOME_EXCHANGE_ID, "x:Xabcdef0123:DEPOSIT:1", PostingOutcome.POSTED));
+
+    // then
+    then(workflows).shouldHaveNoInteractions();
   }
 
   @Test
