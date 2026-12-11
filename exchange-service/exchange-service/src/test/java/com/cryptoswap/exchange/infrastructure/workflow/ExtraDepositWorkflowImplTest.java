@@ -16,6 +16,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -26,6 +27,7 @@ import io.temporal.client.WorkflowExecutionAlreadyStarted;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +68,56 @@ class ExtraDepositWorkflowImplTest {
   @AfterEach
   void stopEnvironment() {
     environment.close();
+  }
+
+  @Test
+  void shouldApplyTheScreeningDecisionOfACooldownDeposit() {
+    // given
+    var screening = ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":SCREENING:1", Duration.ofMinutes(30)));
+    var decision = new ScreeningSignal(PREFIX + ":SCREENING:1", ScreeningDecision.PROCEED);
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(screening, ExtraDepositStep.SETTLED);
+    signalWithStart();
+
+    // when
+    stub().screeningResult(decision);
+
+    // then
+    awaitClosed();
+    then(activities).should().applyScreening(EXCHANGE_ID, TRANSFER_ID, decision);
+  }
+
+  @Test
+  void shouldApplyAnEarlierScreeningRequestsDecisionWhileAwaitingTheRetry() {
+    // given
+    var retried = ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":SCREENING:2", Duration.ofMinutes(30)));
+    var late = new ScreeningSignal(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD);
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(retried, ExtraDepositStep.SETTLED);
+    signalWithStart();
+
+    // when
+    stub().screeningResult(late);
+
+    // then
+    awaitClosed();
+    then(activities).should().applyScreening(EXCHANGE_ID, TRANSFER_ID, late);
+  }
+
+  @Test
+  void shouldReleaseTheAddressOnlyOnceTheRestartedCooldownEnds() {
+    // given
+    var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.settledReleasingAt(releaseAt));
+    signalWithStart();
+
+    // when
+    environment.sleep(Duration.ofDays(6).plusHours(23));
+
+    // then
+    then(activities).should(never()).releaseAddressAfterCooldown(any(), anyString(), any());
+    assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    environment.sleep(Duration.ofHours(2));
+    awaitClosed();
+    then(activities).should().releaseAddressAfterCooldown(EXCHANGE_ID, TRANSFER_ID, releaseAt);
   }
 
   @Test

@@ -2171,18 +2171,15 @@ class ExchangeTest {
     @ParameterizedTest
     @EnumSource(value = Exchange.Stage.class, names = {"AWAITING_DEPOSIT", "DEPOSIT_CONFIRMING",
       "EXPIRED"}, mode = EnumSource.Mode.EXCLUDE)
-    void shouldNameAnotherTransferAfterConfirmationByTheStagesOwnStatus(Exchange.Stage stage) {
+    void shouldNameAnotherTransferAfterConfirmationAnExtraDepositWhateverTheStage(Exchange.Stage stage) {
       // given
       var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 9);
-      var finished = Set.of(Exchange.Status.FINISHED, Exchange.Status.REFUNDED);
 
       // when
       var actual = TransitionTests.inStage(stage).fitOf(seen);
 
       // then
-      assertThat(actual).isEqualTo(finished.contains(stage.status())
-        ? DepositFit.KEEPS_THE_ADDRESS
-        : DepositFit.EXTRA_DEPOSIT);
+      assertThat(actual).isEqualTo(DepositFit.EXTRA_DEPOSIT);
     }
 
     @Test

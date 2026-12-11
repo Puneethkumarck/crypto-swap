@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.amountOf;
 
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.DepositNotification;
@@ -94,6 +95,13 @@ public class ExtraDepositBusinessTestHelper implements AutoCloseable {
       PostingRequestedEvent.class).reference().startsWith(referencePrefix), wait).stream()
       .map(record -> objectMapper.readValue(record.value(), PostingRequestedEvent.class))
       .toList();
+  }
+
+  public DepositScreeningRequest screeningRequest(ExchangeResponse created, String reference) {
+    var records = screeningRequests.await(record -> keyedBy(created).test(record)
+      && reference.equals(objectMapper.readValue(record.value(), DepositScreeningRequest.class).reference()),
+      1, PATIENCE);
+    return objectMapper.readValue(records.getFirst().value(), DepositScreeningRequest.class);
   }
 
   public RequestTransferCommand transferRequest(ExchangeResponse created, String reference) {

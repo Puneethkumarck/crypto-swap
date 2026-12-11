@@ -1,0 +1,42 @@
+package com.cryptoswap.exchange.domain.exchange;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ExtraDepositStepper {
+
+  private final ExchangeRepository exchanges;
+  private final RefundFeeProvider refundFees;
+  private final ExchangeCommandHandler commandHandler;
+
+  public ExtraDepositStep next(UUID exchangeId, String transferId) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    var record = exchange.requireExtraDeposit(transferId);
+    var fee = RefundFeeQuote.NOT_READ;
+    if (record.needsRefundFee() && exchange.refundAddress() != null) {
+      fee = quoteOf(exchangeId, transferId, record.amount().asset());
+    }
+    return commandHandler.nextExtraDepositStep(exchangeId, transferId, fee);
+  }
+
+  private RefundFeeQuote quoteOf(UUID exchangeId, String transferId, Asset asset) {
+    try {
+      return RefundFeeQuote.of(refundFees.refundFeeOf(asset));
+    } catch (DependencyRefusedException | DependencyUnavailableException e) {
+      log.warn("No network-fee estimate for the cooldown deposit's refund exchangeId={} transferId={}",
+        exchangeId, transferId, e);
+      return RefundFeeQuote.REFUSED;
+    }
+  }
+}

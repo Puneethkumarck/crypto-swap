@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,6 +33,15 @@ public class ExtraDepositResults {
     }
     transferOf(exchangeId, reference)
       .ifPresent(transferId -> signals.transferResult(exchangeId, transferId, reference, result));
+    return true;
+  }
+
+  public boolean screeningResult(UUID exchangeId, String reference, ScreeningDecision decision) {
+    if (!ExtraDeposit.isExtraDepositReference(reference)) {
+      return false;
+    }
+    transferOf(exchangeId, reference)
+      .ifPresent(transferId -> signals.screeningResult(exchangeId, transferId, reference, decision));
     return true;
   }
 

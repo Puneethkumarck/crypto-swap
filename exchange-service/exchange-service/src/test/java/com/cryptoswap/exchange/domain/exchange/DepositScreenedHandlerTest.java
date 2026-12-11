@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.domain.exchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
@@ -20,6 +21,8 @@ class DepositScreenedHandlerTest {
 
   @Mock
   private ExchangeWorkflowSignals workflows;
+  @Mock
+  private ExtraDepositResults extraDeposits;
 
   @InjectMocks
   private DepositScreenedHandler handler;
@@ -34,6 +37,19 @@ class DepositScreenedHandlerTest {
 
     // then
     then(workflows).should().depositScreened(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, ScreeningDecision.HOLD);
+  }
+
+  @Test
+  void shouldHandAnExtraDepositsDecisionToItsRecordOnly() {
+    // given
+    var reference = SOME_EXCHANGE_ID + ":Xabcdef0123:SCREENING:1";
+    given(extraDeposits.screeningResult(SOME_EXCHANGE_ID, reference, ScreeningDecision.PROCEED)).willReturn(true);
+
+    // when
+    handler.handle(new DepositScreened(SOME_EXCHANGE_ID, reference, ScreeningDecision.PROCEED));
+
+    // then
+    then(workflows).shouldHaveNoInteractions();
   }
 
   @Test

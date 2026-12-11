@@ -25,12 +25,16 @@ One balanced entry in the Ledger recording a single movement of funds, such as a
 _Avoid_: Transaction, journal line
 
 **Status**:
-What the Guest sees of an Exchange's progress: Waiting, Confirming, Exchanging, Sending, Finished, or one of Awaiting Approval, Verifying, Failed, Refund Pending, Refunded, Expired. While an **Extra deposit** of the Exchange is open, the Status shown is Verifying whatever the Stage; the Stage's own Status is kept as `ownStatus`.
+What the Guest sees of an Exchange's progress: Waiting, Confirming, Exchanging, Sending, Finished, or one of Awaiting Approval, Verifying, Failed, Refund Pending, Refunded, Expired. While an **Extra deposit** of the Exchange is open, other than a **Cooldown deposit**, the Status shown is Verifying whatever the Stage; the Stage's own Status is kept as `ownStatus`.
 _Avoid_: State (for the Guest-facing value)
 
 **Extra deposit**:
-A deposit to an Exchange's Deposit Address that the Exchange did not take as its own: another Asset than the one sent, or a second transfer while the Exchange is in progress. It gets its own record and Workflow, is posted to `OWED_TO_GUESTS`, and is returned or closed by an operator.
+A deposit to an Exchange's Deposit Address that the Exchange did not take as its own: another Asset than the one sent, or a second transfer. It gets its own record and Workflow and is posted to `OWED_TO_GUESTS`; one received while the Exchange is in progress, or in another Asset, is returned or closed by an operator, and a **Cooldown deposit** is refunded.
 _Avoid_: Irregular deposit (for the record), overpayment
+
+**Cooldown deposit**:
+An **Extra deposit** in the Exchange's own Asset, sent once the Exchange is Finished or Refunded, or Expired after its late-deposit window. It is posted, screened and refunded to the Refund Address on file, less the network-fee estimate for BTC and ETH, with the Exchange's Status unchanged. It keeps the Deposit Address until it settles, and its settlement restarts the cooldown.
+_Avoid_: Late deposit (that is a first deposit inside the late-deposit window)
 
 **Stage**:
 Our internal, finer-grained position of an Exchange (for example swept to Venue, credited on Venue); every Stage maps to exactly one Status.

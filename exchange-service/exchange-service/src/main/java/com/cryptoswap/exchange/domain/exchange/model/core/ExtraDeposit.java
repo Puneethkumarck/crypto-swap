@@ -10,6 +10,7 @@ import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableExcept
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositStateMachineException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
@@ -50,7 +51,8 @@ public record ExtraDeposit(
   boolean delayed,
   @Nullable ExtraDepositReturn depositReturn,
   List<ExtraDepositOrder> orders,
-  List<ExtraDepositHistory> statusHistory) implements StateProvider<ExtraDeposit.Status> {
+  List<ExtraDepositHistory> statusHistory,
+  Kind kind) implements StateProvider<ExtraDeposit.Status> {
 
   public static final int REFERENCE_HASH_LENGTH = 10;
   public static final int WORKFLOW_HASH_LENGTH = 12;
@@ -62,9 +64,18 @@ public record ExtraDeposit(
   public static final String RETURN_FAILED_FEE = "Extra deposit return failed";
   private static final String REFUSED = "ledger-service refused the Posting";
   private static final String DROPPED_REASON = "The custody vendor reports the transfer dropped";
+  private static final String NO_REFUND_ADDRESS = "The Exchange has no Refund Address on file";
+  private static final String NO_FEE_ESTIMATE = "custody-service gave no usable network-fee estimate";
+  private static final String FEE_NOT_BELOW = "The network-fee estimate is at least the deposit";
+  private static final String SCREENING_HOLDS = "compliance-service holds the deposit for review";
+  private static final String SCREENING_REFUSES = "compliance-service refused the deposit; it is refunded";
+
+  public enum Kind {
+    IRREGULAR, COOLDOWN
+  }
 
   public enum Status {
-    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, CLOSED
+    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, CLOSED, SCREENING_TRIGGERED, SCREENING_COMPLETED, SCREENING_HELD, REFUND_ADDRESS_MISSING, REFUND_UNAVAILABLE
   }
 
   public enum Step {
@@ -72,7 +83,9 @@ public record ExtraDeposit(
     DEPOSIT(Status.DEPOSIT_POSTING_TRIGGERED, ExtraDepositWaitKind.POSTING), RETURN(Status.RETURN_TRIGGERED,
       ExtraDepositWaitKind.TRANSFER), RETURNED(Status.RETURN_POSTING_TRIGGERED, ExtraDepositWaitKind.POSTING), DROPPED(
         Status.DROP_POSTING_TRIGGERED,
-        ExtraDepositWaitKind.POSTING), FEE(Status.RETURN_FEE_POSTING_TRIGGERED, ExtraDepositWaitKind.POSTING);
+        ExtraDepositWaitKind.POSTING), FEE(Status.RETURN_FEE_POSTING_TRIGGERED,
+          ExtraDepositWaitKind.POSTING), SCREENING(
+            Status.SCREENING_TRIGGERED, ExtraDepositWaitKind.SCREENING);
 
     private final Status triggered;
     private final ExtraDepositWaitKind kind;
@@ -99,7 +112,10 @@ public record ExtraDeposit(
   static final Set<Status> SETTLED = EnumSet.of(Status.DROPPED, Status.DROP_POSTING_COMPLETED,
     Status.RETURN_POSTING_COMPLETED, Status.CLOSED);
   static final Set<Status> POSTED_WITH_NO_RETURN_IN_FLIGHT = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED,
-    Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED);
+    Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED,
+    Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE);
+  static final Set<Status> SCREENING = EnumSet.of(Status.SCREENING_TRIGGERED, Status.SCREENING_COMPLETED,
+    Status.SCREENING_HELD);
   static final Set<Status> REFUSED_POSTINGS = EnumSet.of(Status.DEPOSIT_POSTING_FAILED, Status.RETURN_POSTING_FAILED,
     Status.RETURN_FEE_POSTING_FAILED, Status.DROP_POSTING_FAILED);
 
@@ -118,6 +134,22 @@ public record ExtraDeposit(
     .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.DROP_POSTING_TRIGGERED,
       ExtraDeposit::dropPostingRequest)
     .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.CLOSED, StateMachine.noAction())
+    .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.SCREENING_TRIGGERED, ExtraDeposit::screeningRequest)
+    .withTransition(Status.SCREENING_TRIGGERED, Status.SCREENING_TRIGGERED, ExtraDeposit::screeningRequest)
+    .withTransitionsFrom(Status.SCREENING_TRIGGERED, Set.of(Status.SCREENING_COMPLETED, Status.SCREENING_HELD),
+      StateMachine.noAction())
+    .withTransition(Status.SCREENING_TRIGGERED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.SCREENING_COMPLETED, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransitionsFrom(Status.SCREENING_COMPLETED,
+      Set.of(Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE), StateMachine.noAction())
+    .withTransition(Status.SCREENING_COMPLETED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.SCREENING_HELD, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.REFUND_ADDRESS_MISSING, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransition(Status.REFUND_ADDRESS_MISSING, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.REFUND_ADDRESS_MISSING, Status.CLOSED, StateMachine.noAction())
+    .withTransition(Status.REFUND_UNAVAILABLE, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransition(Status.REFUND_UNAVAILABLE, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.REFUND_UNAVAILABLE, Status.CLOSED, StateMachine.noAction())
     .withTransitionsFrom(Status.RETURN_TRIGGERED, Set.of(Status.RETURN_COMPLETED, Status.RETURN_FAILED),
       StateMachine.noAction())
     .withTransition(Status.RETURN_COMPLETED, Status.RETURN_POSTING_TRIGGERED, ExtraDeposit::returnPostingRequest)
@@ -155,6 +187,7 @@ public record ExtraDeposit(
     Objects.requireNonNull(transactionHash, "transactionHash");
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(firstSeenAt, "firstSeenAt");
+    Objects.requireNonNull(kind, "kind");
     orders = List.copyOf(Objects.requireNonNull(orders, "orders"));
     statusHistory = List.copyOf(Objects.requireNonNull(statusHistory, "statusHistory"));
     if (statusHistory.isEmpty()) {
@@ -169,9 +202,10 @@ public record ExtraDeposit(
     }
   }
 
-  public static ExtraDeposit firstSeen(UUID exchangeId, String depositAddress, SeenDeposit seen,
+  public static ExtraDeposit firstSeen(UUID exchangeId, String depositAddress, SeenDeposit seen, Kind kind,
     RequiredConfirmations required, ExtraDepositMinimums minimums, Clock clock) {
     return ExtraDeposit.builder()
+      .kind(kind)
       .publicId(UuidCreator.getNameBasedSha1(exchangeId + ":" + seen.transferId()))
       .exchangeId(exchangeId)
       .depositAddress(depositAddress)
@@ -249,8 +283,25 @@ public record ExtraDeposit(
     return SETTLED.contains(getCurrentState());
   }
 
-  public boolean countsAsOpen() {
+  public boolean keepsTheAddress() {
     return !belowMinimum && !isSettled();
+  }
+
+  public boolean countsAsOpen() {
+    return kind == Kind.IRREGULAR && keepsTheAddress();
+  }
+
+  public boolean isScreened() {
+    return kind == Kind.COOLDOWN && !belowMinimum;
+  }
+
+  public boolean restartsTheCooldown() {
+    return kind == Kind.COOLDOWN && !belowMinimum && isSettled() && getCurrentState() != Status.DROPPED;
+  }
+
+  public boolean needsRefundFee() {
+    return kind == Kind.COOLDOWN && getCurrentState() == Status.SCREENING_COMPLETED && !isReportedDropped()
+      && amount.asset().paysItsOwnNetworkFee();
   }
 
   public boolean isReportedDropped() {
@@ -259,7 +310,11 @@ public record ExtraDeposit(
 
   public boolean isReturnable() {
     return !isReportedDropped() && pendingOrder().isEmpty()
-      && POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState());
+      && POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState()) && !awaitsScreening();
+  }
+
+  private boolean awaitsScreening() {
+    return isScreened() && getCurrentState() == Status.DEPOSIT_POSTING_COMPLETED;
   }
 
   public boolean isConfirmed() {
@@ -306,7 +361,8 @@ public record ExtraDeposit(
     return List.of(deposit -> new ExtraDepositChange(deposit.toBuilder().droppedAt(at).build(), null));
   }
 
-  public List<Function<ExtraDeposit, ExtraDepositChange>> dueSteps(Clock clock) {
+  public List<Function<ExtraDeposit, ExtraDepositChange>> dueSteps(@Nullable String refundAddress,
+    RefundFeeQuote fee, Clock clock) {
     var status = getCurrentState();
     var steps = new ArrayList<Function<ExtraDeposit, ExtraDepositChange>>();
     if (status == Status.CONFIRMING && isConfirmed()) {
@@ -323,9 +379,15 @@ public record ExtraDeposit(
     if (isReportedDropped() && status == Status.DEPOSIT_POSTING_FAILED) {
       return List.of(deposit -> deposit.changeState(Status.DROPPED, UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
-    if (isReportedDropped() && POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(status)) {
+    if (isReportedDropped() && (POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(status) || SCREENING.contains(status))) {
       return List.of(deposit -> deposit.carriedOutAll().changeState(Status.DROP_POSTING_TRIGGERED,
         UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
+    }
+    if (awaitsScreening()) {
+      return List.of(deposit -> deposit.changeState(Status.SCREENING_TRIGGERED, UserDetails.SYSTEM_USER, null, clock));
+    }
+    if (kind == Kind.COOLDOWN && status == Status.SCREENING_COMPLETED) {
+      return List.of(deposit -> deposit.refunded(refundAddress, fee, clock));
     }
     var pending = pendingOrder();
     if (pending.isEmpty()) {
@@ -349,9 +411,66 @@ public record ExtraDeposit(
     };
   }
 
+  private ExtraDepositChange refunded(@Nullable String refundAddress, RefundFeeQuote quote, Clock clock) {
+    if (refundAddress == null) {
+      return changeState(Status.REFUND_ADDRESS_MISSING, UserDetails.SYSTEM_USER, NO_REFUND_ADDRESS, clock);
+    }
+    var withheld = new CryptoAmount(BigDecimal.ZERO, amount.asset());
+    if (amount.asset().paysItsOwnNetworkFee()) {
+      if (quote.reading() == RefundFeeQuote.Reading.NOT_READ) {
+        throw new IllegalStateException("The refund of extra deposit %s needs its fee estimate read"
+          .formatted(publicId));
+      }
+      var fee = quote.fee();
+      if (fee == null) {
+        return changeState(Status.REFUND_UNAVAILABLE, UserDetails.SYSTEM_USER, NO_FEE_ESTIMATE, clock);
+      }
+      if (fee.asset() != amount.asset()) {
+        throw new IllegalArgumentException("A %s refund's fee is in %s, got %s".formatted(amount.asset(),
+          amount.asset(), fee));
+      }
+      if (!amount.isGreaterThan(fee)) {
+        return changeState(Status.REFUND_UNAVAILABLE, UserDetails.SYSTEM_USER, FEE_NOT_BELOW, clock);
+      }
+      withheld = fee;
+    }
+    var refund = new ExtraDepositReturn(returnAttempt() + 1, publicId.toString(), refundAddress,
+      CryptoAmount.difference(amount, withheld), withheld, TransferState.REQUESTED, null, null);
+    return toBuilder().depositReturn(refund).build().changeState(Status.RETURN_TRIGGERED, UserDetails.SYSTEM_USER,
+      null, clock);
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> screenedSteps(String reference, ScreeningDecision decision,
+    Clock clock) {
+    if (getCurrentState() != Status.SCREENING_TRIGGERED || !isScreeningReference(reference)) {
+      return List.of();
+    }
+    var next = decision == ScreeningDecision.PROCEED ? Status.SCREENING_COMPLETED : Status.SCREENING_HELD;
+    var reason = switch (decision) {
+      case PROCEED -> null;
+      case HOLD -> SCREENING_HOLDS;
+      case REFUSE -> SCREENING_REFUSES;
+    };
+    return List.of(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
+      reason, clock));
+  }
+
+  private boolean isScreeningReference(String reference) {
+    var asked = timesEntered(Status.SCREENING_TRIGGERED);
+    for (var number = 1; number <= asked; number++) {
+      if (referenceOf(Step.SCREENING, number).equals(reference)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private ExtraDepositChange retried(UserDetails operator, String reason, Clock clock) {
     var status = getCurrentState();
     return switch (status) {
+      case SCREENING_TRIGGERED -> delayed
+        ? toBuilder().delayed(false).build().changeState(Status.SCREENING_TRIGGERED, operator, reason, clock)
+        : new ExtraDepositChange(this, null);
       case DEPOSIT_POSTING_FAILED -> changeState(Status.DEPOSIT_POSTING_TRIGGERED, operator, reason, clock);
       case RETURN_POSTING_FAILED -> changeState(Status.RETURN_POSTING_TRIGGERED, operator, reason, clock);
       case RETURN_FEE_POSTING_FAILED -> changeState(Status.RETURN_FEE_POSTING_TRIGGERED, operator, reason, clock);
@@ -455,6 +574,7 @@ public record ExtraDeposit(
       case FEE -> posted ? Status.RETURN_FEE_POSTING_COMPLETED : Status.RETURN_FEE_POSTING_FAILED;
       case DROPPED -> posted ? Status.DROP_POSTING_COMPLETED : Status.DROP_POSTING_FAILED;
       case RETURN -> throw new IllegalStateException("A return is not a Posting");
+      case SCREENING -> throw new IllegalStateException("A screening is not a Posting");
     };
     return List.of(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
       posted ? null : REFUSED, clock));
@@ -500,6 +620,7 @@ public record ExtraDeposit(
   private static @Nullable StateChangedEvent requestFor(ExtraDeposit deposit, Status status) {
     return switch (status) {
       case DEPOSIT_POSTING_TRIGGERED -> depositPostingRequest(deposit);
+      case SCREENING_TRIGGERED -> screeningRequest(deposit);
       case RETURN_TRIGGERED -> returnRequest(deposit);
       case RETURN_POSTING_TRIGGERED -> returnPostingRequest(deposit);
       case RETURN_FEE_POSTING_TRIGGERED -> feePostingRequest(deposit);
@@ -513,6 +634,11 @@ public record ExtraDeposit(
       DEPOSIT_RECEIVED, List.of(
         new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, deposit.amount()),
         new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, deposit.amount())));
+  }
+
+  private static StateChangedEvent screeningRequest(ExtraDeposit deposit) {
+    return new DepositScreeningRequested(deposit.exchangeId(), deposit.referenceOf(Step.SCREENING),
+      deposit.depositAddress(), deposit.transactionHash(), deposit.amount());
   }
 
   private static StateChangedEvent dropPostingRequest(ExtraDeposit deposit) {

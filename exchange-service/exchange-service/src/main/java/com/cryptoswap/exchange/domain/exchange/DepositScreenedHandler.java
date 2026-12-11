@@ -10,9 +10,13 @@ import org.springframework.stereotype.Service;
 public class DepositScreenedHandler implements EventHandler<DepositScreened> {
 
   private final ExchangeWorkflowSignals workflows;
+  private final ExtraDepositResults extraDeposits;
 
   @Override
   public void handle(DepositScreened event) {
+    if (extraDeposits.screeningResult(event.exchangeId(), event.reference(), event.decision())) {
+      return;
+    }
     workflows.depositScreened(event.exchangeId(), event.reference(), event.decision());
   }
 }

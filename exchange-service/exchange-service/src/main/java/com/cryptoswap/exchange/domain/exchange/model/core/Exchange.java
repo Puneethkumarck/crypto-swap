@@ -362,7 +362,7 @@ public record Exchange(
       case FITS -> ownDepositSteps(seen, required, minimums, clock);
       case CANDIDATE -> candidateSteps(seen);
       case EXTRA_DEPOSIT -> extraDepositSteps(seen, required, minimums, clock);
-      case NOT_NEWER, ALREADY_CONFIRMED, KEEPS_THE_ADDRESS -> List.of();
+      case NOT_NEWER, ALREADY_CONFIRMED -> List.of();
     };
   }
 
@@ -425,7 +425,8 @@ public record Exchange(
 
   private ExchangeChangeResult opened(SeenDeposit seen, RequiredConfirmations required, ExtraDepositMinimums minimums,
     Clock clock) {
-    var record = ExtraDeposit.firstSeen(publicId, depositAddress, seen, required, minimums, clock);
+    var record = ExtraDeposit.firstSeen(publicId, depositAddress, seen, extraDepositKindOf(seen), required, minimums,
+      clock);
     var added = new ArrayList<>(extraDeposits);
     added.add(record);
     return new ExchangeChangeResult(toBuilder().extraDeposits(added).build(),
@@ -438,7 +439,13 @@ public record Exchange(
     if (known.isEmpty()) {
       return openedSteps(List.of(seen), required, minimums, clock);
     }
-    return onExtraDeposit(seen.transferId(), known.get().reportedSteps(seen), true, clock);
+    return onExtraDeposit(seen.transferId(), known.get().reportedSteps(seen), true, null, clock);
+  }
+
+  private ExtraDeposit.Kind extraDepositKindOf(SeenDeposit seen) {
+    return seen.amount().asset() != pair.send() || isInProgress()
+      ? ExtraDeposit.Kind.IRREGULAR
+      : ExtraDeposit.Kind.COOLDOWN;
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> dropExtraDepositSteps(String transferId, Clock clock) {
@@ -446,23 +453,31 @@ public record Exchange(
     if (known.isEmpty()) {
       return List.of();
     }
-    return onExtraDeposit(transferId, known.get().droppedSteps(clock), true, clock);
+    return onExtraDeposit(transferId, known.get().droppedSteps(clock), true, null, clock);
   }
 
-  public List<Function<Exchange, ExchangeChangeResult>> extraDepositDueSteps(String transferId, Clock clock) {
-    return onExtraDeposit(transferId, requireExtraDeposit(transferId).dueSteps(clock), false, clock);
+  public List<Function<Exchange, ExchangeChangeResult>> extraDepositDueSteps(String transferId, RefundFeeQuote fee,
+    AddressCooldown cooldown, Clock clock) {
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).dueSteps(refundAddress, fee, clock), false,
+      cooldown, clock);
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> extraDepositPostedSteps(String transferId, String reference,
-    PostingOutcome outcome, Clock clock) {
+    PostingOutcome outcome, AddressCooldown cooldown, Clock clock) {
     return onExtraDeposit(transferId, requireExtraDeposit(transferId).postedSteps(reference, outcome, clock), false,
-      clock);
+      cooldown, clock);
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> extraDepositTransferSteps(String transferId,
     String reference, TransferResult result, Clock clock) {
     return onExtraDeposit(transferId, requireExtraDeposit(transferId).transferSteps(reference, result, clock), false,
-      clock);
+      null, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> extraDepositScreenedSteps(String transferId,
+    String reference, ScreeningDecision decision, Clock clock) {
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).screenedSteps(reference, decision, clock),
+      false, null, clock);
   }
 
   public ExchangeChangeResult extraDepositTimedOut(String transferId, String reference) {
@@ -480,11 +495,13 @@ public record Exchange(
   }
 
   private List<Function<Exchange, ExchangeChangeResult>> onExtraDeposit(String transferId,
-    List<Function<ExtraDeposit, ExtraDepositChange>> recordSteps, boolean signal, Clock clock) {
+    List<Function<ExtraDeposit, ExtraDepositChange>> recordSteps, boolean signal, @Nullable AddressCooldown cooldown,
+    Clock clock) {
     if (recordSteps.isEmpty()) {
       return List.of();
     }
     var before = status();
+    var settledBefore = requireExtraDeposit(transferId).isSettled();
     var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
     for (var recordStep : recordSteps) {
       steps.add(exchange -> {
@@ -493,6 +510,9 @@ public record Exchange(
       });
     }
     steps.add(exchange -> exchange.overlayChanged(before, clock));
+    if (cooldown != null && !settledBefore) {
+      steps.add(exchange -> exchange.cooldownRestartedBy(transferId, cooldown, clock));
+    }
     steps.add(exchange -> exchange.canReleaseHeldAddress(clock.instant())
       ? exchange.releaseHeldAddress(clock)
       : new ExchangeChangeResult(exchange, null));
@@ -500,6 +520,19 @@ public record Exchange(
       steps.add(exchange -> new ExchangeChangeResult(exchange, new ExtraDepositChanged(publicId, transferId)));
     }
     return List.copyOf(steps);
+  }
+
+  private ExchangeChangeResult cooldownRestartedBy(String transferId, AddressCooldown cooldown, Clock clock) {
+    var started = depositAddressCooldown;
+    if (started == null || started.isReleased() || !requireExtraDeposit(transferId).restartsTheCooldown()) {
+      return new ExchangeChangeResult(this, null);
+    }
+    var restartedEnd = clock.instant().plus(cooldown.duration());
+    if (!restartedEnd.isAfter(started.endsAt())) {
+      return new ExchangeChangeResult(this, null);
+    }
+    return new ExchangeChangeResult(toBuilder().depositAddressCooldown(started.restartedUntil(restartedEnd)).build(),
+      null);
   }
 
   private ExchangeChangeResult withExtraDeposit(ExtraDeposit changed, @Nullable StateChangedEvent event) {
@@ -542,26 +575,57 @@ public record Exchange(
     return (int) extraDeposits.stream().filter(ExtraDeposit::countsAsOpen).count();
   }
 
-  public Optional<ExtraDeposit> firstOpenExtraDeposit() {
-    return extraDeposits.stream().filter(ExtraDeposit::countsAsOpen).findFirst();
+  public boolean cooldownEndMovedByADeposit() {
+    return extraDeposits.stream().anyMatch(ExtraDeposit::restartsTheCooldown);
+  }
+
+  public Optional<ExtraDeposit> firstExtraDepositKeepingTheAddress() {
+    return extraDeposits.stream().filter(ExtraDeposit::keepsTheAddress).findFirst();
   }
 
   public ExtraDepositStep extraDepositStep(String transferId, PostingTimeout postingTimeout,
-    RefundTimeout refundTimeout) {
+    RefundTimeout refundTimeout, ScreeningTimeout screeningTimeout) {
     var record = requireExtraDeposit(transferId);
     if (record.isSettled()) {
-      return ExtraDepositStep.SETTLED;
+      var cooldown = depositAddressCooldown;
+      return record.restartsTheCooldown() && cooldown != null && !cooldown.isReleased()
+        ? ExtraDepositStep.settledReleasingAt(cooldown.endsAt())
+        : ExtraDepositStep.SETTLED;
     }
     return record.awaitedStep()
-      .map(step -> ExtraDepositStep.waitingFor(new ResultWait(record.referenceOf(step),
-        step.kind() == ExtraDepositWaitKind.POSTING ? postingTimeout.duration() : refundTimeout.duration())))
+      .map(step -> ExtraDepositStep.waitingFor(new ResultWait(record.referenceOf(step), switch (step.kind()) {
+        case POSTING -> postingTimeout.duration();
+        case TRANSFER -> refundTimeout.duration();
+        case SCREENING -> screeningTimeout.duration();
+      })))
       .orElse(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+  }
+
+  public ExchangeChangeResult releaseAddressAfterCooldown(Instant releaseAt, Clock clock) {
+    var cooldown = depositAddressCooldown;
+    if (cooldown == null || cooldown.isReleased() || cooldown.endsAt().isAfter(releaseAt)) {
+      return new ExchangeChangeResult(this, null);
+    }
+    var now = clock.instant();
+    if (now.isBefore(cooldown.endsAt())) {
+      throw new ExchangeStateMachineException(this, "release its Deposit Address before the cooldown's end");
+    }
+    if (cooldown.isHeld() && extraDepositOf(Objects.requireNonNull(cooldown.heldBy())).isEmpty()) {
+      return new ExchangeChangeResult(this, null);
+    }
+    var keeping = firstExtraDepositKeepingTheAddress();
+    if (keeping.isPresent()) {
+      return cooldown.isHeld() ? new ExchangeChangeResult(this, null) : holdAddress(keeping.get().transferId(), clock);
+    }
+    return new ExchangeChangeResult(toBuilder().depositAddressCooldown(cooldown.released(now)).build(),
+      new DepositAddressReleaseRequested(publicId));
   }
 
   public boolean canReleaseHeldAddress(Instant now) {
     var cooldown = depositAddressCooldown;
     return cooldown != null && cooldown.isHeld() && !cooldown.isReleased() && !now.isBefore(cooldown.endsAt())
-      && openExtraDeposits() == 0 && extraDepositOf(Objects.requireNonNull(cooldown.heldBy())).isPresent();
+      && firstExtraDepositKeepingTheAddress().isEmpty()
+      && extraDepositOf(Objects.requireNonNull(cooldown.heldBy())).isPresent();
   }
 
   public ExchangeChangeResult releaseHeldAddress(Clock clock) {
@@ -622,10 +686,11 @@ public record Exchange(
       if (!deposit.isConfirmed()) {
         return DepositFit.CANDIDATE;
       }
-      return isInProgress() ? DepositFit.EXTRA_DEPOSIT : DepositFit.KEEPS_THE_ADDRESS;
+      return DepositFit.EXTRA_DEPOSIT;
     }
     return switch (getCurrentState()) {
-      case AWAITING_DEPOSIT, EXPIRED -> DepositFit.FITS;
+      case AWAITING_DEPOSIT -> DepositFit.FITS;
+      case EXPIRED -> depositAddressCooldown == null ? DepositFit.FITS : DepositFit.EXTRA_DEPOSIT;
       case DEPOSIT_CONFIRMING -> seen.confirmations() > Objects.requireNonNull(deposit).confirmations()
         ? DepositFit.FITS
         : DepositFit.NOT_NEWER;
@@ -1880,7 +1945,7 @@ public record Exchange(
       || depositAddressCooldown.isReleased() || depositAddressCooldown.isHeld()) {
       throw new ExchangeStateMachineException(this, "release its Deposit Address");
     }
-    var open = firstOpenExtraDeposit();
+    var open = firstExtraDepositKeepingTheAddress();
     if (open.isPresent()) {
       return holdAddress(open.get().transferId(), clock);
     }

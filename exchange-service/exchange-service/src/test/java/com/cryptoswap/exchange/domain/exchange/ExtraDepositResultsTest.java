@@ -14,6 +14,7 @@ import static org.mockito.BDDMockito.then;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import java.util.Optional;
@@ -54,6 +55,22 @@ class ExtraDepositResultsTest {
     // then
     assertThat(actual).isTrue();
     then(signals).should().postingResult(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, REFERENCE, PostingOutcome.POSTED);
+  }
+
+  @Test
+  void shouldSendAScreeningDecisionToTheWorkflowOfTheTransferItNames() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(opened()));
+    var reference = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":SCREENING:1";
+
+    // when
+    var actual = results.screeningResult(SOME_EXCHANGE_ID, reference, ScreeningDecision.HOLD);
+
+    // then
+    assertThat(actual).isTrue();
+    then(signals).should().screeningResult(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, ScreeningDecision.HOLD);
+    assertThat(results.screeningResult(SOME_EXCHANGE_ID, SOME_EXCHANGE_ID + ":DEPOSIT_SCREENING_TRIGGERED",
+      ScreeningDecision.HOLD)).isFalse();
   }
 
   @Test

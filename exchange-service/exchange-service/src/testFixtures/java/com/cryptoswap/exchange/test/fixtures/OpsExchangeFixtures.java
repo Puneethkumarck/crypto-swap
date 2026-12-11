@@ -33,6 +33,7 @@ import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.ExtraDepositKind;
 import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
@@ -247,7 +248,8 @@ public final class OpsExchangeFixtures {
 
   public static OpsExtraDepositResponse extraDepositResponseOf(ExtraDeposit deposit) {
     var sent = deposit.depositReturn();
-    return new OpsExtraDepositResponse(deposit.publicId(), deposit.transferId(), deposit.transactionHash(),
+    return new OpsExtraDepositResponse(deposit.publicId(), ExtraDepositKind.valueOf(deposit.kind().name()),
+      deposit.transferId(), deposit.transactionHash(),
       amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations(),
       ExtraDepositStatus.valueOf(deposit.getCurrentState().name()), deposit.countsAsOpen(), deposit.belowMinimum(),
       deposit.delayed(),

@@ -25,6 +25,10 @@ public record DepositAddressCooldown(
     return new DepositAddressCooldown(endsAt.truncatedTo(ChronoUnit.MICROS), null, null, null);
   }
 
+  public DepositAddressCooldown restartedUntil(Instant later) {
+    return new DepositAddressCooldown(later.truncatedTo(ChronoUnit.MICROS), releasedAt, heldBy, heldAt);
+  }
+
   public DepositAddressCooldown released(Instant at) {
     return new DepositAddressCooldown(endsAt, at.truncatedTo(ChronoUnit.MICROS), null, null);
   }

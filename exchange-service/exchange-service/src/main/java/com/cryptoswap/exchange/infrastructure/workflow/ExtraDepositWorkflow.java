@@ -18,4 +18,7 @@ public interface ExtraDepositWorkflow {
 
   @SignalMethod
   void transferResult(TransferSignal result);
+
+  @SignalMethod
+  void screeningResult(ScreeningSignal result);
 }
