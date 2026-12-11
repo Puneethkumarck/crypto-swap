@@ -277,7 +277,7 @@ A transfer in the Exchange's own Asset, other than its recorded deposit and with
 - **THEN** no record is opened and the Exchange takes it as its deposit, as before
 
 ### Requirement: A cooldown deposit is screened once posted
-Once its deposit Posting is recorded, a `COOLDOWN` record that is not below the minimum SHALL be screened: its Workflow SHALL publish compliance-service's deposit screening request with the record's transaction hash, amount, Asset and Deposit Address and the reference `{exchangeId}:X{hash}:SCREENING:{n}`, and wait `EXCHANGE_SCREENING_TIMEOUT` for the decision. `PROCEED` and `REFUSE` SHALL let the refund go on; `HOLD` SHALL stop the record in `SCREENING_HELD`, log at ERROR with the Exchange ID and the transfer ID, and keep the address until a decision (#169). Past the timeout the Workflow SHALL log at ERROR, mark the record delayed and keep waiting; an operator's retry SHALL request the screening again under the next number, since compliance-service answers a repeated reference with nothing. A decision on an earlier request of the record SHALL still be applied while it awaits screening.
+Once its deposit Posting is recorded, a `COOLDOWN` record that is not below the minimum SHALL be screened: its Workflow SHALL publish compliance-service's deposit screening request with the record's transaction hash, amount, Asset and Deposit Address and the reference `{exchangeId}:X{hash}:SCREENING:{n}`, and wait `EXCHANGE_SCREENING_TIMEOUT` for the decision. `PROCEED` SHALL let the refund go on; `HOLD` and `REFUSE` SHALL stop the record in `SCREENING_HELD`, log at ERROR with the Exchange ID and the transfer ID, and keep the address until a decision (#169). Past the timeout the Workflow SHALL log at ERROR, mark the record delayed and keep waiting; an operator's retry SHALL request the screening again under the next number, since compliance-service answers a repeated reference with nothing. A decision on an earlier request of the record SHALL still be applied while it awaits screening.
 
 #### Scenario: Screening lets it proceed
 - **WHEN** compliance-service answers `PROCEED` for a posted cooldown deposit
@@ -285,7 +285,7 @@ Once its deposit Posting is recorded, a `COOLDOWN` record that is not below the 
 
 #### Scenario: Screening refuses it
 - **WHEN** compliance-service answers `REFUSE`
-- **THEN** the record's refund is ordered, as for an Exchange's own refused deposit
+- **THEN** no refund is ordered: the record stops in `SCREENING_HELD`, logs at ERROR and keeps the address, as an Exchange's own refused deposit reads as Verifying like a held one
 
 #### Scenario: Screening holds it
 - **WHEN** compliance-service answers `HOLD`

@@ -418,11 +418,10 @@ class ExchangeExtraDepositTest {
         .isEqualTo(ExtraDepositStep.waitingFor(new ResultWait(prefix + ":SCREENING:1", Duration.ofMinutes(30))));
     }
 
-    @ParameterizedTest
-    @EnumSource(value = ScreeningDecision.class, names = {"PROCEED", "REFUSE"})
-    void shouldRefundTheDepositLessTheFeeToTheRefundAddressOnceScreened(ScreeningDecision decision) {
+    @Test
+    void shouldRefundTheDepositLessTheFeeToTheRefundAddressOnceScreened() {
       // given
-      var screened = screened(finishedCoolingExchange(), decision);
+      var screened = screened(finishedCoolingExchange(), ScreeningDecision.PROCEED);
 
       // when
       var actual = run(screened, screened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.of(BTC_FEE),
@@ -439,10 +438,11 @@ class ExchangeExtraDepositTest {
       assertThat(actual.getLast().exchange().status()).isEqualTo(Exchange.Status.FINISHED);
     }
 
-    @Test
-    void shouldStopAHeldDepositKeepingTheAddress() {
+    @ParameterizedTest
+    @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+    void shouldStopAHeldOrRefusedDepositKeepingTheAddress(ScreeningDecision decision) {
       // when
-      var actual = screened(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var actual = screened(finishedCoolingExchange(), decision);
 
       // then
       assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_HELD);

@@ -186,9 +186,10 @@ public class ExchangeCommandHandler {
       return;
     }
     save(exchange, changes);
-    if (decision == ScreeningDecision.HOLD) {
-      log.error("Screening holds the cooldown deposit, which keeps the Deposit Address; an operator must review it "
-        + "exchangeId={} transferId={} reference={}", exchangeId, transferId, reference);
+    if (decision != ScreeningDecision.PROCEED) {
+      log.error("Screening holds or refuses the cooldown deposit, which keeps the Deposit Address; an operator must "
+        + "review it exchangeId={} transferId={} reference={} decision={}", exchangeId, transferId, reference,
+        decision);
       return;
     }
     log.info("Extra deposit screened exchangeId={} transferId={} decision={}", exchangeId, transferId, decision);

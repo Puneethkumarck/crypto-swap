@@ -445,7 +445,7 @@ public record ExtraDeposit(
     if (getCurrentState() != Status.SCREENING_TRIGGERED || !isScreeningReference(reference)) {
       return List.of();
     }
-    var next = decision == ScreeningDecision.HOLD ? Status.SCREENING_HELD : Status.SCREENING_COMPLETED;
+    var next = decision == ScreeningDecision.PROCEED ? Status.SCREENING_COMPLETED : Status.SCREENING_HELD;
     var reason = switch (decision) {
       case PROCEED -> null;
       case HOLD -> SCREENING_HOLDS;
