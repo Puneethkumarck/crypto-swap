@@ -63,31 +63,31 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
 
 ## 4. Workflow
 
-- [ ] 4.1 Run `post` and `screen` through `untilApplied` on their stops (D5). Verify in `ExchangeWorkflowImplTest` groups `WhenTheDepositPostingStops` and `WhenTheScreeningStops`:
+- [x] 4.1 Run `post` and `screen` through `untilApplied` on their stops (D5). Verify in `ExchangeWorkflowImplTest` groups `WhenTheDepositPostingStops` and `WhenTheScreeningStops`:
   - a refusal retried under `:2` to success;
   - a timeout then a late result;
   - a timeout then a retry;
   - an order and a late result in one Workflow task;
   - `NONE`, after which it waits for the next signal.
-- [ ] 4.2 Run the amount check and the sweep as one loop with `RESTART` and `REFUND` (D5). Verify in group `WhenTheSweepStops`:
+- [x] 4.2 Run the amount check and the sweep as one loop with `RESTART` and `REFUND` (D5). Verify in group `WhenTheSweepStops`:
   - a failed sweep retried;
   - a timed-out sweep retried;
   - a failed check restarted to a sweep;
   - an unrequested sweep restarted;
   - a `REFUND` to the refund and the cooldown;
   - a late result beside an order.
-- [ ] 4.3 Make the `refund` and `refundSent` loops on `REFUND_FAILED`, and run the refund Posting's recovery as an `Async.procedure` awaited before `run` returns (D5). Verify in group `WhenTheRefundStops`:
+- [x] 4.3 Make the `refund` and `refundSent` loops on `REFUND_FAILED`, and run the refund Posting's recovery as an `Async.procedure` awaited before `run` returns (D5). Verify in group `WhenTheRefundStops`:
   - a failed refund retried;
   - an unrequested refund restarted;
   - a timed-out refund retried;
   - a refused refund Posting where the cooldown starts and the Workflow stays open, then a retry posts it and the Workflow completes.
-- [ ] 4.4 Make the move loop on `HOLDING_MOVE_FAILED` (D5). Verify in group `WhenTheMoveStops`:
+- [x] 4.4 Make the move loop on `HOLDING_MOVE_FAILED` (D5). Verify in group `WhenTheMoveStops`:
   - a failed move retried to the holding Posting;
   - an unrequested move restarted;
   - an address after a failed move refunded from the Deposit Address;
   - an address while the move timed out, followed by a late completed move, refunded from the holding wallet;
   - a refused address, then a retry.
-- [ ] 4.5 Make the Workflow tests that called `getResult` past one of these stops await the stop instead (#38's learning), in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`. Remove every `TODO(#167)`. Verify: `grep -rn "TODO(#167)" exchange-service` prints nothing, and both classes pass.
+- [x] 4.5 Make the Workflow tests that called `getResult` past one of these stops await the stop instead (#38's learning), in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`. Remove every `TODO(#167)`. Verify: `grep -rn "TODO(#167)" exchange-service` prints nothing, and both classes pass.
 - [ ] 4.6 Record the histories (D9). Run `ExchangeWorkflowReplayTest`, delete and re-record each history that fails, and add the `deposit-posting-refused-then-retried` and `sweep-failed-then-refunded` recorder scenarios. Verify: the replay test passes, and fails with a deliberate break at the deposit Posting's retry, which is then reverted.
 
 ## 5. Business tests and docs

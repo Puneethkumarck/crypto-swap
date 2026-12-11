@@ -4,6 +4,10 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSigna
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundReference;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
@@ -30,6 +34,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
@@ -103,6 +108,7 @@ class ExchangeWorkflowHistoryRecorder {
   private CooldownActivities cooldown;
   private RecoveryActivities recovery;
   private ReturnActivities returns;
+  private RefundPostingActivities refundPosting;
 
   @BeforeEach
   void startEnvironment() {
@@ -123,6 +129,7 @@ class ExchangeWorkflowHistoryRecorder {
     venueOrders = mock(VenueOrderActivities.class, withSettings().withoutAnnotations());
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
     approvals = mock(ApprovalActivities.class, withSettings().withoutAnnotations());
+    refundPosting = mock(RefundPostingActivities.class, withSettings().withoutAnnotations());
     given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
     given(posting.requestPosting(EXCHANGE_ID)).willReturn(new ResultWait(POSTING_REFERENCE, POSTING_TIMEOUT));
     given(screening.requestScreening(EXCHANGE_ID)).willReturn(new ResultWait(SCREENING_REFERENCE,
@@ -137,8 +144,7 @@ class ExchangeWorkflowHistoryRecorder {
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
       venueOrders, venueOrderPosting, payouts,
-      mock(PayoutPostingActivities.class, withSettings().withoutAnnotations()), refunds,
-      mock(RefundPostingActivities.class, withSettings().withoutAnnotations()),
+      mock(PayoutPostingActivities.class, withSettings().withoutAnnotations()), refunds, refundPosting,
       approvals, cooldown,
       mock(HoldingActivities.class, withSettings().withoutAnnotations()),
       mock(HoldingPostingActivities.class, withSettings().withoutAnnotations()), recovery, returns);
@@ -184,6 +190,64 @@ class ExchangeWorkflowHistoryRecorder {
 
     // when
     var history = write("sweep-posting-refused-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordADepositPostingRefusedThenRetried() throws IOException {
+    // given
+    var secondAttempt = POSTING_REFERENCE + ":2";
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.DEPOSIT_POSTING_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(secondAttempt, POSTING_TIMEOUT), 0));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.REFUSED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(recovery).shouldHaveNoInteractions());
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().depositPosted(new PostingSignal(secondAttempt, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(screening).should().requestScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("deposit-posting-refused-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordASweepFailedThenRefunded() throws IOException {
+    // given
+    var refund = refundReference(EXCHANGE_ID);
+    var refundPostingReference = refundPostingReference(EXCHANGE_ID);
+    var sweepFailed = new TransferSignal(SWEEP_REFERENCE, TransferOutcome.FAILED, null, null, null);
+    var refunded = new TransferSignal(refund, TransferOutcome.COMPLETED, SOME_REFUND_HASH,
+      SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_FAILED)).willReturn(Recovery.refunding());
+    given(refunds.requestRefund(EXCHANGE_ID, RefundReason.EXCHANGE_FAILED)).willReturn(new ResultWait(refund,
+      Duration.ofHours(2)));
+    given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(refundPostingReference,
+      POSTING_TIMEOUT));
+    given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> Instant.ofEpochMilli(
+      environment.currentTimeMillis()).plus(Duration.ofDays(7)));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(sweepFailed);
+    await().atMost(PATIENCE).untilAsserted(() -> then(sweep).should().applySweep(EXCHANGE_ID, sweepFailed));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().transferSettled(refunded);
+    workflow().depositPosted(new PostingSignal(refundPostingReference, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("sweep-failed-then-refunded.json");
 
     // then
     assertThat(history).isNotEmptyFile();
