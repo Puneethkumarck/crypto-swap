@@ -400,6 +400,7 @@ public interface ExchangeEntityMapper {
   private static ExtraDepositEmbeddable toRow(ExtraDeposit deposit) {
     var row = new ExtraDepositEmbeddable();
     row.setPublicId(deposit.publicId());
+    row.setKind(deposit.kind());
     row.setTransferId(deposit.transferId());
     row.setTransactionHash(deposit.transactionHash());
     row.setAmount(deposit.amount().value());
@@ -431,7 +432,8 @@ public interface ExchangeEntityMapper {
       Objects.requireNonNull(row.getStatusHistory()).stream()
         .map(entry -> new ExtraDepositHistory(entry.status(), Instant.parse(entry.changedAt()).atZone(ZoneOffset.UTC),
           new UserDetails(entry.changedBy()), entry.reason()))
-        .toList());
+        .toList(),
+      Objects.requireNonNull(row.getKind()));
   }
 
   private static @Nullable ExtraDepositReturnJson toJson(@Nullable ExtraDepositReturn sent) {

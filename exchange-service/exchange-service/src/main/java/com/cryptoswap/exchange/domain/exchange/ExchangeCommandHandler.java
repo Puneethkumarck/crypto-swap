@@ -10,7 +10,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
-import com.cryptoswap.exchange.domain.exchange.model.core.DepositFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
@@ -30,6 +29,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
@@ -112,13 +112,6 @@ public class ExchangeCommandHandler {
 
   @Transactional
   public LaterDeposit recordLaterDeposit(UUID exchangeId, SeenDeposit seen) {
-    var exchange = find(exchangeId);
-    var fit = exchange.fitOf(seen);
-    if (fit == DepositFit.KEEPS_THE_ADDRESS) {
-      log.info("Another transfer after the Exchange finished keeps the Deposit Address exchangeId={} transferId={}",
-        exchangeId, seen.transferId());
-      return new LaterDeposit(true);
-    }
     recordDeposit(exchangeId, seen);
     return new LaterDeposit(false);
   }
@@ -148,11 +141,13 @@ public class ExchangeCommandHandler {
   }
 
   @Transactional
-  public ExtraDepositStep nextExtraDepositStep(UUID exchangeId, String transferId) {
+  public ExtraDepositStep nextExtraDepositStep(UUID exchangeId, String transferId, RefundFeeQuote fee) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.extraDepositDueSteps(transferId, clock));
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositDueSteps(transferId, fee, addressCooldown,
+      clock));
     var current = changes.isEmpty() ? exchange : save(exchange, changes);
-    var step = current.extraDepositStep(transferId, postingTimeout, refundTimeout);
+    logCooldownDepositStop(exchange, current, transferId);
+    var step = current.extraDepositStep(transferId, postingTimeout, refundTimeout, screeningTimeout);
     log.info("Extra deposit step exchangeId={} transferId={} status={} settled={} awaits={}", exchangeId,
       transferId, current.requireExtraDeposit(transferId).getCurrentState(), step.settled(),
       step.awaited() == null ? null : step.awaited().reference());
@@ -163,7 +158,7 @@ public class ExchangeCommandHandler {
   public void applyExtraDepositPosting(UUID exchangeId, String transferId, String reference, PostingOutcome outcome) {
     var exchange = find(exchangeId);
     var changes = stateUpdater.apply(exchange, exchange.extraDepositPostedSteps(transferId, reference, outcome,
-      clock));
+      addressCooldown, clock));
     if (changes.isEmpty()) {
       log.info("Extra deposit Posting result changes nothing exchangeId={} transferId={} reference={}", exchangeId,
         transferId, reference);
@@ -177,6 +172,62 @@ public class ExchangeCommandHandler {
     }
     log.info("Extra deposit Posting applied exchangeId={} transferId={} status={}", exchangeId, transferId,
       saved.requireExtraDeposit(transferId).getCurrentState());
+  }
+
+  @Transactional
+  public void applyExtraDepositScreening(UUID exchangeId, String transferId, String reference,
+    ScreeningDecision decision) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositScreenedSteps(transferId, reference, decision,
+      clock));
+    if (changes.isEmpty()) {
+      log.info("Extra deposit screening decision changes nothing exchangeId={} transferId={} reference={}",
+        exchangeId, transferId, reference);
+      return;
+    }
+    save(exchange, changes);
+    if (decision == ScreeningDecision.HOLD) {
+      log.error("Screening holds the cooldown deposit, which keeps the Deposit Address; an operator must review it "
+        + "exchangeId={} transferId={} reference={}", exchangeId, transferId, reference);
+      return;
+    }
+    log.info("Extra deposit screened exchangeId={} transferId={} decision={}", exchangeId, transferId, decision);
+  }
+
+  private static void logCooldownDepositStop(Exchange before, Exchange after, String transferId) {
+    var was = before.requireExtraDeposit(transferId).getCurrentState();
+    var now = after.requireExtraDeposit(transferId).getCurrentState();
+    if (was == now) {
+      return;
+    }
+    if (now == ExtraDeposit.Status.REFUND_ADDRESS_MISSING) {
+      log.error("The cooldown deposit cannot be refunded: the Exchange has no Refund Address on file; it keeps the "
+        + "Deposit Address and an operator must return it exchangeId={} transferId={}", after.publicId(), transferId);
+    } else if (now == ExtraDeposit.Status.REFUND_UNAVAILABLE) {
+      log.error("The cooldown deposit cannot be refunded: no network-fee estimate below its amount; it keeps the "
+        + "Deposit Address and an operator must return it exchangeId={} transferId={}", after.publicId(), transferId);
+    }
+  }
+
+  @Transactional
+  public void releaseAddressAfterCooldown(UUID exchangeId, String transferId, Instant releaseAt) {
+    var exchange = find(exchangeId);
+    var change = exchange.releaseAddressAfterCooldown(releaseAt, clock);
+    if (change.exchange().equals(exchange)) {
+      log.info("Deposit Address release after the cooldown deposit changes nothing exchangeId={} transferId={} "
+        + "releaseAt={}", exchangeId, transferId, releaseAt);
+      return;
+    }
+    exchanges.save(change.exchange());
+    eventPublisher.publish(change.event());
+    var cooldown = Objects.requireNonNull(change.exchange().depositAddressCooldown());
+    if (change.event() == null) {
+      log.warn("Deposit Address kept for an extra deposit after the restarted cooldown exchangeId={} keptBy={}",
+        exchangeId, cooldown.heldBy());
+      return;
+    }
+    log.info("Deposit Address release requested after the restarted cooldown exchangeId={} transferId={}",
+      exchangeId, transferId);
   }
 
   @Transactional
@@ -1442,6 +1493,11 @@ public class ExchangeCommandHandler {
     if (recorded != null && recorded.isHeld()) {
       log.info("Deposit Address already kept for an open extra deposit exchangeId={} transferId={}", exchangeId,
         recorded.heldBy());
+      return;
+    }
+    if (recorded != null && clock.instant().isBefore(recorded.endsAt())) {
+      log.info("Deposit Address cooldown not ended; a cooldown deposit's Workflow releases the address "
+        + "exchangeId={} endsAt={}", exchangeId, recorded.endsAt());
       return;
     }
     var change = exchange.releaseAddress(clock);

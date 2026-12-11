@@ -221,6 +221,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
@@ -3914,15 +3915,14 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
-    void shouldFailAndWriteNothingForAReleaseBeforeTheCooldownEnds() {
+    void shouldWriteNothingForAReleaseBeforeTheCooldownEnds() {
       // given
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finishedCoolingExchange()));
-      var cooldownHandler = handlerAt(SOME_COOLDOWN_START_CLOCK);
 
-      // when / then
-      assertThatThrownBy(() -> cooldownHandler.releaseAddress(SOME_EXCHANGE_ID))
-        .isInstanceOf(ExchangeStateMachineException.class)
-        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot release its Deposit Address in PAYOUT_POSTING_COMPLETED");
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
+
+      // then
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
@@ -4715,7 +4715,8 @@ class ExchangeCommandHandlerTest {
 
     private static Exchange postingTriggered() {
       var opened = opened(createdExchange(), 12);
-      return last(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      return last(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+        SOME_DEPOSIT_CLOCK));
     }
 
     private static String awaited(Exchange exchange) {
@@ -4725,7 +4726,7 @@ class ExchangeCommandHandlerTest {
     private static Exchange posted() {
       var triggered = postingTriggered();
       return last(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(triggered),
-        PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+        PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
     }
 
     private static Exchange returnTriggered() {
@@ -4734,22 +4735,28 @@ class ExchangeCommandHandlerTest {
         "ops-alice", cryptoAmount("0.002", Asset.ETH), SOME_DEPOSIT_TIME, false);
       var ordered = posted.orderExtraDeposit(posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId(), order)
         .exchange();
-      return last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      return last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+        SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
     }
 
     @Test
-    void shouldKeepTheAddressForAnotherTransferAfterTheExchangeFinished() {
+    void shouldOpenACooldownRecordForAnotherTransferAfterTheExchangeFinished() {
       // given
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payoutPostedExchange()));
+      var finished = payoutPostedExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finished));
+      var expected = last(finished, finished.depositSteps(sameAssetSeen(3), REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK));
+      given(exchanges.save(expected)).willReturn(expected);
 
       // when
       var actual = handlerAt(SOME_DEPOSIT_CLOCK).recordLaterDeposit(SOME_EXCHANGE_ID, sameAssetSeen(3));
 
       // then
-      assertThat(actual).isEqualTo(new LaterDeposit(true));
-      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
-      then(exchanges).shouldHaveNoMoreInteractions();
-      then(eventPublisher).shouldHaveNoInteractions();
+      assertThat(actual).isEqualTo(new LaterDeposit(false));
+      assertThat(expected.requireExtraDeposit(EXTRA_TRANSFER_ID).kind()).isEqualTo(ExtraDeposit.Kind.COOLDOWN);
+      assertThat(expected.status()).isEqualTo(Exchange.Status.FINISHED);
+      then(exchanges).should().save(expected);
+      then(eventPublisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
     }
 
     @Test
@@ -4773,12 +4780,14 @@ class ExchangeCommandHandlerTest {
     void shouldRequestTheDepositPostingOnceConfirmedAndAwaitIt() {
       // given
       var confirmed = opened(createdExchange(), 12);
-      var expected = last(confirmed, confirmed.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var expected = last(confirmed, confirmed.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+        SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmed));
       given(exchanges.save(expected)).willReturn(expected);
 
       // when
-      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        RefundFeeQuote.NOT_READ);
 
       // then
       assertThat(actual).isEqualTo(ExtraDepositStep.waitingFor(new ResultWait(awaited(expected),
@@ -4799,7 +4808,8 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postingTriggered()));
 
       // when
-      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        RefundFeeQuote.NOT_READ);
 
       // then
       assertThat(actual.awaited()).isNotNull();
@@ -4814,7 +4824,8 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted()));
 
       // when
-      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        RefundFeeQuote.NOT_READ);
 
       // then
       assertThat(actual).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
@@ -4828,7 +4839,8 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
 
       // when
-      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        RefundFeeQuote.NOT_READ);
 
       // then
       assertThat(actual).isEqualTo(ExtraDepositStep.SETTLED);
@@ -4841,7 +4853,7 @@ class ExchangeCommandHandlerTest {
       // given
       var triggered = postingTriggered();
       var posted = last(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(triggered),
-        PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+        PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(triggered), Optional.of(posted));
       given(exchanges.save(posted)).willReturn(posted);
       var handler = handlerAt(SOME_DEPOSIT_CLOCK);
@@ -4899,7 +4911,8 @@ class ExchangeCommandHandlerTest {
       var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
       var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
         "close-1", null, "Returned by hand", "ops-alice", null, SOME_DEPOSIT_TIME, false)).exchange();
-      var closed = last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var closed = last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+        SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
       var dropped = last(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
       given(exchanges.save(dropped)).willReturn(dropped);

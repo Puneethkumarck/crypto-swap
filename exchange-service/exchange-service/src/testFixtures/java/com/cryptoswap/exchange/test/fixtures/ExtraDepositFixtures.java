@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.test.fixtures;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -11,6 +12,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import lombok.NoArgsConstructor;
 
@@ -37,11 +39,15 @@ public final class ExtraDepositFixtures {
     var updater = new ExchangeStateUpdater();
     var opened = updater.apply(exchange, exchange.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
-    var triggered = updater.apply(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK)).getLast()
+    var triggered = updater
+      .apply(opened,
+        opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+          SOME_DEPOSIT_CLOCK))
+      .getLast()
       .exchange();
     var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     return updater.apply(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
-      PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+      PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
   }
 
   public static Exchange withConfirmingExtraDeposit(Exchange exchange) {

@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.ExtraDepositKind;
 import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
 import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
@@ -95,6 +96,8 @@ public interface OpsExchangeMapper {
   OpsExtraDepositOrderKind toResponse(ExtraDepositOrderKind kind);
 
   ExtraDepositStatus toResponse(ExtraDeposit.Status status);
+
+  ExtraDepositKind toResponse(ExtraDeposit.Kind kind);
 
   @Mapping(target = "attempt", source = "attempt")
   OpsExtraDepositReturnResponse toResponse(ExtraDepositReturn depositReturn);

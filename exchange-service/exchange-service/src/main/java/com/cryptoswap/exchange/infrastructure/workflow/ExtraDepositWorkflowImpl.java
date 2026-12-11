@@ -5,9 +5,11 @@ import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
 
@@ -22,6 +24,7 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
   private final ExtraDepositActivities activities = Workflow.newActivityStub(ExtraDepositActivities.class, ACTIVITY);
   private final Map<String, PostingSignal> postingResults = new LinkedHashMap<>();
   private final Map<String, TransferSignal> transferResults = new LinkedHashMap<>();
+  private final Map<String, ScreeningSignal> screeningResults = new LinkedHashMap<>();
   private int changes;
 
   @Override
@@ -32,6 +35,7 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
       var seen = changes;
       var step = activities.next(exchangeId, transferId);
       if (step.settled()) {
+        releaseAfterTheCooldown(exchangeId, transferId, step.releaseAt());
         return;
       }
       var awaited = step.awaited();
@@ -48,8 +52,20 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
     }
   }
 
+  private void releaseAfterTheCooldown(UUID exchangeId, String transferId, @Nullable Instant releaseAt) {
+    if (releaseAt == null) {
+      return;
+    }
+    var untilEnd = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), releaseAt);
+    if (untilEnd.isPositive()) {
+      Workflow.sleep(untilEnd);
+    }
+    activities.releaseAddressAfterCooldown(exchangeId, transferId, releaseAt);
+  }
+
   private boolean hasResult(ResultWait awaited) {
-    return postingResults.containsKey(awaited.reference()) || transferResults.containsKey(awaited.reference());
+    return postingResults.containsKey(awaited.reference()) || transferResults.containsKey(awaited.reference())
+      || screeningResults.containsKey(awaited.reference());
   }
 
   private void apply(UUID exchangeId, String transferId, ResultWait awaited) {
@@ -60,6 +76,10 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
     var transferred = transferResults.remove(awaited.reference());
     if (transferred != null) {
       activities.applyTransfer(exchangeId, transferId, transferred);
+    }
+    var screened = screeningResults.remove(awaited.reference());
+    if (screened != null) {
+      activities.applyScreening(exchangeId, transferId, screened);
     }
   }
 
@@ -76,5 +96,10 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
   @Override
   public void transferResult(TransferSignal result) {
     transferResults.put(result.reference(), result);
+  }
+
+  @Override
+  public void screeningResult(ScreeningSignal result) {
+    screeningResults.put(result.reference(), result);
   }
 }

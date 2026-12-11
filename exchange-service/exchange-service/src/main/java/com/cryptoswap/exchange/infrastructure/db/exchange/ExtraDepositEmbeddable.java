@@ -27,6 +27,10 @@ public class ExtraDepositEmbeddable {
   @Column(name = "public_id", nullable = false, length = 36)
   private @Nullable UUID publicId;
 
+  @Enumerated(EnumType.STRING)
+  @Column(name = "kind", nullable = false, length = 16)
+  private ExtraDeposit.@Nullable Kind kind;
+
   @Column(name = "transfer_id", nullable = false, length = 128)
   private @Nullable String transferId;
 

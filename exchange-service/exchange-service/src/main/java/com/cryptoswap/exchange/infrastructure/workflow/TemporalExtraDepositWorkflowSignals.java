@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowUnavailableExce
 import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.TransferSignalMapper;
 import io.temporal.api.enums.v1.WorkflowIdReusePolicy;
@@ -68,6 +69,12 @@ class TemporalExtraDepositWorkflowSignals implements ExtraDepositWorkflowSignals
     signal(exchangeId, transferId,
       workflow -> workflow.transferResult(transferMapper.toSignal(reference, result)),
       "Return result reference=%s outcome=%s".formatted(reference, result.outcome()));
+  }
+
+  @Override
+  public void screeningResult(UUID exchangeId, String transferId, String reference, ScreeningDecision decision) {
+    signal(exchangeId, transferId, workflow -> workflow.screeningResult(new ScreeningSignal(reference, decision)),
+      "Screening decision reference=%s decision=%s".formatted(reference, decision));
   }
 
   private void signal(UUID exchangeId, String transferId, Consumer<ExtraDepositWorkflow> signal, String what) {
