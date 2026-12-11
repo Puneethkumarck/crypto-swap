@@ -11,6 +11,7 @@ public record ExchangeSummary(
   UUID exchangeId,
   Exchange.Stage stage,
   int openExtraDeposits,
+  int refundPendingExtraDeposits,
   CryptoAmount sendAmount,
   CryptoAmount receiveAmount,
   String depositAddress,
@@ -30,6 +31,9 @@ public record ExchangeSummary(
   }
 
   public Exchange.Status status() {
-    return openExtraDeposits > 0 ? Exchange.Status.VERIFYING : stage.status();
+    if (openExtraDeposits > 0) {
+      return Exchange.Status.VERIFYING;
+    }
+    return refundPendingExtraDeposits > 0 ? Exchange.Status.REFUND_PENDING : stage.status();
   }
 }

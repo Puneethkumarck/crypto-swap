@@ -20,6 +20,8 @@ public final class GuestExchangeFixtures {
   public static final String SOME_DEPOSIT_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
 
   public static final CreateExchangeRequest CREATE_EXCHANGE_REQUEST = createExchangeRequestBuilder().build();
+  public static final CreateExchangeRequest CREATE_EXCHANGE_REQUEST_WITHOUT_REFUND_ADDRESS = createExchangeRequestBuilder()
+    .refundAddress(null).build();
   public static final RefundAddressRequest REFUND_ADDRESS_REQUEST = refundAddressRequestBuilder().build();
   public static final String SOME_APPROVAL_KEY = "3f7b1c9e-2d4a-4e8b-9c6f-1a2b3c4d5e6f";
   public static final ApprovalRequest APPROVAL_REQUEST = approvalRequestBuilder().build();

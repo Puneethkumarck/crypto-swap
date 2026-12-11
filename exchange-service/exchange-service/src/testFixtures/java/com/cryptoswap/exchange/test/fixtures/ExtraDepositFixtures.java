@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -24,6 +25,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -93,6 +95,40 @@ public final class ExtraDepositFixtures {
     var screening = withScreeningCooldownDeposit(cooling);
     return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
       cooldownScreeningReference(screening), ScreeningDecision.PROCEED, SOME_COOLDOWN_START_CLOCK)).getLast()
+      .exchange();
+  }
+
+  public static final Clock SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK = Clock.offset(SOME_COOLDOWN_START_CLOCK,
+    Duration.ofDays(7));
+  public static final String SOME_HOLDING_MOVE_HASH = "4c6e8a0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f1a3c5e7f9b1d3f5a";
+
+  public static Exchange withWaitingCooldownDeposit(Exchange coolingWithoutRefundAddress) {
+    return due(withScreenedCooldownDeposit(coolingWithoutRefundAddress), RefundFeeQuote.NOT_READ);
+  }
+
+  public static Exchange withMoveFailedCooldownDeposit(Exchange coolingWithoutRefundAddress) {
+    var waiting = withWaitingCooldownDeposit(coolingWithoutRefundAddress);
+    return new ExchangeStateUpdater().apply(waiting, waiting.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID,
+      RefundFeeQuote.REFUSED, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange withMovedCooldownDeposit(Exchange cooling) {
+    var updater = new ExchangeStateUpdater();
+    var waiting = withWaitingCooldownDeposit(cooling);
+    var triggered = updater.apply(waiting, waiting.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID,
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE), SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast()
+      .exchange();
+    var move = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    var sent = updater.apply(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, move,
+      new TransferResult(TransferOutcome.COMPLETED, SOME_HOLDING_MOVE_HASH, null), SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK))
+      .getLast().exchange();
+    var posting = sent.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return updater.apply(sent, sent.extraDepositPostedSteps(EXTRA_TRANSFER_ID, posting, PostingOutcome.POSTED,
+      SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange withAddressForMovedCooldownDeposit(Exchange coolingWithoutRefundAddress) {
+    return withMovedCooldownDeposit(coolingWithoutRefundAddress).setRefundAddress(SOME_REFUND_ADDRESS_ORDER)
       .exchange();
   }
 

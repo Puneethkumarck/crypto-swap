@@ -84,6 +84,12 @@ public final class ExchangeFixtures {
       SOME_IP_KEY), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange();
   }
 
+  public static Exchange expiredExchangeWithoutRefundAddress() {
+    var request = createExchangeBuilder().refundAddress(null).build();
+    return Exchange.createNew(new NewExchange(SOME_EXCHANGE_ID, request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS,
+      SOME_IP_KEY), SOME_DEPOSIT_WINDOW, SOME_CLOCK).exchange().expire(SOME_EXPIRY_CLOCK).exchange();
+  }
+
   public static Exchange expiredExchange() {
     return createdExchange().expire(SOME_EXPIRY_CLOCK).exchange();
   }

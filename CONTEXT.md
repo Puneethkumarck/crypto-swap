@@ -25,7 +25,7 @@ One balanced entry in the Ledger recording a single movement of funds, such as a
 _Avoid_: Transaction, journal line
 
 **Status**:
-What the Guest sees of an Exchange's progress: Waiting, Confirming, Exchanging, Sending, Finished, or one of Awaiting Approval, Verifying, Failed, Refund Pending, Refunded, Expired. While an **Extra deposit** of the Exchange is open, or a **Cooldown deposit** is under review, the Status shown is Verifying whatever the Stage; the Stage's own Status is kept as `ownStatus`.
+What the Guest sees of an Exchange's progress: Waiting, Confirming, Exchanging, Sending, Finished, or one of Awaiting Approval, Verifying, Failed, Refund Pending, Refunded, Expired. While an **Extra deposit** of the Exchange is open, or a **Cooldown deposit** is under review, the Status shown is Verifying whatever the Stage; otherwise, while a **Cooldown deposit** waits for a Refund Address or is in the holding wallet, it is Refund Pending. The Stage's own Status is kept as `ownStatus`.
 _Avoid_: State (for the Guest-facing value)
 
 **Extra deposit**:
@@ -33,7 +33,7 @@ A deposit to an Exchange's Deposit Address that the Exchange did not take as its
 _Avoid_: Irregular deposit (for the record), overpayment
 
 **Cooldown deposit**:
-An **Extra deposit** in the Exchange's own Asset, sent once the Exchange is Finished or Refunded, or Expired after its late-deposit window. It is posted, screened and refunded to the Refund Address on file, less the network-fee estimate for BTC and ETH, with the Exchange's Status unchanged. One that screening holds or refuses is under review until it settles, with the Exchange shown as Verifying: an operator refunds it, keeps it (blocked, with a report due) or, when the screening vendor could not answer, has it screened again. It keeps the Deposit Address until it settles, and its settlement restarts the cooldown.
+An **Extra deposit** in the Exchange's own Asset, sent once the Exchange is Finished or Refunded, or Expired after its late-deposit window. It is posted, screened and refunded to the Refund Address on file, less the network-fee estimate for BTC and ETH, with the Exchange's Status unchanged. One that screening holds or refuses is under review until it settles, with the Exchange shown as Verifying: an operator refunds it, keeps it (blocked, with a report due) or, when the screening vendor could not answer, has it screened again. With no Refund Address on file it waits in Refund Pending; the Guest gives an address on the status page, or after the holding-move delay it is moved to the holding wallet (if it pays twice the network fee; otherwise nothing is refunded), lets the Deposit Address go, and is refunded from the holding wallet once an operator releases the address the Guest gives. It keeps the Deposit Address until it settles or is moved, and either restarts the cooldown.
 _Avoid_: Late deposit (that is a first deposit inside the late-deposit window)
 
 **Stage**:

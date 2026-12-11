@@ -26,4 +26,7 @@ public interface ExtraDepositActivities {
 
   @ActivityMethod
   void releaseAddressAfterCooldown(UUID exchangeId, String transferId, Instant releaseAt);
+
+  @ActivityMethod
+  void wakeUp(UUID exchangeId, String transferId, Instant wakeAt);
 }

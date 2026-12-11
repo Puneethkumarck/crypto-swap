@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
@@ -15,6 +16,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldow
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.OTHER_HELD_ADDRESS_KEY;
@@ -796,5 +798,20 @@ class ExchangeOperatorCommandHandlerTest {
       assertThatThrownBy(() -> handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, "another-transfer", refund(held),
         ALICE_USER)).isInstanceOf(ExtraDepositNotFoundException.class);
     }
+  }
+
+  @Test
+  void shouldTellADepositInTheHoldingWalletOfTheOperatorsRefundAddress() {
+    // given
+    var moved = withMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+    var set = moved.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(moved));
+    given(exchanges.save(set)).willReturn(set);
+
+    // when
+    handler.setRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER);
+
+    // then
+    then(publisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
   }
 }

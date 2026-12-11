@@ -13,6 +13,7 @@ import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoo
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.refundedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueCooledExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueExpiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -33,7 +34,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_T
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
@@ -288,6 +291,22 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(stored).isEqualTo("0.49998");
+    }
+
+    @Test
+    void shouldReadBackACooldownDepositMovedToTheHoldingWalletAndCountItAsRefundPending() {
+      // given
+      var cooling = exchanges.save(uniqueExpiredCoolingExchangeWithoutRefundAddress());
+      var moved = withMovedCooldownDeposit(cooling);
+      exchanges.save(moved);
+
+      // when
+      var actual = exchanges.findByPublicId(cooling.publicId());
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(moved);
+      assertThat(jdbcTemplate.queryForObject("select refund_pending_extra_deposits from exchange where public_id = ?",
+        Integer.class, cooling.publicId().toString())).isEqualTo(1);
     }
 
     @Test
@@ -769,6 +788,27 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       assertThat(verifying.items()).extracting(ExchangeSummary::status).containsExactly(Exchange.Status.VERIFYING);
       assertThat(waiting.items()).extracting(ExchangeSummary::exchangeId)
         .containsExactly(third.publicId(), first.publicId());
+    }
+
+    @Test
+    void shouldFindAnExchangeWithAWaitingCooldownDepositUnderRefundPendingOnly() {
+      // given
+      var waiting = exchanges.save(withWaitingCooldownDeposit(
+        exchanges.save(uniqueExpiredCoolingExchangeWithoutRefundAddress())));
+      var refundPendingStages = Arrays.stream(Exchange.Stage.values())
+        .filter(stage -> stage.status() == Exchange.Status.REFUND_PENDING).collect(Collectors.toSet());
+      var expiredStages = Arrays.stream(Exchange.Stage.values())
+        .filter(stage -> stage.status() == Exchange.Status.EXPIRED).collect(Collectors.toSet());
+
+      // when
+      var pending = exchanges.search(query(null, null), new StatusFilter(refundPendingStages, false, true));
+      var expired = exchanges.search(query(null, null), new StatusFilter(expiredStages, false, false));
+
+      // then
+      assertThat(pending.items()).extracting(ExchangeSummary::exchangeId).containsExactly(waiting.publicId());
+      assertThat(pending.items()).extracting(ExchangeSummary::status)
+        .containsExactly(Exchange.Status.REFUND_PENDING);
+      assertThat(expired.items()).extracting(ExchangeSummary::exchangeId).doesNotContain(waiting.publicId());
     }
 
     @ParameterizedTest

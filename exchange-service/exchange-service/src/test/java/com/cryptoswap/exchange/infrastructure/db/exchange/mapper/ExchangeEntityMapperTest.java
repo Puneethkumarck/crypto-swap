@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange.mapper;
 
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -11,8 +12,10 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.searchViewRowOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
@@ -94,6 +97,30 @@ class ExchangeEntityMapperTest {
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
     assertThat(mapper.toEntity(exchange).getOpenExtraDeposits()).isZero();
+  }
+
+  @Test
+  void shouldReadBackACooldownDepositInTheHoldingWallet() {
+    // given
+    var exchange = withMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldCountACooldownDepositWaitingForAnAddressAsRefundPending() {
+    // given
+    var exchange = withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+
+    // when
+    var actual = mapper.toEntity(exchange).getRefundPendingExtraDeposits();
+
+    // then
+    assertThat(actual).isEqualTo(1);
   }
 
   @Test

@@ -42,6 +42,7 @@ import com.cryptoswap.exchange.api.model.OpsCooldownReviewActionResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositHoldingTransferResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderKind;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositResponse;
@@ -63,6 +64,7 @@ import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositHoldingTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -163,7 +165,7 @@ public final class OpsExchangeFixtures {
   public static ExchangeSummary summaryOf(Exchange exchange) {
     var deposit = exchange.deposit();
     return new ExchangeSummary(exchange.publicId(), exchange.getCurrentState(), exchange.openExtraDeposits(),
-      exchange.sendAmount(),
+      exchange.refundPendingExtraDeposits(), exchange.sendAmount(),
       exchange.receiveAmount(), exchange.depositAddress(), exchange.recipientAddress(), exchange.refundAddress(),
       deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
   }
@@ -273,7 +275,21 @@ public final class OpsExchangeFixtures {
           action.reason(), action.operator(), action.screeningReference(), action.rescreened(),
           action.reportMadeAt(), action.at()))
         .toList(),
-      deposit.reportDue(), deposit.reportMadeAt().orElse(null));
+      deposit.reportDue(), deposit.reportMadeAt().orElse(null), deposit.refundPending(),
+      deposit.awaitingAddressSince(), holdingResponseOf(deposit, deposit.holdingMove(), ExtraDeposit.Step.HOLD),
+      holdingResponseOf(deposit, deposit.holdingRefund(), ExtraDeposit.Step.CLAIM));
+  }
+
+  private static @Nullable OpsExtraDepositHoldingTransferResponse holdingResponseOf(ExtraDeposit deposit,
+    @Nullable ExtraDepositHoldingTransfer transfer, ExtraDeposit.Step step) {
+    if (transfer == null) {
+      return null;
+    }
+    var fee = transfer.networkFee();
+    return new OpsExtraDepositHoldingTransferResponse(transfer.attempt(),
+      deposit.referenceOf(step, transfer.attempt()), transfer.destinationAddress(), amountOf(transfer.amount()),
+      amountOf(transfer.withheld()), OpsTransferState.valueOf(transfer.state().name()), transfer.transactionHash(),
+      fee == null ? null : amountOf(fee));
   }
 
   public static OpsPostingResponse postingResponseOf(Posting posting) {

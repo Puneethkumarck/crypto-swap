@@ -501,7 +501,7 @@ public record Exchange(
       return List.of();
     }
     var before = status();
-    var settledBefore = requireExtraDeposit(transferId).isSettled();
+    var restartedBefore = requireExtraDeposit(transferId).restartsTheCooldown();
     var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
     for (var recordStep : recordSteps) {
       steps.add(exchange -> {
@@ -510,7 +510,7 @@ public record Exchange(
       });
     }
     steps.add(exchange -> exchange.overlayChanged(before, clock));
-    if (cooldown != null && !settledBefore) {
+    if (cooldown != null && !restartedBefore) {
       steps.add(exchange -> exchange.cooldownRestartedBy(transferId, cooldown, clock));
     }
     steps.add(exchange -> exchange.canReleaseHeldAddress(clock.instant())
@@ -579,6 +579,33 @@ public record Exchange(
     return (int) extraDeposits.stream().filter(each -> each.countsAsOpen() || each.underReview()).count();
   }
 
+  public int refundPendingExtraDeposits() {
+    return (int) extraDeposits.stream().filter(ExtraDeposit::refundPending).count();
+  }
+
+  public boolean lateClaim() {
+    return LATE_CLAIM_STAGES.contains(getCurrentState())
+      || extraDeposits.stream().anyMatch(deposit -> deposit.moveRequested() && !deposit.isSettled());
+  }
+
+  private boolean anExtraDepositCanBeToldOfARefundAddress() {
+    return extraDeposits.stream().anyMatch(each -> each.canBeToldOfRefundAddress(refundAddress != null));
+  }
+
+  public List<StateChangedEvent> extraDepositsToldOfRefundAddress(Exchange after) {
+    if (refundAddress != null || after.refundAddress() == null) {
+      return List.of();
+    }
+    return extraDeposits.stream().filter(each -> each.canBeToldOfRefundAddress(false))
+      .<StateChangedEvent>map(each -> new ExtraDepositChanged(publicId, each.transferId())).toList();
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> extraDepositHoldingMoveSteps(String transferId,
+    RefundFeeQuote fee, AddressCooldown cooldown, Clock clock) {
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).holdingMoveSteps(refundAddress, fee, clock),
+      false, cooldown, clock);
+  }
+
   public Optional<ExtraDeposit> cooldownDepositOf(String transferId) {
     return extraDepositOf(transferId).filter(each -> each.kind() == ExtraDeposit.Kind.COOLDOWN);
   }
@@ -603,7 +630,7 @@ public record Exchange(
   }
 
   public ExtraDepositStep extraDepositStep(String transferId, PostingTimeout postingTimeout,
-    RefundTimeout refundTimeout, ScreeningTimeout screeningTimeout) {
+    RefundTimeout refundTimeout, ScreeningTimeout screeningTimeout, HoldingMoveDelay holdingMoveDelay) {
     var record = requireExtraDeposit(transferId);
     if (record.isSettled()) {
       var cooldown = depositAddressCooldown;
@@ -617,7 +644,23 @@ public record Exchange(
         case TRANSFER -> refundTimeout.duration();
         case SCREENING -> screeningTimeout.duration();
       })))
-      .orElse(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+      .orElseGet(() -> wakeUpOf(record, holdingMoveDelay));
+  }
+
+  private ExtraDepositStep wakeUpOf(ExtraDeposit record, HoldingMoveDelay holdingMoveDelay) {
+    var moveDue = refundAddress == null
+      ? record.holdingMoveDueAt(holdingMoveDelay.duration())
+      : Optional.<Instant>empty();
+    if (moveDue.isPresent()) {
+      return ExtraDepositStep.waitingUntil(moveDue.get());
+    }
+    var cooldown = depositAddressCooldown;
+    if (record.movedToHolding() && cooldown != null && !cooldown.isReleased()
+      && firstExtraDepositKeepingTheAddress().isEmpty()
+      && (!cooldown.isHeld() || record.transferId().equals(cooldown.heldBy()))) {
+      return ExtraDepositStep.waitingUntil(cooldown.endsAt());
+    }
+    return ExtraDepositStep.WAITING_FOR_A_CHANGE;
   }
 
   public ExchangeChangeResult releaseAddressAfterCooldown(Instant releaseAt, Clock clock) {
@@ -1262,6 +1305,17 @@ public record Exchange(
   }
 
   public boolean awaitsRefundAddress() {
+    return ownStageAwaitsRefundAddress()
+      || (refundAddress == null && heldRefundAddress == null && anExtraDepositCanBeToldOfARefundAddress());
+  }
+
+  public boolean ownStageHoldsRefundAddress() {
+    var stage = getCurrentState();
+    return heldRefundAddress != null
+      && (LATE_CLAIM_STAGES.contains(stage) || stage == Stage.VENUE_RETURN_ADDRESS_MISSING);
+  }
+
+  public boolean ownStageAwaitsRefundAddress() {
     return refundAddress == null && switch (getCurrentState()) {
       case REFUND_ADDRESS_MISSING -> true;
       case HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED,
@@ -1271,7 +1325,7 @@ public record Exchange(
   }
 
   public boolean holdsALateRefundAddress() {
-    return heldRefundAddress != null && LATE_CLAIM_STAGES.contains(getCurrentState());
+    return heldRefundAddress != null && lateClaim();
   }
 
   public boolean isRefundDecided() {
@@ -1302,18 +1356,19 @@ public record Exchange(
     if (!awaitsRefundAddress()) {
       throw RefundAddressNotWantedException.of(publicId);
     }
-    if (getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING || LATE_CLAIM_STAGES.contains(getCurrentState())) {
+    if (getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING || lateClaim()) {
       return new ExchangeChangeResult(toBuilder().heldRefundAddress(address).refundAddressKey(key).build(), null);
     }
     return new ExchangeChangeResult(toBuilder().refundAddress(address).refundAddressKey(key).build(),
-      new RefundAddressGiven(publicId));
+      ownStageAwaitsRefundAddress() ? new RefundAddressGiven(publicId) : null);
   }
 
   public boolean refundAddressSettable() {
-    return refundNotYetRequested()
+    return (refundNotYetRequested()
       && somethingWillBeRefunded()
       && !refundUnderWayForAddressOnFile()
-      && !failedMoveWaitsForOperator();
+      && !failedMoveWaitsForOperator())
+      || anExtraDepositCanBeToldOfARefundAddress();
   }
 
   private boolean refundNotYetRequested() {
@@ -1357,7 +1412,8 @@ public record Exchange(
     }
     var orders = new ArrayList<>(refundAddressOrders);
     orders.add(order);
-    var tellsTheWorkflow = awaitsRefundAddress() || holdsALateRefundAddress()
+    var tellsTheWorkflow = ownStageAwaitsRefundAddress()
+      || (heldRefundAddress != null && LATE_CLAIM_STAGES.contains(getCurrentState()))
       || getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING;
     var updated = toBuilder().refundAddress(order.refundAddress()).refundAddressKey(null).refundAddressOrders(orders)
       .heldRefundAddress(null).build();
@@ -1387,7 +1443,7 @@ public record Exchange(
     var decided = toBuilder().heldRefundAddressOrders(orders).build();
     return switch (order.outcome()) {
       case RELEASE -> new ExchangeChangeResult(decided.releaseHeldRefundAddress().exchange(),
-        new RefundAddressGiven(publicId));
+        LATE_CLAIM_STAGES.contains(getCurrentState()) ? new RefundAddressGiven(publicId) : null);
       case REFUSE -> new ExchangeChangeResult(
         decided.toBuilder().heldRefundAddress(null).refundAddressKey(null).build(), null);
     };
@@ -1935,7 +1991,10 @@ public record Exchange(
   }
 
   public Status status() {
-    return overlaidExtraDeposits() > 0 ? Status.VERIFYING : ownStatus();
+    if (overlaidExtraDeposits() > 0) {
+      return Status.VERIFYING;
+    }
+    return refundPendingExtraDeposits() > 0 ? Status.REFUND_PENDING : ownStatus();
   }
 
   public Status ownStatus() {

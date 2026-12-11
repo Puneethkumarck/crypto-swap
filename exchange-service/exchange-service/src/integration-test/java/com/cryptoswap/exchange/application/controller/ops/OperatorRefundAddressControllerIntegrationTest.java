@@ -1,10 +1,13 @@
 package com.cryptoswap.exchange.application.controller.ops;
 
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.REFUND_ADDRESS_REQUEST;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueExpiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueIpKey;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueExchangeCreatedFrom;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMoveFailedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.uniqueHoldingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.uniqueFinishedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
@@ -145,6 +148,21 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
         .isEqualTo(exchangeResponseOf(held.setRefundAddress(order("op-refund-held")).exchange()));
       assertThat(refundAddressSignals(held)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldPutTheAddressOnFileOfAnExpiredExchangeWithADepositInTheHoldingWallet() throws Exception {
+      // given
+      var moved = exchanges.save(withMovedCooldownDeposit(
+        exchanges.save(uniqueExpiredCoolingExchangeWithoutRefundAddress())));
+      validAddress();
+
+      // when
+      var result = setRefundAddress(moved.publicId(), "op-refund-later-deposit", OTHER_REFUND_ADDRESS);
+
+      // then
+      assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
+        .isEqualTo(exchangeResponseOf(moved.setRefundAddress(order("op-refund-later-deposit")).exchange()));
     }
 
     @ParameterizedTest
@@ -422,7 +440,9 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       Arguments.of("REFUND_TRIGGERED", uniqueRefundingExchange()),
       Arguments.of("REFUND_UNAVAILABLE", uniqueRefundUnavailableExchange()),
       Arguments.of("Finished", uniqueFinishedExchange()),
-      Arguments.of("Refund Pending with the Guest's address", given));
+      Arguments.of("Refund Pending with the Guest's address", given),
+      Arguments.of("Expired with only a failed move waiting",
+        withMoveFailedCooldownDeposit(uniqueExpiredCoolingExchangeWithoutRefundAddress())));
   }
 
   private static RefundAddressOrder order(String key) {

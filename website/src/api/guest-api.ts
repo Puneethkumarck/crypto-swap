@@ -16,6 +16,7 @@ import {
   type DepositResponse,
   type EstimateResponse,
   type ExchangeResponse,
+  type LaterDepositResponse,
   type PayoutResponse,
   type RefundResponse,
 } from "./generated";
@@ -49,6 +50,15 @@ export type Payout = { transactionHash: string; amount: CryptoAmount };
 // names it: REFUNDING, REFUNDED, NOTHING_TO_REFUND, or NO_REFUND_ADDRESS while Refund Pending waits for one (#31). The amount sent is there once the refund is
 // requested, and the transaction hash once custody-service confirmed it.
 export type Refund = { state: string; amount?: CryptoAmount; transactionHash?: string };
+// A later deposit to the Deposit Address (#170): its amount, when it arrived and its refund's state as exchange-service
+// names it, with what was sent and its hash once refunded.
+export type LaterDeposit = {
+  amount: CryptoAmount;
+  receivedAt: string;
+  state: string;
+  refundedAmount?: CryptoAmount;
+  transactionHash?: string;
+};
 // The new Estimate an Exchange in Awaiting Approval asks the Guest to answer (#32): the amount received, the new receive
 // amount and the deadline for the answer, with the answer once one is on file. The original Estimate is the Exchange's
 // own send and receive amounts.
@@ -88,6 +98,8 @@ export type Exchange = Pair & {
   refund?: Refund;
   // Present only while the Exchange is in Awaiting Approval.
   approval?: Approval;
+  // Later deposits to the Deposit Address, oldest first; left out when there are none.
+  laterDeposits?: LaterDeposit[];
 };
 // What the Guest asks for. An empty Refund Address or email was not given and is left out.
 export type CreationRequest = EstimateQuery & { recipientAddress: string; refundAddress?: string; email?: string };
@@ -315,6 +327,21 @@ function toApproval(data: ApprovalResponse): Approval | undefined {
     : undefined;
 }
 
+function toLaterDeposit(data: LaterDepositResponse): LaterDeposit | undefined {
+  const amount = toAmount(data.amount);
+  const refundedAmount = data.refundedAmount ? toAmount(data.refundedAmount) : undefined;
+  if (!amount || !data.receivedAt || !data.state || (data.refundedAmount && !refundedAmount)) {
+    return undefined;
+  }
+  return {
+    amount,
+    receivedAt: data.receivedAt,
+    state: data.state,
+    ...(refundedAmount ? { refundedAmount } : {}),
+    ...(data.transactionHash ? { transactionHash: data.transactionHash } : {}),
+  };
+}
+
 function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   const pair = toPair(data);
   const sendAmount = toAmount(data?.sendAmount);
@@ -339,6 +366,10 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
   if (data.approval && !approval) {
     return undefined;
   }
+  const laterDeposits = data.laterDeposits?.map(toLaterDeposit);
+  if (laterDeposits?.some((deposit) => !deposit)) {
+    return undefined;
+  }
   return pair && sendAmount && receiveAmount
     ? {
         exchangeId: data.exchangeId,
@@ -357,6 +388,7 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
         ...(data.failedReason ? { failedReason: data.failedReason } : {}),
         ...(refund ? { refund } : {}),
         ...(approval ? { approval } : {}),
+        ...(laterDeposits?.length ? { laterDeposits: laterDeposits as LaterDeposit[] } : {}),
       }
     : undefined;
 }

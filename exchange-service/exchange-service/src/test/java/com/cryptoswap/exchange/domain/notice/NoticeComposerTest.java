@@ -1,8 +1,10 @@
 package com.cryptoswap.exchange.domain.notice;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EMAIL;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchangeWithoutEmail;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_NOTICE_LINKS;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.declinedExchangeAwaitingRefundAddress;
@@ -61,6 +63,34 @@ class NoticeComposerTest {
 
       Your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 cannot go ahead. The amount you sent is outside this pair's \
       limits, so it cannot be exchanged and will be refunded.
+
+      We need an address to send it to. Give a Refund Address for BTC here:
+      https://crypto-swap.test/exchanges/5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90\
+      #secret=tokn-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+      Network fees are deducted from the refund.
+
+      Keep this link private: anyone who has it can act on your Exchange. It works for a limited time; after that, \
+      use the private link you saved when you created the Exchange.
+
+      We use this email address only for notices about this Exchange.
+      """));
+  }
+
+  @Test
+  void shouldAskForARefundAddressForALaterDeposit() {
+    // given
+    var waiting = withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+
+    // when
+    var actual = composer.compose(waiting, NoticeKind.REFUND_ADDRESS_NEEDED, SOME_ACTION_TOKEN);
+
+    // then
+    assertThat(actual).isEqualTo(new Email(SOME_EMAIL, "Your Exchange needs a Refund Address", """
+      Hello,
+
+      We received a later deposit to the deposit address of your Exchange 5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90 \
+      after it ended. It cannot be exchanged and will be refunded.
 
       We need an address to send it to. Give a Refund Address for BTC here:
       https://crypto-swap.test/exchanges/5f0c2a7e-3b1d-4c8e-9a6f-2d7b8e1c4a90\

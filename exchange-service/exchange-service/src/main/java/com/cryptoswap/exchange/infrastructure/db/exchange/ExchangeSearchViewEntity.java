@@ -45,6 +45,9 @@ public class ExchangeSearchViewEntity {
   @Column(name = "open_extra_deposits", nullable = false)
   private int openExtraDeposits;
 
+  @Column(name = "refund_pending_extra_deposits", nullable = false)
+  private int refundPendingExtraDeposits;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "send_asset", nullable = false, length = 16)
   private @Nullable Asset sendAsset;

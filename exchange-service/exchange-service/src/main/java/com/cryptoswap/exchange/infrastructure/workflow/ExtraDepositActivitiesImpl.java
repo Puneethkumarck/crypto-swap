@@ -46,4 +46,9 @@ class ExtraDepositActivitiesImpl implements ExtraDepositActivities {
   public void releaseAddressAfterCooldown(UUID exchangeId, String transferId, Instant releaseAt) {
     commandHandler.releaseAddressAfterCooldown(exchangeId, transferId, releaseAt);
   }
+
+  @Override
+  public void wakeUp(UUID exchangeId, String transferId, Instant wakeAt) {
+    stepper.wakeUp(exchangeId, transferId, wakeAt);
+  }
 }

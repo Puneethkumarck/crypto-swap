@@ -25,6 +25,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_T
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.firstSeenBy;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_DELAY;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,11 +40,19 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
@@ -414,7 +423,7 @@ class ExchangeExtraDepositTest {
           posted.depositAddress(), EXTRA_TRANSACTION_HASH, sameAssetSeen(12).amount()));
       assertThat(actual.getLast().exchange().extraDepositStep(EXTRA_TRANSFER_ID,
         new PostingTimeout(Duration.ofMinutes(5)), new RefundTimeout(Duration.ofHours(2)),
-        new ScreeningTimeout(Duration.ofMinutes(30))))
+        new ScreeningTimeout(Duration.ofMinutes(30)), SOME_HOLDING_MOVE_DELAY))
         .isEqualTo(ExtraDepositStep.waitingFor(new ResultWait(prefix + ":SCREENING:1", Duration.ofMinutes(30))));
     }
 
@@ -535,7 +544,7 @@ class ExchangeExtraDepositTest {
     }
 
     @Test
-    void shouldStopWithoutARefundAddressOnFile() {
+    void shouldWaitInRefundPendingWithoutARefundAddressOnFile() {
       // given
       var screened = screened(finishedCoolingExchange(), ScreeningDecision.PROCEED).toBuilder().refundAddress(null)
         .build();
@@ -547,7 +556,10 @@ class ExchangeExtraDepositTest {
       // then
       assertThat(record(actual.getLast().exchange()).getCurrentState())
         .isEqualTo(ExtraDeposit.Status.REFUND_ADDRESS_MISSING);
-      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList()).isEmpty();
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .containsExactly(new ExchangeStatusChanged(screened.publicId(), Exchange.Status.REFUND_PENDING,
+          SOME_COOLDOWN_START_CLOCK.instant()));
+      assertThat(actual.getLast().exchange().status()).isEqualTo(Exchange.Status.REFUND_PENDING);
       assertThat(record(actual.getLast().exchange()).isReturnable()).isTrue();
     }
 
@@ -578,7 +590,7 @@ class ExchangeExtraDepositTest {
       assertThat(cooldown.endsAt()).isEqualTo(DAY_THREE.instant().plus(Duration.ofDays(7)));
       assertThat(cooldown.isReleased()).isFalse();
       assertThat(actual.extraDepositStep(EXTRA_TRANSFER_ID, new PostingTimeout(Duration.ofMinutes(5)),
-        new RefundTimeout(Duration.ofHours(2)), new ScreeningTimeout(Duration.ofMinutes(30))))
+        new RefundTimeout(Duration.ofHours(2)), new ScreeningTimeout(Duration.ofMinutes(30)), SOME_HOLDING_MOVE_DELAY))
         .isEqualTo(ExtraDepositStep.settledReleasingAt(cooldown.endsAt()));
     }
 
@@ -693,6 +705,390 @@ class ExchangeExtraDepositTest {
       // then
       assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.DROPPED);
       assertThat(actual.depositAddressCooldown()).isEqualTo(finishedCoolingExchange().depositAddressCooldown());
+    }
+  }
+
+  @Nested
+  class RefundPending {
+
+    private static final CryptoAmount BTC_FEE = cryptoAmount("0.0001", Asset.BTC);
+    private static final String MOVE_HASH = "4c6e8a0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f1a3c5e7f9b1d3f5a";
+    private static final String CLAIM_HASH = "9d1f3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e";
+    private static final IdempotencyKey GUEST_KEY = new IdempotencyKey(
+      UUID.fromString("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"));
+    private static final Clock WAKE = Clock.offset(SOME_COOLDOWN_START_CLOCK, Duration.ofDays(7));
+    private static final String PREFIX = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID);
+
+    private static Exchange due(Exchange exchange, RefundFeeQuote fee, Clock clock) {
+      return last(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID, fee, SOME_ADDRESS_COOLDOWN, clock));
+    }
+
+    private static String awaited(Exchange exchange) {
+      return exchange.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    }
+
+    private static ExtraDeposit record(Exchange exchange) {
+      return exchange.requireExtraDeposit(EXTRA_TRANSFER_ID);
+    }
+
+    private static Exchange waiting() {
+      var cooling = finishedCoolingExchange().toBuilder().refundAddress(null).build();
+      var opened = last(cooling, cooling.depositSteps(sameAssetSeen(12), REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_COOLDOWN_START_CLOCK));
+      var triggered = due(opened, RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+      var posted = last(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
+      var asked = due(posted, RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+      var screened = last(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked),
+        ScreeningDecision.PROCEED, SOME_COOLDOWN_START_CLOCK));
+      return due(screened, RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+    }
+
+    private static List<ExchangeChangeResult> woken(Exchange exchange, RefundFeeQuote fee) {
+      return run(exchange, exchange.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID, fee, SOME_ADDRESS_COOLDOWN,
+        WAKE));
+    }
+
+    private static Exchange moveTriggered() {
+      return woken(waiting(), RefundFeeQuote.of(BTC_FEE)).getLast().exchange();
+    }
+
+    private static Exchange moved() {
+      return movedFrom(waiting());
+    }
+
+    private static Exchange movedFrom(Exchange waiting) {
+      var triggered = woken(waiting, RefundFeeQuote.of(BTC_FEE)).getLast().exchange();
+      var sent = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        new TransferResult(TransferOutcome.COMPLETED, MOVE_HASH, null), WAKE));
+      return last(sent, sent.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(sent), PostingOutcome.POSTED,
+        SOME_ADDRESS_COOLDOWN, WAKE));
+    }
+
+    private static Exchange claimTriggered() {
+      var addressed = moved().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+      return due(addressed, RefundFeeQuote.of(BTC_FEE), WAKE);
+    }
+
+    private static List<StateChangedEvent> events(List<ExchangeChangeResult> results) {
+      return results.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList();
+    }
+
+    private static ExtraDepositStep stepOf(Exchange exchange) {
+      return exchange.extraDepositStep(EXTRA_TRANSFER_ID, new PostingTimeout(Duration.ofMinutes(5)),
+        new RefundTimeout(Duration.ofHours(2)), new ScreeningTimeout(Duration.ofMinutes(30)),
+        SOME_HOLDING_MOVE_DELAY);
+    }
+
+    @Test
+    void shouldWakeOnceTheHoldingMoveDelayHasPassed() {
+      // when
+      var actual = stepOf(waiting());
+
+      // then
+      assertThat(actual).isEqualTo(ExtraDepositStep.waitingUntil(WAKE.instant()));
+    }
+
+    @Test
+    void shouldNotHoldLaterAddressesForAFailedMoveThatWasClosed() {
+      // given
+      var failed = woken(waiting(), RefundFeeQuote.REFUSED).getLast().exchange();
+      var ordered = failed.orderExtraDeposit(record(failed).publicId(), closeOrder()).exchange();
+      var closed = due(ordered, RefundFeeQuote.NOT_READ, WAKE);
+
+      // when
+      var actual = closed.lateClaim();
+
+      // then
+      assertThat(record(closed).getCurrentState()).isEqualTo(ExtraDeposit.Status.CLOSED);
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldNotWakeWhileAnOperatorOrderIsPending() {
+      // given
+      var waiting = waiting();
+      var ordered = waiting.orderExtraDeposit(record(waiting).publicId(), closeOrder()).exchange();
+
+      // when
+      var actual = stepOf(ordered);
+
+      // then
+      assertThat(actual).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+    }
+
+    @Test
+    void shouldCountTheWaitingDepositUnderRefundPending() {
+      // when
+      var actual = waiting();
+
+      // then
+      assertThat(actual.status()).isEqualTo(Exchange.Status.REFUND_PENDING);
+      assertThat(actual.ownStatus()).isEqualTo(Exchange.Status.FINISHED);
+      assertThat(actual.refundPendingExtraDeposits()).isEqualTo(1);
+      assertThat(record(actual).awaitingAddressSince())
+        .isEqualTo(SOME_COOLDOWN_START_CLOCK.instant().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    @Test
+    void shouldLetVerifyingWinOverRefundPending() {
+      // given
+      var waiting = waiting();
+
+      // when
+      var another = new SeenDeposit("transfer-another-asset", EXTRA_TRANSACTION_HASH,
+        cryptoAmount("1.25", Asset.ETH), 0);
+      var actual = last(waiting, waiting.depositSteps(another, REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS,
+        SOME_COOLDOWN_START_CLOCK));
+
+      // then
+      assertThat(actual.status()).isEqualTo(Exchange.Status.VERIFYING);
+    }
+
+    @Test
+    void shouldRequestTheMoveToTheHoldingWalletLessTheFee() {
+      // when
+      var actual = woken(waiting(), RefundFeeQuote.of(BTC_FEE));
+
+      // then
+      assertThat(record(actual.getLast().exchange()).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.HOLDING_MOVE_TRIGGERED);
+      assertThat(events(actual)).containsExactly(new HoldingMoveRequested(SOME_EXCHANGE_ID, PREFIX + ":HOLD:1",
+        cryptoAmount("0.2999", Asset.BTC)));
+      assertThat(actual.getLast().exchange().status()).isEqualTo(Exchange.Status.REFUND_PENDING);
+    }
+
+    @Test
+    void shouldRefundInsteadOfMovingWhenAnAddressIsOnFileAtTheWakeUp() {
+      // given
+      var addressed = waiting().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+
+      // when
+      var actual = woken(addressed, RefundFeeQuote.of(BTC_FEE));
+
+      // then
+      assertThat(record(actual.getLast().exchange()).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
+    }
+
+    @Test
+    void shouldSettleAsNothingToRefundWhenTheDepositCannotPayTwiceTheFee() {
+      // when
+      var actual = woken(waiting(), RefundFeeQuote.of(cryptoAmount("0.15", Asset.BTC)));
+
+      // then
+      var after = actual.getLast().exchange();
+      assertThat(record(after).getCurrentState()).isEqualTo(ExtraDeposit.Status.NOTHING_TO_REFUND);
+      assertThat(after.status()).isEqualTo(Exchange.Status.FINISHED);
+      assertThat(events(actual)).contains(new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FINISHED,
+        WAKE.instant()));
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.cryptoswap.exchange.domain.exchange.model.core.ExchangeExtraDepositTest#unusableFees")
+    void shouldFailTheMoveWithoutAUsableFee(RefundFeeQuote fee) {
+      // when
+      var actual = woken(waiting(), fee).getLast().exchange();
+
+      // then
+      assertThat(record(actual).getCurrentState()).isIn(ExtraDeposit.Status.HOLDING_MOVE_FAILED,
+        ExtraDeposit.Status.NOTHING_TO_REFUND);
+      assertThat(actual.status()).isIn(Exchange.Status.REFUND_PENDING, Exchange.Status.FINISHED);
+    }
+
+    @Test
+    void shouldReleaseTheAddressHeldForTheDepositOnceTheRestartedCooldownEnds() {
+      // given
+      var waiting = waiting();
+      var firstEnd = Objects.requireNonNull(waiting.depositAddressCooldown()).endsAt();
+      var held = waiting.releaseAddressAfterCooldown(firstEnd, Clock.fixed(firstEnd, ZoneOffset.UTC)).exchange();
+      var moved = movedFrom(held);
+      var restartedEnd = Objects.requireNonNull(moved.depositAddressCooldown()).endsAt();
+
+      // when
+      var actual = moved.releaseAddressAfterCooldown(restartedEnd, Clock.fixed(restartedEnd, ZoneOffset.UTC));
+
+      // then
+      assertThat(Objects.requireNonNull(held.depositAddressCooldown()).isHeld()).isTrue();
+      assertThat(stepOf(moved)).isEqualTo(ExtraDepositStep.waitingUntil(restartedEnd));
+      assertThat(actual.event()).isEqualTo(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldLeaveTheReleaseToAnotherDepositThatStillKeepsTheAddress() {
+      // given
+      var waiting = waiting();
+      var firstEnd = Objects.requireNonNull(waiting.depositAddressCooldown()).endsAt();
+      var held = waiting.releaseAddressAfterCooldown(firstEnd, Clock.fixed(firstEnd, ZoneOffset.UTC)).exchange();
+      var another = new SeenDeposit("transfer-another-asset", EXTRA_TRANSACTION_HASH,
+        cryptoAmount("1.25", Asset.ETH), 0);
+      var withAnother = last(held, held.depositSteps(another, REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS,
+        SOME_COOLDOWN_START_CLOCK));
+
+      // when
+      var actual = movedFrom(withAnother);
+
+      // then
+      assertThat(actual.firstExtraDepositKeepingTheAddress()).map(ExtraDeposit::transferId)
+        .contains("transfer-another-asset");
+      assertThat(stepOf(actual)).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+    }
+
+    @Test
+    void shouldFailTheMoveAndOfferARetryWhenNoFeeIsKnown() {
+      // when
+      var actual = woken(waiting(), RefundFeeQuote.REFUSED).getLast().exchange();
+
+      // then
+      assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_MOVE_FAILED);
+      assertThat(record(actual).offersRetry()).isTrue();
+      assertThat(record(actual).keepsTheAddress()).isTrue();
+      assertThat(actual.status()).isEqualTo(Exchange.Status.REFUND_PENDING);
+    }
+
+    @Test
+    void shouldPostTheMoveAndLetTheDepositAddressGo() {
+      // when
+      var actual = moved();
+
+      // then
+      assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED);
+      assertThat(record(actual).keepsTheAddress()).isFalse();
+      assertThat(actual.status()).isEqualTo(Exchange.Status.REFUND_PENDING);
+      var cooldown = Objects.requireNonNull(actual.depositAddressCooldown());
+      assertThat(stepOf(actual)).isEqualTo(ExtraDepositStep.waitingUntil(cooldown.endsAt()));
+    }
+
+    @Test
+    void shouldAskForTheMovePostingWithTheFeeWithheldAsUnclaimedFunds() {
+      // given
+      var triggered = moveTriggered();
+
+      // when
+      var actual = run(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        new TransferResult(TransferOutcome.COMPLETED, MOVE_HASH, null), WAKE));
+
+      // then
+      var moved = cryptoAmount("0.2999", Asset.BTC);
+      assertThat(events(actual)).contains(new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, PREFIX + ":HELD:1",
+        ExtraDeposit.DEPOSIT_MOVED, List.of(
+          new PostingEntry(LedgerAccount.HOLDING_WALLET, EntrySide.DEBIT, moved),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, moved),
+          new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, BTC_FEE),
+          new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.CREDIT, BTC_FEE))));
+    }
+
+    @Test
+    void shouldHoldARefundAddressGivenOnceTheMoveWasRequested() {
+      // given
+      var triggered = moveTriggered();
+
+      // when
+      var actual = triggered.giveRefundAddress(SOME_REFUND_ADDRESS, GUEST_KEY);
+
+      // then
+      assertThat(actual.exchange().heldRefundAddress()).isEqualTo(SOME_REFUND_ADDRESS);
+      assertThat(actual.exchange().refundAddress()).isNull();
+      assertThat(actual.event()).isNull();
+      assertThat(triggered.extraDepositsToldOfRefundAddress(actual.exchange())).isEmpty();
+    }
+
+    @Test
+    void shouldPutTheAddressOnFileAndTellTheWaitingDepositBeforeAnyMove() {
+      // given
+      var waiting = waiting();
+
+      // when
+      var actual = waiting.giveRefundAddress(SOME_REFUND_ADDRESS, GUEST_KEY);
+
+      // then
+      assertThat(actual.exchange().refundAddress()).isEqualTo(SOME_REFUND_ADDRESS);
+      assertThat(actual.event()).isNull();
+      assertThat(waiting.extraDepositsToldOfRefundAddress(actual.exchange()))
+        .containsExactly(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+      assertThat(record(due(actual.exchange(), RefundFeeQuote.of(BTC_FEE), WAKE)).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
+    }
+
+    @Test
+    void shouldRefuseARefundAddressWhenNothingWaitsForOne() {
+      // when
+      var actual = finishedCoolingExchange().toBuilder().refundAddress(null).build().awaitsRefundAddress();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldClaimFromTheHoldingWalletOnceAnAddressIsOnFile() {
+      // when
+      var actual = claimTriggered();
+
+      // then
+      assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED);
+      assertThat(Objects.requireNonNull(record(actual).holdingRefund()).amount())
+        .isEqualTo(cryptoAmount("0.2998", Asset.BTC));
+    }
+
+    @Test
+    void shouldAskForTheClaimFromTheHoldingWallet() {
+      // given
+      var addressed = moved().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+
+      // when
+      var actual = run(addressed, addressed.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.of(BTC_FEE),
+        SOME_ADDRESS_COOLDOWN, WAKE));
+
+      // then
+      assertThat(events(actual)).containsExactly(new RefundRequested(SOME_EXCHANGE_ID, PREFIX + ":CLAIM:1",
+        cryptoAmount("0.2998", Asset.BTC), SOME_REFUND_ADDRESS, true));
+    }
+
+    @Test
+    void shouldEndRefundPendingOnceTheClaimIsPosted() {
+      // given
+      var triggered = claimTriggered();
+      var sent = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        new TransferResult(TransferOutcome.COMPLETED, CLAIM_HASH, null), WAKE));
+
+      // when
+      var actual = run(sent, sent.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(sent), PostingOutcome.POSTED,
+        SOME_ADDRESS_COOLDOWN, WAKE));
+
+      // then
+      var after = actual.getLast().exchange();
+      assertThat(record(after).getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_REFUND_POSTING_COMPLETED);
+      assertThat(after.status()).isEqualTo(Exchange.Status.FINISHED);
+      assertThat(after.refundPendingExtraDeposits()).isZero();
+      assertThat(events(actual)).contains(new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FINISHED,
+        WAKE.instant()));
+      assertThat(record(after).laterDepositState(true, false)).contains(LaterDepositState.REFUNDED);
+      assertThat(record(after).refundSent().map(ExtraDepositHoldingTransfer::transactionHash)).contains(CLAIM_HASH);
+    }
+
+    @Test
+    void shouldGoBackToTheHoldingWalletWhenAFailedClaimIsRetried() {
+      // given
+      var triggered = claimTriggered();
+      var failed = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        new TransferResult(TransferOutcome.FAILED, null, null), WAKE));
+
+      // when
+      var actual = record(failed);
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_REFUND_FAILED);
+      assertThat(actual.offersRetry()).isTrue();
+      assertThat(failed.status()).isEqualTo(Exchange.Status.REFUND_PENDING);
+    }
+
+    @Test
+    void shouldShowAWaitingDepositToTheGuestAsWantingAnAddress() {
+      // when
+      var actual = record(waiting()).laterDepositState(false, false);
+
+      // then
+      assertThat(actual).contains(LaterDepositState.NO_REFUND_ADDRESS);
     }
   }
 

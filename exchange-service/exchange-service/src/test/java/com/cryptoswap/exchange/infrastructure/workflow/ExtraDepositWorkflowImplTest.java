@@ -121,6 +121,58 @@ class ExtraDepositWorkflowImplTest {
   }
 
   @Test
+  void shouldWakeAWaitingDepositOnlyOnceTheHoldingMoveDelayHasPassed() {
+    // given
+    var wakeAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.waitingUntil(wakeAt),
+      ExtraDepositStep.SETTLED);
+    signalWithStart();
+
+    // when
+    environment.sleep(Duration.ofDays(6).plusHours(23));
+
+    // then
+    then(activities).should(never()).wakeUp(EXCHANGE_ID, TRANSFER_ID, wakeAt);
+    assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    environment.sleep(Duration.ofHours(2));
+    awaitClosed();
+    then(activities).should().wakeUp(EXCHANGE_ID, TRANSFER_ID, wakeAt);
+  }
+
+  @Test
+  void shouldAskAgainWithoutWakingWhenTheRecordChangesBeforeTheWakeUp() {
+    // given
+    var wakeAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.waitingUntil(wakeAt),
+      ExtraDepositStep.SETTLED);
+    signalWithStart();
+    environment.sleep(Duration.ofDays(2));
+
+    // when
+    stub().changed();
+
+    // then
+    awaitClosed();
+    then(activities).should(never()).wakeUp(EXCHANGE_ID, TRANSFER_ID, wakeAt);
+    then(activities).should(times(2)).next(EXCHANGE_ID, TRANSFER_ID);
+  }
+
+  @Test
+  void shouldWakeAtOnceWhenTheWakeUpHasAlreadyPassed() {
+    // given
+    var wakeAt = Instant.ofEpochMilli(environment.currentTimeMillis()).minus(Duration.ofHours(1));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.waitingUntil(wakeAt),
+      ExtraDepositStep.SETTLED);
+
+    // when
+    signalWithStart();
+
+    // then
+    awaitClosed();
+    then(activities).should().wakeUp(EXCHANGE_ID, TRANSFER_ID, wakeAt);
+  }
+
+  @Test
   void shouldEndAtOnceForARecordAlreadySettled() {
     // given
     given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.SETTLED);

@@ -13,6 +13,7 @@ import {
   type Asset,
   type Deposit,
   type Exchange,
+  type LaterDeposit,
   type Payout,
   type Refund,
   type Result,
@@ -226,6 +227,16 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       {panel === "REFUND_PENDING" && (
         <RefundPending
           exchange={exchange}
+          actionSecret={actionSecret}
+          asset={assets?.find((asset) => asset.code === exchange.send)}
+          onGive={giveAddress}
+          onReadAgain={readAgain}
+        />
+      )}
+      {exchange.laterDeposits && (
+        <LaterDeposits
+          exchange={exchange}
+          laterDeposits={exchange.laterDeposits}
           actionSecret={actionSecret}
           asset={assets?.find((asset) => asset.code === exchange.send)}
           onGive={giveAddress}
@@ -480,6 +491,85 @@ function RefundPending({
         </p>
       )}
       {state === "NO_REFUND_ADDRESS" &&
+        (actionSecret === null ? (
+          <p className="exchange-status__note">
+            To give a Refund Address, open the private link you saved when you created this Exchange, or the link in our
+            email.
+          </p>
+        ) : (
+          <RefundAddressForm
+            actionSecret={actionSecret}
+            coin={asset ? assetLabel(asset) : exchange.send}
+            onGive={onGive}
+            onReadAgain={onReadAgain}
+          />
+        ))}
+    </section>
+  );
+}
+
+// What the Guest is told of each later deposit to the Deposit Address (#170): one line by its state, never why it is
+// checked or what a check found.
+const LATER_DEPOSIT_STATES: Record<string, string> = {
+  CHECKING: "Being checked before it can be refunded.",
+  NO_REFUND_ADDRESS: "Waiting for your Refund Address.",
+  ADDRESS_HELD: "Your Refund Address was received and is being checked before the refund is sent.",
+  REFUNDING: "Being refunded to your Refund Address.",
+  REFUNDED: "Refunded.",
+  NOTHING_TO_REFUND: "Too small to refund after network fees.",
+};
+
+// Later deposits to the Deposit Address, under any Status (#170). While one waits for a Refund Address, the form asks
+// for one; an Exchange that waits for its own Refund Address shows the form in its Refund Pending section instead.
+function LaterDepositTransaction({ hash, network }: { hash: string; network: string | undefined }) {
+  const link = network && explorerLink(network, hash);
+  return link ? (
+    <a href={link} target="_blank" rel="noopener noreferrer">
+      <code>{hash}</code>
+    </a>
+  ) : (
+    <code>{hash}</code>
+  );
+}
+
+function LaterDeposits({
+  exchange,
+  laterDeposits,
+  actionSecret,
+  asset,
+  onGive,
+  onReadAgain,
+}: {
+  exchange: Exchange;
+  laterDeposits: LaterDeposit[];
+  actionSecret: string | null;
+  asset: Asset | undefined;
+  onGive: GiveRefundAddress;
+  onReadAgain: () => Promise<void>;
+}) {
+  const wantsAddress =
+    laterDeposits.some((deposit) => deposit.state === "NO_REFUND_ADDRESS") &&
+    exchange.refund?.state !== "NO_REFUND_ADDRESS";
+  return (
+    <section className="exchange-status__deposit" aria-labelledby="exchange-status-later-deposits">
+      <h2 id="exchange-status-later-deposits">Later deposits to this address</h2>
+      <ul>
+        {laterDeposits.map((deposit) => (
+          <li key={`${deposit.receivedAt}-${deposit.amount.value}`}>
+            {`${deposit.amount.value} ${deposit.amount.asset}: ${LATER_DEPOSIT_STATES[deposit.state] ?? ""}`}
+            {deposit.state === "REFUNDED" &&
+              deposit.refundedAmount &&
+              ` ${deposit.refundedAmount.value} ${deposit.refundedAmount.asset} sent; network fees were deducted.`}
+            {deposit.state === "REFUNDED" && deposit.transactionHash && (
+              <>
+                {" Transaction: "}
+                <LaterDepositTransaction hash={deposit.transactionHash} network={asset?.network} />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {wantsAddress &&
         (actionSecret === null ? (
           <p className="exchange-status__note">
             To give a Refund Address, open the private link you saved when you created this Exchange, or the link in our

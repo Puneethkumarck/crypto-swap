@@ -22,6 +22,8 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
       .build())
     .build();
 
+  private static final String WAKE_UP = "cooldown-deposit-wake-up";
+
   private final ExtraDepositActivities activities = Workflow.newActivityStub(ExtraDepositActivities.class, ACTIVITY);
   private final Map<String, PostingSignal> postingResults = new LinkedHashMap<>();
   private final Map<String, TransferSignal> transferResults = new LinkedHashMap<>();
@@ -41,7 +43,7 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
       }
       var awaited = step.awaited();
       if (awaited == null) {
-        Workflow.await(() -> changes > seen);
+        waitForAChange(exchangeId, transferId, step.wakeAt(), seen);
         continue;
       }
       var answered = Workflow.await(awaited.timeout(), () -> hasResult(awaited) || changes > seen);
@@ -50,6 +52,18 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
         Workflow.await(() -> hasResult(awaited) || changes > seen);
       }
       apply(exchangeId, transferId, awaited);
+    }
+  }
+
+  private void waitForAChange(UUID exchangeId, String transferId, @Nullable Instant wakeAt, int seen) {
+    if (wakeAt == null || Workflow.getVersion(WAKE_UP, Workflow.DEFAULT_VERSION, 1) == Workflow.DEFAULT_VERSION) {
+      Workflow.await(() -> changes > seen);
+      return;
+    }
+    var untilWake = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()), wakeAt);
+    var changed = untilWake.isPositive() && Workflow.await(untilWake, () -> changes > seen);
+    if (!changed) {
+      activities.wakeUp(exchangeId, transferId, wakeAt);
     }
   }
 

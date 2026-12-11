@@ -26,8 +26,14 @@ final class ExchangeSearchSpecifications {
       if (status != null) {
         var inStages = root.get("stage").in(status.stages());
         var overlaid = builder.greaterThan(root.<Integer>get("openExtraDeposits"), 0);
-        predicates
-          .add(status.verifying() ? builder.or(inStages, overlaid) : builder.and(inStages, builder.not(overlaid)));
+        var pending = builder.greaterThan(root.<Integer>get("refundPendingExtraDeposits"), 0);
+        if (status.verifying()) {
+          predicates.add(builder.or(inStages, overlaid));
+        } else if (status.refundPending()) {
+          predicates.add(builder.and(builder.not(overlaid), builder.or(inStages, pending)));
+        } else {
+          predicates.add(builder.and(inStages, builder.not(overlaid), builder.not(pending)));
+        }
       }
       var address = query.address();
       if (address != null) {
