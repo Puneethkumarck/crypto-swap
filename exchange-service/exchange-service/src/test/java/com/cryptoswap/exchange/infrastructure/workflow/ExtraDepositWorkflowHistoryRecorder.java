@@ -162,6 +162,56 @@ class ExtraDepositWorkflowHistoryRecorder {
   }
 
   @Test
+  void shouldRecordACooldownDepositMovedReleasedAndClaimed() throws IOException {
+    // given
+    var deposit = PREFIX + ":DEPOSIT:1";
+    var screening = PREFIX + ":SCREENING:1";
+    var hold = PREFIX + ":HOLD:1";
+    var held = PREFIX + ":HELD:1";
+    var claim = PREFIX + ":CLAIM:1";
+    var claimed = PREFIX + ":CLAIMED:1";
+    var now = Instant.ofEpochMilli(environment.currentTimeMillis());
+    var wakeAt = now.plus(Duration.ofDays(7));
+    var releaseAt = now.plus(Duration.ofDays(14));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(
+      ExtraDepositStep.waitingFor(new ResultWait(deposit, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingFor(new ResultWait(screening, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingUntil(wakeAt),
+      ExtraDepositStep.waitingFor(new ResultWait(hold, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(held, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingUntil(releaseAt),
+      ExtraDepositStep.WAITING_FOR_A_CHANGE,
+      ExtraDepositStep.waitingFor(new ResultWait(claim, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(claimed, POSTING_TIMEOUT)),
+      ExtraDepositStep.SETTLED);
+    start();
+    workflow().postingResult(new PostingSignal(deposit, PostingOutcome.POSTED));
+    awaitNext(2);
+    workflow().screeningResult(new ScreeningSignal(screening, ScreeningDecision.PROCEED));
+    awaitNext(3);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitNext(4);
+    workflow().transferResult(new TransferSignal(hold, TransferOutcome.COMPLETED, "0xmove", null, null));
+    awaitNext(5);
+    workflow().postingResult(new PostingSignal(held, PostingOutcome.POSTED));
+    awaitNext(6);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitNext(7);
+    workflow().changed();
+    awaitNext(8);
+    workflow().transferResult(new TransferSignal(claim, TransferOutcome.COMPLETED, "0xclaim", null, null));
+    awaitNext(9);
+    workflow().postingResult(new PostingSignal(claimed, PostingOutcome.POSTED));
+    awaitClosed();
+
+    // when
+    var history = write("cooldown-moved-released-and-claimed.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
   void shouldRecordADepositDroppedWhileConfirming() throws IOException {
     // given
     given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE,

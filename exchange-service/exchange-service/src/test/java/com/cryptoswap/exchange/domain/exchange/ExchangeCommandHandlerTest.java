@@ -19,6 +19,7 @@ import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDO
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_KEEPING_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.addressKeptExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
@@ -56,6 +57,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
@@ -64,6 +66,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPos
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
@@ -246,6 +249,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChange
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
@@ -4788,6 +4792,76 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldSaveTheMoveOfAWaitingDepositToTheHoldingWallet() {
+      // given
+      var waiting = withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+      var fee = RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE);
+      var expected = new ExchangeStateUpdater().apply(waiting, waiting.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID,
+        fee, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(waiting));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handlerAt(SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK).moveExtraDepositToHolding(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, fee);
+
+      // then
+      then(exchanges).should().save(expected);
+    }
+
+    @Test
+    void shouldPublishTheMoveRequestOfAWaitingDeposit() {
+      // given
+      var waiting = withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+      var fee = RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE);
+      var moving = new ExchangeStateUpdater().apply(waiting, waiting.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID,
+        fee, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(waiting));
+      given(exchanges.save(moving)).willReturn(moving);
+
+      // when
+      handlerAt(SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK).moveExtraDepositToHolding(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, fee);
+
+      // then
+      then(eventPublisher).should().publish(new HoldingMoveRequested(SOME_EXCHANGE_ID,
+        moving.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow(),
+        Objects.requireNonNull(moving.requireExtraDeposit(EXTRA_TRANSFER_ID).holdingMove()).amount()));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheWakeUpFindsTheDepositAlreadyMoving() {
+      // given
+      var waiting = withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+      var fee = RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE);
+      var moving = new ExchangeStateUpdater().apply(waiting, waiting.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID,
+        fee, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(moving));
+
+      // when
+      handlerAt(SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK).moveExtraDepositToHolding(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, fee);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldTellTheWaitingDepositWhenTheGuestGivesARefundAddress() {
+      // given
+      var waiting = withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+      var given = waiting.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(waiting));
+      given(exchanges.save(given)).willReturn(given);
+
+      // when
+      handlerAt(SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK).giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS,
+        SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      then(eventPublisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
     }
 
     private static final String CLOSE_KEY = "6e2d1f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a";

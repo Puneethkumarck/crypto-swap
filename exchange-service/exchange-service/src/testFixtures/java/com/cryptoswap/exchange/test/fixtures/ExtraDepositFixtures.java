@@ -98,7 +98,8 @@ public final class ExtraDepositFixtures {
       .exchange();
   }
 
-  public static final Clock SOME_HOLDING_MOVE_CLOCK = Clock.offset(SOME_COOLDOWN_START_CLOCK, Duration.ofDays(7));
+  public static final Clock SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK = Clock.offset(SOME_COOLDOWN_START_CLOCK,
+    Duration.ofDays(7));
   public static final String SOME_HOLDING_MOVE_HASH = "4c6e8a0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f1a3c5e7f9b1d3f5a";
 
   public static Exchange withWaitingCooldownDeposit(Exchange coolingWithoutRefundAddress) {
@@ -109,15 +110,15 @@ public final class ExtraDepositFixtures {
     var updater = new ExchangeStateUpdater();
     var waiting = withWaitingCooldownDeposit(cooling);
     var triggered = updater.apply(waiting, waiting.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID,
-      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE), SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_CLOCK)).getLast()
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE), SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast()
       .exchange();
     var move = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     var sent = updater.apply(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, move,
-      new TransferResult(TransferOutcome.COMPLETED, SOME_HOLDING_MOVE_HASH, null), SOME_HOLDING_MOVE_CLOCK))
+      new TransferResult(TransferOutcome.COMPLETED, SOME_HOLDING_MOVE_HASH, null), SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK))
       .getLast().exchange();
     var posting = sent.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     return updater.apply(sent, sent.extraDepositPostedSteps(EXTRA_TRANSFER_ID, posting, PostingOutcome.POSTED,
-      SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
+      SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast().exchange();
   }
 
   public static Exchange withAddressForMovedCooldownDeposit(Exchange coolingWithoutRefundAddress) {

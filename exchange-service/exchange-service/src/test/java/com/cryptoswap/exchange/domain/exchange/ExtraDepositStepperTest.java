@@ -5,8 +5,8 @@ import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCool
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
-import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_HOLDING_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withAddressForMovedCooldownDeposit;
@@ -136,7 +136,7 @@ class ExtraDepositStepperTest {
     given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
 
     // when
-    stepper.wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, SOME_HOLDING_MOVE_CLOCK.instant());
+    stepper.wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK.instant());
 
     // then
     then(commandHandler).should().moveExtraDepositToHolding(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
@@ -152,7 +152,7 @@ class ExtraDepositStepperTest {
       new IllegalStateException("down")));
 
     // when
-    stepper.wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, SOME_HOLDING_MOVE_CLOCK.instant());
+    stepper.wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK.instant());
 
     // then
     then(commandHandler).should().moveExtraDepositToHolding(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
