@@ -15,6 +15,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositAddressCooldown
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositHistory;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositHoldingTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositReturn;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
@@ -40,6 +41,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositHistoryJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositHoldingTransferJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositReturnJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.HeldRefundAddressOrderJson;
@@ -86,6 +88,7 @@ public interface ExchangeEntityMapper {
     + "exchange.refusedPostings())")
   @Mapping(target = "depositCandidates", expression = "java(toCandidateJson(exchange.depositCandidates()))")
   @Mapping(target = "openExtraDeposits", expression = "java(exchange.overlaidExtraDeposits())")
+  @Mapping(target = "refundPendingExtraDeposits", expression = "java(exchange.refundPendingExtraDeposits())")
   @Mapping(target = "extraDeposits", expression = "java(toExtraDepositRows(exchange.extraDeposits()))")
   ExchangeEntity toEntity(Exchange exchange);
 
@@ -421,6 +424,9 @@ public interface ExchangeEntityMapper {
         entry.changedBy().name(), entry.reason()))
       .toList());
     row.setHeldOn(deposit.heldOn());
+    row.setAwaitingAddressSince(deposit.awaitingAddressSince());
+    row.setHoldingMove(toJson(deposit.holdingMove()));
+    row.setHoldingRefund(toJson(deposit.holdingRefund()));
     row.setReviewActions(deposit.reviewActions().stream()
       .map(action -> new CooldownReviewActionJson(action.kind(), action.idempotencyKey(), action.reason(),
         action.operator(), action.screeningReference(), action.rescreened(),
@@ -448,7 +454,31 @@ public interface ExchangeEntityMapper {
           json.screeningReference(), json.rescreened(),
           json.reportMadeAt() == null ? null : Instant.parse(json.reportMadeAt()), Instant.parse(json.at())))
         .toList(),
-      row.getHeldOn());
+      row.getHeldOn(), row.getAwaitingAddressSince(), toHoldingTransfer(row.getHoldingMove()),
+      toHoldingTransfer(row.getHoldingRefund()));
+  }
+
+  private static @Nullable ExtraDepositHoldingTransferJson toJson(@Nullable ExtraDepositHoldingTransfer sent) {
+    if (sent == null) {
+      return null;
+    }
+    var fee = sent.networkFee();
+    return new ExtraDepositHoldingTransferJson(sent.attempt(), sent.destinationAddress(),
+      sent.amount().toPlainString(), sent.withheld().toPlainString(), sent.amount().asset(), sent.state(),
+      sent.transactionHash(), fee == null ? null : fee.toPlainString(), fee == null ? null : fee.asset());
+  }
+
+  private static @Nullable ExtraDepositHoldingTransfer toHoldingTransfer(
+    @Nullable ExtraDepositHoldingTransferJson json) {
+    if (json == null) {
+      return null;
+    }
+    var feeValue = json.networkFee();
+    var feeAsset = json.networkFeeAsset();
+    return new ExtraDepositHoldingTransfer(json.attempt(), json.destinationAddress(),
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+      new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.state(), json.transactionHash(),
+      feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset));
   }
 
   private static @Nullable ExtraDepositReturnJson toJson(@Nullable ExtraDepositReturn sent) {

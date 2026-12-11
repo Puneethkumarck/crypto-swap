@@ -17,6 +17,8 @@ import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
@@ -27,6 +29,7 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -58,7 +61,10 @@ public record ExtraDeposit(
   List<ExtraDepositHistory> statusHistory,
   Kind kind,
   List<CooldownReviewAction> reviewActions,
-  @Nullable String heldOn) implements StateProvider<ExtraDeposit.Status> {
+  @Nullable String heldOn,
+  @Nullable Instant awaitingAddressSince,
+  @Nullable ExtraDepositHoldingTransfer holdingMove,
+  @Nullable ExtraDepositHoldingTransfer holdingRefund) implements StateProvider<ExtraDeposit.Status> {
 
   public static final int REFERENCE_HASH_LENGTH = 10;
   public static final int WORKFLOW_HASH_LENGTH = 12;
@@ -73,6 +79,12 @@ public record ExtraDeposit(
   private static final String NO_REFUND_ADDRESS = "The Exchange has no Refund Address on file";
   private static final String NO_FEE_ESTIMATE = "custody-service gave no usable network-fee estimate";
   private static final String FEE_NOT_BELOW = "The network-fee estimate is at least the deposit";
+  private static final String NO_MOVE_FEE = "custody-service gave no usable network-fee estimate for the move";
+  private static final String TOO_SMALL_TO_MOVE = "The deposit is no larger than the move's and the refund's fees";
+  private static final String TOO_SMALL_TO_CLAIM = "The amount moved is no larger than the refund's fee";
+  private static final String NO_CLAIM_FEE = "custody-service gave no usable network-fee estimate for the refund";
+  public static final String DEPOSIT_MOVED = "Extra deposit moved to the holding wallet";
+  public static final String DEPOSIT_CLAIMED = "Extra deposit refunded from the holding wallet";
   private static final String SCREENING_HOLDS = "compliance-service holds the deposit for review";
   private static final String SCREENING_REFUSES = "compliance-service refused the deposit; it is held for review";
 
@@ -81,7 +93,7 @@ public record ExtraDeposit(
   }
 
   public enum Status {
-    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, CLOSED, SCREENING_TRIGGERED, SCREENING_COMPLETED, SCREENING_HELD, REFUND_ADDRESS_MISSING, REFUND_UNAVAILABLE, KEPT, REFUND_DECIDED
+    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, CLOSED, SCREENING_TRIGGERED, SCREENING_COMPLETED, SCREENING_HELD, REFUND_ADDRESS_MISSING, REFUND_UNAVAILABLE, KEPT, REFUND_DECIDED, HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_MOVE_FAILED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED, HOLDING_REFUND_TRIGGERED, HOLDING_REFUND_COMPLETED, HOLDING_REFUND_FAILED, HOLDING_REFUND_POSTING_TRIGGERED, HOLDING_REFUND_POSTING_COMPLETED, HOLDING_REFUND_POSTING_FAILED, NOTHING_TO_REFUND
   }
 
   public enum Step {
@@ -91,7 +103,11 @@ public record ExtraDeposit(
         Status.DROP_POSTING_TRIGGERED,
         ExtraDepositWaitKind.POSTING), FEE(Status.RETURN_FEE_POSTING_TRIGGERED,
           ExtraDepositWaitKind.POSTING), SCREENING(
-            Status.SCREENING_TRIGGERED, ExtraDepositWaitKind.SCREENING);
+            Status.SCREENING_TRIGGERED, ExtraDepositWaitKind.SCREENING), HOLD(Status.HOLDING_MOVE_TRIGGERED,
+              ExtraDepositWaitKind.TRANSFER), HELD(Status.HOLDING_POSTING_TRIGGERED,
+                ExtraDepositWaitKind.POSTING), CLAIM(Status.HOLDING_REFUND_TRIGGERED,
+                  ExtraDepositWaitKind.TRANSFER), CLAIMED(
+                    Status.HOLDING_REFUND_POSTING_TRIGGERED, ExtraDepositWaitKind.POSTING);
 
     private final Status triggered;
     private final ExtraDepositWaitKind kind;
@@ -116,7 +132,15 @@ public record ExtraDeposit(
   }
 
   static final Set<Status> SETTLED = EnumSet.of(Status.DROPPED, Status.DROP_POSTING_COMPLETED,
-    Status.RETURN_POSTING_COMPLETED, Status.CLOSED);
+    Status.RETURN_POSTING_COMPLETED, Status.CLOSED, Status.HOLDING_REFUND_POSTING_COMPLETED,
+    Status.NOTHING_TO_REFUND);
+  static final Set<Status> AWAITING_ADDRESS = EnumSet.of(Status.REFUND_ADDRESS_MISSING,
+    Status.HOLDING_MOVE_TRIGGERED, Status.HOLDING_MOVE_COMPLETED, Status.HOLDING_MOVE_FAILED,
+    Status.HOLDING_POSTING_TRIGGERED, Status.HOLDING_POSTING_COMPLETED, Status.HOLDING_POSTING_FAILED);
+  static final Set<Status> UNLISTED = EnumSet.of(Status.CONFIRMING, Status.CONFIRMED, Status.DROPPED,
+    Status.CLOSED, Status.DROP_POSTING_TRIGGERED, Status.DROP_POSTING_COMPLETED, Status.DROP_POSTING_FAILED);
+  static final Set<Status> IN_THE_HOLDING_WALLET = EnumSet.of(Status.HOLDING_POSTING_COMPLETED,
+    Status.HOLDING_POSTING_FAILED);
   static final Set<Status> POSTED_WITH_NO_RETURN_IN_FLIGHT = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED,
     Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED,
     Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE);
@@ -126,7 +150,10 @@ public record ExtraDeposit(
   static final Set<Status> AWAITING_REVIEW = EnumSet.of(Status.SCREENING_HELD, Status.KEPT);
   static final Set<Status> REFUND_DUE = EnumSet.of(Status.SCREENING_COMPLETED, Status.REFUND_DECIDED);
   static final Set<Status> REFUSED_POSTINGS = EnumSet.of(Status.DEPOSIT_POSTING_FAILED, Status.RETURN_POSTING_FAILED,
-    Status.RETURN_FEE_POSTING_FAILED, Status.DROP_POSTING_FAILED);
+    Status.RETURN_FEE_POSTING_FAILED, Status.DROP_POSTING_FAILED, Status.HOLDING_POSTING_FAILED,
+    Status.HOLDING_REFUND_POSTING_FAILED);
+  static final Set<Status> FAILED_HOLDING_TRANSFERS = EnumSet.of(Status.HOLDING_MOVE_FAILED,
+    Status.HOLDING_REFUND_FAILED);
 
   // @formatter:off
   static final StateMachine<Status, ExtraDeposit> STATE_MACHINE = StateMachine.<Status, ExtraDeposit>builder()
@@ -165,6 +192,39 @@ public record ExtraDeposit(
     .withTransition(Status.REFUND_ADDRESS_MISSING, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
     .withTransition(Status.REFUND_ADDRESS_MISSING, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.REFUND_ADDRESS_MISSING, Status.CLOSED, StateMachine.noAction())
+    .withTransition(Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE, StateMachine.noAction())
+    .withTransition(Status.REFUND_ADDRESS_MISSING, Status.HOLDING_MOVE_TRIGGERED, ExtraDeposit::holdingMoveRequest)
+    .withTransitionsFrom(Status.REFUND_ADDRESS_MISSING,
+      Set.of(Status.HOLDING_MOVE_FAILED, Status.NOTHING_TO_REFUND), StateMachine.noAction())
+    .withTransitionsFrom(Status.HOLDING_MOVE_TRIGGERED,
+      Set.of(Status.HOLDING_MOVE_COMPLETED, Status.HOLDING_MOVE_FAILED), StateMachine.noAction())
+    .withTransitionsFrom(Status.HOLDING_MOVE_FAILED, Set.of(Status.REFUND_ADDRESS_MISSING, Status.CLOSED),
+      StateMachine.noAction())
+    .withTransition(Status.HOLDING_MOVE_FAILED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.HOLDING_MOVE_COMPLETED, Status.HOLDING_POSTING_TRIGGERED,
+      ExtraDeposit::holdingPostingRequest)
+    .withTransitionsFrom(Status.HOLDING_POSTING_TRIGGERED,
+      Set.of(Status.HOLDING_POSTING_COMPLETED, Status.HOLDING_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.HOLDING_POSTING_FAILED, Status.HOLDING_POSTING_TRIGGERED,
+      ExtraDeposit::holdingPostingRequest)
+    .withTransition(Status.HOLDING_POSTING_COMPLETED, Status.HOLDING_REFUND_TRIGGERED,
+      ExtraDeposit::holdingRefundRequest)
+    .withTransition(Status.HOLDING_POSTING_FAILED, Status.HOLDING_REFUND_TRIGGERED,
+      ExtraDeposit::holdingRefundRequest)
+    .withTransitionsFrom(Status.HOLDING_POSTING_COMPLETED,
+      Set.of(Status.NOTHING_TO_REFUND, Status.HOLDING_REFUND_FAILED), StateMachine.noAction())
+    .withTransitionsFrom(Status.HOLDING_POSTING_FAILED,
+      Set.of(Status.NOTHING_TO_REFUND, Status.HOLDING_REFUND_FAILED), StateMachine.noAction())
+    .withTransitionsFrom(Status.HOLDING_REFUND_TRIGGERED,
+      Set.of(Status.HOLDING_REFUND_COMPLETED, Status.HOLDING_REFUND_FAILED), StateMachine.noAction())
+    .withTransitionsFrom(Status.HOLDING_REFUND_FAILED,
+      Set.of(Status.HOLDING_POSTING_COMPLETED, Status.HOLDING_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.HOLDING_REFUND_COMPLETED, Status.HOLDING_REFUND_POSTING_TRIGGERED,
+      ExtraDeposit::holdingRefundPostingRequest)
+    .withTransitionsFrom(Status.HOLDING_REFUND_POSTING_TRIGGERED,
+      Set.of(Status.HOLDING_REFUND_POSTING_COMPLETED, Status.HOLDING_REFUND_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.HOLDING_REFUND_POSTING_FAILED, Status.HOLDING_REFUND_POSTING_TRIGGERED,
+      ExtraDeposit::holdingRefundPostingRequest)
     .withTransition(Status.REFUND_UNAVAILABLE, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
     .withTransition(Status.REFUND_UNAVAILABLE, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.REFUND_UNAVAILABLE, Status.CLOSED, StateMachine.noAction())
@@ -277,7 +337,7 @@ public record ExtraDeposit(
     return referenceOf(step, Math.max(1, timesEntered(step.triggered)));
   }
 
-  String referenceOf(Step step, int number) {
+  public String referenceOf(Step step, int number) {
     return exchangeId + ":" + REFERENCE_MARK + referenceHash() + ":" + step.name() + ":" + number;
   }
 
@@ -304,7 +364,76 @@ public record ExtraDeposit(
   }
 
   public boolean keepsTheAddress() {
-    return !belowMinimum && !isSettled();
+    return !belowMinimum && !isSettled() && !movedToHolding();
+  }
+
+  public boolean movedToHolding() {
+    return timesEntered(Status.HOLDING_POSTING_COMPLETED) + timesEntered(Status.HOLDING_POSTING_FAILED) > 0;
+  }
+
+  public boolean moveRequested() {
+    return timesEntered(Status.HOLDING_MOVE_TRIGGERED) + timesEntered(Status.HOLDING_MOVE_FAILED) > 0;
+  }
+
+  public boolean refundPending() {
+    return kind == Kind.COOLDOWN && !belowMinimum && timesEntered(Status.REFUND_ADDRESS_MISSING) > 0
+      && !isSettled();
+  }
+
+  public boolean awaitsRefundAddress(boolean addressOnFile) {
+    return kind == Kind.COOLDOWN && !belowMinimum && !addressOnFile && !isReportedDropped()
+      && AWAITING_ADDRESS.contains(getCurrentState());
+  }
+
+  public boolean canBeToldOfRefundAddress(boolean addressOnFile) {
+    return awaitsRefundAddress(addressOnFile) && getCurrentState() != Status.HOLDING_MOVE_FAILED;
+  }
+
+  public Optional<Instant> holdingMoveDueAt(Duration delay) {
+    if (kind != Kind.COOLDOWN || getCurrentState() != Status.REFUND_ADDRESS_MISSING || isReportedDropped()
+      || awaitingAddressSince == null || pendingOrder().isPresent()) {
+      return Optional.empty();
+    }
+    return Optional.of(awaitingAddressSince.plus(delay));
+  }
+
+  public Optional<LaterDepositState> laterDepositState(boolean addressOnFile, boolean addressHeld) {
+    var status = getCurrentState();
+    if (kind != Kind.COOLDOWN || belowMinimum || UNLISTED.contains(status)) {
+      return Optional.empty();
+    }
+    if (status == Status.RETURN_POSTING_COMPLETED || status == Status.HOLDING_REFUND_POSTING_COMPLETED) {
+      return Optional.of(LaterDepositState.REFUNDED);
+    }
+    if (status == Status.NOTHING_TO_REFUND) {
+      return Optional.of(LaterDepositState.NOTHING_TO_REFUND);
+    }
+    if (underReview() || SCREENING.contains(status) || status == Status.DEPOSIT_POSTING_TRIGGERED
+      || status == Status.DEPOSIT_POSTING_COMPLETED || status == Status.DEPOSIT_POSTING_FAILED) {
+      return Optional.of(LaterDepositState.CHECKING);
+    }
+    if (awaitsRefundAddress(addressOnFile)) {
+      return Optional.of(addressHeld ? LaterDepositState.ADDRESS_HELD : LaterDepositState.NO_REFUND_ADDRESS);
+    }
+    return Optional.of(LaterDepositState.REFUNDING);
+  }
+
+  public Optional<ExtraDepositHoldingTransfer> refundSent() {
+    var status = getCurrentState();
+    if (status == Status.HOLDING_REFUND_POSTING_COMPLETED) {
+      return Optional.ofNullable(holdingRefund);
+    }
+    if (status == Status.RETURN_POSTING_COMPLETED && depositReturn != null) {
+      return Optional.of(new ExtraDepositHoldingTransfer(depositReturn.attempt(), depositReturn.destinationAddress(),
+        depositReturn.amount(), depositReturn.withheld(), depositReturn.state(), depositReturn.transactionHash(),
+        depositReturn.networkFee()));
+    }
+    return Optional.empty();
+  }
+
+  public boolean needsMoveFee() {
+    return kind == Kind.COOLDOWN && getCurrentState() == Status.REFUND_ADDRESS_MISSING && !isReportedDropped()
+      && amount.asset().paysItsOwnNetworkFee();
   }
 
   public boolean countsAsOpen() {
@@ -316,12 +445,14 @@ public record ExtraDeposit(
   }
 
   public boolean restartsTheCooldown() {
-    return kind == Kind.COOLDOWN && !belowMinimum && isSettled() && getCurrentState() != Status.DROPPED;
+    return kind == Kind.COOLDOWN && !belowMinimum
+      && ((isSettled() && getCurrentState() != Status.DROPPED) || movedToHolding());
   }
 
   public boolean needsRefundFee() {
-    return kind == Kind.COOLDOWN && REFUND_DUE.contains(getCurrentState()) && !isReportedDropped()
-      && amount.asset().paysItsOwnNetworkFee();
+    var status = getCurrentState();
+    return kind == Kind.COOLDOWN && (REFUND_DUE.contains(status) || status == Status.REFUND_ADDRESS_MISSING
+      || IN_THE_HOLDING_WALLET.contains(status)) && !isReportedDropped() && amount.asset().paysItsOwnNetworkFee();
   }
 
   public boolean awaitsReview() {
@@ -455,7 +586,8 @@ public record ExtraDeposit(
   }
 
   public boolean offersRetry() {
-    return REFUSED_POSTINGS.contains(getCurrentState()) || (delayed && awaitedStep().isPresent());
+    return REFUSED_POSTINGS.contains(getCurrentState()) || FAILED_HOLDING_TRANSFERS.contains(getCurrentState())
+      || (delayed && awaitedStep().isPresent());
   }
 
   public List<Function<ExtraDeposit, ExtraDepositChange>> reportedSteps(SeenDeposit seen) {
@@ -497,7 +629,7 @@ public record ExtraDeposit(
       return List.of(deposit -> deposit.changeState(Status.DROPPED, UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
     if (isReportedDropped() && (POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(status) || SCREENING.contains(status)
-      || REVIEWED.contains(status))) {
+      || REVIEWED.contains(status) || failedMoveLeftTheCoins())) {
       return List.of(deposit -> deposit.carriedOutAll().changeState(Status.DROP_POSTING_TRIGGERED,
         UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
@@ -506,6 +638,13 @@ public record ExtraDeposit(
     }
     if (kind == Kind.COOLDOWN && REFUND_DUE.contains(status)) {
       return List.of(deposit -> deposit.refunded(refundAddress, fee, clock));
+    }
+    if (kind == Kind.COOLDOWN && refundAddress != null && status == Status.REFUND_ADDRESS_MISSING
+      && pendingOrder().isEmpty()) {
+      return List.of(deposit -> deposit.refunded(refundAddress, fee, clock));
+    }
+    if (kind == Kind.COOLDOWN && refundAddress != null && IN_THE_HOLDING_WALLET.contains(status)) {
+      return List.of(deposit -> deposit.claimed(refundAddress, fee, clock));
     }
     var pending = pendingOrder();
     if (pending.isEmpty()) {
@@ -523,15 +662,87 @@ public record ExtraDeposit(
         ? done.withReturnFor(order).changeState(Status.RETURN_TRIGGERED, operator, order.reason(), clock)
         : new ExtraDepositChange(done, null);
       case CLOSE -> POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState())
-        ? done.changeState(Status.CLOSED, operator, order.reason(), clock)
-        : new ExtraDepositChange(done, null);
+        || getCurrentState() == Status.HOLDING_MOVE_FAILED
+          ? done.changeState(Status.CLOSED, operator, order.reason(), clock)
+          : new ExtraDepositChange(done, null);
       case RETRY -> done.retried(operator, order.reason(), clock);
     };
   }
 
+  private boolean failedMoveLeftTheCoins() {
+    return getCurrentState() == Status.HOLDING_MOVE_FAILED
+      && (holdingMove == null || holdingMove.state() == TransferState.FAILED);
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> holdingMoveSteps(@Nullable String refundAddress,
+    RefundFeeQuote fee, Clock clock) {
+    if (kind != Kind.COOLDOWN || getCurrentState() != Status.REFUND_ADDRESS_MISSING || isReportedDropped()
+      || pendingOrder().isPresent()) {
+      return List.of();
+    }
+    if (refundAddress != null) {
+      return List.of(deposit -> deposit.refunded(refundAddress, fee, clock));
+    }
+    return List.of(deposit -> deposit.movedToHolding(fee, clock));
+  }
+
+  private ExtraDepositChange movedToHolding(RefundFeeQuote quote, Clock clock) {
+    var withheld = new CryptoAmount(BigDecimal.ZERO, amount.asset());
+    if (amount.asset().paysItsOwnNetworkFee()) {
+      var fee = readFee(quote, "move");
+      if (fee == null) {
+        return changeState(Status.HOLDING_MOVE_FAILED, UserDetails.SYSTEM_USER, NO_MOVE_FEE, clock);
+      }
+      if (!amount.isGreaterThan(new CryptoAmount(fee.value().add(fee.value()), fee.asset()))) {
+        return changeState(Status.NOTHING_TO_REFUND, UserDetails.SYSTEM_USER, TOO_SMALL_TO_MOVE, clock);
+      }
+      withheld = fee;
+    }
+    var move = ExtraDepositHoldingTransfer.requested(timesEntered(Status.HOLDING_MOVE_TRIGGERED) + 1, null,
+      CryptoAmount.difference(amount, withheld), withheld);
+    return toBuilder().holdingMove(move).build().changeState(Status.HOLDING_MOVE_TRIGGERED, UserDetails.SYSTEM_USER,
+      null, clock);
+  }
+
+  private ExtraDepositChange claimed(String refundAddress, RefundFeeQuote quote, Clock clock) {
+    var moved = Objects.requireNonNull(holdingMove, "a deposit in the holding wallet").amount();
+    var withheld = new CryptoAmount(BigDecimal.ZERO, moved.asset());
+    if (moved.asset().paysItsOwnNetworkFee()) {
+      var fee = readFee(quote, "refund from the holding wallet");
+      if (fee == null) {
+        return changeState(Status.HOLDING_REFUND_FAILED, UserDetails.SYSTEM_USER, NO_CLAIM_FEE, clock);
+      }
+      if (!moved.isGreaterThan(fee)) {
+        return changeState(Status.NOTHING_TO_REFUND, UserDetails.SYSTEM_USER, TOO_SMALL_TO_CLAIM, clock);
+      }
+      withheld = fee;
+    }
+    var refund = ExtraDepositHoldingTransfer.requested(timesEntered(Status.HOLDING_REFUND_TRIGGERED) + 1,
+      refundAddress, CryptoAmount.difference(moved, withheld), withheld);
+    return toBuilder().holdingRefund(refund).build().changeState(Status.HOLDING_REFUND_TRIGGERED,
+      UserDetails.SYSTEM_USER, null, clock);
+  }
+
+  private @Nullable CryptoAmount readFee(RefundFeeQuote quote, String what) {
+    if (quote.reading() == RefundFeeQuote.Reading.NOT_READ) {
+      throw new IllegalStateException("The %s of extra deposit %s needs its fee estimate read".formatted(what,
+        publicId));
+    }
+    var fee = quote.fee();
+    if (fee != null && fee.asset() != amount.asset()) {
+      throw new IllegalArgumentException("A %s %s's fee is in %s, got %s".formatted(amount.asset(), what,
+        amount.asset(), fee));
+    }
+    return fee;
+  }
+
   private ExtraDepositChange refunded(@Nullable String refundAddress, RefundFeeQuote quote, Clock clock) {
     if (refundAddress == null) {
-      return changeState(Status.REFUND_ADDRESS_MISSING, UserDetails.SYSTEM_USER, NO_REFUND_ADDRESS, clock);
+      var since = awaitingAddressSince != null
+        ? awaitingAddressSince
+        : clock.instant().truncatedTo(ChronoUnit.MICROS);
+      return toBuilder().awaitingAddressSince(since).build().changeState(Status.REFUND_ADDRESS_MISSING,
+        UserDetails.SYSTEM_USER, NO_REFUND_ADDRESS, clock);
     }
     var withheld = new CryptoAmount(BigDecimal.ZERO, amount.asset());
     if (amount.asset().paysItsOwnNetworkFee()) {
@@ -607,6 +818,11 @@ public record ExtraDeposit(
       case RETURN_POSTING_FAILED -> changeState(Status.RETURN_POSTING_TRIGGERED, operator, reason, clock);
       case RETURN_FEE_POSTING_FAILED -> changeState(Status.RETURN_FEE_POSTING_TRIGGERED, operator, reason, clock);
       case DROP_POSTING_FAILED -> changeState(Status.DROP_POSTING_TRIGGERED, operator, reason, clock);
+      case HOLDING_POSTING_FAILED -> changeState(Status.HOLDING_POSTING_TRIGGERED, operator, reason, clock);
+      case HOLDING_REFUND_POSTING_FAILED -> changeState(Status.HOLDING_REFUND_POSTING_TRIGGERED, operator, reason,
+        clock);
+      case HOLDING_MOVE_FAILED -> changeState(Status.REFUND_ADDRESS_MISSING, operator, reason, clock);
+      case HOLDING_REFUND_FAILED -> changeState(lastInTheHoldingWallet(), operator, reason, clock);
       default -> {
         if (!delayed || awaitedStep().isEmpty()) {
           yield new ExtraDepositChange(this, null);
@@ -615,6 +831,20 @@ public record ExtraDeposit(
         yield new ExtraDepositChange(again, requestFor(again, again.getCurrentState()));
       }
     };
+  }
+
+  private Status lastInTheHoldingWallet() {
+    for (var index = statusHistory.size() - 1; index >= 0; index--) {
+      var status = statusHistory.get(index).status();
+      if (IN_THE_HOLDING_WALLET.contains(status)) {
+        return status;
+      }
+    }
+    throw new IllegalStateException("Extra deposit %s was never in the holding wallet".formatted(publicId));
+  }
+
+  private boolean closableAfterAFailedMove() {
+    return getCurrentState() == Status.HOLDING_MOVE_FAILED && !isReportedDropped() && pendingOrder().isEmpty();
   }
 
   private ExtraDeposit withOrderCarriedOut(ExtraDepositOrder order) {
@@ -662,7 +892,7 @@ public record ExtraDeposit(
         withheldFor(order.feeEstimate());
       }
       case CLOSE -> {
-        if (!isReturnable()) {
+        if (!isReturnable() && !closableAfterAFailedMove()) {
           throw ExtraDepositNotActionableException.of(this, order.kind());
         }
       }
@@ -705,7 +935,9 @@ public record ExtraDeposit(
       case RETURNED -> posted ? Status.RETURN_POSTING_COMPLETED : Status.RETURN_POSTING_FAILED;
       case FEE -> posted ? Status.RETURN_FEE_POSTING_COMPLETED : Status.RETURN_FEE_POSTING_FAILED;
       case DROPPED -> posted ? Status.DROP_POSTING_COMPLETED : Status.DROP_POSTING_FAILED;
-      case RETURN -> throw new IllegalStateException("A return is not a Posting");
+      case HELD -> posted ? Status.HOLDING_POSTING_COMPLETED : Status.HOLDING_POSTING_FAILED;
+      case CLAIMED -> posted ? Status.HOLDING_REFUND_POSTING_COMPLETED : Status.HOLDING_REFUND_POSTING_FAILED;
+      case RETURN, HOLD, CLAIM -> throw new IllegalStateException("A transfer is not a Posting");
       case SCREENING -> throw new IllegalStateException("A screening is not a Posting");
     };
     return List.of(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
@@ -714,8 +946,21 @@ public record ExtraDeposit(
 
   public List<Function<ExtraDeposit, ExtraDepositChange>> transferSteps(String reference, TransferResult result,
     Clock clock) {
-    if (getCurrentState() != Status.RETURN_TRIGGERED || !referenceOf(Step.RETURN).equals(reference)) {
+    var step = awaitedStep();
+    if (step.isEmpty() || step.get().kind() != ExtraDepositWaitKind.TRANSFER
+      || !referenceOf(step.get()).equals(reference)) {
       return List.of();
+    }
+    if (step.get() == Step.HOLD) {
+      return holdingTransferSteps(toBuilder().delayed(false).holdingMove(Objects.requireNonNull(holdingMove,
+        "a move in flight").settled(result)).build(), result, Status.HOLDING_MOVE_COMPLETED,
+        Status.HOLDING_POSTING_TRIGGERED, Status.HOLDING_MOVE_FAILED, "custody-service reports the move failed", clock);
+    }
+    if (step.get() == Step.CLAIM) {
+      return holdingTransferSteps(toBuilder().delayed(false).holdingRefund(Objects.requireNonNull(holdingRefund,
+        "a refund in flight").settled(result)).build(), result, Status.HOLDING_REFUND_COMPLETED,
+        Status.HOLDING_REFUND_POSTING_TRIGGERED, Status.HOLDING_REFUND_FAILED,
+        "custody-service reports the refund from the holding wallet failed", clock);
     }
     var settled = toBuilder().delayed(false)
       .depositReturn(Objects.requireNonNull(depositReturn, "a return in flight").settled(result)).build();
@@ -732,6 +977,15 @@ public record ExtraDeposit(
         clock));
     }
     return List.copyOf(failed);
+  }
+
+  private static List<Function<ExtraDeposit, ExtraDepositChange>> holdingTransferSteps(ExtraDeposit settled,
+    TransferResult result, Status completed, Status posting, Status failed, String failure, Clock clock) {
+    if (result.outcome() == TransferOutcome.COMPLETED) {
+      return List.of(deposit -> settled.changeState(completed, UserDetails.SYSTEM_USER, null, clock),
+        deposit -> deposit.changeState(posting, UserDetails.SYSTEM_USER, null, clock));
+    }
+    return List.of(deposit -> settled.changeState(failed, UserDetails.SYSTEM_USER, failure, clock));
   }
 
   public ExtraDepositChange timedOut(String reference) {
@@ -757,6 +1011,10 @@ public record ExtraDeposit(
       case RETURN_POSTING_TRIGGERED -> returnPostingRequest(deposit);
       case RETURN_FEE_POSTING_TRIGGERED -> feePostingRequest(deposit);
       case DROP_POSTING_TRIGGERED -> dropPostingRequest(deposit);
+      case HOLDING_MOVE_TRIGGERED -> holdingMoveRequest(deposit);
+      case HOLDING_POSTING_TRIGGERED -> holdingPostingRequest(deposit);
+      case HOLDING_REFUND_TRIGGERED -> holdingRefundRequest(deposit);
+      case HOLDING_REFUND_POSTING_TRIGGERED -> holdingRefundPostingRequest(deposit);
       default -> null;
     };
   }
@@ -810,5 +1068,52 @@ public record ExtraDeposit(
     }
     return new ExtraDepositPostingRequested(deposit.exchangeId(), deposit.referenceOf(Step.RETURNED),
       DEPOSIT_RETURNED, entries);
+  }
+
+  private static StateChangedEvent holdingMoveRequest(ExtraDeposit deposit) {
+    var move = Objects.requireNonNull(deposit.holdingMove(), "a move to request");
+    return new HoldingMoveRequested(deposit.exchangeId(), deposit.referenceOf(Step.HOLD), move.amount());
+  }
+
+  private static StateChangedEvent holdingPostingRequest(ExtraDeposit deposit) {
+    var move = Objects.requireNonNull(deposit.holdingMove(), "a completed move");
+    var entries = new ArrayList<PostingEntry>();
+    entries.add(new PostingEntry(LedgerAccount.HOLDING_WALLET, EntrySide.DEBIT, move.amount()));
+    entries.add(new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, move.amount()));
+    if (move.withheld().value().signum() > 0) {
+      entries.add(new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, move.withheld()));
+      entries.add(new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.CREDIT, move.withheld()));
+    }
+    var fee = move.networkFee();
+    if (fee != null && fee.value().signum() > 0) {
+      entries.add(new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, fee));
+      entries.add(new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, fee));
+    }
+    return new ExtraDepositPostingRequested(deposit.exchangeId(), deposit.referenceOf(Step.HELD), DEPOSIT_MOVED,
+      entries);
+  }
+
+  private static StateChangedEvent holdingRefundRequest(ExtraDeposit deposit) {
+    var refund = Objects.requireNonNull(deposit.holdingRefund(), "a refund to request");
+    return new RefundRequested(deposit.exchangeId(), deposit.referenceOf(Step.CLAIM), refund.amount(),
+      Objects.requireNonNull(refund.destinationAddress(), "a refund's destination"), true);
+  }
+
+  private static StateChangedEvent holdingRefundPostingRequest(ExtraDeposit deposit) {
+    var moved = Objects.requireNonNull(deposit.holdingMove(), "a deposit in the holding wallet");
+    var refund = Objects.requireNonNull(deposit.holdingRefund(), "a completed refund");
+    var entries = new ArrayList<PostingEntry>();
+    entries.add(new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, moved.amount()));
+    entries.add(new PostingEntry(LedgerAccount.HOLDING_WALLET, EntrySide.CREDIT, refund.amount()));
+    if (refund.withheld().value().signum() > 0) {
+      entries.add(new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.CREDIT, refund.withheld()));
+    }
+    var fee = refund.networkFee();
+    if (fee != null && fee.value().signum() > 0) {
+      entries.add(new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, fee));
+      entries.add(new PostingEntry(LedgerAccount.HOLDING_WALLET, EntrySide.CREDIT, fee));
+    }
+    return new ExtraDepositPostingRequested(deposit.exchangeId(), deposit.referenceOf(Step.CLAIMED), DEPOSIT_CLAIMED,
+      entries);
   }
 }

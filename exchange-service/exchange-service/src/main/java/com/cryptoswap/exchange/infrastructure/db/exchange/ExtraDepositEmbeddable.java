@@ -84,4 +84,15 @@ public class ExtraDepositEmbeddable {
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "review_actions", nullable = false)
   private @Nullable List<CooldownReviewActionJson> reviewActions;
+
+  @Column(name = "awaiting_address_since")
+  private @Nullable Instant awaitingAddressSince;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "holding_move")
+  private @Nullable ExtraDepositHoldingTransferJson holdingMove;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "holding_refund")
+  private @Nullable ExtraDepositHoldingTransferJson holdingRefund;
 }

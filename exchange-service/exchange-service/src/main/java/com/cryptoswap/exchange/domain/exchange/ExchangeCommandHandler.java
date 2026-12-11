@@ -17,6 +17,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositMinimums;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveDelay;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
@@ -81,6 +82,7 @@ public class ExchangeCommandHandler {
   private final RefundTimeout refundTimeout;
   private final ApprovalTimeout approvalTimeout;
   private final AddressCooldown addressCooldown;
+  private final HoldingMoveDelay holdingMoveDelay;
   private final Margin margin;
   private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
@@ -147,11 +149,26 @@ public class ExchangeCommandHandler {
       clock));
     var current = changes.isEmpty() ? exchange : save(exchange, changes);
     logCooldownDepositStop(exchange, current, transferId);
-    var step = current.extraDepositStep(transferId, postingTimeout, refundTimeout, screeningTimeout);
+    var step = current.extraDepositStep(transferId, postingTimeout, refundTimeout, screeningTimeout,
+      holdingMoveDelay);
     log.info("Extra deposit step exchangeId={} transferId={} status={} settled={} awaits={}", exchangeId,
       transferId, current.requireExtraDeposit(transferId).getCurrentState(), step.settled(),
       step.awaited() == null ? null : step.awaited().reference());
     return step;
+  }
+
+  @Transactional
+  public void moveExtraDepositToHolding(UUID exchangeId, String transferId, RefundFeeQuote fee) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositHoldingMoveSteps(transferId, fee,
+      addressCooldown, clock));
+    if (changes.isEmpty()) {
+      log.info("Cooldown deposit's holding move changes nothing exchangeId={} transferId={}", exchangeId,
+        transferId);
+      return;
+    }
+    var saved = save(exchange, changes);
+    logCooldownDepositStop(exchange, saved, transferId);
   }
 
   @Transactional
@@ -201,12 +218,24 @@ public class ExchangeCommandHandler {
     if (was == now) {
       return;
     }
-    if (now == ExtraDeposit.Status.REFUND_ADDRESS_MISSING) {
-      log.error("The cooldown deposit cannot be refunded: the Exchange has no Refund Address on file; it keeps the "
-        + "Deposit Address and an operator must return it exchangeId={} transferId={}", after.publicId(), transferId);
-    } else if (now == ExtraDeposit.Status.REFUND_UNAVAILABLE) {
-      log.error("The cooldown deposit cannot be refunded: no network-fee estimate below its amount; it keeps the "
-        + "Deposit Address and an operator must return it exchangeId={} transferId={}", after.publicId(), transferId);
+    var exchangeId = after.publicId();
+    switch (now) {
+      case REFUND_ADDRESS_MISSING -> log.info("The cooldown deposit waits in Refund Pending for a Refund Address "
+        + "exchangeId={} transferId={}", exchangeId, transferId);
+      case HOLDING_MOVE_TRIGGERED -> log.info("The cooldown deposit is moved to the holding wallet exchangeId={} "
+        + "transferId={}", exchangeId, transferId);
+      case HOLDING_MOVE_FAILED -> log.error("The cooldown deposit's move to the holding wallet failed; it keeps the "
+        + "Deposit Address and an operator must retry or close it exchangeId={} transferId={}", exchangeId,
+        transferId);
+      case HOLDING_REFUND_FAILED -> log.error("The cooldown deposit's refund from the holding wallet failed; an "
+        + "operator must retry it exchangeId={} transferId={}", exchangeId, transferId);
+      case NOTHING_TO_REFUND -> log.info("The cooldown deposit is too small to move or refund after network fees "
+        + "exchangeId={} transferId={}", exchangeId, transferId);
+      case REFUND_UNAVAILABLE -> log.error("The cooldown deposit cannot be refunded: no network-fee estimate below "
+        + "its amount; it keeps the Deposit Address and an operator must return it exchangeId={} transferId={}",
+        exchangeId, transferId);
+      default -> {
+      }
     }
   }
 
@@ -242,10 +271,13 @@ public class ExchangeCommandHandler {
         transferId, reference);
       return;
     }
-    save(exchange, changes);
+    var saved = save(exchange, changes);
     if (result.outcome() == TransferOutcome.FAILED) {
-      log.error("The extra deposit's return failed; an operator must order another or close it exchangeId={} "
-        + "transferId={} reference={}", exchangeId, transferId, reference);
+      logCooldownDepositStop(exchange, saved, transferId);
+      if (saved.requireExtraDeposit(transferId).getCurrentState() == ExtraDeposit.Status.RETURN_FAILED) {
+        log.error("The extra deposit's return failed; an operator must order another or close it exchangeId={} "
+          + "transferId={} reference={}", exchangeId, transferId, reference);
+      }
       return;
     }
     log.info("Extra deposit returned exchangeId={} transferId={} reference={} hash={}", exchangeId, transferId,
@@ -1165,6 +1197,7 @@ public class ExchangeCommandHandler {
     var change = exchange.giveRefundAddress(address, key);
     var saved = exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
+    exchange.extraDepositsToldOfRefundAddress(saved).forEach(eventPublisher::publish);
     if (saved.holdsALateRefundAddress()) {
       log.error("Refund Address held after the move to the holding wallet, the Exchange waits for an operator "
         + "exchangeId={} stage={}", exchangeId, saved.getCurrentState());

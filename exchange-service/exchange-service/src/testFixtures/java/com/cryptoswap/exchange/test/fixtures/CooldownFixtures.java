@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSF
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
@@ -42,6 +43,10 @@ public final class CooldownFixtures {
 
   public static Exchange expiredCoolingExchange() {
     return startCooldown(expiredExchange());
+  }
+
+  public static Exchange expiredCoolingExchangeWithoutRefundAddress() {
+    return startCooldown(expiredExchangeWithoutRefundAddress());
   }
 
   public static Exchange releasedExchange() {

@@ -12,6 +12,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_DELAY;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,6 +39,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -349,7 +351,7 @@ class ExtraDepositTest {
 
       // when
       var actual = exchange.extraDepositStep(EXTRA_TRANSFER_ID, timeout, refundTimeout,
-        new ScreeningTimeout(SOME_SCREENING_TIMEOUT));
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT), SOME_HOLDING_MOVE_DELAY);
 
       // then
       assertThat(actual).isEqualTo(ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":DEPOSIT:1",
@@ -759,7 +761,7 @@ class ExtraDepositTest {
 
     @ParameterizedTest
     @EnumSource(value = ExtraDeposit.Status.class, names = {"DROPPED", "DROP_POSTING_COMPLETED",
-      "RETURN_POSTING_COMPLETED", "CLOSED"})
+      "RETURN_POSTING_COMPLETED", "CLOSED", "HOLDING_REFUND_POSTING_COMPLETED", "NOTHING_TO_REFUND"})
     void shouldBeSettledOnlyInItsFinalStatuses(ExtraDeposit.Status status) {
       // when
       var actual = withStatus(confirming(), status).isSettled();
@@ -770,13 +772,160 @@ class ExtraDepositTest {
 
     @ParameterizedTest
     @EnumSource(value = ExtraDeposit.Status.class, names = {"DROPPED", "DROP_POSTING_COMPLETED",
-      "RETURN_POSTING_COMPLETED", "CLOSED"}, mode = EnumSource.Mode.EXCLUDE)
+      "RETURN_POSTING_COMPLETED", "CLOSED", "HOLDING_REFUND_POSTING_COMPLETED", "NOTHING_TO_REFUND",
+      "HOLDING_POSTING_COMPLETED", "HOLDING_POSTING_FAILED"}, mode = EnumSource.Mode.EXCLUDE)
     void shouldCountAsOpenInEveryOtherStatus(ExtraDeposit.Status status) {
       // when
       var actual = withStatus(confirming(), status).countsAsOpen();
 
       // then
       assertThat(actual).isTrue();
+    }
+  }
+
+  @Nested
+  class HoldingWallet {
+
+    private static final CryptoAmount BTC_FEE = cryptoAmount("0.0001", Asset.BTC);
+    private static final CryptoAmount AMOUNT = cryptoAmount("0.3", Asset.BTC);
+    private static final Clock WAKE = Clock.offset(SOME_DEPOSIT_CLOCK, Duration.ofDays(7));
+
+    private static ExtraDeposit waiting() {
+      var screened = CooldownRecord.screened(AMOUNT);
+      return last(screened, screened.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDeposit woken(ExtraDeposit deposit, RefundFeeQuote fee) {
+      return last(deposit, deposit.holdingMoveSteps(null, fee, WAKE));
+    }
+
+    private static ExtraDeposit moveFailed() {
+      return woken(waiting(), RefundFeeQuote.REFUSED);
+    }
+
+    private static ExtraDeposit inTheHoldingWallet() {
+      var triggered = woken(waiting(), RefundFeeQuote.of(BTC_FEE));
+      var sent = last(triggered, triggered.transferSteps(PREFIX + ":HOLD:1",
+        new TransferResult(TransferOutcome.COMPLETED, "move-hash", null), WAKE));
+      return last(sent, sent.postedSteps(PREFIX + ":HELD:1", PostingOutcome.POSTED, WAKE));
+    }
+
+    private static ExtraDeposit carriedOut(ExtraDeposit deposit, ExtraDepositOrder order) {
+      var ordered = deposit.ordered(order);
+      return last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, WAKE));
+    }
+
+    @Test
+    void shouldRecordWhenTheWaitForAnAddressBegan() {
+      // when
+      var actual = waiting();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_ADDRESS_MISSING);
+      assertThat(actual.awaitingAddressSince()).isEqualTo(SOME_DEPOSIT_CLOCK.instant().truncatedTo(ChronoUnit.MICROS));
+      assertThat(actual.holdingMoveDueAt(Duration.ofDays(7))).contains(WAKE.instant().truncatedTo(ChronoUnit.MICROS));
+      assertThat(actual.refundPending()).isTrue();
+    }
+
+    @Test
+    void shouldWaitAgainForAnAddressWhenAFailedMoveIsRetried() {
+      // when
+      var actual = carriedOut(moveFailed(), retryOrder());
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_ADDRESS_MISSING);
+      assertThat(actual.holdingMoveDueAt(Duration.ofDays(7)).orElseThrow()).isBeforeOrEqualTo(WAKE.instant());
+    }
+
+    @Test
+    void shouldCloseAFailedMoveOnTheOperatorsOrder() {
+      // when
+      var actual = carriedOut(moveFailed(), closeOrder());
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.CLOSED);
+      assertThat(actual.isSettled()).isTrue();
+    }
+
+    @Test
+    void shouldRefuseAReturnOrderOnceTheDepositIsInTheHoldingWallet() {
+      // given
+      var moved = inTheHoldingWallet();
+
+      // when / then
+      assertThat(moved.isReturnable()).isFalse();
+      assertThatThrownBy(() -> moved.ordered(returnOrder(null)))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> moved.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+    }
+
+    @Test
+    void shouldStayTriggeredAndOfferARetryWhenTheMoveTimesOut() {
+      // given
+      var triggered = woken(waiting(), RefundFeeQuote.of(BTC_FEE));
+
+      // when
+      var actual = triggered.timedOut(PREFIX + ":HOLD:1").deposit();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_MOVE_TRIGGERED);
+      assertThat(actual.delayed()).isTrue();
+      assertThat(actual.offersRetry()).isTrue();
+    }
+
+    @Test
+    void shouldReturnToTheHoldingWalletWhenAFailedClaimIsRetried() {
+      // given
+      var moved = inTheHoldingWallet();
+      var claimed = last(moved, moved.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.of(BTC_FEE), WAKE));
+      var failed = last(claimed, claimed.transferSteps(PREFIX + ":CLAIM:1",
+        new TransferResult(TransferOutcome.FAILED, null, null), WAKE));
+
+      // when
+      var actual = carriedOut(failed, retryOrder());
+
+      // then
+      assertThat(failed.getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_REFUND_FAILED);
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED);
+    }
+
+    @Test
+    void shouldReverseAFailedMoveWhenTheDepositIsDropped() {
+      // given
+      var dropped = last(moveFailed(), moveFailed().droppedSteps(WAKE));
+
+      // when
+      var actual = last(dropped, dropped.dueSteps(null, RefundFeeQuote.NOT_READ, WAKE));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+    }
+
+    @Test
+    void shouldOnlyRecordADropOnceTheMoveWasRequested() {
+      // given
+      var moved = inTheHoldingWallet();
+
+      // when
+      var actual = last(moved, moved.droppedSteps(WAKE));
+
+      // then
+      assertThat(actual.droppedAt()).isNotNull();
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED);
+      assertThat(actual.dueSteps(null, RefundFeeQuote.NOT_READ, WAKE)).isEmpty();
+    }
+
+    @Test
+    void shouldSettleAsNothingToRefundWhenTheClaimCannotPayItsFee() {
+      // given
+      var moved = inTheHoldingWallet();
+
+      // when
+      var actual = last(moved, moved.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.of(AMOUNT), WAKE));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.NOTHING_TO_REFUND);
+      assertThat(actual.laterDepositState(true, false)).contains(LaterDepositState.NOTHING_TO_REFUND);
     }
   }
 
@@ -842,7 +991,37 @@ class ExtraDepositTest {
       transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.RETURN_TRIGGERED),
       transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.REFUND_ADDRESS_MISSING),
       transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.REFUND_UNAVAILABLE),
-      transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED));
+      transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.REFUND_ADDRESS_MISSING, ExtraDeposit.Status.REFUND_UNAVAILABLE),
+      transition(ExtraDeposit.Status.REFUND_ADDRESS_MISSING, ExtraDeposit.Status.HOLDING_MOVE_TRIGGERED),
+      transition(ExtraDeposit.Status.REFUND_ADDRESS_MISSING, ExtraDeposit.Status.HOLDING_MOVE_FAILED),
+      transition(ExtraDeposit.Status.REFUND_ADDRESS_MISSING, ExtraDeposit.Status.NOTHING_TO_REFUND),
+      transition(ExtraDeposit.Status.HOLDING_MOVE_TRIGGERED, ExtraDeposit.Status.HOLDING_MOVE_COMPLETED),
+      transition(ExtraDeposit.Status.HOLDING_MOVE_TRIGGERED, ExtraDeposit.Status.HOLDING_MOVE_FAILED),
+      transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.REFUND_ADDRESS_MISSING),
+      transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.CLOSED),
+      transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.HOLDING_MOVE_COMPLETED, ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED, ExtraDeposit.Status.HOLDING_POSTING_COMPLETED),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED, ExtraDeposit.Status.HOLDING_POSTING_FAILED),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED, ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED, ExtraDeposit.Status.NOTHING_TO_REFUND),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED, ExtraDeposit.Status.HOLDING_REFUND_FAILED),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.NOTHING_TO_REFUND),
+      transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.HOLDING_REFUND_FAILED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED, ExtraDeposit.Status.HOLDING_REFUND_COMPLETED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED, ExtraDeposit.Status.HOLDING_REFUND_FAILED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_FAILED, ExtraDeposit.Status.HOLDING_POSTING_COMPLETED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_FAILED, ExtraDeposit.Status.HOLDING_POSTING_FAILED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_COMPLETED, ExtraDeposit.Status.HOLDING_REFUND_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_POSTING_TRIGGERED,
+        ExtraDeposit.Status.HOLDING_REFUND_POSTING_COMPLETED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_POSTING_TRIGGERED,
+        ExtraDeposit.Status.HOLDING_REFUND_POSTING_FAILED),
+      transition(ExtraDeposit.Status.HOLDING_REFUND_POSTING_FAILED,
+        ExtraDeposit.Status.HOLDING_REFUND_POSTING_TRIGGERED));
 
     private static StateMachine.Transition<ExtraDeposit.Status> transition(ExtraDeposit.Status from,
       ExtraDeposit.Status to) {

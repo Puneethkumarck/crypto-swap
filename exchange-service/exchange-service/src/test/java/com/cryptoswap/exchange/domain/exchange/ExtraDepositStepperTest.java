@@ -1,15 +1,20 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_HOLDING_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withAddressForMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -21,6 +26,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -120,5 +126,66 @@ class ExtraDepositStepperTest {
     // then
     then(refundFees).shouldHaveNoInteractions();
     then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ);
+  }
+
+  @Test
+  void shouldReadTheFeeAndMoveAWaitingDepositAtTheWakeUp() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+      .willReturn(Optional.of(withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress())));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
+
+    // when
+    stepper.wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, SOME_HOLDING_MOVE_CLOCK.instant());
+
+    // then
+    then(commandHandler).should().moveExtraDepositToHolding(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
+  }
+
+  @Test
+  void shouldMoveWithARefusedFeeWhenCustodyServiceGivesNone() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+      .willReturn(Optional.of(withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress())));
+    given(refundFees.refundFeeOf(Asset.BTC)).willThrow(DependencyUnavailableException.of("custody-service", 503,
+      new IllegalStateException("down")));
+
+    // when
+    stepper.wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, SOME_HOLDING_MOVE_CLOCK.instant());
+
+    // then
+    then(commandHandler).should().moveExtraDepositToHolding(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      RefundFeeQuote.REFUSED);
+  }
+
+  @Test
+  void shouldReleaseTheAddressAtAWakeUpAfterTheMove() {
+    // given
+    var moved = withMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+    var releaseAt = Objects.requireNonNull(moved.depositAddressCooldown()).endsAt();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(moved));
+
+    // when
+    stepper.wakeUp(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, releaseAt);
+
+    // then
+    then(refundFees).shouldHaveNoInteractions();
+    then(commandHandler).should().releaseAddressAfterCooldown(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, releaseAt);
+  }
+
+  @Test
+  void shouldReadTheClaimFeeWhenAnAddressIsOnFileForADepositInTheHoldingWallet() {
+    // given
+    var addressed = withAddressForMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(addressed));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
+
+    // when
+    stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+    // then
+    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
   }
 }

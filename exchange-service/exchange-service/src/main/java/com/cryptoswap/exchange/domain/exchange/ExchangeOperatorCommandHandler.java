@@ -54,6 +54,7 @@ public class ExchangeOperatorCommandHandler {
     if (event != null) {
       publisher.publish(event);
     }
+    exchange.extraDepositsToldOfRefundAddress(saved).forEach(publisher::publish);
     actions.save(OperatorAction.record(operator, OperatorActionType.SET_REFUND_ADDRESS,
       new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), order.reason(), clock));
     log.info("Operator's Refund Address set exchangeId={} stage={} refundRequested={}", exchangeId,
@@ -115,6 +116,7 @@ public class ExchangeOperatorCommandHandler {
     if (event != null) {
       publisher.publish(event);
     }
+    exchange.extraDepositsToldOfRefundAddress(saved).forEach(publisher::publish);
     actions.save(OperatorAction.keyed(operator, actionOf(order.outcome()),
       new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), order.reason(), order.idempotencyKey(),
       clock));

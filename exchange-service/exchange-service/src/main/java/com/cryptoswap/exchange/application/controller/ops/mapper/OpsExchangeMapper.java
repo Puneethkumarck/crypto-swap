@@ -16,6 +16,7 @@ import com.cryptoswap.exchange.api.model.OpsCooldownReviewActionResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositHoldingTransferResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderKind;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositResponse;
@@ -23,6 +24,7 @@ import com.cryptoswap.exchange.api.model.OpsExtraDepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsTransferResponse;
+import com.cryptoswap.exchange.api.model.OpsTransferState;
 import com.cryptoswap.exchange.api.model.OpsVenueOrderResponse;
 import com.cryptoswap.exchange.api.model.RecoveryOrderRequest;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
@@ -38,6 +40,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositHoldingTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositReturn;
@@ -48,6 +51,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.Posting;
 import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
@@ -95,7 +99,24 @@ public interface OpsExchangeMapper {
   @Mapping(target = "underReview", expression = "java(deposit.underReview())")
   @Mapping(target = "reportDue", expression = "java(deposit.reportDue())")
   @Mapping(target = "reportMadeAt", expression = "java(deposit.reportMadeAt().orElse(null))")
+  @Mapping(target = "refundPending", expression = "java(deposit.refundPending())")
+  @Mapping(target = "holdingMove", expression = "java(toHoldingResponse(deposit, deposit.holdingMove(), "
+    + "ExtraDeposit.Step.HOLD))")
+  @Mapping(target = "holdingRefund", expression = "java(toHoldingResponse(deposit, deposit.holdingRefund(), "
+    + "ExtraDeposit.Step.CLAIM))")
   OpsExtraDepositResponse toResponse(ExtraDeposit deposit);
+
+  default @Nullable OpsExtraDepositHoldingTransferResponse toHoldingResponse(ExtraDeposit deposit,
+    @Nullable ExtraDepositHoldingTransfer transfer, ExtraDeposit.Step step) {
+    if (transfer == null) {
+      return null;
+    }
+    var fee = transfer.networkFee();
+    return new OpsExtraDepositHoldingTransferResponse(transfer.attempt(), deposit.referenceOf(step,
+      transfer.attempt()), transfer.destinationAddress(), toResponse(transfer.amount()),
+      toResponse(transfer.withheld()), toResponse(transfer.state()), transfer.transactionHash(),
+      fee == null ? null : toResponse(fee));
+  }
 
   OpsCooldownReviewActionResponse toResponse(CooldownReviewAction action);
 
@@ -127,6 +148,8 @@ public interface OpsExchangeMapper {
   ExchangeStage toResponse(Exchange.Stage stage);
 
   CryptoAmountResponse toResponse(CryptoAmount amount);
+
+  OpsTransferState toResponse(TransferState state);
 
   OpsPostingResponse toResponse(Posting posting);
 

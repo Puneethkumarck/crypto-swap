@@ -163,6 +163,9 @@ public class ExchangeEntity {
   @Column(name = "open_extra_deposits", nullable = false)
   private int openExtraDeposits;
 
+  @Column(name = "refund_pending_extra_deposits", nullable = false)
+  private int refundPendingExtraDeposits;
+
   @ElementCollection(fetch = FetchType.EAGER)
   @CollectionTable(name = "exchange_extra_deposit", joinColumns = @JoinColumn(name = "exchange_id"))
   @OrderColumn(name = "position")

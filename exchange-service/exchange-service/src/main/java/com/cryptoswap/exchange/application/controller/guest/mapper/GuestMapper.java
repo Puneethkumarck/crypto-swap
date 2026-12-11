@@ -9,6 +9,8 @@ import com.cryptoswap.exchange.api.model.DepositResponse;
 import com.cryptoswap.exchange.api.model.EstimateResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.LaterDepositRefundState;
+import com.cryptoswap.exchange.api.model.LaterDepositResponse;
 import com.cryptoswap.exchange.api.model.LimitsResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.api.model.PayoutResponse;
@@ -28,12 +30,16 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreateExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDepositState;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferState;
 import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
@@ -84,7 +90,26 @@ public interface GuestMapper {
   @Mapping(target = "failedReason", expression = "java(toResponse(exchange.refundReason()))")
   @Mapping(target = "refund", expression = "java(toRefundResponse(exchange))")
   @Mapping(target = "approval", expression = "java(toApprovalResponse(exchange))")
+  @Mapping(target = "laterDeposits", expression = "java(toLaterDeposits(exchange))")
   ExchangeResponse toResponse(Exchange exchange);
+
+  default @Nullable List<LaterDepositResponse> toLaterDeposits(Exchange exchange) {
+    var onFile = exchange.refundAddress() != null;
+    var held = exchange.heldRefundAddress() != null;
+    var listed = exchange.extraDeposits().stream()
+      .sorted(Comparator.comparing(ExtraDeposit::firstSeenAt))
+      .flatMap(deposit -> deposit.laterDepositState(onFile, held).stream()
+        .map(state -> toLaterDeposit(deposit, state)))
+      .toList();
+    return listed.isEmpty() ? null : listed;
+  }
+
+  default LaterDepositResponse toLaterDeposit(ExtraDeposit deposit, LaterDepositState state) {
+    var sent = state == LaterDepositState.REFUNDED ? deposit.refundSent().orElse(null) : null;
+    return new LaterDepositResponse(toResponse(deposit.amount()), deposit.firstSeenAt(),
+      LaterDepositRefundState.valueOf(state.name()), sent == null ? null : toResponse(sent.amount()),
+      sent == null ? null : sent.transactionHash());
+  }
 
   default @Nullable ApprovalResponse toApprovalResponse(Exchange exchange) {
     var approval = exchange.approval();
@@ -117,10 +142,10 @@ public interface GuestMapper {
     if (exchange.refundReason() == null) {
       return null;
     }
-    if (exchange.heldRefundAddress() != null) {
+    if (exchange.ownStageHoldsRefundAddress()) {
       return new RefundResponse(RefundState.ADDRESS_HELD, null, null);
     }
-    if (exchange.awaitsRefundAddress()) {
+    if (exchange.ownStageAwaitsRefundAddress()) {
       return new RefundResponse(RefundState.NO_REFUND_ADDRESS, null, null);
     }
     var venueReturn = exchange.venueReturn();

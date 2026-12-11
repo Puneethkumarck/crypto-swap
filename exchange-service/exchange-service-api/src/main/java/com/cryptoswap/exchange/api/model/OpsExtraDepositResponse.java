@@ -26,5 +26,9 @@ public record OpsExtraDepositResponse(
   @Nullable OpsExtraDepositOrderResponse pendingOrder,
   List<OpsCooldownReviewActionResponse> reviewActions,
   boolean reportDue,
-  @Nullable Instant reportMadeAt) {
+  @Nullable Instant reportMadeAt,
+  boolean refundPending,
+  @Nullable Instant awaitingAddressSince,
+  @Nullable OpsExtraDepositHoldingTransferResponse holdingMove,
+  @Nullable OpsExtraDepositHoldingTransferResponse holdingRefund) {
 }
