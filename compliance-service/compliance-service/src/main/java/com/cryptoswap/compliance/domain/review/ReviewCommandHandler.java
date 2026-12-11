@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,9 +21,9 @@ public class ReviewCommandHandler {
 
   @Transactional
   public ReviewDecision recordDecision(UUID exchangeId, String idempotencyKey, ReviewOutcome outcome,
-    String operator) {
+    @Nullable String depositReference, String operator) {
     return reviewRecordRepository.saveDecision(ReviewDecision.createNew(exchangeId, idempotencyKey, outcome,
-      operator, now()));
+      depositReference, operator, now()));
   }
 
   @Transactional

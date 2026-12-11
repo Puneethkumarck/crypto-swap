@@ -1,5 +1,6 @@
 package com.cryptoswap.compliance.api.model;
 
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_DEPOSIT_REFERENCE;
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_REVIEW_DECISION_REQUEST;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,10 +27,24 @@ class ReviewDecisionRequestTest {
   }
 
   @ParameterizedTest
-  @EnumSource(ReviewOutcome.class)
-  void shouldAcceptEachOutcome(ReviewOutcome outcome) {
+  @EnumSource(value = ReviewOutcome.class, names = {"RELEASE", "REFUND"})
+  void shouldAcceptEachOutcomeWithoutADepositReference(ReviewOutcome outcome) {
     // given
     var request = SOME_REVIEW_DECISION_REQUEST.toBuilder().outcome(outcome).build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ReviewOutcome.class, names = {"REFUND", "KEEP"})
+  void shouldAcceptADepositReferenceWithRefundOrKeep(ReviewOutcome outcome) {
+    // given
+    var request = SOME_REVIEW_DECISION_REQUEST.toBuilder().outcome(outcome).depositReference(SOME_DEPOSIT_REFERENCE)
+      .build();
 
     // when
     var actual = violationsOf(request);
@@ -58,6 +73,44 @@ class ReviewDecisionRequestTest {
 
     // then
     assertThat(actual).isEqualTo(Map.of(field, message));
+  }
+
+  @Test
+  void shouldAcceptADepositReferenceOfOneHundredAndTwentyEightCharacters() {
+    // given
+    var request = SOME_REVIEW_DECISION_REQUEST.toBuilder().outcome(ReviewOutcome.KEEP)
+      .depositReference("d".repeat(128)).build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
+  void shouldRefuseABlankDepositReference() {
+    // given
+    var request = SOME_REVIEW_DECISION_REQUEST.toBuilder().outcome(ReviewOutcome.KEEP).depositReference(" ").build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEqualTo(Map.of("depositReference", "must not be blank; must not start or end with a space"));
+  }
+
+  @Test
+  void shouldRefuseADepositReferenceWithALoneSurrogate() {
+    // given
+    var request = SOME_REVIEW_DECISION_REQUEST.toBuilder().outcome(ReviewOutcome.REFUND).depositReference("ref-\ud800")
+      .build();
+
+    // when
+    var actual = violationsOf(request);
+
+    // then
+    assertThat(actual).isEqualTo(Map.of("depositReference", "must be well-formed Unicode"));
   }
 
   @Test

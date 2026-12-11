@@ -54,11 +54,11 @@ class ReviewServiceTest {
     void shouldRecordADecisionWithNothingOnRecordUnderItsKey() {
       // given
       given(queryHandler.findDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY)).willReturn(Optional.empty());
-      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
         SOME_OPERATOR)).willReturn(SOME_REVIEW_DECISION);
 
       // when
-      var actual = service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      var actual = service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
         SOME_OPERATOR);
 
       // then
@@ -72,7 +72,7 @@ class ReviewServiceTest {
         .willReturn(Optional.of(SOME_REVIEW_DECISION));
 
       // when
-      var actual = service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      var actual = service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
         SOME_OPERATOR);
 
       // then
@@ -88,7 +88,7 @@ class ReviewServiceTest {
 
       // when
       var thrown = catchThrowable(() -> service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY,
-        ReviewOutcome.REFUND, SOME_OPERATOR));
+        ReviewOutcome.REFUND, null, SOME_OPERATOR));
 
       // then
       assertThat(thrown).isInstanceOf(IdempotencyException.class)
@@ -102,11 +102,11 @@ class ReviewServiceTest {
       var winner = reviewDecisionBuilder().build();
       given(queryHandler.findDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY)).willReturn(Optional.empty())
         .willReturn(Optional.of(winner));
-      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
         SOME_OPERATOR)).willThrow(duplicate());
 
       // when
-      var actual = service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      var actual = service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
         SOME_OPERATOR);
 
       // then
@@ -118,12 +118,12 @@ class ReviewServiceTest {
       // given
       given(queryHandler.findDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY)).willReturn(Optional.empty())
         .willReturn(Optional.of(reviewDecisionBuilder().outcome(ReviewOutcome.REFUND).build()));
-      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
         SOME_OPERATOR)).willThrow(duplicate());
 
       // when
       var thrown = catchThrowable(() -> service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY,
-        ReviewOutcome.RELEASE, SOME_OPERATOR));
+        ReviewOutcome.RELEASE, null, SOME_OPERATOR));
 
       // then
       assertThat(thrown).isInstanceOf(IdempotencyException.class)
@@ -135,12 +135,12 @@ class ReviewServiceTest {
       // given
       var duplicate = duplicate();
       given(queryHandler.findDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY)).willReturn(Optional.empty());
-      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+      given(commandHandler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
         SOME_OPERATOR)).willThrow(duplicate);
 
       // when
       var thrown = catchThrowable(() -> service.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY,
-        ReviewOutcome.RELEASE, SOME_OPERATOR));
+        ReviewOutcome.RELEASE, null, SOME_OPERATOR));
 
       // then
       assertThat(thrown).isSameAs(duplicate);

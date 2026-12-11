@@ -41,7 +41,7 @@ class ReviewCommandHandlerTest {
     var expected = reviewDecisionBuilder().outcome(ReviewOutcome.REFUND).decidedAt(RECORDED_AT).build();
 
     // when
-    handler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.REFUND, SOME_OPERATOR);
+    handler.recordDecision(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.REFUND, null, SOME_OPERATOR);
 
     // then
     then(reviewRecordRepository).should().saveDecision(argThatIsEqualIgnoring(expected, "id", "publicId"));

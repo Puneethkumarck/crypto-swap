@@ -1,7 +1,7 @@
 ## 1. compliance-service contract
 
-- [ ] 1.1 `compliance-service-api`: `ReviewOutcome.KEEP`, `ReviewDecisionRequest.depositReference` (nullable, ≤128, trimmed, well-formed), `ReviewDecisionResponse.depositReference`, `ComplianceRecordResponse.ReviewDecision.depositReference`; fixtures and invalid-request provider. Verify: `ReviewDecisionRequestTest`.
-- [ ] 1.2 Domain `ReviewDecision.depositReference`, `isSameDecision` compares it; `ReviewOutcome.KEEP`; controller/service refuse `KEEP` without a reference and `RELEASE` with one (400 `CSW-CMP-0001`); migration `deposit_reference`; entity and mappers. Verify: `ReviewDecisionTest`, `ReviewServiceTest`, `ReviewMapperTest`, `ReviewEntityMapperTest`, `ReviewRecordRepositoryAdapterIntegrationTest`, the controller's integration test (keep recorded, key reused for another deposit, reference where it does not belong).
+- [x] 1.1 `compliance-service-api`: `ReviewOutcome.KEEP`, `ReviewDecisionRequest.depositReference` (nullable, ≤128, trimmed, well-formed), `ReviewDecisionResponse.depositReference`, `ComplianceRecordResponse.ReviewDecision.depositReference`; fixtures and invalid-request provider. Verify: `ReviewDecisionRequestTest`.
+- [x] 1.2 Domain `ReviewDecision.depositReference`, `isSameDecision` compares it; `ReviewOutcome.KEEP`; controller/service refuse `KEEP` without a reference and `RELEASE` with one (400 `CSW-CMP-0001`); migration `deposit_reference`; entity and mappers. Verify: `ReviewDecisionTest`, `ReviewServiceTest`, `ReviewMapperTest`, `ReviewEntityMapperTest`, `ReviewRecordRepositoryAdapterIntegrationTest`, the controller's integration test (keep recorded, key reused for another deposit, reference where it does not belong).
 
 ## 2. exchange-service domain
 

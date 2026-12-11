@@ -9,6 +9,7 @@ import com.cryptoswap.compliance.domain.review.model.core.ReviewOutcome;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 @Slf4j
@@ -20,18 +21,18 @@ public class ReviewService {
   private final ReviewCommandHandler commandHandler;
 
   public RecordedEntry<ReviewDecision> recordDecision(UUID exchangeId, String idempotencyKey, ReviewOutcome outcome,
-    String operator) {
+    @Nullable String depositReference, String operator) {
     var recorded = queryHandler.findDecision(exchangeId, idempotencyKey);
     if (recorded.isPresent()) {
-      return sameDecision(recorded.get(), outcome, operator);
+      return sameDecision(recorded.get(), outcome, depositReference, operator);
     }
     try {
-      var decision = commandHandler.recordDecision(exchangeId, idempotencyKey, outcome, operator);
+      var decision = commandHandler.recordDecision(exchangeId, idempotencyKey, outcome, depositReference, operator);
       log.info("Review decision {} of Exchange {} recorded under key {}", outcome, exchangeId, idempotencyKey);
       return RecordedEntry.newlyRecorded(decision);
     } catch (DuplicateIdempotencyKeyException e) {
       var winner = queryHandler.findDecision(exchangeId, idempotencyKey).orElseThrow(() -> e);
-      return sameDecision(winner, outcome, operator);
+      return sameDecision(winner, outcome, depositReference, operator);
     }
   }
 
@@ -53,8 +54,8 @@ public class ReviewService {
   }
 
   private static RecordedEntry<ReviewDecision> sameDecision(ReviewDecision recorded, ReviewOutcome outcome,
-    String operator) {
-    if (!recorded.isSameDecision(outcome, operator)) {
+    @Nullable String depositReference, String operator) {
+    if (!recorded.isSameDecision(outcome, depositReference, operator)) {
       throw IdempotencyException.keyUsedForAnotherReviewDecision(recorded.exchangeId(), recorded.idempotencyKey());
     }
     log.info("Review decision of Exchange {} under key {} already on record", recorded.exchangeId(),

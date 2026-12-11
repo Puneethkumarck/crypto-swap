@@ -34,11 +34,11 @@ class ReviewCommandHandlerIntegrationTest extends FullContextIntegrationTest {
   void shouldRefuseASecondDecisionUnderACommittedKey() {
     // given
     var exchangeId = UUID.randomUUID();
-    commandHandler.recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, SOME_OPERATOR);
+    commandHandler.recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null, SOME_OPERATOR);
 
     // when
     var thrown = catchThrowable(() -> commandHandler.recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY,
-      ReviewOutcome.RELEASE, SOME_OPERATOR));
+      ReviewOutcome.RELEASE, null, SOME_OPERATOR));
 
     // then
     assertThat(new Refused(thrown instanceof DuplicateIdempotencyKeyException,

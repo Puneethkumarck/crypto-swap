@@ -43,7 +43,7 @@ class InternalComplianceRecordController {
   ResponseEntity<ReviewDecisionResponse> recordReviewDecision(@PathVariable UUID exchangeId,
     @IdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody ReviewDecisionRequest request) {
     return answer(reviewService.recordDecision(exchangeId, idempotencyKey, reviewMapper.toDomain(request.outcome()),
-      request.operator()), reviewMapper::toResponse);
+      request.depositReference(), request.operator()), reviewMapper::toResponse);
   }
 
   @PostMapping("/{exchangeId}/kyc-documents")

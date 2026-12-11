@@ -1,9 +1,12 @@
 package com.cryptoswap.compliance.infrastructure.db.review.mapper;
 
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_DEPOSIT_REFERENCE;
 import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.SOME_KYC_DOCUMENT_LINK;
 import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.SOME_REVIEW_DECISION;
+import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.reviewDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptoswap.compliance.domain.review.model.core.ReviewOutcome;
 import com.cryptoswap.compliance.infrastructure.db.review.KycDocumentEntity;
 import com.cryptoswap.compliance.infrastructure.db.review.ReviewDecisionEntity;
 import org.junit.jupiter.api.Test;
@@ -41,6 +44,20 @@ class ReviewEntityMapperTest {
 
     // then
     assertThat(actual).isEqualTo(SOME_REVIEW_DECISION);
+  }
+
+  @Test
+  void shouldMapADecisionWithADepositReferenceBackToTheSameDecision() {
+    // given
+    var decision = reviewDecisionBuilder().outcome(ReviewOutcome.KEEP).depositReference(SOME_DEPOSIT_REFERENCE)
+      .build();
+    var entity = mapper.toEntity(decision);
+
+    // when
+    var actual = mapper.toDomain(entity);
+
+    // then
+    assertThat(actual).isEqualTo(decision);
   }
 
   @Test

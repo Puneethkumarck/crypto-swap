@@ -5,6 +5,7 @@ import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_IDEMPOTENC
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_OPERATOR;
 import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.SOME_RECORDED_AT;
 import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.SOME_REVIEW_DECISION;
+import static com.cryptoswap.compliance.test.fixtures.ReviewRecordFixtures.reviewDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -25,10 +26,10 @@ class ReviewDecisionTest {
   void shouldRecordWhatTheOperatorDecided() {
     // given
     var expected = new ReviewDecision(UUID.randomUUID(), UUID.randomUUID(), SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY,
-      ReviewOutcome.REFUND, SOME_OPERATOR, SOME_RECORDED_AT);
+      ReviewOutcome.REFUND, SOME_OPERATOR, SOME_RECORDED_AT, null);
 
     // when
-    var actual = ReviewDecision.createNew(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.REFUND,
+    var actual = ReviewDecision.createNew(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.REFUND, null,
       SOME_OPERATOR, SOME_RECORDED_AT);
 
     // then
@@ -38,11 +39,11 @@ class ReviewDecisionTest {
   @Test
   void shouldGiveEachNewDecisionTimeBasedIdsOfItsOwn() {
     // given
-    var first = ReviewDecision.createNew(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+    var first = ReviewDecision.createNew(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
       SOME_OPERATOR, SOME_RECORDED_AT);
 
     // when
-    var second = ReviewDecision.createNew(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+    var second = ReviewDecision.createNew(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
       SOME_OPERATOR, SOME_RECORDED_AT);
 
     // then
@@ -60,10 +61,38 @@ class ReviewDecisionTest {
   void shouldBeTheSameDecisionOnlyForTheSameOutcomeAndOperator(ReviewOutcome outcome, String operator,
     boolean expected) {
     // when
-    var actual = SOME_REVIEW_DECISION.isSameDecision(outcome, operator);
+    var actual = SOME_REVIEW_DECISION.isSameDecision(outcome, null, operator);
 
     // then
     assertThat(actual).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource(nullValues = "none", value = {
+    "ref-1, ref-1, true",
+    "ref-1, ref-2, false",
+    "ref-1, none, false",
+    "none, ref-1, false",
+    "none, none, true"})
+  void shouldBeTheSameDecisionOnlyForTheSameDepositReference(String onRecord, String requested, boolean expected) {
+    // given
+    var decision = reviewDecisionBuilder().outcome(ReviewOutcome.REFUND).depositReference(onRecord).build();
+
+    // when
+    var actual = decision.isSameDecision(ReviewOutcome.REFUND, requested, SOME_OPERATOR);
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldRecordTheDepositReferenceOfADecision() {
+    // when
+    var actual = ReviewDecision.createNew(SOME_EXCHANGE_ID, SOME_IDEMPOTENCY_KEY, ReviewOutcome.KEEP, "ref-1",
+      SOME_OPERATOR, SOME_RECORDED_AT);
+
+    // then
+    assertThat(actual.depositReference()).isEqualTo("ref-1");
   }
 
   @ParameterizedTest

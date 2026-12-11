@@ -1,5 +1,6 @@
 package com.cryptoswap.compliance.application.controller.record;
 
+import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_DEPOSIT_REFERENCE;
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_DOCUMENT_REFERENCE;
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.compliance.api.model.ReviewFixtures.SOME_KYC_DOCUMENT_LINK_REQUEST;
@@ -81,6 +82,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
       .reference(exchangeId + ":1").build());
     reviewRecord.saveDecision(reviewDecisionBuilder().exchangeId(exchangeId).idempotencyKey("REVIEW-2")
       .outcome(com.cryptoswap.compliance.domain.review.model.core.ReviewOutcome.REFUND)
+      .depositReference(SOME_DEPOSIT_REFERENCE)
       .decidedAt(SOME_SCREENED_AT.plusSeconds(120)).build());
     reviewRecord.saveDecision(reviewDecisionBuilder().exchangeId(exchangeId).idempotencyKey("REVIEW-1")
       .decidedAt(SOME_SCREENED_AT.plusSeconds(90)).build());
@@ -94,7 +96,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
       List.of(new ComplianceRecordResponse.ReviewDecision("REVIEW-1", ReviewOutcome.RELEASE, SOME_OPERATOR,
         SOME_SCREENED_AT.plusSeconds(90)),
         new ComplianceRecordResponse.ReviewDecision("REVIEW-2", ReviewOutcome.REFUND, SOME_OPERATOR,
-          SOME_SCREENED_AT.plusSeconds(120))),
+          SOME_SCREENED_AT.plusSeconds(120), SOME_DEPOSIT_REFERENCE)),
       List.of(new ComplianceRecordResponse.KycDocument("KYC-1", SOME_DOCUMENT_REFERENCE, SOME_OPERATOR,
         SOME_SCREENED_AT.plusSeconds(30))));
 
@@ -133,7 +135,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
   }
 
   @ParameterizedTest
-  @EnumSource(ReviewOutcome.class)
+  @EnumSource(value = ReviewOutcome.class, names = {"RELEASE", "REFUND"})
   void shouldRecordAReviewDecision(ReviewOutcome outcome) throws Exception {
     // given
     var exchangeId = UUID.randomUUID();
@@ -149,6 +151,45 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
     assertThat(answer).usingRecursiveComparison().ignoringFields("decidedAt").isEqualTo(expected);
     assertThat(recordedFor(exchangeId, result))
       .isEqualTo(new Recorded(201, List.of(outcome), List.of()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ReviewOutcome.class, names = {"REFUND", "KEEP"})
+  void shouldRecordADecisionOnADeposit(ReviewOutcome outcome) throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var request = reviewDecisionRequestBuilder().outcome(outcome).depositReference(SOME_DEPOSIT_REFERENCE).build();
+    var expected = new ReviewDecisionResponse(exchangeId, SOME_IDEMPOTENCY_KEY, outcome, SOME_OPERATOR,
+      Instant.EPOCH, SOME_DEPOSIT_REFERENCE);
+
+    // when
+    var result = recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, request);
+
+    // then
+    var answer = responseReader.read(result, ReviewDecisionResponse.class);
+    assertThat(answer).usingRecursiveComparison().ignoringFields("decidedAt").isEqualTo(expected);
+    assertThat(recordedFor(exchangeId, result))
+      .isEqualTo(new Recorded(201, List.of(outcome), List.of()));
+  }
+
+  @Test
+  void shouldRefuseAKeyReusedForAnotherDeposit() throws Exception {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var first = reviewDecisionRequestBuilder().outcome(ReviewOutcome.REFUND).depositReference(SOME_DEPOSIT_REFERENCE)
+      .build();
+    recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, first);
+    var another = first.toBuilder().depositReference(exchangeId + ":Xab12cd34ef:SCREENING:2").build();
+
+    // when
+    var result = recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, another);
+
+    // then
+    assertApiError(result, HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.IDEMPOTENCY_KEY_REUSED,
+      "Idempotency key %s of Exchange %s is on record for another review decision"
+        .formatted(SOME_IDEMPOTENCY_KEY, exchangeId));
+    assertThat(recordedFor(exchangeId, result))
+      .isEqualTo(new Recorded(422, List.of(ReviewOutcome.REFUND), List.of()));
   }
 
   @Test

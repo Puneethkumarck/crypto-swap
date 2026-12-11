@@ -13,6 +13,7 @@ import lombok.Builder;
 import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 @NoArgsConstructor(access = PRIVATE)
 public final class ReviewRecordFixtures {
@@ -42,8 +43,8 @@ public final class ReviewRecordFixtures {
 
   @Builder(builderMethodName = "newReviewDecision", builderClassName = "ReviewDecisionBuilder")
   private static ReviewDecision reviewDecision(UUID exchangeId, String idempotencyKey, ReviewOutcome outcome,
-    String operator, Instant decidedAt) {
-    return ReviewDecision.createNew(exchangeId, idempotencyKey, outcome, operator, decidedAt);
+    @Nullable String depositReference, String operator, Instant decidedAt) {
+    return ReviewDecision.createNew(exchangeId, idempotencyKey, outcome, depositReference, operator, decidedAt);
   }
 
   @Builder(builderMethodName = "newKycDocumentLink", builderClassName = "KycDocumentLinkBuilder")

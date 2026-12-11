@@ -48,4 +48,7 @@ public class ReviewDecisionEntity {
 
   @Column(name = "decided_at", nullable = false)
   private @Nullable Instant decidedAt;
+
+  @Column(name = "deposit_reference", length = 128)
+  private @Nullable String depositReference;
 }
