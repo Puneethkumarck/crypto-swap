@@ -19,8 +19,8 @@ class RefundPostingActivitiesImpl implements RefundPostingActivities {
   }
 
   @Override
-  public void applyRefundPosting(UUID exchangeId, PostingOutcome outcome) {
-    commandHandler.applyRefundPosting(exchangeId, outcome);
+  public void applyRefundPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
+    commandHandler.applyRefundPosting(exchangeId, reference, outcome);
   }
 
   @Override

@@ -13,7 +13,7 @@ public interface RefundPostingActivities {
   ResultWait requestRefundPosting(UUID exchangeId);
 
   @ActivityMethod
-  void applyRefundPosting(UUID exchangeId, PostingOutcome outcome);
+  void applyRefundPosting(UUID exchangeId, String reference, PostingOutcome outcome);
 
   @ActivityMethod
   void refundPostingTimedOut(UUID exchangeId);

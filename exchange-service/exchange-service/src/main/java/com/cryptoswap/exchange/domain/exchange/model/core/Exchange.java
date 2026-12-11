@@ -827,13 +827,25 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> postingSteps(PostingOutcome outcome, Clock clock) {
+    return postingSteps(depositPostingReference(), outcome, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> postingSteps(String reference, PostingOutcome outcome,
+    Clock clock) {
     if (outcome == PostingOutcome.POSTED && awaitsPosting()) {
       return List.of(exchange -> exchange.changeStage(Stage.DEPOSIT_POSTING_COMPLETED, clock.instant()));
     }
-    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.DEPOSIT_POSTING_TRIGGERED) {
-      return List.of(exchange -> exchange.failPosting(clock));
+    if (outcome == PostingOutcome.REFUSED && awaitsPosting() && refusesCurrent(reference,
+      depositPostingReference())) {
+      return getCurrentState() == Stage.DEPOSIT_POSTING_TRIGGERED
+        ? List.of(exchange -> exchange.refusePosting(reference).exchange().failPosting(clock))
+        : List.of(exchange -> exchange.refusePosting(reference));
     }
     return List.of();
+  }
+
+  public String depositPostingReference() {
+    return attemptReference(referenceOf(Stage.DEPOSIT_POSTING_TRIGGERED));
   }
 
   public ExchangeChangeResult failPosting(Clock clock) {
@@ -1489,13 +1501,25 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> refundPostingSteps(PostingOutcome outcome, Clock clock) {
+    return refundPostingSteps(refundPostingReference(), outcome, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> refundPostingSteps(String reference, PostingOutcome outcome,
+    Clock clock) {
     if (outcome == PostingOutcome.POSTED && awaitsRefundPosting()) {
       return List.of(exchange -> exchange.changeStage(Stage.REFUND_POSTING_COMPLETED, clock.instant()));
     }
-    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.REFUND_POSTING_TRIGGERED) {
-      return List.of(exchange -> exchange.failRefundPosting(clock));
+    if (outcome == PostingOutcome.REFUSED && awaitsRefundPosting() && refusesCurrent(reference,
+      refundPostingReference())) {
+      return getCurrentState() == Stage.REFUND_POSTING_TRIGGERED
+        ? List.of(exchange -> exchange.refusePosting(reference).exchange().failRefundPosting(clock))
+        : List.of(exchange -> exchange.refusePosting(reference));
     }
     return List.of();
+  }
+
+  public String refundPostingReference() {
+    return attemptReference(referenceOf(Stage.REFUND_POSTING_TRIGGERED));
   }
 
   public ExchangeChangeResult failRefundPosting(Clock clock) {
@@ -2071,7 +2095,7 @@ public record Exchange(
 
   private static StateChangedEvent postingRequested(Exchange changed) {
     var deposit = changed.confirmedDeposit();
-    return new DepositPostingRequested(changed.publicId(), changed.referenceOf(Stage.DEPOSIT_POSTING_TRIGGERED),
+    return new DepositPostingRequested(changed.publicId(), changed.depositPostingReference(),
       deposit.amount());
   }
 
@@ -2127,7 +2151,7 @@ public record Exchange(
 
   private static StateChangedEvent refundPostingRequested(Exchange changed) {
     var refund = changed.completedRefund();
-    return new RefundPostingRequested(changed.publicId(), changed.referenceOf(Stage.REFUND_POSTING_TRIGGERED),
+    return new RefundPostingRequested(changed.publicId(), changed.refundPostingReference(),
       changed.refundableAmount(), refund.amount(), refund.withheld(), refund.networkFee(),
       changed.holdingMove() != null);
   }

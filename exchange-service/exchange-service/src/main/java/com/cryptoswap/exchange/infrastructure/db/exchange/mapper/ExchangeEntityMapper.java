@@ -147,7 +147,8 @@ public interface ExchangeEntityMapper {
     var feeValue = json.networkFee();
     var feeAsset = json.networkFeeAsset();
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
-    return new SweepTransfer(json.reference(), attemptOf(json.attempt()), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    return new SweepTransfer(json.reference(), attemptOf(json.attempt()),
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.destinationAddress(), json.state(), json.transactionHash(), fee);
   }
 
@@ -224,7 +225,8 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var fee = refund.networkFee();
-    return new RefundJson(refund.reference(), refund.attempt(), refund.amount().toPlainString(), refund.withheld().toPlainString(),
+    return new RefundJson(refund.reference(), refund.attempt(), refund.amount().toPlainString(),
+      refund.withheld().toPlainString(),
       refund.amount().asset(), refund.destinationAddress(), refund.state(), refund.transactionHash(),
       fee == null ? null : fee.toPlainString(), fee == null ? null : fee.asset());
   }
@@ -236,7 +238,8 @@ public interface ExchangeEntityMapper {
     var feeValue = json.networkFee();
     var feeAsset = json.networkFeeAsset();
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
-    return new RefundTransfer(json.reference(), attemptOf(json.attempt()), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    return new RefundTransfer(json.reference(), attemptOf(json.attempt()),
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.destinationAddress(), json.state(),
       json.transactionHash(), fee);
   }
@@ -246,7 +249,8 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var fee = move.networkFee();
-    return new HoldingMoveJson(move.reference(), move.attempt(), move.amount().toPlainString(), move.withheld().toPlainString(),
+    return new HoldingMoveJson(move.reference(), move.attempt(), move.amount().toPlainString(),
+      move.withheld().toPlainString(),
       move.amount().asset(), move.state(), move.transactionHash(), fee == null ? null : fee.toPlainString(),
       fee == null ? null : fee.asset());
   }
@@ -258,7 +262,8 @@ public interface ExchangeEntityMapper {
     var feeValue = json.networkFee();
     var feeAsset = json.networkFeeAsset();
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
-    return new HoldingMove(json.reference(), attemptOf(json.attempt()), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    return new HoldingMove(json.reference(), attemptOf(json.attempt()),
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.state(), json.transactionHash(), fee);
   }
 

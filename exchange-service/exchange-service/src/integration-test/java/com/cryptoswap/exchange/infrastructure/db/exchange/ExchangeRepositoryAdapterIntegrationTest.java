@@ -85,6 +85,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.fixtures.TransferHashProvider;
@@ -182,6 +183,22 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(swept);
+    }
+
+    @Test
+    void shouldReadBackANumberedSweep() {
+      // given
+      var swept = sweptExchange();
+      var sweep = Objects.requireNonNull(swept.sweep());
+      var numbered = swept.toBuilder().sweep(new SweepTransfer(sweep.reference() + ":2", 2, sweep.amount(),
+        sweep.destinationAddress(), sweep.state(), sweep.transactionHash(), sweep.networkFee())).build();
+      exchanges.save(numbered);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(numbered);
     }
 
     @Test

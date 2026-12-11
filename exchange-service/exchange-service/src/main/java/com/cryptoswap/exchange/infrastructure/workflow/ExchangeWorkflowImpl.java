@@ -536,7 +536,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     var wait = posting.requestPosting(exchangeId);
     var outcome = await(wait, postingResults, result -> result.answers(wait.reference()),
       () -> posting.postingTimedOut(exchangeId)).outcome();
-    posting.applyPosting(exchangeId, outcome);
+    posting.applyPosting(exchangeId, wait.reference(), outcome);
     return outcome;
   }
 
@@ -672,7 +672,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     var postingWait = refundPosting.requestRefundPosting(exchangeId);
     var outcome = await(postingWait, postingResults, posted -> posted.answers(postingWait.reference()),
       () -> refundPosting.refundPostingTimedOut(exchangeId)).outcome();
-    refundPosting.applyRefundPosting(exchangeId, outcome);
+    refundPosting.applyRefundPosting(exchangeId, postingWait.reference(), outcome);
     return true;
   }
 

@@ -48,7 +48,8 @@ public record RefundTransfer(
 
   public RefundTransfer settled(TransferResult result) {
     var settled = result.outcome() == TransferOutcome.COMPLETED ? TransferState.COMPLETED : TransferState.FAILED;
-    return new RefundTransfer(reference, attempt, amount, withheld, destinationAddress, settled, result.transactionHash(),
+    return new RefundTransfer(reference, attempt, amount, withheld, destinationAddress, settled,
+      result.transactionHash(),
       result.networkFee());
   }
 }

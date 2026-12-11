@@ -43,6 +43,7 @@ public record HoldingMove(
 
   public HoldingMove settled(TransferResult result) {
     var settled = result.outcome() == TransferOutcome.COMPLETED ? TransferState.COMPLETED : TransferState.FAILED;
-    return new HoldingMove(reference, attempt, amount, withheld, settled, result.transactionHash(), result.networkFee());
+    return new HoldingMove(reference, attempt, amount, withheld, settled, result.transactionHash(),
+      result.networkFee());
   }
 }

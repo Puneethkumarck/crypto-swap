@@ -367,13 +367,13 @@ public class ExchangeCommandHandler {
       eventPublisher.publish(change.event());
       logStageChanges(exchange, List.of(change));
     }
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED), postingTimeout.duration());
+    return new ResultWait(exchange.depositPostingReference(), postingTimeout.duration());
   }
 
   @Transactional
-  public void applyPosting(UUID exchangeId, PostingOutcome outcome) {
+  public void applyPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.postingSteps(outcome, clock));
+    var changes = stateUpdater.apply(exchange, exchange.postingSteps(reference, outcome, clock));
     if (changes.isEmpty()) {
       log.info("Deposit Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
         exchange.getCurrentState());
@@ -384,7 +384,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (outcome == PostingOutcome.REFUSED) {
       log.error("Deposit Posting refused, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED));
+        reference);
       return;
     }
     log.info("Deposit Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
@@ -403,7 +403,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Deposit Posting timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED));
+      exchange.depositPostingReference());
   }
 
   @Transactional
@@ -1303,13 +1303,13 @@ public class ExchangeCommandHandler {
       eventPublisher.publish(change.event());
       logStageChanges(exchange, List.of(change));
     }
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED), postingTimeout.duration());
+    return new ResultWait(exchange.refundPostingReference(), postingTimeout.duration());
   }
 
   @Transactional
-  public void applyRefundPosting(UUID exchangeId, PostingOutcome outcome) {
+  public void applyRefundPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.refundPostingSteps(outcome, clock));
+    var changes = stateUpdater.apply(exchange, exchange.refundPostingSteps(reference, outcome, clock));
     if (changes.isEmpty()) {
       log.info("Refund Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
         exchange.getCurrentState());
@@ -1320,7 +1320,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (outcome == PostingOutcome.REFUSED) {
       log.error("Refund Posting refused, an operator must record it exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
+        reference);
       return;
     }
     log.info("Refund Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
@@ -1339,7 +1339,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Refund Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
+      exchange.refundPostingReference());
   }
 
   public HoldingMoveStart holdingMoveStart(Exchange exchange) {

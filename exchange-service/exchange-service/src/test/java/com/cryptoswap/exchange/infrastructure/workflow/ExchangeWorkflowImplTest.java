@@ -94,6 +94,7 @@ class ExchangeWorkflowImplTest {
   private static final Duration HOLDING_MOVE_DELAY = Duration.ofDays(7);
 
   private static final String POSTING_REFERENCE = postingReference(EXCHANGE_ID);
+  private static final String REFUND_POSTING_REFERENCE = refundPostingReference(EXCHANGE_ID);
   private static final Duration POSTING_TIMEOUT = Duration.ofMinutes(20);
   private static final String SCREENING_REFERENCE = screeningReference(EXCHANGE_ID);
   private static final Duration SCREENING_TIMEOUT = Duration.ofMinutes(30);
@@ -615,7 +616,7 @@ class ExchangeWorkflowImplTest {
       awaitTheHold(ScreeningDecision.HOLD);
 
       // then
-      then(posting).should(inOrder).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(posting).should(inOrder).applyPosting(EXCHANGE_ID, POSTING_REFERENCE, PostingOutcome.POSTED);
       then(screening).should(inOrder).requestScreening(EXCHANGE_ID);
       then(posting).should(never()).postingTimedOut(EXCHANGE_ID);
     }
@@ -629,7 +630,7 @@ class ExchangeWorkflowImplTest {
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
       // then
-      then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+      then(posting).should().applyPosting(EXCHANGE_ID, POSTING_REFERENCE, PostingOutcome.REFUSED);
       then(screening).shouldHaveNoInteractions();
       then(cooldown).shouldHaveNoInteractions();
     }
@@ -646,7 +647,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       then(posting).should().requestPosting(EXCHANGE_ID);
-      then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(posting).should().applyPosting(EXCHANGE_ID, POSTING_REFERENCE, PostingOutcome.POSTED);
       then(posting).shouldHaveNoMoreInteractions();
     }
 
@@ -660,7 +661,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       assertThat(status()).isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
-      then(posting).should(never()).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(posting).should(never()).applyPosting(EXCHANGE_ID, POSTING_REFERENCE, PostingOutcome.POSTED);
       then(screening).shouldHaveNoInteractions();
     }
 
@@ -689,7 +690,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       then(posting).should(inOrder).postingTimedOut(EXCHANGE_ID);
-      then(posting).should(inOrder).applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(posting).should(inOrder).applyPosting(EXCHANGE_ID, POSTING_REFERENCE, PostingOutcome.POSTED);
     }
   }
 
@@ -883,7 +884,8 @@ class ExchangeWorkflowImplTest {
       // then
       then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, RefundReason.REVIEW_REFUSED);
       then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
-      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE,
+        PostingOutcome.POSTED);
       then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
       then(sweep).shouldHaveNoInteractions();
     }
@@ -2230,7 +2232,8 @@ class ExchangeWorkflowImplTest {
       then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
       then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
       then(refundPosting).should(inOrder).requestRefundPosting(EXCHANGE_ID);
-      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE,
+        PostingOutcome.POSTED);
       then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
       then(cooldown).should(inOrder).releaseAddress(EXCHANGE_ID);
       then(sweep).should(never()).requestSweep(EXCHANGE_ID);
@@ -2287,7 +2290,8 @@ class ExchangeWorkflowImplTest {
       // then
       then(refunds).should(inOrder).refundTimedOut(EXCHANGE_ID);
       then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
-      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE,
+        PostingOutcome.POSTED);
     }
 
     @Test
@@ -2326,7 +2330,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       then(refundPosting).should().refundPostingTimedOut(EXCHANGE_ID);
-      then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+      then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE, PostingOutcome.REFUSED);
     }
 
     @Test
@@ -2343,7 +2347,8 @@ class ExchangeWorkflowImplTest {
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
       // then
-      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.REFUSED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE,
+        PostingOutcome.REFUSED);
       then(cooldown).should(inOrder).startCooldown(EXCHANGE_ID);
       then(cooldown).should(inOrder).releaseAddress(EXCHANGE_ID);
     }
@@ -2497,7 +2502,8 @@ class ExchangeWorkflowImplTest {
       then(refunds).should(inOrder).holdingMoveDueAt(EXCHANGE_ID);
       then(refunds).should(inOrder).requestRefund(EXCHANGE_ID, REASON);
       then(refunds).should(inOrder).applyRefund(EXCHANGE_ID, REFUNDED);
-      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(refundPosting).should(inOrder).applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE,
+        PostingOutcome.POSTED);
     }
 
     @Test
@@ -2789,7 +2795,7 @@ class ExchangeWorkflowImplTest {
 
       // then
       then(refunds).should().applyRefund(EXCHANGE_ID, REFUNDED);
-      then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+      then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE, PostingOutcome.POSTED);
       then(cooldown).should(times(1)).startCooldown(EXCHANGE_ID);
       then(cooldown).should(times(1)).releaseAddress(EXCHANGE_ID);
     }
@@ -2803,7 +2809,8 @@ class ExchangeWorkflowImplTest {
       settled(REFUNDED);
       posted(REFUND_POSTING, PostingOutcome.POSTED);
       await().atMost(Duration.ofSeconds(10))
-        .untilAsserted(() -> then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, PostingOutcome.POSTED));
+        .untilAsserted(() -> then(refundPosting).should().applyRefundPosting(EXCHANGE_ID, REFUND_POSTING_REFERENCE,
+          PostingOutcome.POSTED));
       var releasesBefore = invocationsOf(cooldown, "releaseAddress");
 
       // when
@@ -3166,7 +3173,7 @@ class ExchangeWorkflowImplTest {
       .untilAsserted(() -> then(venueOrders).should().applyVenueOrder(EXCHANGE_ID, 1, orderFailed));
 
     // then
-    then(posting).should().applyPosting(EXCHANGE_ID, PostingOutcome.POSTED);
+    then(posting).should().applyPosting(EXCHANGE_ID, POSTING_REFERENCE, PostingOutcome.POSTED);
     then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.PROCEED);
     then(sweep).should().applySweep(EXCHANGE_ID, COMPLETED);
     then(venueCredit).should().applyVenueCredit(EXCHANGE_ID);

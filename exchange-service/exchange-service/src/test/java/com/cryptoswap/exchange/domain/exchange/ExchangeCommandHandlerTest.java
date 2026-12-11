@@ -135,6 +135,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundEntered
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
@@ -616,7 +618,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      handler.applyPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+      handler.applyPosting(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.POSTED);
 
       // then
       then(exchanges).should().save(change.exchange());
@@ -633,7 +635,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      handler.applyPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+      handler.applyPosting(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.REFUSED);
 
       // then
       then(exchanges).should().save(change.exchange());
@@ -651,7 +653,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.save(change.exchange())).willReturn(change.exchange());
 
       // when
-      handler.applyPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+      handler.applyPosting(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.POSTED);
 
       // then
       then(exchanges).should().save(change.exchange());
@@ -664,7 +666,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postedExchange()));
 
       // when
-      handler.applyPosting(SOME_EXCHANGE_ID, outcome);
+      handler.applyPosting(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, outcome);
 
       // then
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
@@ -3127,12 +3129,13 @@ class ExchangeCommandHandlerTest {
     void shouldReportARefusedRefundPostingForAnOperator(CapturedOutput output) {
       // given
       var posting = refundPostingExchange();
-      var failed = posting.failRefundPosting(SOME_REFUND_CLOCK).exchange();
+      var failed = new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.REFUSED,
+        SOME_REFUND_CLOCK)).getLast().exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posting));
       given(exchanges.save(failed)).willReturn(failed);
 
       // when
-      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, refundPostingReference(SOME_EXCHANGE_ID), PostingOutcome.REFUSED);
 
       // then
       then(exchanges).should().save(failed);
@@ -3150,7 +3153,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.save(posted)).willReturn(posted);
 
       // when
-      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, refundPostingReference(SOME_EXCHANGE_ID), PostingOutcome.POSTED);
 
       // then
       then(exchanges).should().save(posted);
@@ -3180,7 +3183,7 @@ class ExchangeCommandHandlerTest {
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostedExchange()));
 
       // when
-      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.POSTED);
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, refundPostingReference(SOME_EXCHANGE_ID), PostingOutcome.POSTED);
 
       // then
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
@@ -3191,10 +3194,10 @@ class ExchangeCommandHandlerTest {
     @Test
     void shouldWriteNothingForARefusedRefundPostingAppliedAgain() {
       // given
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostingFailedExchange()));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundPostingRefusedExchange()));
 
       // when
-      handler.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+      handler.applyRefundPosting(SOME_EXCHANGE_ID, refundPostingReference(SOME_EXCHANGE_ID), PostingOutcome.REFUSED);
 
       // then
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);

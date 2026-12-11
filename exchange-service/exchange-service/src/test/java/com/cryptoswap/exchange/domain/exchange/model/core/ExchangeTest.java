@@ -1106,11 +1106,11 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldFailThePostingWithinConfirmingWhenRefused() {
+    void shouldFailThePostingWithinConfirmingAndRecordTheRefusedReferenceWhenRefused() {
       // given
       var posting = postingExchange();
-      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.DEPOSIT_POSTING_FAILED),
-        null));
+      var expected = List.of(new ExchangeChangeResult(withStages(posting.toBuilder()
+        .refusedPostings(List.of(SOME_POSTING_REFERENCE)).build(), Exchange.Stage.DEPOSIT_POSTING_FAILED), null));
 
       // when
       var actual = posted(posting, PostingOutcome.REFUSED);
@@ -1134,9 +1134,38 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldTakeNoStepForARefusalAfterTheTimeout() {
+    void shouldRecordALateRefusalWithNoStageChange() {
+      // given
+      var timedOut = postingFailedExchange();
+      var expected = List.of(new ExchangeChangeResult(timedOut.toBuilder()
+        .refusedPostings(List.of(SOME_POSTING_REFERENCE)).build(), null));
+
       // when
-      var actual = postingFailedExchange().postingSteps(PostingOutcome.REFUSED, SOME_POSTING_CLOCK);
+      var actual = posted(timedOut, PostingOutcome.REFUSED);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldPostUnderTheSecondReferenceOnceTheFirstWasRefused() {
+      // given
+      var refused = posted(postingExchange(), PostingOutcome.REFUSED).getLast().exchange();
+
+      // when
+      var actual = refused.depositPostingReference();
+
+      // then
+      assertThat(actual).isEqualTo(SOME_POSTING_REFERENCE + ":2");
+    }
+
+    @Test
+    void shouldIgnoreARefusalOfAnOlderReference() {
+      // given
+      var refused = posted(postingExchange(), PostingOutcome.REFUSED).getLast().exchange();
+
+      // when
+      var actual = refused.postingSteps(SOME_POSTING_REFERENCE, PostingOutcome.REFUSED, SOME_POSTING_CLOCK);
 
       // then
       assertThat(actual).isEmpty();
