@@ -156,6 +156,18 @@ public class ExchangeEntity {
   @Column(name = "held_refund_address_orders")
   private @Nullable List<HeldRefundAddressOrderJson> heldRefundAddressOrders;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "deposit_candidates")
+  private @Nullable List<SeenDepositJson> depositCandidates;
+
+  @Column(name = "open_extra_deposits", nullable = false)
+  private int openExtraDeposits;
+
+  @ElementCollection(fetch = FetchType.EAGER)
+  @CollectionTable(name = "exchange_extra_deposit", joinColumns = @JoinColumn(name = "exchange_id"))
+  @OrderColumn(name = "position")
+  private List<ExtraDepositEmbeddable> extraDeposits = new ArrayList<>();
+
   @Column(name = "creation_ip_key", length = 64)
   private @Nullable String creationIpKey;
 

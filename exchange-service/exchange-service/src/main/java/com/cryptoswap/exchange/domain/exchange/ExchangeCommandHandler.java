@@ -14,6 +14,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositMinimums;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
@@ -65,6 +66,7 @@ public class ExchangeCommandHandler {
   private final DepositWindow depositWindow;
   private final LateDepositWindow lateDepositWindow;
   private final RequiredConfirmations requiredConfirmations;
+  private final ExtraDepositMinimums extraDepositMinimums;
   private final PostingTimeout postingTimeout;
   private final ScreeningTimeout screeningTimeout;
   private final SweepTimeout sweepTimeout;
@@ -90,7 +92,8 @@ public class ExchangeCommandHandler {
   @Transactional
   public DepositProgress recordDeposit(UUID exchangeId, SeenDeposit seen) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.depositSteps(seen, requiredConfirmations, clock));
+    var changes = stateUpdater.apply(exchange, exchange.depositSteps(seen, requiredConfirmations,
+      extraDepositMinimums, clock));
     if (changes.isEmpty()) {
       logUnchanged(exchange, seen);
       return exchange.depositProgress();
@@ -1352,12 +1355,6 @@ public class ExchangeCommandHandler {
 
   private static void logUnchanged(Exchange exchange, SeenDeposit seen) {
     var fit = exchange.fitOf(seen);
-    if (fit.isIrregular()) {
-      // TODO(#39): send the Exchange to Verifying.
-      log.warn("Irregular deposit left for an operator exchangeId={} transferId={} asset={} reason={}",
-        exchange.publicId(), seen.transferId(), seen.amount().asset(), fit);
-      return;
-    }
     log.info("Deposit changes nothing exchangeId={} transferId={} confirmations={} reason={}", exchange.publicId(),
       seen.transferId(), seen.confirmations(), fit);
   }

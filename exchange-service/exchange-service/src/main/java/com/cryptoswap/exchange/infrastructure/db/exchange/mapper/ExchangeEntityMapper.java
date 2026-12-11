@@ -12,6 +12,10 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositAddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositHistory;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositReturn;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMove;
@@ -21,6 +25,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.Review;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.StageHistory;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
@@ -31,6 +36,10 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.DepositAddressCooldown
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositEmbeddable;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositHistoryJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositOrderJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.ExtraDepositReturnJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.HeldRefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.HoldingMoveJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.OperatorRecoveryJson;
@@ -38,6 +47,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ReviewJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.SeenDepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SweepJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.VenueOrderJson;
@@ -47,6 +57,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -71,6 +82,9 @@ public interface ExchangeEntityMapper {
   @Mapping(target = "stage", expression = "java(exchange.getCurrentState())")
   @Mapping(target = "refusedPostings", expression = "java(exchange.refusedPostings().isEmpty() ? null : "
     + "exchange.refusedPostings())")
+  @Mapping(target = "depositCandidates", expression = "java(toCandidateJson(exchange.depositCandidates()))")
+  @Mapping(target = "openExtraDeposits", expression = "java(exchange.openExtraDeposits())")
+  @Mapping(target = "extraDeposits", expression = "java(toExtraDepositRows(exchange.extraDeposits()))")
   ExchangeEntity toEntity(Exchange exchange);
 
   @Mapping(target = "pair", expression = "java(new Pair(Objects.requireNonNull(entity.getSendAsset()), "
@@ -81,6 +95,8 @@ public interface ExchangeEntityMapper {
     + "Objects.requireNonNull(entity.getReceiveAmount()), Objects.requireNonNull(entity.getReceiveAsset())))")
   @Mapping(target = "refusedPostings", expression = "java(entity.getRefusedPostings() == null ? List.of() : "
     + "entity.getRefusedPostings())")
+  @Mapping(target = "depositCandidates", expression = "java(toCandidates(entity.getDepositCandidates()))")
+  @Mapping(target = "extraDeposits", expression = "java(toExtraDeposits(entity))")
   Exchange toDomain(ExchangeEntity entity);
 
   @Mapping(target = "exchangeId", source = "publicId")
@@ -351,6 +367,111 @@ public interface ExchangeEntityMapper {
       amountOf(json.unfilled(), json.asset()), amountOf(json.tradableRemainder(), json.asset()),
       amountOf(json.proceeds(), json.receiveAsset()), amountOf(json.venueFee(), json.receiveAsset()),
       json.failureReason());
+  }
+
+  default @Nullable List<SeenDepositJson> toCandidateJson(List<SeenDeposit> candidates) {
+    return candidates.isEmpty()
+      ? null
+      : candidates.stream()
+        .map(seen -> new SeenDepositJson(seen.transferId(), seen.transactionHash(), seen.amount().toPlainString(),
+          seen.amount().asset(), seen.confirmations()))
+        .toList();
+  }
+
+  default List<SeenDeposit> toCandidates(@Nullable List<SeenDepositJson> json) {
+    return json == null
+      ? List.of()
+      : json.stream()
+        .map(seen -> new SeenDeposit(seen.transferId(), seen.transactionHash(),
+          new CryptoAmount(new BigDecimal(seen.amount()), seen.asset()), seen.confirmations()))
+        .toList();
+  }
+
+  default List<ExtraDepositEmbeddable> toExtraDepositRows(List<ExtraDeposit> deposits) {
+    return new ArrayList<>(deposits.stream().map(ExchangeEntityMapper::toRow).toList());
+  }
+
+  default List<ExtraDeposit> toExtraDeposits(ExchangeEntity entity) {
+    var exchangeId = Objects.requireNonNull(entity.getPublicId());
+    var depositAddress = Objects.requireNonNull(entity.getDepositAddress());
+    return entity.getExtraDeposits().stream().map(row -> toExtraDeposit(row, exchangeId, depositAddress)).toList();
+  }
+
+  private static ExtraDepositEmbeddable toRow(ExtraDeposit deposit) {
+    var row = new ExtraDepositEmbeddable();
+    row.setPublicId(deposit.publicId());
+    row.setTransferId(deposit.transferId());
+    row.setTransactionHash(deposit.transactionHash());
+    row.setAmount(deposit.amount().value());
+    row.setAsset(deposit.amount().asset());
+    row.setConfirmations(deposit.confirmations());
+    row.setRequiredConfirmations(deposit.requiredConfirmations());
+    row.setBelowMinimum(deposit.belowMinimum());
+    row.setFirstSeenAt(deposit.firstSeenAt());
+    row.setDroppedAt(deposit.droppedAt());
+    row.setDelayed(deposit.delayed());
+    row.setStatus(deposit.getCurrentState());
+    row.setDepositReturn(toJson(deposit.depositReturn()));
+    row.setOrders(deposit.orders().stream().map(ExchangeEntityMapper::toJson).toList());
+    row.setStatusHistory(deposit.statusHistory().stream()
+      .map(entry -> new ExtraDepositHistoryJson(entry.status(), entry.changedAt().toInstant().toString(),
+        entry.changedBy().name(), entry.reason()))
+      .toList());
+    return row;
+  }
+
+  private static ExtraDeposit toExtraDeposit(ExtraDepositEmbeddable row, UUID exchangeId, String depositAddress) {
+    var asset = Objects.requireNonNull(row.getAsset());
+    return new ExtraDeposit(Objects.requireNonNull(row.getPublicId()), exchangeId, depositAddress,
+      Objects.requireNonNull(row.getTransferId()), Objects.requireNonNull(row.getTransactionHash()),
+      new CryptoAmount(Objects.requireNonNull(row.getAmount()), asset), row.getConfirmations(),
+      row.getRequiredConfirmations(), row.isBelowMinimum(), Objects.requireNonNull(row.getFirstSeenAt()),
+      row.getDroppedAt(), row.isDelayed(), toExtraDepositReturn(row.getDepositReturn()),
+      Objects.requireNonNull(row.getOrders()).stream().map(ExchangeEntityMapper::toOrder).toList(),
+      Objects.requireNonNull(row.getStatusHistory()).stream()
+        .map(entry -> new ExtraDepositHistory(entry.status(), Instant.parse(entry.changedAt()).atZone(ZoneOffset.UTC),
+          new UserDetails(entry.changedBy()), entry.reason()))
+        .toList());
+  }
+
+  private static @Nullable ExtraDepositReturnJson toJson(@Nullable ExtraDepositReturn sent) {
+    if (sent == null) {
+      return null;
+    }
+    var fee = sent.networkFee();
+    return new ExtraDepositReturnJson(sent.attempt(), sent.idempotencyKey(), sent.destinationAddress(),
+      sent.amount().toPlainString(), sent.withheld().toPlainString(), sent.amount().asset(), sent.state(),
+      sent.transactionHash(), fee == null ? null : fee.toPlainString(), fee == null ? null : fee.asset());
+  }
+
+  private static @Nullable ExtraDepositReturn toExtraDepositReturn(@Nullable ExtraDepositReturnJson json) {
+    if (json == null) {
+      return null;
+    }
+    var feeValue = json.networkFee();
+    var feeAsset = json.networkFeeAsset();
+    return new ExtraDepositReturn(json.attempt(), json.idempotencyKey(), json.destinationAddress(),
+      new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+      new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.state(), json.transactionHash(),
+      feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset));
+  }
+
+  private static ExtraDepositOrderJson toJson(ExtraDepositOrder order) {
+    var fee = order.feeEstimate();
+    return new ExtraDepositOrderJson(order.kind(), order.idempotencyKey(), order.destinationAddress(), order.reason(),
+      order.operator(), fee == null ? null : fee.toPlainString(), fee == null ? null : fee.asset(),
+      order.orderedAt().toString(), order.carriedOut());
+  }
+
+  private static ExtraDepositOrder toOrder(ExtraDepositOrderJson json) {
+    var feeValue = json.feeEstimate();
+    var feeAsset = json.feeEstimateAsset();
+    return new ExtraDepositOrder(json.kind(), json.idempotencyKey(), json.destinationAddress(), json.reason(),
+      json.operator(), feeValue == null || feeAsset == null
+        ? null
+        : new CryptoAmount(new BigDecimal(feeValue),
+          feeAsset),
+      Instant.parse(json.orderedAt()), json.carriedOut());
   }
 
   private static @Nullable String plainOf(@Nullable CryptoAmount amount) {

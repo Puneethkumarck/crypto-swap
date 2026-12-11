@@ -340,6 +340,15 @@ application:
       ETH: ${DEPOSIT_CONFIRMATIONS_ETH:12}
       USDT: ${DEPOSIT_CONFIRMATIONS_USDT_ERC20:12}
       USDC: ${DEPOSIT_CONFIRMATIONS_USDC_ERC20:12}
+  # The smallest deposit not taken by its Exchange that is worth returning, per Asset (#39). A smaller one is posted
+  # and stays returnable, but does not make its Exchange read Verifying nor keep its Deposit Address. Each clears the
+  # Asset's usual network fee with room to spare; USDT and USDC are returned whole with the ETH fee paid by us.
+  extra-deposits:
+    minimum-return:
+      BTC: ${EXTRA_DEPOSIT_MINIMUM_RETURN_BTC:0.0005}
+      ETH: ${EXTRA_DEPOSIT_MINIMUM_RETURN_ETH:0.005}
+      USDT: ${EXTRA_DEPOSIT_MINIMUM_RETURN_USDT_ERC20:20}
+      USDC: ${EXTRA_DEPOSIT_MINIMUM_RETURN_USDC_ERC20:20}
   temporal:
     # The Temporal frontend, host:port; the Temporal dev server locally (ADR-0005).
     target: ${TEMPORAL_TARGET}
