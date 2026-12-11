@@ -67,7 +67,10 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
       "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/posting-retry",
       "[POST] /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/return",
       "[POST] /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/close",
-      "[POST] /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/retry");
+      "[POST] /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/retry",
+      "[POST] /ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/review-decision",
+      "[POST] /ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/re-screen",
+      "[POST] /ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/report");
   }
 
   @Test
