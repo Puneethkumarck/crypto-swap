@@ -1807,6 +1807,15 @@ public record Exchange(
     }
     var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
     switch (getCurrentState()) {
+      case DEPOSIT_POSTING_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.DEPOSIT_POSTING_TRIGGERED,
+        clock.instant()));
+      case DEPOSIT_SCREENING_FAILED -> steps.add(exchange -> exchange.changeStage(
+        Stage.DEPOSIT_SCREENING_TRIGGERED, clock.instant()));
+      case SWEEP_FAILED -> steps.addAll(sweepRetrySteps(clock));
+      case HOLDING_MOVE_FAILED -> steps.addAll(holdingMoveRetrySteps(clock));
+      case REFUND_FAILED -> steps.addAll(refundRetrySteps(clock));
+      case REFUND_POSTING_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.REFUND_POSTING_TRIGGERED,
+        clock.instant()));
       case VENUE_CREDIT_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.VENUE_CREDIT_TRIGGERED,
         clock.instant()));
       case SWEEP_POSTING_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.SWEEP_POSTING_TRIGGERED,
@@ -1853,6 +1862,47 @@ public record Exchange(
     return List.of(exchange -> exchange.changeStage(Stage.PAYOUT_TRIGGERED, clock.instant()),
       exchange -> new ExchangeChangeResult(exchange.toBuilder().payout(again).build(),
         new PayoutRequested(publicId, reference, amount, recipientAddress)));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> sweepRetrySteps(Clock clock) {
+    if (sweep == null) {
+      return List.of();
+    }
+    var again = sweep.state() == TransferState.REQUESTED
+      ? sweep
+      : SweepTransfer.requested(referenceOf(Stage.SWEEP_TRIGGERED) + ":" + (sweep.attempt() + 1),
+        sweep.attempt() + 1, sweep.amount(), sweep.destinationAddress());
+    return List.of(exchange -> exchange.changeStage(Stage.SWEEP_TRIGGERED, clock.instant()),
+      exchange -> new ExchangeChangeResult(exchange.toBuilder().sweep(again).build(),
+        new SweepRequested(publicId, again.reference(), again.amount(), again.destinationAddress())));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> holdingMoveRetrySteps(Clock clock) {
+    if (holdingMove == null) {
+      return List.of(exchange -> exchange.changeStage(Stage.REFUND_ADDRESS_MISSING, clock.instant()));
+    }
+    var again = holdingMove.state() == TransferState.REQUESTED
+      ? holdingMove
+      : HoldingMove.requested(referenceOf(Stage.HOLDING_MOVE_TRIGGERED) + ":" + (holdingMove.attempt() + 1),
+        holdingMove.attempt() + 1, holdingMove.amount(), holdingMove.withheld());
+    return List.of(exchange -> exchange.changeStage(Stage.HOLDING_MOVE_TRIGGERED, clock.instant()),
+      exchange -> new ExchangeChangeResult(exchange.toBuilder().holdingMove(again).build(),
+        new HoldingMoveRequested(publicId, again.reference(), again.amount())));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> refundRetrySteps(Clock clock) {
+    if (refund == null) {
+      return List.of();
+    }
+    var stage = refundStage();
+    var again = refund.state() == TransferState.REQUESTED
+      ? refund
+      : RefundTransfer.requested(referenceOf(stage) + ":" + (refund.attempt() + 1), refund.attempt() + 1,
+        refund.amount(), refund.withheld(), refund.destinationAddress());
+    return List.of(exchange -> exchange.changeStage(stage, clock.instant()),
+      exchange -> new ExchangeChangeResult(exchange.toBuilder().refund(again).build(),
+        new RefundRequested(publicId, again.reference(), again.amount(), again.destinationAddress(),
+          movedToHolding())));
   }
 
   private List<Function<Exchange, ExchangeChangeResult>> venueReturnRetrySteps(Clock clock) {

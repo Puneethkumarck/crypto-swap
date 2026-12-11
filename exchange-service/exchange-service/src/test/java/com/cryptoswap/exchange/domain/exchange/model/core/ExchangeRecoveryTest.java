@@ -1,12 +1,19 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_TIME;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveUnrequestedExchange;
@@ -41,17 +48,24 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returningEx
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.sweepPostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_TIME;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CREDIT_REFERENCE;
@@ -78,11 +92,17 @@ import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RecoveryOrdered;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
@@ -90,6 +110,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -103,6 +124,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class ExchangeRecoveryTest {
+
+  private static final CryptoAmount BTC_HALF = new CryptoAmount(new BigDecimal("0.5"), Asset.BTC);
 
   @Nested
   class WhenOrderingARecovery {
@@ -351,6 +374,233 @@ class ExchangeRecoveryTest {
 
   @Nested
   class WhenRetrying {
+
+    @Test
+    void shouldPostTheDepositUnderTheSecondReferenceAfterARefusal() {
+      // given
+      var ordered = ordered(postingRefusedExchange(), SOME_RETRY_ORDER);
+      var retried = withStages(ordered, Exchange.Stage.DEPOSIT_POSTING_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, new DepositPostingRequested(SOME_EXCHANGE_ID,
+          SOME_POSTING_REFERENCE + ":2", BTC_HALF)),
+        new ExchangeChangeResult(carriedOut(retried), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldPostTheDepositAgainUnderTheSameReferenceAfterATimeout() {
+      // given
+      var ordered = ordered(postingFailedExchange(), SOME_RETRY_ORDER);
+      var retried = withStages(ordered, Exchange.Stage.DEPOSIT_POSTING_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE,
+          BTC_HALF)),
+        new ExchangeChangeResult(carriedOut(retried), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldScreenTheDepositAgainUnderTheSameReference() {
+      // given
+      var ordered = ordered(screeningFailedExchange(), SOME_RETRY_ORDER);
+      var retried = withStages(ordered, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, new DepositScreeningRequested(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE,
+          SOME_DEPOSIT_ADDRESS, SOME_TRANSACTION_HASH, BTC_HALF)),
+        new ExchangeChangeResult(carriedOut(retried), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldSweepAgainUnderTheSecondReferenceAfterAFailure() {
+      // given
+      var ordered = ordered(sweepRefusedExchange(), SOME_RETRY_ORDER);
+      var again = SweepTransfer.requested(SOME_SWEEP_REFERENCE + ":2", 2, BTC_HALF, SOME_FUNDING_ADDRESS);
+      var retried = withStages(ordered, Exchange.Stage.SWEEP_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, null),
+        new ExchangeChangeResult(retried.toBuilder().sweep(again).build(), new SweepRequested(SOME_EXCHANGE_ID,
+          SOME_SWEEP_REFERENCE + ":2", BTC_HALF, SOME_FUNDING_ADDRESS)),
+        new ExchangeChangeResult(carriedOut(retried.toBuilder().sweep(again).build()), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRequestATimedOutSweepAgainUnderTheSameReference() {
+      // given
+      var ordered = ordered(sweepTimedOutExchange(), SOME_RETRY_ORDER);
+      var retried = withStages(ordered, Exchange.Stage.SWEEP_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, null),
+        new ExchangeChangeResult(retried, new SweepRequested(SOME_EXCHANGE_ID, SOME_SWEEP_REFERENCE, BTC_HALF,
+          SOME_FUNDING_ADDRESS)),
+        new ExchangeChangeResult(carriedOut(retried), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldOnlyCarryOutTheOrderWhenTheSweepWasNeverRequested() {
+      // given
+      var ordered = ordered(sweepUnrequestedExchange(), SOME_RETRY_ORDER);
+      var expected = List.of(new ExchangeChangeResult(carriedOut(ordered), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldMoveAgainUnderTheSecondReferenceAfterAFailure() {
+      // given
+      var ordered = holdingMoveRefusedExchange().orderRecovery(SOME_RETRY_ORDER, SOME_HOLDING_MOVE_CLOCK).exchange();
+      var again = HoldingMove.requested(SOME_HOLDING_MOVE_REFERENCE + ":2", 2, SOME_MOVED_AMOUNT,
+        SOME_REFUND_FEE_ESTIMATE);
+      var retried = withStagesAt(SOME_HOLDING_MOVE_TIME, ordered, Exchange.Stage.HOLDING_MOVE_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, null),
+        new ExchangeChangeResult(retried.toBuilder().holdingMove(again).build(),
+          new HoldingMoveRequested(SOME_EXCHANGE_ID, SOME_HOLDING_MOVE_REFERENCE + ":2", SOME_MOVED_AMOUNT)),
+        new ExchangeChangeResult(carriedOutAt(SOME_HOLDING_MOVE_TIME, retried.toBuilder().holdingMove(again).build()),
+          null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_HOLDING_MOVE_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRequestATimedOutMoveAgainUnderTheSameReference() {
+      // given
+      var ordered = holdingMoveTimedOutExchange().orderRecovery(SOME_RETRY_ORDER, SOME_HOLDING_MOVE_CLOCK).exchange();
+      var retried = withStagesAt(SOME_HOLDING_MOVE_TIME, ordered, Exchange.Stage.HOLDING_MOVE_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, null),
+        new ExchangeChangeResult(retried, new HoldingMoveRequested(SOME_EXCHANGE_ID, SOME_HOLDING_MOVE_REFERENCE,
+          SOME_MOVED_AMOUNT)),
+        new ExchangeChangeResult(carriedOutAt(SOME_HOLDING_MOVE_TIME, retried), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_HOLDING_MOVE_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldGoBackToWaitingForAnAddressWhenTheMoveWasNeverRequested() {
+      // given
+      var ordered = holdingMoveUnrequestedExchange().orderRecovery(SOME_RETRY_ORDER, SOME_HOLDING_MOVE_CLOCK)
+        .exchange();
+      var restarted = withStagesAt(SOME_HOLDING_MOVE_TIME, ordered, Exchange.Stage.REFUND_ADDRESS_MISSING);
+      var expected = List.of(
+        new ExchangeChangeResult(restarted, null),
+        new ExchangeChangeResult(carriedOutAt(SOME_HOLDING_MOVE_TIME, restarted), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_HOLDING_MOVE_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefundAgainUnderTheSecondReferenceAfterAFailure() {
+      // given
+      var ordered = ordered(refundRefusedExchange(), SOME_RETRY_ORDER);
+      var again = RefundTransfer.requested(SOME_REFUND_REFERENCE + ":2", 2, SOME_REFUNDED_AMOUNT,
+        SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS);
+      var retried = withStages(ordered, Exchange.Stage.REFUND_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, null),
+        new ExchangeChangeResult(retried.toBuilder().refund(again).build(), new RefundRequested(SOME_EXCHANGE_ID,
+          SOME_REFUND_REFERENCE + ":2", SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS, false)),
+        new ExchangeChangeResult(carriedOut(retried.toBuilder().refund(again).build()), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRequestATimedOutRefundAgainUnderTheSameReference() {
+      // given
+      var ordered = ordered(refundTimedOutExchange(), SOME_RETRY_ORDER);
+      var retried = withStages(ordered, Exchange.Stage.REFUND_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(retried, null),
+        new ExchangeChangeResult(retried, new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE,
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS, false)),
+        new ExchangeChangeResult(carriedOut(retried), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldOnlyCarryOutTheOrderWhenTheRefundWasNeverRequested() {
+      // given
+      var ordered = ordered(refundUnrequestedExchange(), SOME_RETRY_ORDER);
+      var expected = List.of(new ExchangeChangeResult(carriedOut(ordered), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldPostTheRefundUnderTheSecondReferenceAfterARefusal() {
+      // given
+      var ordered = ordered(refundPostingRefusedExchange(), SOME_RETRY_ORDER);
+      var retried = withStages(ordered, Exchange.Stage.REFUND_POSTING_TRIGGERED);
+      var refund = Objects.requireNonNull(ordered.refund());
+      var expected = List.of(
+        new ExchangeChangeResult(retried, new RefundPostingRequested(SOME_EXCHANGE_ID,
+          SOME_REFUND_POSTING_REFERENCE + ":2", BTC_HALF, refund.amount(), refund.withheld(), refund.networkFee(),
+          false)),
+        new ExchangeChangeResult(carriedOut(retried), null));
+
+      // when
+      var actual = apply(ordered, ordered.retrySteps(SOME_MARGIN, SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
 
     @Test
     void shouldWatchForTheVenueCreditAgainUnderTheSameReference() {
@@ -866,6 +1116,20 @@ class ExchangeRecoveryTest {
   private static List<ExchangeChangeResult> apply(Exchange exchange,
     List<Function<Exchange, ExchangeChangeResult>> steps) {
     return new ExchangeStateUpdater().apply(exchange, steps);
+  }
+
+  private static Exchange carriedOutAt(Instant at, Exchange exchange) {
+    var recoveries = new ArrayList<>(exchange.recoveries());
+    recoveries.set(recoveries.size() - 1, recoveries.getLast().carriedOut(at));
+    return exchange.toBuilder().recoveries(recoveries).build();
+  }
+
+  private static Exchange withStagesAt(Instant at, Exchange exchange, Exchange.Stage... stages) {
+    var history = new ArrayList<>(exchange.stageHistory());
+    for (var stage : stages) {
+      history.add(StageHistory.newStage(stage, at));
+    }
+    return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
   }
 
   private static Exchange carriedOut(Exchange exchange) {
