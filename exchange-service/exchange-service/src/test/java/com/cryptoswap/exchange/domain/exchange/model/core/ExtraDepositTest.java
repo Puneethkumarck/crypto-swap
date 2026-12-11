@@ -1193,6 +1193,23 @@ class ExtraDepositTest {
     }
 
     @Test
+    void shouldKeepTheDelayOfAKeptDepositScreenedAgainWhenItsReportIsRecorded() {
+      // given
+      var again = reviewed(kept(cryptoAmount("0.3", Asset.BTC)), review(CooldownReviewAction.Kind.REFUND,
+        "9b5a4c6d-7e8f-4a9b-8c1d-2e3f4a5b6c7d", PREFIX + ":SCREENING:1", true)).getLast().deposit();
+      var delayed = again.timedOut(PREFIX + ":SCREENING:2").deposit();
+
+      // when
+      var actual = reviewed(delayed, report("0c6b5d7e-8f9a-4b0c-9d2e-3f4a5b6c7d8e")).getLast().deposit();
+
+      // then
+      assertThat(delayed.delayed()).isTrue();
+      assertThat(actual.delayed()).isTrue();
+      assertThat(actual.offersRetry()).isTrue();
+      assertThat(actual.reportDue()).isFalse();
+    }
+
+    @Test
     void shouldRefuseAReportOfADepositNeverKept() {
       // given
       var held = held(cryptoAmount("0.3", Asset.BTC));

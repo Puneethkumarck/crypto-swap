@@ -45,17 +45,22 @@ public final class ExtraDepositFixtures {
   }
 
   public static Exchange withPostedExtraDeposit(Exchange exchange) {
+    return withPostedExtraDeposit(exchange, wrongAssetSeen(12));
+  }
+
+  public static Exchange withPostedExtraDeposit(Exchange exchange, SeenDeposit seen) {
+    var transferId = seen.transferId();
     var updater = new ExchangeStateUpdater();
-    var opened = updater.apply(exchange, exchange.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
+    var opened = updater.apply(exchange, exchange.depositSteps(seen, REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
     var triggered = updater
       .apply(opened,
-        opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+        opened.extraDepositDueSteps(transferId, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
           SOME_DEPOSIT_CLOCK))
       .getLast()
       .exchange();
-    var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
-    return updater.apply(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
+    var reference = triggered.requireExtraDeposit(transferId).awaitedReference().orElseThrow();
+    return updater.apply(triggered, triggered.extraDepositPostedSteps(transferId, reference,
       PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
   }
 

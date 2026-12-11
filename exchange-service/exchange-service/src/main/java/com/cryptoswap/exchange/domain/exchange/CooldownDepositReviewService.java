@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
@@ -44,6 +45,7 @@ public class CooldownDepositReviewService {
         record.publicId(), outcome);
       return exchange;
     }
+    requireUnusedKey(exchange, idempotencyKey);
     record.requireReviewable(outcome);
     var reference = latestReference(record);
     var rescreen = outcome == CooldownReviewAction.Kind.REFUND && heldForAnUnavailableVendor(exchangeId, reference);
@@ -61,6 +63,7 @@ public class CooldownDepositReviewService {
       log.info("Cooldown deposit re-screen replayed exchangeId={} depositId={}", exchangeId, record.publicId());
       return exchange;
     }
+    requireUnusedKey(exchange, idempotencyKey);
     record.requireReviewable(CooldownReviewAction.Kind.RESCREEN);
     var reference = latestReference(record);
     if (!heldForAnUnavailableVendor(exchangeId, reference)) {
@@ -82,8 +85,15 @@ public class CooldownDepositReviewService {
       log.info("Cooldown deposit report replayed exchangeId={} depositId={}", exchangeId, record.publicId());
       return exchange;
     }
+    requireUnusedKey(exchange, idempotencyKey);
     record.requireReviewable(CooldownReviewAction.Kind.REPORT);
     return commandHandler.reviewCooldownDeposit(exchangeId, transferId, action, operator);
+  }
+
+  private static void requireUnusedKey(Exchange exchange, String idempotencyKey) {
+    if (exchange.usesExtraDepositKey(idempotencyKey)) {
+      throw IdempotencyException.extraDepositKeyReused(idempotencyKey);
+    }
   }
 
   private Exchange find(UUID exchangeId) {

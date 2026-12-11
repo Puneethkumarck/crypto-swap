@@ -55,7 +55,6 @@ import static org.mockito.Mockito.never;
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
-import com.cryptoswap.exchange.domain.exceptions.CooldownReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
@@ -778,14 +777,14 @@ class ExchangeOperatorCommandHandlerTest {
     }
 
     @Test
-    void shouldRefuseADecisionOnADepositNotHeld() {
+    void shouldAnswerAConcurrentChangeForADecisionOnARecordThatMovedSinceItWasRead() {
       // given
       var screened = withScreenedCooldownDeposit(finishedCoolingExchange());
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
 
       // when / then
       assertThatThrownBy(() -> handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(screened),
-        ALICE_USER)).isInstanceOf(CooldownReviewNotOpenException.class);
+        ALICE_USER)).isInstanceOf(ConcurrentChangeException.class);
       then(exchanges).should(never()).save(any());
       then(actions).shouldHaveNoInteractions();
     }

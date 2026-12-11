@@ -362,16 +362,19 @@ public record ExtraDeposit(
     return true;
   }
 
+  public boolean admitsDecision(CooldownReviewAction.Kind outcome) {
+    return switch (outcome) {
+      case REFUND -> awaitsReview();
+      case KEEP -> kind == Kind.COOLDOWN && getCurrentState() == Status.SCREENING_HELD;
+      case RESCREEN, REPORT -> false;
+    };
+  }
+
   public void requireReviewable(CooldownReviewAction.Kind kind) {
     var status = getCurrentState();
     switch (kind) {
-      case REFUND -> {
-        if (!awaitsReview()) {
-          throw CooldownReviewNotOpenException.of(this);
-        }
-      }
-      case KEEP -> {
-        if (this.kind != Kind.COOLDOWN || status != Status.SCREENING_HELD) {
+      case REFUND, KEEP -> {
+        if (!admitsDecision(kind)) {
           throw CooldownReviewNotOpenException.of(this);
         }
       }
@@ -399,7 +402,8 @@ public record ExtraDeposit(
     }
     var added = new ArrayList<>(reviewActions);
     added.add(action);
-    var recorded = toBuilder().reviewActions(added).delayed(false).build();
+    var recorded = toBuilder().reviewActions(added)
+      .delayed(action.kind() != CooldownReviewAction.Kind.REPORT ? false : delayed).build();
     var operator = new UserDetails(action.operator());
     return List.of(deposit -> switch (action.kind()) {
       case REFUND -> recorded.changeState(action.rescreened() ? Status.SCREENING_TRIGGERED : Status.REFUND_DECIDED,

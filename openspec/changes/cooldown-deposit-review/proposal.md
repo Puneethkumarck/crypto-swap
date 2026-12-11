@@ -18,7 +18,7 @@ A cooldown deposit that screening holds or refuses stops in `SCREENING_HELD` wit
   - Adding `KEEP` goes beyond the one field the issue names. It follows from the accepted outcomes, because the compliance record must be able to hold a `KEEP` decision.
 - **Verifying overlay reversed for held cooldown deposits:** a cooldown deposit that screening held, and that has not yet settled, makes the Exchange read Verifying on top of its Stage's Status. This covers `SCREENING_HELD`, a re-screen, `KEPT`, and a refund under way after a review. It uses the new `verifyingReason` `DEPOSIT_REVIEW`. The overlay and its Status changes are published once on entry and once on settlement, and the Status then returns to the Stage's own.
 - The website's status page says only that a later deposit is under review, never why (SAR confidentiality), and the Guest's answer is the same whatever the cause of the hold.
-- The Ops Console's extra-deposit view shows each record's review decisions, whether a report is due, when it was made, and whether a re-screen is offered.
+- The Ops Console's extra-deposit view shows whether each record is under review, its review actions, whether a report is due and when it was made; whether a re-screen fits, the operator reads from the screening result in the Exchange's compliance record.
 
 ## Capabilities
 

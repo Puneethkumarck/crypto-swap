@@ -37,6 +37,13 @@ public class ConcurrentChangeException extends RuntimeException implements Retry
       cause);
   }
 
+  public static ConcurrentChangeException ofCooldownDepositReview(UUID depositId) {
+    return new ConcurrentChangeException(
+      "The cooldown deposit %s changed while the review decision was recorded; read it and decide again"
+        .formatted(depositId),
+      null);
+  }
+
   public static ConcurrentChangeException ofCooldownDepositScreening(UUID depositId) {
     return new ConcurrentChangeException(
       "The cooldown deposit %s was screened again at the same moment; send the change again".formatted(depositId),

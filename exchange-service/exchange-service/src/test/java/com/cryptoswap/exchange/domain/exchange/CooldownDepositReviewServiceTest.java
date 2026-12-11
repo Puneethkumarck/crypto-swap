@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
@@ -9,6 +10,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldow
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
@@ -19,16 +21,21 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.CooldownReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.ReportNotDueException;
 import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -151,6 +158,25 @@ class CooldownDepositReviewServiceTest {
 
     // then
     assertThat(actual).isEqualTo(kept);
+    then(complianceReviews).shouldHaveNoInteractions();
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldRefuseAKeyAnotherDepositsOrderUsedBeforeCallingComplianceService() {
+    // given
+    var withOther = withPostedExtraDeposit(held(), new SeenDeposit("other-transfer", "0xother",
+      cryptoAmount("1.25", Asset.ETH), 12));
+    var otherId = withOther.requireExtraDeposit("other-transfer").publicId();
+    var ordered = withOther.orderExtraDeposit(otherId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, KEY, null,
+      "Closed", "ops-alice", null, SOME_ACTION_CLOCK.instant(), false)).exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+
+    // when / then
+    assertThatThrownBy(() -> service.decide(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, KEY,
+      CooldownReviewAction.Kind.KEEP, SOME_COOLDOWN_REVIEW_REASON, ALICE_USER))
+      .isInstanceOf(IdempotencyException.class);
+    then(complianceRecords).shouldHaveNoInteractions();
     then(complianceReviews).shouldHaveNoInteractions();
     then(commandHandler).shouldHaveNoInteractions();
   }

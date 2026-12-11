@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
@@ -161,6 +162,11 @@ public class ExchangeOperatorCommandHandler {
     }
     if (exchange.usesExtraDepositKey(action.idempotencyKey())) {
       throw IdempotencyException.extraDepositKeyReused(action.idempotencyKey());
+    }
+    if (action.isDecision() && !record.admitsDecision(action.kind())) {
+      log.info("Cooldown deposit moved since its review decision was recorded exchangeId={} depositId={} status={}",
+        exchangeId, record.publicId(), record.getCurrentState());
+      throw ConcurrentChangeException.ofCooldownDepositReview(record.publicId());
     }
     var changes = stateUpdater.apply(exchange, exchange.reviewCooldownDepositSteps(transferId, action, clock));
     var saved = exchanges.save(changes.getLast().exchange());
