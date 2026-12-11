@@ -66,7 +66,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Run a single test task with `DOCKER_HOST` set, as the `Makefile` does
 
-#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first. A `docker.host` in `~/.testcontainers.properties` naming a socket that is down (Docker Desktop not running) fails the same way, even under `make`; `DOCKER_HOST` overrides it (#38).
+#17, 2026-12-01; #35 and #33. `./gradlew ...:integrationTest` or `...:businessTest --tests ...` outside `make` fails every container test with "Could not find a valid Docker environment" on OrbStack, because Testcontainers does not follow the Docker CLI context and only the `Makefile` sets `DOCKER_HOST`. Run `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')` in the same command first. A `docker.host` in `~/.testcontainers.properties` naming a socket that is down (Docker Desktop not running) fails the same way, even under `make`; `DOCKER_HOST` overrides it (#38, #168).
 
 ### `Clock.systemUTC()` gives nanoseconds on Linux and microseconds on macOS
 
