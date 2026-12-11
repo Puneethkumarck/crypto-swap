@@ -25,5 +25,5 @@
 
 ## 6. Business tests and docs
 
-- [ ] 6.1 `CooldownDepositReviewBusinessTest`: held deposit refunded (Verifying while held, own Status after); kept deposit (Verifying, return refused 409, report recorded); unavailable hold re-screened then refunded; decision refused from another state. Verify: run with `--tests`.
-- [ ] 6.2 ADR-0011 refinement line, CONTEXT.md (**Status**, **Cooldown deposit**), `harness.md` Layout rows for exchange-service and compliance-service, learnings that state the old behaviour. Verify: `grep -rn "never counts as open\|keeps the Status" docs CONTEXT.md` shows no stale statement.
+- [x] 6.1 `CooldownDepositReviewBusinessTest`: held deposit refunded (Verifying while held, own Status after); kept deposit (Verifying, return refused 409, report recorded); unavailable hold re-screened then refunded; decision refused from another state. Verify: run with `--tests`.
+- [x] 6.2 ADR-0011 refinement line, CONTEXT.md (**Status**, **Cooldown deposit**), `harness.md` Layout rows for exchange-service and compliance-service, learnings that state the old behaviour. Verify: `grep -rn "never counts as open\|keeps the Status" docs CONTEXT.md` shows no stale statement.
