@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A cooldown deposit with no Refund Address waits in Refund Pending
-When a screened cooldown deposit is due a refund and the Exchange has no Refund Address on file, its record SHALL move to `REFUND_ADDRESS_MISSING` and wait, with no ERROR line. The record SHALL store when it started to wait (`awaitingAddressSince`) and keep the Deposit Address. While any record of the Exchange waits for a Refund Address (`REFUND_ADDRESS_MISSING`, or a holding state below with no Refund Address on file), the Exchange SHALL read Refund Pending on top of its Stage's Status, with `ownStatus` the Stage's own, unless a Verifying overlay applies (extra-deposits). A Status change SHALL be published when the first record starts to wait and when the last stops waiting, and only then; a Verifying overlay that starts or ends while a record waits SHALL publish the Status that results.
+When a screened cooldown deposit is due a refund and the Exchange has no Refund Address on file, its record SHALL move to `REFUND_ADDRESS_MISSING` and wait, with no ERROR line. The record SHALL store when it started to wait (`awaitingAddressSince`) and keep the Deposit Address. From a record's first entry into `REFUND_ADDRESS_MISSING` until it settles (refunded, closed, dropped or nothing to refund), through the holding states below and an address given meanwhile, the Exchange SHALL read Refund Pending on top of its Stage's Status, with `ownStatus` the Stage's own, unless a Verifying overlay applies (extra-deposits). A Status change SHALL be published when the first such record starts and when the last settles, and only then; a Verifying overlay that starts or ends while a record waits SHALL publish the Status that results.
 
 #### Scenario: Finished Exchange with a deposit waiting
 - **WHEN** a Finished Exchange with no Refund Address receives a 0.01 BTC cooldown deposit that screening lets proceed
@@ -65,11 +65,11 @@ With no Refund Address on file and an amount larger than twice the fee estimate 
 - **THEN** the record and the outbox are as after its first run, and no fee estimate is read
 
 ### Requirement: The move's fee read, result and Posting have bounds, timeouts and an operator
-The move's fee read SHALL follow unclaimed-funds: a refusal or an unusable answer SHALL not be retried, other failures at most 10 times, then, unless an earlier attempt requested the move, the record SHALL stop in `HOLDING_MOVE_FAILED` at ERROR naming the Exchange ID and the transfer ID. custody-service's result SHALL be applied once: completed records the hash and fee and moves the record to `HOLDING_MOVE_COMPLETED`; failed records it and moves it to `HOLDING_MOVE_FAILED` at ERROR. Past `EXCHANGE_REFUND_TIMEOUT` with no result the record SHALL move to `HOLDING_MOVE_FAILED` at ERROR and keep waiting, and a late completed result SHALL still be applied. Once completed, the record SHALL move to `HOLDING_POSTING_TRIGGERED` and request ledger-service's Posting `{exchangeId}:X{hash}:HELD:{N}`, with the entries of unclaimed-funds' move Posting for its amounts. Its result SHALL be applied once: recorded moves it to `HOLDING_POSTING_COMPLETED`, refused to `HOLDING_POSTING_FAILED` at ERROR; past the Posting timeout it SHALL move to `HOLDING_POSTING_FAILED` at ERROR and a late recorded result SHALL complete it. Either way the coins are in the holding wallet and the record goes on.
+The move's fee read SHALL be read once per wake-up, as the refund's is (extra-deposits): when custody-service refuses it, gives an unusable answer or cannot be reached, the record SHALL stop in `HOLDING_MOVE_FAILED` at ERROR naming the Exchange ID and the transfer ID, with a retry offered. custody-service's result SHALL be applied once: completed records the hash and fee and moves the record to `HOLDING_MOVE_COMPLETED`; failed records it and moves it to `HOLDING_MOVE_FAILED` at ERROR. Past `EXCHANGE_REFUND_TIMEOUT` with no result the record SHALL stay `HOLDING_MOVE_TRIGGERED`, marked delayed with a retry offered (#39), and keep waiting, and a late result SHALL still be applied. Once completed, the record SHALL move to `HOLDING_POSTING_TRIGGERED` and request ledger-service's Posting `{exchangeId}:X{hash}:HELD:{N}`, with the entries of unclaimed-funds' move Posting for its amounts. Its result SHALL be applied once: recorded moves it to `HOLDING_POSTING_COMPLETED`, refused to `HOLDING_POSTING_FAILED` at ERROR; past the Posting timeout it SHALL move to `HOLDING_POSTING_FAILED` at ERROR and a late recorded result SHALL complete it. Either way the coins are in the holding wallet and the record goes on.
 
 #### Scenario: Fee estimate unavailable
-- **WHEN** custody-service answers the fee estimate with 503 on every try while the move is requested
-- **THEN** it is tried 10 times, no transfer request is published, the record is `HOLDING_MOVE_FAILED`, and an ERROR line names the Exchange ID and the transfer ID
+- **WHEN** custody-service answers the fee estimate with 503 when the move is due
+- **THEN** no transfer request is published, the record is `HOLDING_MOVE_FAILED` with a retry offered, and an ERROR line names the Exchange ID and the transfer ID
 
 #### Scenario: Move confirmed and posted
 - **WHEN** custody-service reports the 0.0099 BTC move completed with hash `0xabc` and a fee of 0.00009 BTC, and ledger-service records its Posting
@@ -81,7 +81,7 @@ The move's fee read SHALL follow unclaimed-funds: a refusal or an unusable answe
 
 #### Scenario: Late result after the timeout
 - **WHEN** no result arrives within the refund timeout and the move is later reported completed
-- **THEN** the record moves to `HOLDING_MOVE_FAILED` at the timeout and on to `HOLDING_MOVE_COMPLETED` and its Posting when the result arrives
+- **THEN** the record stays `HOLDING_MOVE_TRIGGERED`, delayed with a retry offered, at the timeout, and moves on to `HOLDING_MOVE_COMPLETED` and its Posting when the result arrives
 
 #### Scenario: Activities run twice
 - **WHEN** an Activity that applies a result or records a timeout runs again
@@ -125,7 +125,7 @@ Once a move to the holding wallet has been requested for any deposit of the Exch
 - **THEN** the address is held for an operator
 
 ### Requirement: A failed move stops that deposit only
-A record in `HOLDING_MOVE_FAILED` SHALL wait for an operator and SHALL NOT be told of a Refund Address. A Refund Address SHALL still be wanted for the Exchange while another record waits and could be told; it SHALL be held (by the requirement above). When every waiting record is in `HOLDING_MOVE_FAILED` and the Exchange's own Stage does not want an address, a Guest's address SHALL be refused with 409 `CSW-EXC-0031` and an operator's with 409 `CSW-EXC-0033`. An operator's retry (#39) of a record in `HOLDING_MOVE_FAILED` SHALL request the move again under the next reference; a close SHALL close the record, which leaves its amount on the address and in the Ledger as owed to the Guest.
+A record in `HOLDING_MOVE_FAILED` SHALL wait for an operator and SHALL NOT be told of a Refund Address. A Refund Address SHALL still be wanted for the Exchange while another record waits and could be told; it SHALL be held (by the requirement above). When every waiting record is in `HOLDING_MOVE_FAILED` and the Exchange's own Stage does not want an address, a Guest's address SHALL be refused with 409 `CSW-EXC-0031` and an operator's with 409 `CSW-EXC-0033`. An operator's retry (#39) of a record in `HOLDING_MOVE_FAILED` SHALL return it to `REFUND_ADDRESS_MISSING`, whose holding-move time has passed, so its Workflow wakes at once, reads the fee again and requests the move under the next reference; a close SHALL close the record, which leaves its amount on the address and in the Ledger as owed to the Guest.
 
 #### Scenario: Another deposit still takes the address
 - **WHEN** a Guest gives a Refund Address to an Exchange with one record in `HOLDING_MOVE_FAILED` and another in `REFUND_ADDRESS_MISSING`
@@ -137,7 +137,7 @@ A record in `HOLDING_MOVE_FAILED` SHALL wait for an operator and SHALL NOT be to
 
 #### Scenario: Retry of a failed move
 - **WHEN** an operator retries a record in `HOLDING_MOVE_FAILED` after the fee read failed for good
-- **THEN** the fee is read again and the move is requested with reference `{exchangeId}:X{hash}:HOLD:1`, or `HOLD:2` when an earlier move was requested
+- **THEN** the record is `REFUND_ADDRESS_MISSING`, its Workflow wakes at once, the fee is read again and the move is requested with reference `{exchangeId}:X{hash}:HOLD:1`, or `HOLD:2` when an earlier move was requested
 
 ### Requirement: Cooldown deposits stopped before this change join the wait
 A cooldown deposit record already in `REFUND_ADDRESS_MISSING` when this change is deployed SHALL wait as above, with `awaitingAddressSince` the time the migration ran. Its Exchange SHALL count it for the Refund Pending overlay and the search from then. No Status change SHALL be published at the migration; the next change of the Exchange's Status publishes as usual. Its Workflow, recorded before the timer existed, SHALL wait for a Refund Address or an operator as before and start the holding-move timer on its next change.

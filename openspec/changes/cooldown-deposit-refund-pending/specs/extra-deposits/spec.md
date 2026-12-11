@@ -85,7 +85,7 @@ An operator's return and close (#39) SHALL be accepted for a `COOLDOWN` record i
 - **THEN** the answer is 409 `CSW-EXC-0040` and nothing is recorded
 
 ### Requirement: A drop of a screened cooldown deposit reverses its Posting
-A drop reported for a `COOLDOWN` record in `SCREENING_TRIGGERED`, `SCREENING_COMPLETED`, `SCREENING_HELD`, `KEPT`, `REFUND_DECIDED`, `REFUND_ADDRESS_MISSING`, `REFUND_UNAVAILABLE` or `HOLDING_MOVE_FAILED` with no move requested SHALL request #39's drop Posting, as for a posted record. A drop reported once a move was requested SHALL be recorded and logged at ERROR for an operator, with no Posting.
+A drop reported for a `COOLDOWN` record in `SCREENING_TRIGGERED`, `SCREENING_COMPLETED`, `SCREENING_HELD`, `KEPT`, `REFUND_DECIDED`, `REFUND_ADDRESS_MISSING`, `REFUND_UNAVAILABLE` or `HOLDING_MOVE_FAILED` with no move requested SHALL request #39's drop Posting, as for a posted record. A drop reported once a move was requested SHALL be recorded on the record (`droppedAt`), shown to an operator, with no Posting.
 
 #### Scenario: Drop while held by screening
 - **WHEN** custody-service drops the transfer of a record in `SCREENING_HELD`
