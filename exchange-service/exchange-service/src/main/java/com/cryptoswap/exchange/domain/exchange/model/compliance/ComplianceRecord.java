@@ -6,7 +6,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 public record ComplianceRecord(
   UUID exchangeId,
@@ -50,7 +52,12 @@ public record ComplianceRecord(
     }
   }
 
-  public record ReviewDecision(String idempotencyKey, ReviewOutcome outcome, String operator, Instant decidedAt) {
+  public record ReviewDecision(String idempotencyKey, ReviewOutcome outcome, String operator, Instant decidedAt,
+    @Nullable String depositReference) {
+
+    public ReviewDecision(String idempotencyKey, ReviewOutcome outcome, String operator, Instant decidedAt) {
+      this(idempotencyKey, outcome, operator, decidedAt, null);
+    }
 
     public ReviewDecision {
       Objects.requireNonNull(idempotencyKey, "idempotencyKey");
@@ -68,5 +75,9 @@ public record ComplianceRecord(
       Objects.requireNonNull(operator, "operator");
       Objects.requireNonNull(linkedAt, "linkedAt");
     }
+  }
+
+  public Optional<DepositScreening> depositScreening(String reference) {
+    return depositScreenings.stream().filter(each -> each.reference().equals(reference)).findFirst();
   }
 }

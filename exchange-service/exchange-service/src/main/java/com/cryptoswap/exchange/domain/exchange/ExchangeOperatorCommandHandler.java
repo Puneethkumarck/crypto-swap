@@ -2,9 +2,11 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
@@ -36,6 +38,7 @@ public class ExchangeOperatorCommandHandler {
   private final ExchangeRepository exchanges;
   private final OperatorActionRepository actions;
   private final EventPublisher<StateChangedEvent> publisher;
+  private final ExchangeStateUpdater stateUpdater;
   private final Clock clock;
 
   @Transactional
@@ -130,7 +133,7 @@ public class ExchangeOperatorCommandHandler {
         order.kind());
       return exchange;
     }
-    if (exchange.extraDeposits().stream().anyMatch(other -> other.hasOrderKeyed(order.idempotencyKey()))) {
+    if (exchange.usesExtraDepositKey(order.idempotencyKey())) {
       throw IdempotencyException.extraDepositKeyReused(order.idempotencyKey());
     }
     var change = exchange.orderExtraDeposit(depositId, order);
@@ -144,6 +147,51 @@ public class ExchangeOperatorCommandHandler {
       "extra deposit %s: %s".formatted(depositId, order.reason()), order.idempotencyKey(), clock));
     log.info("Extra deposit order recorded exchangeId={} depositId={} kind={}", exchangeId, depositId, order.kind());
     return saved;
+  }
+
+  @Transactional
+  public Exchange reviewCooldownDeposit(UUID exchangeId, String transferId, CooldownReviewAction action,
+    UserDetails operator) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    var record = exchange.cooldownDepositOf(transferId)
+      .orElseThrow(() -> ExtraDepositNotFoundException.ofTransfer(exchangeId, transferId));
+    if (record.isReplayOf(action)) {
+      log.info("Cooldown deposit review replayed exchangeId={} depositId={} kind={}", exchangeId, record.publicId(),
+        action.kind());
+      return exchange;
+    }
+    if (exchange.usesExtraDepositKey(action.idempotencyKey())) {
+      throw IdempotencyException.extraDepositKeyReused(action.idempotencyKey());
+    }
+    if (action.isDecision() && !record.admitsDecision(action.kind())) {
+      log.warn("Cooldown deposit moved since its review decision was recorded exchangeId={} depositId={} status={}",
+        exchangeId, record.publicId(), record.getCurrentState());
+      throw ConcurrentChangeException.ofCooldownDepositReview(record.publicId());
+    }
+    var changes = stateUpdater.apply(exchange, exchange.reviewCooldownDepositSteps(transferId, action, clock));
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> {
+      var event = change.event();
+      if (event != null) {
+        publisher.publish(event);
+      }
+    });
+    actions.save(OperatorAction.keyed(operator, actionOf(action.kind()),
+      new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()),
+      "extra deposit %s: %s".formatted(record.publicId(), action.reason()), action.idempotencyKey(), clock));
+    log.info("Cooldown deposit reviewed exchangeId={} depositId={} kind={} rescreened={} status={}", exchangeId,
+      record.publicId(), action.kind(), action.rescreened(),
+      saved.requireExtraDeposit(transferId).getCurrentState());
+    return saved;
+  }
+
+  private static OperatorActionType actionOf(CooldownReviewAction.Kind kind) {
+    return switch (kind) {
+      case REFUND -> OperatorActionType.REFUND_COOLDOWN_DEPOSIT;
+      case KEEP -> OperatorActionType.KEEP_COOLDOWN_DEPOSIT;
+      case RESCREEN -> OperatorActionType.RESCREEN_COOLDOWN_DEPOSIT;
+      case REPORT -> OperatorActionType.RECORD_COOLDOWN_DEPOSIT_REPORT;
+    };
   }
 
   private static OperatorActionType actionOf(ExtraDepositOrderKind kind) {

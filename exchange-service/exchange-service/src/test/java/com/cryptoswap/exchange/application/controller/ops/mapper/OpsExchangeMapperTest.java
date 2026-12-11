@@ -56,6 +56,7 @@ import com.cryptoswap.compliance.api.model.ReviewFixtures;
 import com.cryptoswap.exchange.api.model.ActionLinkOutcome;
 import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.Asset;
+import com.cryptoswap.exchange.api.model.ComplianceReviewOutcome;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EntrySide;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
@@ -77,7 +78,6 @@ import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.RecoveryOrderRequest;
 import com.cryptoswap.exchange.api.model.ReissueActionLinkRequest;
 import com.cryptoswap.exchange.api.model.ReviewDecisionRequest;
-import com.cryptoswap.exchange.api.model.ReviewOutcome;
 import com.cryptoswap.exchange.api.model.ScreeningDecision;
 import com.cryptoswap.exchange.api.model.ScreeningResult;
 import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
@@ -295,8 +295,8 @@ class OpsExchangeMapperTest {
         ComplianceRecordFixtures.SOME_DEPOSIT_ADDRESS, ComplianceRecordFixtures.SOME_TRANSACTION_HASH,
         HALF_A_BITCOIN, ScreeningResult.FLAGGED, ScreeningDecision.HOLD,
         ComplianceRecordFixtures.SOME_DEPOSIT_SCREENED_AT)),
-      List.of(new OpsComplianceRecordResponse.ReviewDecision(ReviewFixtures.SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
-        ReviewFixtures.SOME_OPERATOR, ComplianceRecordFixtures.SOME_DECIDED_AT)),
+      List.of(new OpsComplianceRecordResponse.ReviewDecision(ReviewFixtures.SOME_IDEMPOTENCY_KEY,
+        ComplianceReviewOutcome.RELEASE, ReviewFixtures.SOME_OPERATOR, ComplianceRecordFixtures.SOME_DECIDED_AT, null)),
       List.of(new OpsComplianceRecordResponse.KycDocument(ComplianceRecordFixtures.SOME_KYC_IDEMPOTENCY_KEY,
         ReviewFixtures.SOME_DOCUMENT_REFERENCE, ReviewFixtures.SOME_OPERATOR,
         ComplianceRecordFixtures.SOME_LINKED_AT))));

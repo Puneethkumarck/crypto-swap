@@ -10,4 +10,6 @@ Temporal is our first choice for a lifecycle that waits, retries or times out, a
 
 An extra deposit (#39) refines this: every Stage still maps to one Status, but the Status shown is Verifying (`verifyingReason` `IRREGULAR_DEPOSIT`) while an extra deposit record counts as open; `ownStatus` keeps the Stage's own Status, which the Workflow, the Notifier and the status page's panels decide from.
 
-A cooldown deposit (#168) refines this again: it is an extra deposit record of the kind `COOLDOWN`, which keeps the Deposit Address but never counts as open, so the Status stays the Stage's own and no Status change is published for it.
+A cooldown deposit (#168) refines this again: it is an extra deposit record of the kind `COOLDOWN`, which keeps the Deposit Address but does not count as open, so while it is posted, screened and refunded the Status stays the Stage's own and no Status change is published for it.
+
+A held cooldown deposit (#169) is the exception: once screening holds or refuses it, the record is under review until it settles, and the Status shown is Verifying (`verifyingReason` `DEPOSIT_REVIEW`, after `DEPOSIT_SCREENING` and `IRREGULAR_DEPOSIT`) through an operator's decision, a re-screen and the refund, so the Status changes are published when the hold starts and when it settles. The stored overlay count (`open_extra_deposits`) counts both open records and records under review.

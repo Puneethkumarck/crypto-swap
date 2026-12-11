@@ -29,6 +29,8 @@ import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
 import com.cryptoswap.compliance.api.model.ReviewFixtures;
+import com.cryptoswap.exchange.api.model.ComplianceReviewOutcome;
+import com.cryptoswap.exchange.api.model.CooldownReviewActionKind;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
@@ -36,6 +38,7 @@ import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExtraDepositKind;
 import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
+import com.cryptoswap.exchange.api.model.OpsCooldownReviewActionResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
@@ -251,7 +254,8 @@ public final class OpsExchangeFixtures {
     return new OpsExtraDepositResponse(deposit.publicId(), ExtraDepositKind.valueOf(deposit.kind().name()),
       deposit.transferId(), deposit.transactionHash(),
       amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations(),
-      ExtraDepositStatus.valueOf(deposit.getCurrentState().name()), deposit.countsAsOpen(), deposit.belowMinimum(),
+      ExtraDepositStatus.valueOf(deposit.getCurrentState().name()), deposit.countsAsOpen(), deposit.underReview(),
+      deposit.belowMinimum(),
       deposit.delayed(),
       deposit.isReturnable(), deposit.offersRetry(), deposit.firstSeenAt(), deposit.droppedAt(),
       sent == null
@@ -263,7 +267,13 @@ public final class OpsExchangeFixtures {
         .map(order -> new OpsExtraDepositOrderResponse(OpsExtraDepositOrderKind.valueOf(order.kind().name()),
           order.destinationAddress(), order.reason(), order.operator(),
           order.feeEstimate() == null ? null : amountOf(order.feeEstimate()), order.orderedAt()))
-        .orElse(null));
+        .orElse(null),
+      deposit.reviewActions().stream()
+        .map(action -> new OpsCooldownReviewActionResponse(CooldownReviewActionKind.valueOf(action.kind().name()),
+          action.reason(), action.operator(), action.screeningReference(), action.rescreened(),
+          action.reportMadeAt(), action.at()))
+        .toList(),
+      deposit.reportDue(), deposit.reportMadeAt().orElse(null));
   }
 
   public static OpsPostingResponse postingResponseOf(Posting posting) {
@@ -289,8 +299,8 @@ public final class OpsExchangeFixtures {
         com.cryptoswap.exchange.api.model.ScreeningDecision.valueOf(screening.decision().name()),
         screening.screenedAt())).toList(),
       record.reviewDecisions().stream().map(decision -> new OpsComplianceRecordResponse.ReviewDecision(
-        decision.idempotencyKey(), com.cryptoswap.exchange.api.model.ReviewOutcome.valueOf(decision.outcome().name()),
-        decision.operator(), decision.decidedAt())).toList(),
+        decision.idempotencyKey(), ComplianceReviewOutcome.valueOf(decision.outcome().name()),
+        decision.operator(), decision.decidedAt(), decision.depositReference())).toList(),
       record.kycDocuments().stream().map(document -> new OpsComplianceRecordResponse.KycDocument(
         document.idempotencyKey(), document.documentReference(), document.operator(), document.linkedAt())).toList());
   }

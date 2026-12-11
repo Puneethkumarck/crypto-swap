@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -9,8 +10,13 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REVIEW_REASON;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.OTHER_HELD_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
@@ -48,6 +54,7 @@ import static org.mockito.Mockito.never;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
@@ -57,10 +64,12 @@ import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.RecoveryOrdered;
@@ -103,7 +112,8 @@ class ExchangeOperatorCommandHandlerTest {
 
   @BeforeEach
   void createHandler() {
-    handler = new ExchangeOperatorCommandHandler(exchanges, actions, publisher, SOME_ACTION_CLOCK);
+    handler = new ExchangeOperatorCommandHandler(exchanges, actions, publisher, new ExchangeStateUpdater(),
+      SOME_ACTION_CLOCK);
   }
 
   @Test
@@ -672,6 +682,119 @@ class ExchangeOperatorCommandHandlerTest {
       assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, unknown,
         order(ExtraDepositOrderKind.CLOSE, REASON), ALICE_USER))
         .isInstanceOf(ExtraDepositNotFoundException.class);
+    }
+  }
+
+  @Nested
+  class CooldownDepositReviews {
+
+    private static final String KEY = "8a4f3b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c";
+
+    private static CooldownReviewAction refund(Exchange held) {
+      return cooldownReview(CooldownReviewAction.Kind.REFUND, KEY, cooldownScreeningReference(held), false,
+        SOME_ACTION_CLOCK);
+    }
+
+    @Test
+    void shouldApplyTheDecisionSignalTheWorkflowAndRecordTheAction() {
+      // given
+      var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var depositId = held.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+      var expected = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        refund(held), SOME_ACTION_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+      given(exchanges.save(expected)).willReturn(expected);
+      var action = OperatorAction.keyed(ALICE_USER, OperatorActionType.REFUND_COOLDOWN_DEPOSIT,
+        new OperatorActionSubject(SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString()),
+        "extra deposit %s: %s".formatted(depositId, SOME_COOLDOWN_REVIEW_REASON), KEY, SOME_ACTION_CLOCK);
+
+      // when
+      handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(held), ALICE_USER);
+
+      // then
+      then(exchanges).should().save(expected);
+      then(publisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id", "publicId"));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSameDecisionIsSentAgain() {
+      // given
+      var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var decided = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        refund(held), SOME_ACTION_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(decided));
+
+      // when
+      var actual = handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(held), ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(decided);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(publisher).shouldHaveNoInteractions();
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfAnotherDecision() {
+      // given
+      var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var kept = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        cooldownReview(CooldownReviewAction.Kind.KEEP, KEY, cooldownScreeningReference(held), false,
+          SOME_ACTION_CLOCK),
+        SOME_ACTION_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(kept));
+
+      // when / then
+      assertThatThrownBy(() -> handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(held),
+        ALICE_USER)).isInstanceOf(IdempotencyException.class);
+      then(exchanges).should(never()).save(any());
+    }
+
+    @Test
+    void shouldRefuseADecisionMadeOnAScreeningOlderThanTheLatestHold() {
+      // given
+      var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var updater = new ExchangeStateUpdater();
+      var again = updater.apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        cooldownReview(CooldownReviewAction.Kind.RESCREEN, "9b5a4c6d-7e8f-4a9b-8c1d-2e3f4a5b6c7d",
+          cooldownScreeningReference(held), true, SOME_ACTION_CLOCK),
+        SOME_ACTION_CLOCK)).getLast().exchange();
+      var secondReference = again.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+      var heldAgain = updater.apply(again, again.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, secondReference,
+        ScreeningDecision.HOLD, SOME_ACTION_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldAgain));
+
+      // when / then
+      assertThatThrownBy(() -> handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(held),
+        ALICE_USER)).isInstanceOf(ConcurrentChangeException.class);
+      then(exchanges).should(never()).save(any());
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerAConcurrentChangeForADecisionOnARecordThatMovedSinceItWasRead() {
+      // given
+      var screened = withScreenedCooldownDeposit(finishedCoolingExchange());
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+
+      // when / then
+      assertThatThrownBy(() -> handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(screened),
+        ALICE_USER)).isInstanceOf(ConcurrentChangeException.class);
+      then(exchanges).should(never()).save(any());
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerNotFoundForATransferWithNoCooldownDeposit() {
+      // given
+      var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+
+      // when / then
+      assertThatThrownBy(() -> handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, "another-transfer", refund(held),
+        ALICE_USER)).isInstanceOf(ExtraDepositNotFoundException.class);
     }
   }
 }

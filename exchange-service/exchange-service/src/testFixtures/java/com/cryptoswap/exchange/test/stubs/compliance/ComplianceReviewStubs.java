@@ -49,7 +49,7 @@ public class ComplianceReviewStubs {
     server.stubFor(review(exchangeId).withHeader(KEY_HEADER, equalTo(key))
       .withRequestBody(equalToJson(objectMapper.writeValueAsString(request)))
       .willReturn(okJson(objectMapper.writeValueAsString(new ReviewDecisionResponse(answeredExchangeId, key,
-        request.outcome(), request.operator(), SOME_RECORDED_AT)))));
+        request.outcome(), request.operator(), SOME_RECORDED_AT, request.depositReference())))));
   }
 
   public void refusesReview(UUID exchangeId, int status, Object error) {

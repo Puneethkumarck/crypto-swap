@@ -40,7 +40,7 @@ class ReviewServiceIntegrationTest extends FullContextIntegrationTest {
     var exchangeId = UUID.randomUUID();
 
     // when
-    var answers = bothAtOnce(() -> service.recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE,
+    var answers = bothAtOnce(() -> service.recordDecision(exchangeId, SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, null,
       SOME_OPERATOR));
 
     // then

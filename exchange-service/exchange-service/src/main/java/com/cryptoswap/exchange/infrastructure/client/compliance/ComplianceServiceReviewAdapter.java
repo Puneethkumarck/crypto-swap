@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exchange.ComplianceReviewRecorder;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,21 @@ class ComplianceServiceReviewAdapter implements ComplianceReviewRecorder {
         operator.name())));
     requireAnswerFor(exchangeId, answer == null ? null : answer.exchangeId());
     log.info("Review decision recorded in compliance-service exchangeId={} outcome={}", exchangeId, outcome);
+  }
+
+  @Override
+  @Retryable(includes = DependencyUnavailableException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
+  public void recordCooldownDepositDecision(UUID exchangeId, String idempotencyKey,
+    CooldownReviewAction.Kind outcome, String depositReference, UserDetails operator) {
+    if (outcome != CooldownReviewAction.Kind.REFUND && outcome != CooldownReviewAction.Kind.KEEP) {
+      throw new IllegalArgumentException("A cooldown deposit's review decision is a refund or a keep, got " + outcome);
+    }
+    var answer = call(idempotencyKey, () -> complianceServiceClient.recordReviewDecision(exchangeId, idempotencyKey,
+      new ReviewDecisionRequest(com.cryptoswap.compliance.api.model.ReviewOutcome.valueOf(outcome.name()),
+        operator.name(), depositReference)));
+    requireAnswerFor(exchangeId, answer == null ? null : answer.exchangeId());
+    log.info("Cooldown deposit review decision recorded in compliance-service exchangeId={} outcome={}", exchangeId,
+      outcome);
   }
 
   @Override

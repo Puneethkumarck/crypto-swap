@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.api.model;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -14,6 +15,7 @@ public record OpsExtraDepositResponse(
   int requiredConfirmations,
   ExtraDepositStatus status,
   boolean open,
+  boolean underReview,
   boolean belowMinimum,
   boolean delayed,
   boolean returnable,
@@ -21,5 +23,8 @@ public record OpsExtraDepositResponse(
   Instant firstSeenAt,
   @Nullable Instant droppedAt,
   @Nullable OpsExtraDepositReturnResponse depositReturn,
-  @Nullable OpsExtraDepositOrderResponse pendingOrder) {
+  @Nullable OpsExtraDepositOrderResponse pendingOrder,
+  List<OpsCooldownReviewActionResponse> reviewActions,
+  boolean reportDue,
+  @Nullable Instant reportMadeAt) {
 }

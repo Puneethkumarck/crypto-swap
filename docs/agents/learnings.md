@@ -339,7 +339,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### Never run Gradle while a background `make check` runs
 
-#43, 2026-12-05. Two Gradle builds in one project break each other without saying so. A test run started beside a background `make check-changed` rebuilds jars under its business tests (`ZipFile invalid LOC header`, an `ApplicationContext` that fails to load), and the stop hook's `make fast` at the end of a turn races the same `test` task for `build/test-results/test/binary` (`NoSuchFileException` or `EOFException` on `in-progress-results-generic.bin`). Start the background check and run no Gradle task until it ends; since 2026-12-06 the stop hook skips its `make fast` while a Gradle build runs in the checkout, so no `make fast` is needed before the check, which runs `fast` itself.
+#43, 2026-12-05. Two Gradle builds in one project break each other without saying so. A test run started beside a background `make check-changed` rebuilds jars under its business tests (`ZipFile invalid LOC header`, an `ApplicationContext` that fails to load), and the stop hook's `make fast` at the end of a turn races the same `test` task for `build/test-results/test/binary` (`NoSuchFileException` or `EOFException` on `in-progress-results-generic.bin`). Start the background check and run no Gradle task until it ends; since 2026-12-06 the stop hook skips its `make fast` while a Gradle build runs in the checkout, so no `make fast` is needed before the check, which runs `fast` itself. #169, 2026-12-11: a `make fast` started as a background command just before the turn ended still raced the hook's own `make fast` (both failed with `EOFException` and "Could not pack tree"), so run `make fast` in the foreground at the end of a step.
 
 ### When the branch yours was stacked on is squash-merged, merge its last commit before `main`
 
@@ -460,3 +460,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A history recorder must signal after the Workflow reaches the step it answers
 
 #39, 2026-12-11. A recorder that sends a Posting or transfer result before the Workflow asked for it records a history whose signal lands in an earlier Workflow task, and the replay test then passes for the wrong order. In `ExtraDepositWorkflowHistoryRecorder` each signal waits until the stubbed `next` has been called the expected number of times (`awaitNext(times)`).
+
+### Refuse everything you can before calling another service that records the request
+
+#169, 2026-12-11. An operator route that records a decision in compliance-service and then applies it here must run every local refusal first (the key's use by any order or review action on the Exchange, the record's state), or a request refused here leaves a decision recorded there that was never applied. Keep the handler's re-check inside the transaction too, but answer what it finds there as a `ConcurrentChangeException` (409 `CSW-EXC-0022`, retryable), since the other service has already recorded it.
+
+### A new nullable field on a `-api` request breaks every strict WireMock body stub
+
+#169, 2026-12-11. The `-client` serialises a null record component as `"field": null`, and the `-api` modules have no Jackson to leave it out, so a stub matched with `equalToJson` on the old body answers 404 once the field is added. Add the field with `null` to each such stub (`ComplianceServiceClientTest`, the exchange-service `ComplianceReviewStubs`) in the same commit as the field.
+
+### A new exchange-service route must be pinned in `RouteAdmissionIntegrationTest`
+
+#169, 2026-12-11. `RouteAdmissionIntegrationTest.shouldMapOnlyThePinnedGuestAndOpsRoutes` lists every mapped route exactly, so a new controller route fails the gate's `integrationTest` and nothing earlier. Add the route to its list, and run that class with `--tests` alongside the new controller's integration test.

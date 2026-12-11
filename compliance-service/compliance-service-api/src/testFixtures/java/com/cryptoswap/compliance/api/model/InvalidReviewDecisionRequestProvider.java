@@ -18,6 +18,14 @@ public class InvalidReviewDecisionRequestProvider implements ArgumentsProvider {
       Arguments.of(reviewDecisionRequestBuilder().operator("o".repeat(129)).build(), "operator",
         "size must be between 0 and 128"),
       Arguments.of(reviewDecisionRequestBuilder().operator("ops-alice ").build(), "operator",
-        "must not start or end with a space"));
+        "must not start or end with a space"),
+      Arguments.of(reviewDecisionRequestBuilder().outcome(ReviewOutcome.KEEP).build(), "depositReference",
+        "must be given for keep and not for release"),
+      Arguments.of(reviewDecisionRequestBuilder().depositReference(ReviewFixtures.SOME_DEPOSIT_REFERENCE).build(),
+        "depositReference", "must be given for keep and not for release"),
+      Arguments.of(reviewDecisionRequestBuilder().outcome(ReviewOutcome.REFUND).depositReference("d".repeat(129))
+        .build(), "depositReference", "size must be between 0 and 128"),
+      Arguments.of(reviewDecisionRequestBuilder().outcome(ReviewOutcome.REFUND).depositReference("ref ").build(),
+        "depositReference", "must not start or end with a space"));
   }
 }

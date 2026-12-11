@@ -27,5 +27,8 @@ public final class OpsRoutes {
   public static final String RETURN_EXTRA_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/return";
   public static final String CLOSE_EXTRA_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/close";
   public static final String RETRY_EXTRA_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/retry";
+  public static final String COOLDOWN_DEPOSIT_REVIEW_DECISION = "/ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/review-decision";
+  public static final String RESCREEN_COOLDOWN_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/re-screen";
+  public static final String COOLDOWN_DEPOSIT_REPORT = "/ops/v1/exchanges/{exchangeId}/cooldown-deposits/{transferId}/report";
   public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 }

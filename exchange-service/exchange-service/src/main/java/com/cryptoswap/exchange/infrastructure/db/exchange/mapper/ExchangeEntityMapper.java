@@ -8,6 +8,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.core.ActionSecretHash;
 import com.cryptoswap.exchange.domain.exchange.model.core.Approval;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositAddressCooldown;
@@ -31,6 +32,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueReturnTransfer;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ApprovalJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.CooldownReviewActionJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.CreationRequestEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositAddressCooldownJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
@@ -83,7 +85,7 @@ public interface ExchangeEntityMapper {
   @Mapping(target = "refusedPostings", expression = "java(exchange.refusedPostings().isEmpty() ? null : "
     + "exchange.refusedPostings())")
   @Mapping(target = "depositCandidates", expression = "java(toCandidateJson(exchange.depositCandidates()))")
-  @Mapping(target = "openExtraDeposits", expression = "java(exchange.openExtraDeposits())")
+  @Mapping(target = "openExtraDeposits", expression = "java(exchange.overlaidExtraDeposits())")
   @Mapping(target = "extraDeposits", expression = "java(toExtraDepositRows(exchange.extraDeposits()))")
   ExchangeEntity toEntity(Exchange exchange);
 
@@ -418,6 +420,13 @@ public interface ExchangeEntityMapper {
       .map(entry -> new ExtraDepositHistoryJson(entry.status(), entry.changedAt().toInstant().toString(),
         entry.changedBy().name(), entry.reason()))
       .toList());
+    row.setHeldOn(deposit.heldOn());
+    row.setReviewActions(deposit.reviewActions().stream()
+      .map(action -> new CooldownReviewActionJson(action.kind(), action.idempotencyKey(), action.reason(),
+        action.operator(), action.screeningReference(), action.rescreened(),
+        action.reportMadeAt() == null ? null : Objects.requireNonNull(action.reportMadeAt()).toString(),
+        action.at().toString()))
+      .toList());
     return row;
   }
 
@@ -433,7 +442,13 @@ public interface ExchangeEntityMapper {
         .map(entry -> new ExtraDepositHistory(entry.status(), Instant.parse(entry.changedAt()).atZone(ZoneOffset.UTC),
           new UserDetails(entry.changedBy()), entry.reason()))
         .toList(),
-      Objects.requireNonNull(row.getKind()));
+      Objects.requireNonNull(row.getKind()),
+      Objects.requireNonNullElse(row.getReviewActions(), List.<CooldownReviewActionJson>of()).stream()
+        .map(json -> new CooldownReviewAction(json.kind(), json.idempotencyKey(), json.reason(), json.operator(),
+          json.screeningReference(), json.rescreened(),
+          json.reportMadeAt() == null ? null : Instant.parse(json.reportMadeAt()), Instant.parse(json.at())))
+        .toList(),
+      row.getHeldOn());
   }
 
   private static @Nullable ExtraDepositReturnJson toJson(@Nullable ExtraDepositReturn sent) {

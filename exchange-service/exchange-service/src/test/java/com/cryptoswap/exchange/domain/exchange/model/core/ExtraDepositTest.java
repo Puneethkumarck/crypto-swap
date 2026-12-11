@@ -20,11 +20,15 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.Sha256;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
+import com.cryptoswap.exchange.domain.exceptions.CooldownReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositStateMachineException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.ReportNotDueException;
+import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
@@ -148,6 +152,7 @@ class ExtraDepositTest {
         .statusHistory(List.of(ExtraDepositHistory.newStatus(ExtraDeposit.Status.CONFIRMING, UserDetails.SYSTEM_USER,
           null, SOME_DEPOSIT_CLOCK)))
         .kind(ExtraDeposit.Kind.IRREGULAR)
+        .reviewActions(List.of())
         .build();
 
       // when
@@ -827,7 +832,17 @@ class ExtraDepositTest {
       transition(ExtraDeposit.Status.REFUND_ADDRESS_MISSING, ExtraDeposit.Status.CLOSED),
       transition(ExtraDeposit.Status.REFUND_UNAVAILABLE, ExtraDeposit.Status.RETURN_TRIGGERED),
       transition(ExtraDeposit.Status.REFUND_UNAVAILABLE, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
-      transition(ExtraDeposit.Status.REFUND_UNAVAILABLE, ExtraDeposit.Status.CLOSED));
+      transition(ExtraDeposit.Status.REFUND_UNAVAILABLE, ExtraDeposit.Status.CLOSED),
+      transition(ExtraDeposit.Status.SCREENING_HELD, ExtraDeposit.Status.SCREENING_TRIGGERED),
+      transition(ExtraDeposit.Status.SCREENING_HELD, ExtraDeposit.Status.KEPT),
+      transition(ExtraDeposit.Status.SCREENING_HELD, ExtraDeposit.Status.REFUND_DECIDED),
+      transition(ExtraDeposit.Status.KEPT, ExtraDeposit.Status.REFUND_DECIDED),
+      transition(ExtraDeposit.Status.KEPT, ExtraDeposit.Status.SCREENING_TRIGGERED),
+      transition(ExtraDeposit.Status.KEPT, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.RETURN_TRIGGERED),
+      transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.REFUND_ADDRESS_MISSING),
+      transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.REFUND_UNAVAILABLE),
+      transition(ExtraDeposit.Status.REFUND_DECIDED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED));
 
     private static StateMachine.Transition<ExtraDeposit.Status> transition(ExtraDeposit.Status from,
       ExtraDeposit.Status to) {
@@ -921,6 +936,333 @@ class ExtraDepositTest {
     private static ExtraDeposit screened(CryptoAmount amount) {
       var asked = screening(amount);
       return last(asked, asked.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.PROCEED, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static final String REVIEW_KEY = "8a4f3b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c";
+
+    private static ExtraDeposit held(CryptoAmount amount) {
+      var asked = screening(amount);
+      return last(asked, asked.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static CooldownReviewAction review(CooldownReviewAction.Kind kind, String key, @Nullable String reference,
+      boolean rescreened) {
+      return new CooldownReviewAction(kind, key, "Checked by compliance", OPERATOR, reference, rescreened, null,
+        SOME_DEPOSIT_TIME);
+    }
+
+    private static CooldownReviewAction review(CooldownReviewAction.Kind kind, boolean rescreened) {
+      return review(kind, REVIEW_KEY, PREFIX + ":SCREENING:1", rescreened);
+    }
+
+    private static CooldownReviewAction report(String key) {
+      return new CooldownReviewAction(CooldownReviewAction.Kind.REPORT, key, "Report filed", OPERATOR, null, false,
+        SOME_DEPOSIT_TIME, SOME_DEPOSIT_TIME);
+    }
+
+    private static List<ExtraDepositChange> reviewed(ExtraDeposit deposit, CooldownReviewAction action) {
+      return run(deposit, deposit.reviewedSteps(action, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDeposit kept(CryptoAmount amount) {
+      return reviewed(held(amount), review(CooldownReviewAction.Kind.KEEP, false)).getLast().deposit();
+    }
+
+    @Test
+    void shouldPutAHeldDepositUnderReviewUntilItSettles() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThat(screening(cryptoAmount("0.3", Asset.BTC)).underReview()).isFalse();
+      assertThat(screened(cryptoAmount("0.3", Asset.BTC)).underReview()).isFalse();
+      assertThat(held.underReview()).isTrue();
+      assertThat(held.countsAsOpen()).isFalse();
+      assertThat(held.awaitsReview()).isTrue();
+      assertThat(withStatus(held, ExtraDeposit.Status.RETURN_POSTING_COMPLETED).underReview()).isFalse();
+    }
+
+    @Test
+    void shouldDecideARefundOfAHeldDepositWithoutScreeningAgain() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+      var action = review(CooldownReviewAction.Kind.REFUND, false);
+
+      // when
+      var actual = reviewed(held, action).getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_DECIDED);
+      assertThat(actual.event()).isNull();
+      assertThat(actual.deposit().reviewActions()).containsExactly(action);
+      assertThat(actual.deposit().statusHistory().getLast().changedBy()).isEqualTo(new UserDetails(OPERATOR));
+      assertThat(actual.deposit().needsRefundFee()).isTrue();
+      assertThat(actual.deposit().underReview()).isTrue();
+    }
+
+    @Test
+    void shouldRefundADecidedDepositToTheRefundAddressLessTheFee() {
+      // given
+      var decided = reviewed(held(cryptoAmount("0.3", Asset.BTC)), review(CooldownReviewAction.Kind.REFUND, false))
+        .getLast().deposit();
+
+      // when
+      var actual = due(decided, RefundFeeQuote.of(cryptoAmount("0.0001", Asset.BTC)));
+
+      // then
+      var refund = Objects.requireNonNull(actual.depositReturn());
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.RETURN_TRIGGERED);
+      assertThat(refund.destinationAddress()).isEqualTo(SOME_REFUND_ADDRESS);
+      assertThat(refund.amount()).isEqualTo(cryptoAmount("0.2999", Asset.BTC));
+    }
+
+    @Test
+    void shouldScreenAgainUnderTheNextNumberOnARefundOfAnUnavailableHold() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = reviewed(held, review(CooldownReviewAction.Kind.REFUND, true)).getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_TRIGGERED);
+      assertThat(actual.deposit().awaitedReference()).contains(PREFIX + ":SCREENING:2");
+      assertThat(actual.event()).isEqualTo(new DepositScreeningRequested(SOME_EXCHANGE_ID, PREFIX + ":SCREENING:2",
+        SOME_DEPOSIT_ADDRESS, EXTRA_TRANSACTION_HASH, cryptoAmount("0.3", Asset.BTC)));
+      assertThat(actual.deposit().underReview()).isTrue();
+    }
+
+    @Test
+    void shouldScreenAHeldDepositAgainOnARescreen() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = reviewed(held, review(CooldownReviewAction.Kind.RESCREEN, true)).getLast();
+
+      // then
+      assertThat(actual.deposit().awaitedReference()).contains(PREFIX + ":SCREENING:2");
+      assertThat(actual.event()).isInstanceOf(DepositScreeningRequested.class);
+    }
+
+    @Test
+    void shouldRefuseARescreenOfAHoldTheVendorAnswered() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThatThrownBy(() -> held.reviewedSteps(review(CooldownReviewAction.Kind.RESCREEN, false),
+        SOME_DEPOSIT_CLOCK)).isInstanceOf(RescreenNotOfferedException.class);
+    }
+
+    @Test
+    void shouldRefuseARescreenOfAKeptDeposit() {
+      // given
+      var kept = kept(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThatThrownBy(() -> kept.requireReviewable(CooldownReviewAction.Kind.RESCREEN))
+        .isInstanceOf(RescreenNotOfferedException.class);
+    }
+
+    @Test
+    void shouldReviewTheScreeningThatHeldTheDepositAfterARetriedScreening() {
+      // given
+      var retried = withStatus(screening(cryptoAmount("0.3", Asset.BTC)), ExtraDeposit.Status.SCREENING_TRIGGERED);
+
+      // when
+      var held = last(retried, retried.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(held.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
+      assertThat(held.heldScreeningReference()).contains(PREFIX + ":SCREENING:1");
+      assertThat(reviewed(held, review(CooldownReviewAction.Kind.KEEP, false)).getLast().deposit().getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.KEPT);
+    }
+
+    @Test
+    void shouldIgnoreTheDecisionOfAScreeningAskedBeforeTheHold() {
+      // given
+      var again = reviewed(held(cryptoAmount("0.3", Asset.BTC)), review(CooldownReviewAction.Kind.RESCREEN, true))
+        .getLast().deposit();
+
+      // when
+      var actual = again.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldApplyTheDecisionOfTheRescreen() {
+      // given
+      var again = reviewed(held(cryptoAmount("0.3", Asset.BTC)), review(CooldownReviewAction.Kind.REFUND, true))
+        .getLast().deposit();
+
+      // when
+      var proceeded = last(again, again.screenedSteps(PREFIX + ":SCREENING:2", ScreeningDecision.PROCEED,
+        SOME_DEPOSIT_CLOCK));
+      var heldAgain = last(again, again.screenedSteps(PREFIX + ":SCREENING:2", ScreeningDecision.HOLD,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(proceeded.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_COMPLETED);
+      assertThat(heldAgain.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
+      assertThat(heldAgain.heldScreeningReference()).contains(PREFIX + ":SCREENING:2");
+    }
+
+    @Test
+    void shouldKeepAHeldDepositBlocked() {
+      // when
+      var actual = kept(cryptoAmount("0.3", Asset.BTC));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.KEPT);
+      assertThat(actual.keepsTheAddress()).isTrue();
+      assertThat(actual.underReview()).isTrue();
+      assertThat(actual.isReturnable()).isFalse();
+      assertThat(actual.offersRetry()).isFalse();
+      assertThat(actual.reportDue()).isTrue();
+      assertThat(actual.reportMadeAt()).isEmpty();
+      assertThat(actual.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).isEmpty();
+      assertThatThrownBy(() -> actual.ordered(returnOrder(null)))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> actual.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> actual.ordered(retryOrder())).isInstanceOf(ExtraDepositRetryNotOfferedException.class);
+    }
+
+    @Test
+    void shouldRefundAKeptDepositOnALaterDecision() {
+      // given
+      var kept = kept(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = reviewed(kept, review(CooldownReviewAction.Kind.REFUND, "9b5a4c6d-7e8f-4a9b-8c1d-2e3f4a5b6c7d",
+        PREFIX + ":SCREENING:1", false)).getLast().deposit();
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_DECIDED);
+      assertThat(actual.reportDue()).isTrue();
+    }
+
+    @Test
+    void shouldRefuseToKeepADepositAlreadyKept() {
+      // given
+      var kept = kept(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThatThrownBy(() -> kept.reviewedSteps(review(CooldownReviewAction.Kind.KEEP,
+        "9b5a4c6d-7e8f-4a9b-8c1d-2e3f4a5b6c7d", PREFIX + ":SCREENING:1", false), SOME_DEPOSIT_CLOCK))
+        .isInstanceOf(CooldownReviewNotOpenException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CooldownReviewAction.Kind.class, names = {"REFUND", "KEEP"})
+    void shouldRefuseADecisionOnADepositNotHeld(CooldownReviewAction.Kind kind) {
+      // given
+      var asked = screening(cryptoAmount("0.3", Asset.BTC));
+      var screened = screened(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThatThrownBy(() -> asked.reviewedSteps(review(kind, false), SOME_DEPOSIT_CLOCK))
+        .isInstanceOf(CooldownReviewNotOpenException.class);
+      assertThatThrownBy(() -> screened.reviewedSteps(review(kind, false), SOME_DEPOSIT_CLOCK))
+        .isInstanceOf(CooldownReviewNotOpenException.class);
+    }
+
+    @Test
+    void shouldRefuseADecisionOnAnIrregularDeposit() {
+      // given
+      var irregular = withStatus(ExtraDepositTest.posted(), ExtraDeposit.Status.SCREENING_HELD);
+
+      // when / then
+      assertThatThrownBy(() -> irregular.requireReviewable(CooldownReviewAction.Kind.REFUND))
+        .isInstanceOf(CooldownReviewNotOpenException.class);
+    }
+
+    @Test
+    void shouldRefuseADecisionOnAnotherScreeningThanTheLatest() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThatThrownBy(() -> held.reviewedSteps(review(CooldownReviewAction.Kind.KEEP, REVIEW_KEY,
+        PREFIX + ":SCREENING:2", false), SOME_DEPOSIT_CLOCK)).isInstanceOf(ConcurrentChangeException.class);
+    }
+
+    @Test
+    void shouldRecordWhenTheReportOnAKeptDepositWasMade() {
+      // given
+      var kept = kept(cryptoAmount("0.3", Asset.BTC));
+
+      // when
+      var actual = reviewed(kept, report("0c6b5d7e-8f9a-4b0c-9d2e-3f4a5b6c7d8e")).getLast();
+
+      // then
+      assertThat(actual.event()).isNull();
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.KEPT);
+      assertThat(actual.deposit().reportDue()).isFalse();
+      assertThat(actual.deposit().reportMadeAt()).contains(SOME_DEPOSIT_TIME);
+      assertThatThrownBy(() -> actual.deposit().requireReviewable(CooldownReviewAction.Kind.REPORT))
+        .isInstanceOf(ReportNotDueException.class);
+    }
+
+    @Test
+    void shouldKeepTheDelayOfAKeptDepositScreenedAgainWhenItsReportIsRecorded() {
+      // given
+      var again = reviewed(kept(cryptoAmount("0.3", Asset.BTC)), review(CooldownReviewAction.Kind.REFUND,
+        "9b5a4c6d-7e8f-4a9b-8c1d-2e3f4a5b6c7d", PREFIX + ":SCREENING:1", true)).getLast().deposit();
+      var delayed = again.timedOut(PREFIX + ":SCREENING:2").deposit();
+
+      // when
+      var actual = reviewed(delayed, report("0c6b5d7e-8f9a-4b0c-9d2e-3f4a5b6c7d8e")).getLast().deposit();
+
+      // then
+      assertThat(delayed.delayed()).isTrue();
+      assertThat(actual.delayed()).isTrue();
+      assertThat(actual.offersRetry()).isTrue();
+      assertThat(actual.reportDue()).isFalse();
+    }
+
+    @Test
+    void shouldRefuseAReportOfADepositNeverKept() {
+      // given
+      var held = held(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThatThrownBy(() -> held.reviewedSteps(report(REVIEW_KEY), SOME_DEPOSIT_CLOCK))
+        .isInstanceOf(ReportNotDueException.class);
+    }
+
+    @Test
+    void shouldTellAReplayFromAReusedKey() {
+      // given
+      var kept = kept(cryptoAmount("0.3", Asset.BTC));
+
+      // when / then
+      assertThat(kept.isReplayOf(review(CooldownReviewAction.Kind.KEEP, REVIEW_KEY, null, false))).isTrue();
+      assertThat(kept.isReplayOf(review(CooldownReviewAction.Kind.KEEP, "9b5a4c6d-7e8f-4a9b-8c1d-2e3f4a5b6c7d", null,
+        false))).isFalse();
+      assertThat(kept.usesKey(REVIEW_KEY)).isTrue();
+      assertThatThrownBy(() -> kept.isReplayOf(review(CooldownReviewAction.Kind.REFUND, REVIEW_KEY, null, false)))
+        .isInstanceOf(IdempotencyException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ExtraDeposit.Status.class, names = {"KEPT", "REFUND_DECIDED"})
+    void shouldReverseThePostingOfAReviewedDepositOnADrop(ExtraDeposit.Status status) {
+      // given
+      var reviewed = withStatus(held(cryptoAmount("0.3", Asset.BTC)), status);
+      var dropped = last(reviewed, reviewed.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = run(dropped, dropped.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK))
+        .getLast();
+
+      // then
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.deposit().awaitedReference()).contains(PREFIX + ":DROPPED:1");
     }
 
     @Test

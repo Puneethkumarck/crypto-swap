@@ -447,8 +447,91 @@ class ExchangeExtraDepositTest {
       // then
       assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
       assertThat(record(actual).keepsTheAddress()).isTrue();
-      assertThat(actual.status()).isEqualTo(Exchange.Status.FINISHED);
+      assertThat(actual.status()).isEqualTo(Exchange.Status.VERIFYING);
+      assertThat(actual.ownStatus()).isEqualTo(Exchange.Status.FINISHED);
+      assertThat(actual.verifyingReason()).isEqualTo(VerifyingReason.DEPOSIT_REVIEW);
+      assertThat(actual.openExtraDeposits()).isZero();
+      assertThat(actual.overlaidExtraDeposits()).isEqualTo(1);
       assertThat(record(actual).isReturnable()).isFalse();
+    }
+
+    @Test
+    void shouldPublishVerifyingWhenAHoldPutsTheDepositUnderReview() {
+      // given
+      var asked = screening(finishedCoolingExchange());
+
+      // when
+      var actual = run(asked, asked.extraDepositScreenedSteps(EXTRA_TRANSFER_ID, awaited(asked), ScreeningDecision.HOLD,
+        SOME_COOLDOWN_START_CLOCK));
+
+      // then
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .containsExactly(new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.VERIFYING,
+          SOME_COOLDOWN_START_CLOCK.instant()));
+    }
+
+    private static CooldownReviewAction review(CooldownReviewAction.Kind kind, String reference, boolean rescreened) {
+      return new CooldownReviewAction(kind, "8a4f3b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c", "Checked by compliance",
+        "ops-alice", reference, rescreened, null, SOME_COOLDOWN_START_CLOCK.instant());
+    }
+
+    @Test
+    void shouldSignalTheWorkflowOnAReviewAndStayUnderReview() {
+      // given
+      var held = screened(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var reference = record(held).heldScreeningReference().orElseThrow();
+
+      // when
+      var actual = run(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        review(CooldownReviewAction.Kind.REFUND, reference, false), SOME_COOLDOWN_START_CLOCK));
+
+      // then
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .containsExactly(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+      assertThat(record(actual.getLast().exchange()).getCurrentState()).isEqualTo(ExtraDeposit.Status.REFUND_DECIDED);
+      assertThat(actual.getLast().exchange().status()).isEqualTo(Exchange.Status.VERIFYING);
+    }
+
+    @Test
+    void shouldReadTheOwnStatusAgainOnceAReviewedRefundIsPosted() {
+      // given
+      var held = screened(finishedCoolingExchange(), ScreeningDecision.HOLD);
+      var decided = last(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        review(CooldownReviewAction.Kind.REFUND, record(held).heldScreeningReference().orElseThrow(), false),
+        SOME_COOLDOWN_START_CLOCK));
+      var triggered = due(decided, RefundFeeQuote.of(BTC_FEE), SOME_COOLDOWN_START_CLOCK);
+      var sent = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        new TransferResult(TransferOutcome.COMPLETED, REFUND_HASH, null), SOME_COOLDOWN_START_CLOCK));
+
+      // when
+      var actual = run(sent, sent.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(sent), PostingOutcome.POSTED,
+        SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
+
+      // then
+      assertThat(Objects.requireNonNull(record(triggered).depositReturn()).destinationAddress())
+        .isEqualTo(SOME_REFUND_ADDRESS);
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .contains(new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FINISHED,
+          SOME_COOLDOWN_START_CLOCK.instant()));
+      assertThat(actual.getLast().exchange().status()).isEqualTo(Exchange.Status.FINISHED);
+      assertThat(actual.getLast().exchange().verifyingReason()).isNull();
+    }
+
+    @Test
+    void shouldKeepAKeptDepositUnderReview() {
+      // given
+      var held = screened(finishedCoolingExchange(), ScreeningDecision.REFUSE);
+
+      // when
+      var actual = last(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+        review(CooldownReviewAction.Kind.KEEP, record(held).heldScreeningReference().orElseThrow(), false),
+        SOME_COOLDOWN_START_CLOCK));
+
+      // then
+      assertThat(actual.status()).isEqualTo(Exchange.Status.VERIFYING);
+      assertThat(actual.verifyingReason()).isEqualTo(VerifyingReason.DEPOSIT_REVIEW);
+      assertThat(actual.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+        SOME_COOLDOWN_START_CLOCK)).isEmpty();
     }
 
     @Test

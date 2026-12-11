@@ -160,7 +160,7 @@ class ComplianceServiceClientTest {
       .withHeader("Authorization", absent())
       .withHeader("Idempotency-Key", equalTo(SOME_IDEMPOTENCY_KEY))
       .withRequestBody(equalToJson("""
-        {"outcome": "RELEASE", "operator": "ops-alice"}
+        {"outcome": "RELEASE", "operator": "ops-alice", "depositReference": null}
         """))
       .willReturn(createdJson("""
         {"exchangeId": "%s", "idempotencyKey": "VERIFYING-1", "outcome": "RELEASE", "operator": "ops-alice",

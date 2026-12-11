@@ -77,4 +77,11 @@ public class ExtraDepositEmbeddable {
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "status_history", nullable = false)
   private @Nullable List<ExtraDepositHistoryJson> statusHistory;
+
+  @Column(name = "held_on", length = 128)
+  private @Nullable String heldOn;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "review_actions", nullable = false)
+  private @Nullable List<CooldownReviewActionJson> reviewActions;
 }

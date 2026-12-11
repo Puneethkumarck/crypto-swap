@@ -8,6 +8,7 @@ import com.cryptoswap.exchange.domain.exceptions.ActionSecretRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.BelowMinimumException;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
+import com.cryptoswap.exchange.domain.exceptions.CooldownReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.CreationPausedException;
 import com.cryptoswap.exchange.domain.exceptions.CreationRateLimitedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
@@ -31,6 +32,9 @@ import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedExceptio
 import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
+import com.cryptoswap.exchange.domain.exceptions.ReportNotDueException;
+import com.cryptoswap.exchange.domain.exceptions.ReportTimeInFutureException;
+import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyOpenExchangesException;
@@ -99,6 +103,12 @@ class GlobalExceptionHandler {
   @ExceptionHandler(InvalidClientAddressException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleInvalidClientAddress(InvalidClientAddressException exception) {
+    return refused(ErrorCodes.INVALID_REQUEST, exception);
+  }
+
+  @ExceptionHandler(ReportTimeInFutureException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleReportTimeInFuture(ReportTimeInFutureException exception) {
     return refused(ErrorCodes.INVALID_REQUEST, exception);
   }
 
@@ -246,6 +256,24 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleExtraDepositRetryNotOffered(ExtraDepositRetryNotOfferedException exception) {
     return conflict(ErrorCodes.EXTRA_DEPOSIT_RETRY_NOT_OFFERED, exception);
+  }
+
+  @ExceptionHandler(CooldownReviewNotOpenException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleCooldownReviewNotOpen(CooldownReviewNotOpenException exception) {
+    return conflict(ErrorCodes.COOLDOWN_REVIEW_NOT_OPEN, exception);
+  }
+
+  @ExceptionHandler(RescreenNotOfferedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleRescreenNotOffered(RescreenNotOfferedException exception) {
+    return conflict(ErrorCodes.RESCREEN_NOT_OFFERED, exception);
+  }
+
+  @ExceptionHandler(ReportNotDueException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleReportNotDue(ReportNotDueException exception) {
+    return conflict(ErrorCodes.REPORT_NOT_DUE, exception);
   }
 
   @ExceptionHandler(PostingRetryNotOfferedException.class)

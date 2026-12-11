@@ -248,7 +248,7 @@
             "type" : "string"
           },
           "verifyingReason" : {
-            "enum" : [ "DEPOSIT_SCREENING", "IRREGULAR_DEPOSIT" ],
+            "enum" : [ "DEPOSIT_SCREENING", "IRREGULAR_DEPOSIT", "DEPOSIT_REVIEW" ],
             "type" : "string"
           }
         },

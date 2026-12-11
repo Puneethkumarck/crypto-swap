@@ -11,6 +11,9 @@ import static lombok.AccessLevel.PRIVATE;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
+import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -21,6 +24,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 @NoArgsConstructor(access = PRIVATE)
 public final class ExtraDepositFixtures {
@@ -43,17 +48,22 @@ public final class ExtraDepositFixtures {
   }
 
   public static Exchange withPostedExtraDeposit(Exchange exchange) {
+    return withPostedExtraDeposit(exchange, wrongAssetSeen(12));
+  }
+
+  public static Exchange withPostedExtraDeposit(Exchange exchange, SeenDeposit seen) {
+    var transferId = seen.transferId();
     var updater = new ExchangeStateUpdater();
-    var opened = updater.apply(exchange, exchange.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
+    var opened = updater.apply(exchange, exchange.depositSteps(seen, REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
     var triggered = updater
       .apply(opened,
-        opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
+        opened.extraDepositDueSteps(transferId, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN,
           SOME_DEPOSIT_CLOCK))
       .getLast()
       .exchange();
-    var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
-    return updater.apply(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
+    var reference = triggered.requireExtraDeposit(transferId).awaitedReference().orElseThrow();
+    return updater.apply(triggered, triggered.extraDepositPostedSteps(transferId, reference,
       PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
   }
 
@@ -84,6 +94,32 @@ public final class ExtraDepositFixtures {
     return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
       cooldownScreeningReference(screening), ScreeningDecision.PROCEED, SOME_COOLDOWN_START_CLOCK)).getLast()
       .exchange();
+  }
+
+  public static Exchange withHeldCooldownDeposit(Exchange cooling, ScreeningDecision decision) {
+    var screening = withScreeningCooldownDeposit(cooling);
+    return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
+      cooldownScreeningReference(screening), decision, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+  }
+
+  public static CooldownReviewAction cooldownReview(CooldownReviewAction.Kind kind, String idempotencyKey,
+    String screeningReference, boolean rescreened, Clock clock) {
+    return new CooldownReviewAction(kind, idempotencyKey, SOME_COOLDOWN_REVIEW_REASON, "ops-alice",
+      screeningReference, rescreened, null, clock.instant().truncatedTo(ChronoUnit.MICROS));
+  }
+
+  public static final String SOME_COOLDOWN_REVIEW_REASON = "Checked by compliance";
+
+  public static Exchange heldCooldownExchange() {
+    return withHeldCooldownDeposit(CooldownFixtures.finishedCoolingExchange(), ScreeningDecision.HOLD);
+  }
+
+  public static ComplianceRecord heldCooldownComplianceRecord(Exchange held, ScreeningResult result, Clock clock) {
+    var deposit = held.requireExtraDeposit(EXTRA_TRANSFER_ID);
+    return new ComplianceRecord(held.publicId(), List.of(),
+      List.of(new ComplianceRecord.DepositScreening(cooldownScreeningReference(held), held.depositAddress(),
+        deposit.transactionHash(), deposit.amount(), result, ScreeningDecision.HOLD, clock.instant())),
+      List.of(), List.of());
   }
 
   public static Exchange withRefundedCooldownDeposit(Exchange cooling, Clock clock) {

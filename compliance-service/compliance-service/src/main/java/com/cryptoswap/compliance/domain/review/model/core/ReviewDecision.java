@@ -7,6 +7,7 @@ import lombok.Builder;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 @Builder(toBuilder = true, access = PACKAGE)
 public record ReviewDecision(
@@ -16,7 +17,8 @@ public record ReviewDecision(
   String idempotencyKey,
   ReviewOutcome outcome,
   String operator,
-  Instant decidedAt) {
+  Instant decidedAt,
+  @Nullable String depositReference) {
 
   public ReviewDecision {
     Objects.requireNonNull(id, "id");
@@ -29,7 +31,7 @@ public record ReviewDecision(
   }
 
   public static ReviewDecision createNew(UUID exchangeId, String idempotencyKey, ReviewOutcome outcome,
-    String operator, Instant decidedAt) {
+    @Nullable String depositReference, String operator, Instant decidedAt) {
     return ReviewDecision.builder()
       .id(UuidCreator.getTimeBased())
       .publicId(UuidCreator.getTimeBased())
@@ -38,10 +40,13 @@ public record ReviewDecision(
       .outcome(outcome)
       .operator(operator)
       .decidedAt(decidedAt)
+      .depositReference(depositReference)
       .build();
   }
 
-  public boolean isSameDecision(ReviewOutcome requestedOutcome, String requestedOperator) {
-    return outcome == requestedOutcome && operator.equals(requestedOperator);
+  public boolean isSameDecision(ReviewOutcome requestedOutcome, @Nullable String requestedDepositReference,
+    String requestedOperator) {
+    return outcome == requestedOutcome && Objects.equals(depositReference, requestedDepositReference)
+      && operator.equals(requestedOperator);
   }
 }

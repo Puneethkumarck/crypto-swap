@@ -278,25 +278,36 @@ const REVIEW = "Your Exchange is held for a review before anything moves.";
 // An irregular deposit does not hold the Exchange, which goes on under its own Status. Its record may be returned or
 // closed without a return, so the page promises neither.
 const IRREGULAR_DEPOSIT = "IRREGULAR_DEPOSIT";
+// A later deposit under review: the Guest is told only that it is under review, never why or what will happen to it,
+// since a report on it may be due and must not be disclosed.
+const DEPOSIT_REVIEW = "DEPOSIT_REVIEW";
+
+// The notice of a deposit the Exchange did not take: its heading, what the page says of it and the support message.
+const OTHER_DEPOSITS: Record<string, { heading: string; note: string; message: string }> = {
+  [IRREGULAR_DEPOSIT]: {
+    heading: "Another deposit to this address",
+    note: "We received another deposit to this address that this Exchange did not take. Our team is handling it.",
+    message: "I have a question about another deposit to my Exchange's address.",
+  },
+  [DEPOSIT_REVIEW]: {
+    heading: "A later deposit to this address",
+    note: "A later deposit to this address is under review. Our team is handling it.",
+    message: "I have a question about a later deposit to my Exchange's address.",
+  },
+};
 
 function VerifyingNotice({ exchangeId, reason }: { exchangeId: string; reason: string | undefined }) {
-  const irregular = reason === IRREGULAR_DEPOSIT;
+  const other = reason ? OTHER_DEPOSITS[reason] : undefined;
   const mailto = supportMailto(SUPPORT_EMAIL, {
-    message: irregular
-      ? "I have a question about another deposit to my Exchange's address."
-      : "My Exchange is held for a review.",
+    message: other ? other.message : "My Exchange is held for a review.",
     exchangeId,
   });
   return (
     <section className="exchange-status__deposit" aria-labelledby="exchange-status-verifying">
-      <h2 id="exchange-status-verifying">{irregular ? "Another deposit to this address" : "Held for review"}</h2>
+      <h2 id="exchange-status-verifying">{other ? other.heading : "Held for review"}</h2>
+      <p className="exchange-status__note">{other ? other.note : ((reason && VERIFYING_REASONS[reason]) ?? REVIEW)}</p>
       <p className="exchange-status__note">
-        {irregular
-          ? "We received another deposit to this address that this Exchange did not take. Our team is handling it."
-          : ((reason && VERIFYING_REASONS[reason]) ?? REVIEW)}
-      </p>
-      <p className="exchange-status__note">
-        {irregular ? "For questions, write" : "Support may ask you for verification. Write"} to support at{" "}
+        {other ? "For questions, write" : "Support may ask you for verification. Write"} to support at{" "}
         <a href={mailto}>{SUPPORT_EMAIL}</a>, quoting your Exchange ID {exchangeId}.
       </p>
     </section>

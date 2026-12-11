@@ -45,6 +45,19 @@ class ReviewRecordRepositoryAdapterIntegrationTest extends FullContextIntegratio
   }
 
   @Test
+  void shouldReadBackTheDepositReferenceOfASavedDecision() {
+    // given
+    var decision = repository.saveDecision(reviewDecisionBuilder().exchangeId(UUID.randomUUID())
+      .outcome(ReviewOutcome.KEEP).depositReference("ref-" + UUID.randomUUID()).build());
+
+    // when
+    var actual = repository.findDecision(decision.exchangeId(), SOME_IDEMPOTENCY_KEY);
+
+    // then
+    assertThat(actual).contains(decision);
+  }
+
+  @Test
   void shouldFindADecisionByItsKeyExactly() {
     // given
     var exchangeId = UUID.randomUUID();
@@ -91,7 +104,7 @@ class ReviewRecordRepositoryAdapterIntegrationTest extends FullContextIntegratio
     // given
     var first = repository.saveDecision(reviewDecisionBuilder().exchangeId(UUID.randomUUID()).build());
     var samePublicId = new ReviewDecision(UUID.randomUUID(), first.publicId(), UUID.randomUUID(),
-      SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, first.operator(), first.decidedAt());
+      SOME_IDEMPOTENCY_KEY, ReviewOutcome.RELEASE, first.operator(), first.decidedAt(), null);
 
     // when
     var thrown = catchThrowable(() -> repository.saveDecision(samePublicId));

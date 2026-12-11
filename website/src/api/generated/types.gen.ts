@@ -86,7 +86,7 @@ export type ExchangeResponse = {
     sendAmount?: CryptoAmountResponse;
     side?: 'SEND' | 'RECEIVE';
     status?: 'WAITING' | 'CONFIRMING' | 'EXCHANGING' | 'SENDING' | 'FINISHED' | 'AWAITING_APPROVAL' | 'VERIFYING' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'EXPIRED';
-    verifyingReason?: 'DEPOSIT_SCREENING' | 'IRREGULAR_DEPOSIT';
+    verifyingReason?: 'DEPOSIT_SCREENING' | 'IRREGULAR_DEPOSIT' | 'DEPOSIT_REVIEW';
 };
 
 export type LimitsResponse = {
