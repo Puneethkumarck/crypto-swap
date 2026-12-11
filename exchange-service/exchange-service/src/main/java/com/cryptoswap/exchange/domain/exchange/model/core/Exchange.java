@@ -1373,7 +1373,7 @@ public record Exchange(
   }
 
   public boolean holdsALateRefundAddress() {
-    return heldRefundAddress != null && lateClaim();
+    return heldRefundAddress != null && (lateClaim() || getCurrentState() == Stage.HOLDING_MOVE_FAILED);
   }
 
   public boolean isRefundDecided() {
@@ -1423,8 +1423,7 @@ public record Exchange(
   public boolean refundAddressSettable() {
     return (refundNotYetRequested()
       && somethingWillBeRefunded()
-      && !refundUnderWayForAddressOnFile()
-      && !failedMoveWaitsForOperator())
+      && !refundUnderWayForAddressOnFile())
       || anExtraDepositCanBeToldOfARefundAddress();
   }
 
@@ -1443,10 +1442,6 @@ public record Exchange(
 
   private boolean refundUnderWayForAddressOnFile() {
     return refundAddress != null && getCurrentState().status() == Status.REFUND_PENDING;
-  }
-
-  private boolean failedMoveWaitsForOperator() {
-    return getCurrentState() == Stage.HOLDING_MOVE_FAILED;
   }
 
   public boolean refundAddressSetWith(RefundAddressOrder order) {
@@ -1471,7 +1466,8 @@ public record Exchange(
     orders.add(order);
     var tellsTheWorkflow = ownStageAwaitsRefundAddress()
       || (heldRefundAddress != null && LATE_CLAIM_STAGES.contains(getCurrentState()))
-      || getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING;
+      || getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING
+      || getCurrentState() == Stage.HOLDING_MOVE_FAILED;
     var updated = toBuilder().refundAddress(order.refundAddress()).refundAddressKey(null).refundAddressOrders(orders)
       .heldRefundAddress(null).build();
     return new ExchangeChangeResult(updated, tellsTheWorkflow ? new RefundAddressGiven(publicId) : null);
@@ -1500,7 +1496,9 @@ public record Exchange(
     var decided = toBuilder().heldRefundAddressOrders(orders).build();
     return switch (order.outcome()) {
       case RELEASE -> new ExchangeChangeResult(decided.releaseHeldRefundAddress().exchange(),
-        LATE_CLAIM_STAGES.contains(getCurrentState()) ? new RefundAddressGiven(publicId) : null);
+        LATE_CLAIM_STAGES.contains(getCurrentState()) || getCurrentState() == Stage.HOLDING_MOVE_FAILED
+          ? new RefundAddressGiven(publicId)
+          : null);
       case REFUSE -> new ExchangeChangeResult(
         decided.toBuilder().heldRefundAddress(null).refundAddressKey(null).build(), null);
     };

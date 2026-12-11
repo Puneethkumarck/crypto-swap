@@ -3341,15 +3341,50 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldNotLetAnOperatorSetAnAddressWhileAFailedMoveWaitsForAnOperator() {
+    void shouldLetAnOperatorSetAnAddressWhileAFailedMoveWaitsForAnOperator() {
       // given
-      var failedMoves = List.of(holdingMoveTimedOutExchange(), holdingMoveUnrequestedExchange());
+      var failedMoves = List.of(holdingMoveTimedOutExchange(), holdingMoveUnrequestedExchange(),
+        holdingMoveRefusedExchange());
 
       // when
       var actual = failedMoves.stream().map(Exchange::refundAddressSettable).toList();
 
       // then
-      assertThat(actual).containsExactly(false, false);
+      assertThat(actual).containsExactly(true, true, true);
+    }
+
+    @Test
+    void shouldTellTheWorkflowOfAnOperatorsAddressAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange();
+
+      // when
+      var actual = failed.setRefundAddress(SOME_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual.event()).isEqualTo(new RefundAddressGiven(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldNotLetAnOperatorReplaceAnAddressOnFileAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+
+      // when
+      var actual = failed.refundAddressSettable();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldStillRefuseAGuestsAddressAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> failed.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
+        .isInstanceOf(RefundAddressNotWantedException.class);
     }
 
     @ParameterizedTest
@@ -3681,13 +3716,32 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldRefuseADecisionWhileAFailedMoveWaitsForAnOperator() {
+    void shouldReleaseAnAddressHeldWhileAFailedMoveWaitsForAnOperatorAndTellTheWorkflow() {
       // given
-      var held = holdingMoveTimedOutExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS).build();
+      var held = holdingMoveTimedOutExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build();
 
-      // when / then
-      assertThatThrownBy(() -> held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE))
-        .isInstanceOf(HeldRefundAddressNotOpenException.class);
+      // when
+      var actual = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(held.toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+        .heldRefundAddress(null).heldRefundAddressOrders(List.of(SOME_HELD_ADDRESS_RELEASE)).build(),
+        new RefundAddressGiven(SOME_EXCHANGE_ID)));
+    }
+
+    @Test
+    void shouldDropAnAddressRefusedWhileAFailedMoveWaitsForAnOperator() {
+      // given
+      var held = holdingMoveRefusedExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build();
+
+      // when
+      var actual = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_REFUSAL);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(held.toBuilder().heldRefundAddress(null)
+        .refundAddressKey(null).heldRefundAddressOrders(List.of(SOME_HELD_ADDRESS_REFUSAL)).build(), null));
     }
 
     @Test
