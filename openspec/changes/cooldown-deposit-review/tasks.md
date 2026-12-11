@@ -17,7 +17,7 @@
 
 ## 4. Workflow history
 
-- [ ] 4.1 Record a history of a held cooldown deposit refunded after a review; replay tests pass. Verify: `ExtraDepositWorkflowReplayTest`.
+- [x] 4.1 Record a history of a held cooldown deposit refunded after a review; replay tests pass. Verify: `ExtraDepositWorkflowReplayTest`.
 
 ## 5. Website
 

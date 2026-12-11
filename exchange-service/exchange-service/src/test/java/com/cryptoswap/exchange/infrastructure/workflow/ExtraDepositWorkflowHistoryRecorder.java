@@ -126,6 +126,42 @@ class ExtraDepositWorkflowHistoryRecorder {
   }
 
   @Test
+  void shouldRecordAHeldCooldownDepositRefundedAfterReview() throws IOException {
+    // given
+    var deposit = PREFIX + ":DEPOSIT:1";
+    var screening = PREFIX + ":SCREENING:1";
+    var returning = PREFIX + ":RETURN:1";
+    var returned = PREFIX + ":RETURNED:1";
+    var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(
+      ExtraDepositStep.waitingFor(new ResultWait(deposit, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingFor(new ResultWait(screening, Duration.ofMinutes(30))),
+      ExtraDepositStep.WAITING_FOR_A_CHANGE,
+      ExtraDepositStep.waitingFor(new ResultWait(returning, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(returned, POSTING_TIMEOUT)),
+      ExtraDepositStep.settledReleasingAt(releaseAt));
+    start();
+    workflow().postingResult(new PostingSignal(deposit, PostingOutcome.POSTED));
+    awaitNext(2);
+    workflow().screeningResult(new ScreeningSignal(screening, ScreeningDecision.HOLD));
+    awaitNext(3);
+    workflow().changed();
+    awaitNext(4);
+    workflow().transferResult(new TransferSignal(returning, TransferOutcome.COMPLETED, "0xrefund", null, null));
+    awaitNext(5);
+    workflow().postingResult(new PostingSignal(returned, PostingOutcome.POSTED));
+    awaitNext(6);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitClosed();
+
+    // when
+    var history = write("cooldown-held-refunded-after-review.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
   void shouldRecordADepositDroppedWhileConfirming() throws IOException {
     // given
     given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE,
