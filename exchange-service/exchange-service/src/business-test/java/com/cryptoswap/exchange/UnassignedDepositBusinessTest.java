@@ -26,6 +26,7 @@ import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.DepositReturnResponse;
+import com.cryptoswap.exchange.api.model.OperatorActionResponse;
 import com.cryptoswap.exchange.api.model.OperatorActionType;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.RetryUnassignedPostingRequest;
@@ -43,7 +44,6 @@ import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.RefusalReason;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -102,6 +102,9 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   private KafkaTestProducer otherServices;
   private KafkaTestTopic postingRequests;
   private KafkaTestTopic transferRequests;
+
+  private record ActionPage(List<OperatorActionResponse> content) {
+  }
 
   private record Page(List<UnassignedDepositResponse> content) {
   }
@@ -297,8 +300,10 @@ class UnassignedDepositBusinessTest extends BusinessTest {
           credit(Account.CUSTODY, Asset.BTC, "0.01"))));
     assertThat(awaitStatus(DROP_RETRIED_TRANSFER_ID, UnassignedDepositStatus.DROP_POSTING_COMPLETED).id())
       .isEqualTo(recorded.id());
-    assertThat(actionsOn(recorded.id())).extracting(action -> action.get("action").asString())
-      .containsExactly(OperatorActionType.RETRY_UNASSIGNED_POSTING.name());
+    assertThat(actionsOn(recorded.id())).singleElement().usingRecursiveComparison()
+      .ignoringFields("id", "actedAt")
+      .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETRY_UNASSIGNED_POSTING,
+        SubjectType.UNASSIGNED_DEPOSIT, recorded.id().toString(), RETRY_REASON, Instant.EPOCH));
   }
 
   @Test
@@ -382,7 +387,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
       .build(), HttpResponse.BodyHandlers.ofString());
   }
 
-  private List<JsonNode> actionsOn(UUID id) throws IOException, InterruptedException {
+  private List<OperatorActionResponse> actionsOn(UUID id) throws IOException, InterruptedException {
     var uri = URI.create(serviceUrl + OpsRoutes.OPERATOR_ACTIONS + "?subjectType="
       + SubjectType.UNASSIGNED_DEPOSIT.name() + "&subject=" + id);
     var response = http.send(HttpRequest.newBuilder(uri)
@@ -390,7 +395,7 @@ class UnassignedDepositBusinessTest extends BusinessTest {
       .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
       .GET().build(), HttpResponse.BodyHandlers.ofString());
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-    return List.copyOf(objectMapper.readTree(response.body()).get("content").valueStream().toList());
+    return objectMapper.readValue(response.body(), ActionPage.class).content();
   }
 
   private UnassignedDepositResponse requestReturn(UUID id) throws IOException, InterruptedException {

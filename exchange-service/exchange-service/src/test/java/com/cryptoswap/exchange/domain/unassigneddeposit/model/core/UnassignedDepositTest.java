@@ -872,7 +872,7 @@ class UnassignedDepositTest {
       var actual = refusedAgain.postingRetried(OTHER_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK);
 
       // then
-      assertThat(actual.event()).extracting("reference").isEqualTo(KEY + ":DEPOSIT_DROPPED:3");
+      assertThat(actual.event()).isEqualTo(dropPostingRequestedUnder(refusedAgain, KEY + ":DEPOSIT_DROPPED:3"));
     }
 
     @Test
@@ -887,7 +887,15 @@ class UnassignedDepositTest {
       var actual = dropFailed.postingRetried(OTHER_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK);
 
       // then
-      assertThat(actual.event()).extracting("reference").isEqualTo(KEY + ":DEPOSIT_DROPPED:2");
+      assertThat(actual.event()).isEqualTo(dropPostingRequestedUnder(dropFailed, KEY + ":DEPOSIT_DROPPED:2"));
+    }
+
+    private static UnassignedDepositPostingRequested dropPostingRequestedUnder(UnassignedDeposit deposit,
+      String reference) {
+      return new UnassignedDepositPostingRequested(deposit.publicId(), UNASSIGNED_ADDRESS, reference,
+        UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+          new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, DEPOSIT_AMOUNT)));
     }
 
     @Test
