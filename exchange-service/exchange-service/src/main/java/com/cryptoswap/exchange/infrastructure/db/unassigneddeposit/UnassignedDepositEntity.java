@@ -87,6 +87,11 @@ public class UnassignedDepositEntity {
   private List<UnassignedDepositReturnOrderEmbeddable> returnOrders = new ArrayList<>();
 
   @ElementCollection(fetch = FetchType.EAGER)
+  @CollectionTable(name = "exchange_unassigned_deposit_posting_retry", joinColumns = @JoinColumn(name = "unassigned_deposit_id"))
+  @OrderColumn(name = "position")
+  private List<UnassignedDepositPostingRetryEmbeddable> postingRetries = new ArrayList<>();
+
+  @ElementCollection(fetch = FetchType.EAGER)
   @CollectionTable(name = "exchange_unassigned_deposit_history", joinColumns = @JoinColumn(name = "unassigned_deposit_id"))
   @OrderColumn(name = "position")
   private List<UnassignedDepositHistoryEmbeddable> statusHistory = new ArrayList<>();

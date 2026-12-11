@@ -3,12 +3,15 @@ package com.cryptoswap.exchange;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.transferSettled;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.unassignedDepositNotification;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
+import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETRY_REASON;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.posted;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.refused;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -20,13 +23,16 @@ import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.custody.api.model.TransferPurpose;
+import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.DepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
+import com.cryptoswap.exchange.api.model.RetryUnassignedPostingRequest;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
 import com.cryptoswap.exchange.api.model.UnassignedDepositStatus;
 import com.cryptoswap.exchange.application.config.EventRouting;
+import com.cryptoswap.exchange.application.controller.ErrorCodes;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
@@ -34,6 +40,7 @@ import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
+import com.cryptoswap.ledger.api.model.RefusalReason;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -53,6 +60,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
 class UnassignedDepositBusinessTest extends BusinessTest {
@@ -68,6 +76,17 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   private static final Instant SOME_TIME = Instant.parse("2026-12-03T09:00:00Z");
   private static final String KEY = UnassignedDeposit.keyOf(TRANSFER_ID, DEPOSIT_ADDRESS);
   private static final String DROPPED_KEY = UnassignedDeposit.keyOf(DROPPED_TRANSFER_ID, DROPPED_ADDRESS);
+  private static final String RETRIED_ADDRESS = "bc1qunassigned0business0test0retried0q8x7k4";
+  private static final String RETRIED_TRANSFER_ID = "transfer-unassigned-retried-" + UUID.randomUUID();
+  private static final String RETRIED_KEY = UnassignedDeposit.keyOf(RETRIED_TRANSFER_ID, RETRIED_ADDRESS);
+  private static final String RETURN_RETRIED_ADDRESS = "bc1qunassigned0business0test0return0retried0q8x7k5";
+  private static final String RETURN_RETRIED_TRANSFER_ID = "transfer-unassigned-return-retried-" + UUID.randomUUID();
+  private static final String RETURN_RETRIED_KEY = UnassignedDeposit.keyOf(RETURN_RETRIED_TRANSFER_ID,
+    RETURN_RETRIED_ADDRESS);
+  private static final String NOT_RETRIED_ADDRESS = "bc1qunassigned0business0test0not0retried0q8x7k6";
+  private static final String NOT_RETRIED_TRANSFER_ID = "transfer-unassigned-not-retried-" + UUID.randomUUID();
+  private static final String NOT_RETRIED_KEY = UnassignedDeposit.keyOf(NOT_RETRIED_TRANSFER_ID,
+    NOT_RETRIED_ADDRESS);
 
   private final ObjectMapper objectMapper;
   private final TestContext context;
@@ -78,6 +97,9 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   private KafkaTestTopic transferRequests;
 
   private record Page(List<UnassignedDepositResponse> content) {
+  }
+
+  private record Refusal(int httpStatus, ApiError error) {
   }
 
   @Autowired
@@ -182,6 +204,82 @@ class UnassignedDepositBusinessTest extends BusinessTest {
         Instant.EPOCH, null));
   }
 
+  @Test
+  void shouldRetryARefusedDepositPostingToItsRecord() throws Exception {
+    // given
+    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, RETRIED_ADDRESS, unassignedDepositNotification(RETRIED_ADDRESS,
+      RETRIED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
+    var refused = posting(RETRIED_ADDRESS, RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED");
+    publish(context.postingResults(), RETRIED_ADDRESS, refused(refused, RefusalReason.UNBALANCED));
+    var failed = awaitStatus(RETRIED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_FAILED);
+
+    // when
+    var retried = retryPosting(failed.id(), "business-retry-1");
+    var retriedPosting = posting(RETRIED_ADDRESS, RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED:2");
+    publish(context.postingResults(), RETRIED_ADDRESS, posted(retriedPosting));
+
+    // then
+    assertThat(retried.statusCode()).as(retried.body()).isEqualTo(200);
+    assertThat(retriedPosting).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(new PostingRequestedEvent(null, RETRIED_ADDRESS, RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED:2",
+        UnassignedDeposit.DEPOSIT_RECEIVED, List.of(
+          debit(Account.CUSTODY, Asset.BTC, "0.01"),
+          credit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.01"))));
+    assertThat(awaitStatus(RETRIED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED).id())
+      .isEqualTo(failed.id());
+  }
+
+  @Test
+  void shouldRetryARefusedReturnPostingToItsRecord() throws Exception {
+    // given
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
+    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, RETURN_RETRIED_ADDRESS, unassignedDepositNotification(
+      RETURN_RETRIED_ADDRESS, RETURN_RETRIED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
+    publish(context.postingResults(), RETURN_RETRIED_ADDRESS,
+      posted(posting(RETURN_RETRIED_ADDRESS, RETURN_RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED")));
+    var recorded = awaitStatus(RETURN_RETRIED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
+    requestReturn(recorded.id());
+    var transfer = only(transferRequests.await(record -> RETURN_RETRIED_ADDRESS.equals(record.key()), 1, PATIENCE),
+      RequestTransferCommand.class);
+    publish(CustodyTopics.TRANSFER_RESULTS, RETURN_RETRIED_ADDRESS, transferSettled(transfer,
+      TransferOutcome.COMPLETED, RETURN_HASH, new BigDecimal("0.00004"), AssetCode.BTC, null, SOME_TIME));
+    var refused = posting(RETURN_RETRIED_ADDRESS, RETURN_RETRIED_KEY + ":RETURN_POSTING_TRIGGERED:1");
+    publish(context.postingResults(), RETURN_RETRIED_ADDRESS, refused(refused, RefusalReason.UNBALANCED));
+    awaitStatus(RETURN_RETRIED_TRANSFER_ID, UnassignedDepositStatus.RETURN_POSTING_FAILED);
+
+    // when
+    var retried = retryPosting(recorded.id(), "business-retry-return");
+    var retriedPosting = posting(RETURN_RETRIED_ADDRESS, RETURN_RETRIED_KEY + ":RETURN_POSTING_TRIGGERED:1:2");
+    publish(context.postingResults(), RETURN_RETRIED_ADDRESS, posted(retriedPosting));
+
+    // then
+    assertThat(retried.statusCode()).as(retried.body()).isEqualTo(200);
+    assertThat(retriedPosting).usingRecursiveComparison().ignoringFields("reference")
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class).isEqualTo(refused);
+    assertThat(awaitStatus(RETURN_RETRIED_TRANSFER_ID, UnassignedDepositStatus.RETURN_POSTING_COMPLETED).id())
+      .isEqualTo(recorded.id());
+  }
+
+  @Test
+  void shouldRefuseARetryOfADepositWhosePostingIsRecorded() throws Exception {
+    // given
+    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, NOT_RETRIED_ADDRESS, unassignedDepositNotification(
+      NOT_RETRIED_ADDRESS, NOT_RETRIED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
+    publish(context.postingResults(), NOT_RETRIED_ADDRESS,
+      posted(posting(NOT_RETRIED_ADDRESS, NOT_RETRIED_KEY + ":DEPOSIT_POSTING_TRIGGERED")));
+    var recorded = awaitStatus(NOT_RETRIED_TRANSFER_ID, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
+
+    // when
+    var response = retryPosting(recorded.id(), "business-retry-refused");
+
+    // then
+    assertThat(new Refusal(response.statusCode(), objectMapper.readValue(response.body(), ApiError.class)))
+      .isEqualTo(new Refusal(409, apiError(HttpStatus.CONFLICT, ErrorCodes.POSTING_RETRY_NOT_OFFERED,
+        "Unassigned deposit %s offers no Posting retry in status DEPOSIT_POSTING_COMPLETED"
+          .formatted(recorded.id()))));
+  }
+
   private static int bothRecorded(@Nullable Object actual, @Nullable Object expected) {
     return actual != null && expected != null ? 0 : 1;
   }
@@ -224,6 +322,24 @@ class UnassignedDepositBusinessTest extends BusinessTest {
       .filter(deposit -> transferId.equals(deposit.transferId()))
       .findFirst()
       .orElse(null);
+  }
+
+  private PostingRequestedEvent posting(String depositAddress, String reference) {
+    return only(postingRequests.await(record -> depositAddress.equals(record.key()) && reference.equals(
+      objectMapper.readValue(record.value(), PostingRequestedEvent.class).reference()), 1, PATIENCE),
+      PostingRequestedEvent.class);
+  }
+
+  private HttpResponse<String> retryPosting(UUID id, String key) throws IOException, InterruptedException {
+    var path = OpsRoutes.RETRY_UNASSIGNED_POSTING.replace("{unassignedDepositId}", id.toString());
+    return http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, key)
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
+        new RetryUnassignedPostingRequest(RETRY_REASON))))
+      .build(), HttpResponse.BodyHandlers.ofString());
   }
 
   private UnassignedDepositResponse requestReturn(UUID id) throws IOException, InterruptedException {

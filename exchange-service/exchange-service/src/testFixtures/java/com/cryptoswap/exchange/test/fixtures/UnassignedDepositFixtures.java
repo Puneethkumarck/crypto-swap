@@ -14,6 +14,7 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositStateUpdater;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.PostingRetryOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.ReturnOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import lombok.NoArgsConstructor;
@@ -31,6 +32,16 @@ public final class UnassignedDepositFixtures {
   public static final CryptoAmount FEE_ESTIMATE = new CryptoAmount(new BigDecimal("0.00005"), Asset.BTC);
   public static final CryptoAmount FEE_PAID = new CryptoAmount(new BigDecimal("0.00004"), Asset.BTC);
   public static final String FAILURE_REASON = "The custody vendor refused the send";
+
+  public static final String SOME_RETRY_KEY = "retry-1-ledger-fixed";
+  public static final String OTHER_RETRY_KEY = "retry-2-ledger-fixed";
+  public static final String RETRY_REASON = "Ledger fixed";
+
+  public static final PostingRetryOrder SOME_POSTING_RETRY_ORDER = new PostingRetryOrder(SOME_RETRY_KEY,
+    RETRY_REASON, ALICE_USER);
+
+  public static final PostingRetryOrder OTHER_POSTING_RETRY_ORDER = new PostingRetryOrder(OTHER_RETRY_KEY,
+    RETRY_REASON, ALICE_USER);
 
   public static final ReturnOrder SOME_RETURN_ORDER = new ReturnOrder(SOME_RETURN_KEY, RETURN_ADDRESS, SOME_REASON,
     ALICE_USER);
@@ -136,5 +147,30 @@ public final class UnassignedDepositFixtures {
 
   public static UnassignedDeposit returnPostingTriggered() {
     return returnCompleted().returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit();
+  }
+
+  public static UnassignedDeposit depositPostingFailed() {
+    return depositPostingTriggered().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+  }
+
+  public static UnassignedDeposit depositPostingRetried() {
+    return depositPostingFailed().postingRetried(SOME_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK).unassignedDeposit();
+  }
+
+  public static UnassignedDeposit returnPostingFailed() {
+    return returnPostingTriggered().returnPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK).unassignedDeposit();
+  }
+
+  public static UnassignedDeposit returnPostingRetried() {
+    return returnPostingFailed().postingRetried(SOME_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK).unassignedDeposit();
+  }
+
+  public static UnassignedDeposit bothPostingsRetried() {
+    return depositPostingRetried().depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit()
+      .returnRequested(SOME_RETURN_ORDER, FEE_ESTIMATE, SOME_ACTION_CLOCK).unassignedDeposit()
+      .returnCompleted(RETURN_HASH, FEE_PAID, SOME_DEPOSIT_CLOCK).unassignedDeposit()
+      .returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit()
+      .returnPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK).unassignedDeposit()
+      .postingRetried(OTHER_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK).unassignedDeposit();
   }
 }

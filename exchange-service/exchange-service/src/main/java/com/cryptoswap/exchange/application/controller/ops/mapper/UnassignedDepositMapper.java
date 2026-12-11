@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.controller.ops.mapper;
 
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.DepositReturnResponse;
+import com.cryptoswap.exchange.api.model.RetryUnassignedPostingRequest;
 import com.cryptoswap.exchange.api.model.ReturnUnassignedDepositRequest;
 import com.cryptoswap.exchange.api.model.UnassignedDepositResponse;
 import com.cryptoswap.exchange.application.security.Operator;
@@ -9,6 +10,7 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.UnassignedDepositSummary;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.DepositReturn;
+import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.PostingRetryOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.ReturnOrder;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
 import org.jspecify.annotations.Nullable;
@@ -41,5 +43,10 @@ public interface UnassignedDepositMapper {
   default ReturnOrder toReturnOrder(String key, ReturnUnassignedDepositRequest request, Operator operator) {
     return new ReturnOrder(key, request.destinationAddress(), request.reason(),
       new UserDetails(operator.name()));
+  }
+
+  default PostingRetryOrder toPostingRetryOrder(String key, RetryUnassignedPostingRequest request,
+    Operator operator) {
+    return new PostingRetryOrder(key, request.reason(), new UserDetails(operator.name()));
   }
 }
