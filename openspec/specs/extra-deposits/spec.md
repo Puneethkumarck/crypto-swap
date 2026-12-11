@@ -1,10 +1,10 @@
-# Spec Delta
+# extra-deposits Specification
 
 ## Purpose
 
 Deposits an Exchange did not take as its own: a transfer in another Asset than the Exchange's, or a second transfer while the Exchange is in progress. Each gets a record, a Workflow, Ledger Postings, an operator's return or close, and the Verifying overlay on its Exchange, so it is never silently lost (#39).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A deposit in another Asset is an extra deposit on arrival
 A deposit notification that carries an Exchange ID and an Asset other than the one the Exchange sends SHALL open an extra deposit record on that Exchange, in any Stage. It is never recorded as the Exchange's deposit and SHALL NOT change the Exchange's Stage. Transfers the custody vendor never reports are out of scope.
