@@ -15,6 +15,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositMinimums;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
@@ -137,6 +138,11 @@ public class ExchangeCommandHandler {
         + "transferId={} status={}", exchangeId, transferId, record.getCurrentState());
       return;
     }
+    if (record.getCurrentState() == ExtraDeposit.Status.CLOSED) {
+      log.error("Extra deposit dropped after an operator closed it; its deposit Posting stands and an operator must "
+        + "reconcile it exchangeId={} transferId={}", exchangeId, transferId);
+      return;
+    }
     log.warn("Extra deposit dropped exchangeId={} transferId={} status={}", exchangeId, transferId,
       record.getCurrentState());
   }
@@ -216,6 +222,10 @@ public class ExchangeCommandHandler {
   @Transactional
   public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
     var exchange = find(exchangeId);
+    if (exchange.extraDepositOf(transferId).isPresent()) {
+      dropExtraDeposit(exchangeId, transferId);
+      return exchange.depositProgress();
+    }
     var fit = exchange.dropFitOf(transferId);
     if (fit == DropFit.AFTER_CONFIRMATION) {
       logDroppedAfterConfirmation(exchange, transferId);
@@ -1427,6 +1437,11 @@ public class ExchangeCommandHandler {
     if (recorded != null && recorded.isReleased()) {
       log.info("Deposit Address release already requested exchangeId={} releasedAt={}", exchangeId,
         recorded.releasedAt());
+      return;
+    }
+    if (recorded != null && recorded.isHeld()) {
+      log.info("Deposit Address already kept for an open extra deposit exchangeId={} transferId={}", exchangeId,
+        recorded.heldBy());
       return;
     }
     var change = exchange.releaseAddress(clock);

@@ -38,6 +38,8 @@ import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderKind;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
@@ -247,13 +249,19 @@ public final class OpsExchangeFixtures {
     var sent = deposit.depositReturn();
     return new OpsExtraDepositResponse(deposit.publicId(), deposit.transferId(), deposit.transactionHash(),
       amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations(),
-      ExtraDepositStatus.valueOf(deposit.getCurrentState().name()), deposit.belowMinimum(), deposit.delayed(),
+      ExtraDepositStatus.valueOf(deposit.getCurrentState().name()), deposit.countsAsOpen(), deposit.belowMinimum(),
+      deposit.delayed(),
       deposit.isReturnable(), deposit.offersRetry(), deposit.firstSeenAt(), deposit.droppedAt(),
       sent == null
         ? null
         : new OpsExtraDepositReturnResponse(sent.attempt(), sent.destinationAddress(), amountOf(sent.amount()),
           amountOf(sent.withheld()), OpsTransferState.valueOf(sent.state().name()), sent.transactionHash(),
-          sent.networkFee() == null ? null : amountOf(sent.networkFee())));
+          sent.networkFee() == null ? null : amountOf(sent.networkFee())),
+      deposit.pendingOrder()
+        .map(order -> new OpsExtraDepositOrderResponse(OpsExtraDepositOrderKind.valueOf(order.kind().name()),
+          order.destinationAddress(), order.reason(), order.operator(),
+          order.feeEstimate() == null ? null : amountOf(order.feeEstimate()), order.orderedAt()))
+        .orElse(null));
   }
 
   public static OpsPostingResponse postingResponseOf(Posting posting) {

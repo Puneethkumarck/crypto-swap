@@ -12,11 +12,13 @@ public record OpsExtraDepositResponse(
   int confirmations,
   int requiredConfirmations,
   ExtraDepositStatus status,
+  boolean open,
   boolean belowMinimum,
   boolean delayed,
   boolean returnable,
   boolean retryOffered,
   Instant firstSeenAt,
   @Nullable Instant droppedAt,
-  @Nullable OpsExtraDepositReturnResponse depositReturn) {
+  @Nullable OpsExtraDepositReturnResponse depositReturn,
+  @Nullable OpsExtraDepositOrderResponse pendingOrder) {
 }

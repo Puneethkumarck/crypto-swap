@@ -1,9 +1,13 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
@@ -36,9 +40,11 @@ import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchan
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -55,6 +61,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.RecoveryOrdered;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
@@ -605,6 +612,26 @@ class ExchangeOperatorCommandHandlerTest {
       assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, depositId,
         order(ExtraDepositOrderKind.CLOSE, "Another reason"), ALICE_USER))
         .isInstanceOf(IdempotencyException.class);
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfAnotherExtraDepositsOrderOnTheSameExchange() {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var closed = posted.orderExtraDeposit(depositIdOf(posted), order(ExtraDepositOrderKind.CLOSE, REASON))
+        .exchange();
+      var other = new SeenDeposit("transfer-other", EXTRA_TRANSACTION_HASH, cryptoAmount("0.5", Asset.ETH), 0);
+      var twoRecords = new ExchangeStateUpdater().apply(closed, closed.depositSteps(other, REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+      var otherId = twoRecords.requireExtraDeposit("transfer-other").publicId();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(twoRecords));
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, otherId,
+        order(ExtraDepositOrderKind.CLOSE, REASON), ALICE_USER))
+        .isInstanceOf(IdempotencyException.class);
+      then(exchanges).should(never()).save(any());
       then(actions).shouldHaveNoInteractions();
     }
 

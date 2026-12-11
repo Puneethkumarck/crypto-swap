@@ -57,6 +57,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
@@ -1651,6 +1653,23 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should().save(expected);
       assertThat(output).contains("Transfer seen while the deposit confirmed dropped")
         .doesNotContain("the Exchange waits for a deposit again");
+    }
+
+    @Test
+    void shouldDropTheRecordOfACandidateTheConfirmationTurnedIntoAnExtraDeposit() {
+      // given
+      var withRecord = withConfirmingExtraDeposit(confirmingExchange());
+      var expected = new ExchangeStateUpdater().apply(withRecord, withRecord.dropExtraDepositSteps(EXTRA_TRANSFER_ID,
+        SOME_DROP_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(withRecord));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handler.dropDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().save(expected);
+      assertThat(expected.requireExtraDeposit(EXTRA_TRANSFER_ID).droppedAt()).isNotNull();
     }
 
     @Test
@@ -4874,6 +4893,25 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
+    void shouldAlertAnOperatorToTheDropOfARecordTheyClosed(CapturedOutput output) {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+      var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
+        "close-1", null, "Returned by hand", "ops-alice", null, SOME_DEPOSIT_TIME, false)).exchange();
+      var closed = last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var dropped = last(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(output).contains("ERROR").contains("Extra deposit dropped after an operator closed it");
+    }
+
+    @Test
     void shouldDropTheRecordAndSignalItsWorkflowOnce() {
       // given
       var opened = opened(createdExchange(), 0);
@@ -4907,6 +4945,21 @@ class ExchangeCommandHandlerTest {
       then(exchanges).should().save(held);
       then(eventPublisher).should().publish(null);
       assertThat(output).contains("Deposit Address kept for an open extra deposit");
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReleaseIsRetriedAfterTheAddressWasHeld(CapturedOutput output) {
+      // given
+      var held = opened(finishedCoolingExchange(), 0).releaseAddress(SOME_COOLDOWN_END_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should(never()).save(any());
+      then(eventPublisher).shouldHaveNoInteractions();
+      assertThat(output).contains("Deposit Address already kept for an open extra deposit");
     }
   }
 }

@@ -14,6 +14,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.firstSeenBy;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
@@ -230,6 +231,26 @@ class ExchangeExtraDepositTest {
       assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
         .contains(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
       assertThat(cooldown.releasedAt()).isEqualTo(SOME_COOLDOWN_END);
+    }
+
+    @Test
+    void shouldKeepTheHeldAddressWhileAnotherRecordIsStillOpen() {
+      // given
+      var held = withPostedRecord(finishedCoolingExchange()).releaseAddress(SOME_COOLDOWN_END_CLOCK).exchange();
+      var other = new SeenDeposit("transfer-still-open", EXTRA_TRANSACTION_HASH, cryptoAmount("0.5", Asset.ETH), 0);
+      var twoOpen = last(held, held.depositSteps(other, REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS,
+        SOME_COOLDOWN_END_CLOCK));
+      var depositId = twoOpen.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+      var ordered = twoOpen.orderExtraDeposit(depositId, closeOrder()).exchange();
+
+      // when
+      var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_COOLDOWN_END_CLOCK));
+
+      // then
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .doesNotContain(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+      assertThat(Objects.requireNonNull(actual.getLast().exchange().depositAddressCooldown()).isReleased()).isFalse();
+      assertThat(actual.getLast().exchange().openExtraDeposits()).isEqualTo(1);
     }
 
     @Test

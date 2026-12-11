@@ -41,7 +41,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -133,8 +132,8 @@ class ExtraDepositBusinessTest extends BusinessTest {
     assertThat(request.destinationAddress()).isEqualTo(RETURN_ADDRESS);
     assertThat(releaseTopic.await(keyedBy(created), 1, PATIENCE)).hasSize(1);
     var read = exchangeServiceClient.exchange(created.exchangeId());
-    assertThat(List.of(read.status(), read.ownStatus())).containsExactly(ExchangeStatus.EXPIRED,
-      ExchangeStatus.EXPIRED);
+    assertThat(read.status()).isEqualTo(ExchangeStatus.EXPIRED);
+    assertThat(read.ownStatus()).isNull();
   }
 
   @Test

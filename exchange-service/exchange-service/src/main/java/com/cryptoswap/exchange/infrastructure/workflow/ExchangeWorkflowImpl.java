@@ -515,7 +515,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private void recordReportsOnceTheDepositIsConfirmed(UUID exchangeId, String depositTransferId) {
     while (true) {
       Workflow.await(() -> !reports.isEmpty());
-      switch (reports.removeFirst()) {
+      switch (reports.getFirst()) {
         case DepositDroppedSignal drop -> {
           transfersKeepingTheAddress.remove(drop.transferId());
           applyDrop(exchangeId, drop, DepositProgress.CONFIRMED);
@@ -528,6 +528,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
           }
         }
       }
+      reports.removeFirst();
     }
   }
 

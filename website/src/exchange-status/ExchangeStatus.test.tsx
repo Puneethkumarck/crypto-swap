@@ -1103,7 +1103,29 @@ describe("ExchangeStatus", () => {
       open();
 
       await screen.findByText("Verifying");
-      expect(screen.getByText(IRREGULAR_REASON, { exact: false })).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "We received another deposit to this address that this Exchange did not take. Our team is handling it.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Another deposit to this address" })).toBeVisible();
+      expect(screen.queryByText(/return it|held for/i)).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: SUPPORT_EMAIL })).toHaveAttribute(
+        "href",
+        supportMailto(SUPPORT_EMAIL, {
+          message: "I have a question about another deposit to my Exchange's address.",
+          exchangeId: EXCHANGE_ID,
+        }),
+      );
+    });
+
+    it("still says the funds are safe of a delayed Sending Exchange under the overlay", async () => {
+      answers(exchange(overlaid({ status: "SENDING", deposit: depositBody(), delayed: true })));
+
+      open();
+
+      await screen.findByText("Verifying");
+      expect(screen.getByText(/Your funds are safe\./)).toBeInTheDocument();
     });
 
     it("still asks for the answer of an Exchange Awaiting Approval under the overlay", async () => {

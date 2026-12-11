@@ -7,6 +7,8 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSAC
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSeen;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.NOT_JSON;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.ledgerApiError;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.postingsLackingAField;
@@ -38,9 +40,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.cryptoswap.compliance.api.model.ComplianceRecordFixtures;
+import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.OpsTransferResponse;
@@ -302,6 +306,21 @@ class OpsExchangeControllerIntegrationTest extends RestControllerAbstractTest {
 
       // then
       assertThat(actual).isEqualTo(exchangeResponseOf(postingRequested));
+    }
+
+    @Test
+    void shouldShowTheExtraDepositsAndTheOwnStatusOfAnExchangeUnderTheOverlay() throws Exception {
+      // given
+      var saved = exchanges.save(withPostedExtraDeposit(createdExchange()));
+
+      // when
+      var actual = read(view(saved.publicId().toString()), OpsExchangeResponse.class);
+
+      // then
+      assertThat(actual).isEqualTo(exchangeResponseOf(saved));
+      assertThat(List.of(actual.status(), actual.ownStatus())).containsExactly(ExchangeStatus.VERIFYING,
+        ExchangeStatus.WAITING);
+      assertThat(actual.extraDeposits()).singleElement().extracting(OpsExtraDepositResponse::open).isEqualTo(true);
     }
 
     @Test

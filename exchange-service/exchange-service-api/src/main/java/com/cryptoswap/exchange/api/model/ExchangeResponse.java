@@ -22,7 +22,7 @@ public record ExchangeResponse(
   @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable FailedReason failedReason,
   @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable RefundResponse refund,
   @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable ApprovalResponse approval,
-  ExchangeStatus ownStatus) {
+  @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable ExchangeStatus ownStatus) {
 
   public ExchangeResponse(UUID exchangeId, ExchangeStatus status, Asset send, Asset receive, Side side,
     CryptoAmountResponse sendAmount, CryptoAmountResponse receiveAmount, String depositAddress, Instant depositDeadline,
@@ -30,7 +30,7 @@ public record ExchangeResponse(
     @Nullable PayoutResponse payout, @Nullable FailedReason failedReason, @Nullable RefundResponse refund,
     @Nullable ApprovalResponse approval) {
     this(exchangeId, status, send, receive, side, sendAmount, receiveAmount, depositAddress, depositDeadline, deposit,
-      delayed, verifyingReason, payout, failedReason, refund, approval, status);
+      delayed, verifyingReason, payout, failedReason, refund, approval, null);
   }
 
   public ExchangeResponse(UUID exchangeId, ExchangeStatus status, Asset send, Asset receive, Side side,

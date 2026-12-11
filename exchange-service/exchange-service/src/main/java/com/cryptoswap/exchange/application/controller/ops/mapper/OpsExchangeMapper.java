@@ -13,6 +13,8 @@ import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderKind;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExtraDepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
@@ -32,6 +34,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositReturn;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
@@ -82,7 +86,13 @@ public interface OpsExchangeMapper {
   @Mapping(target = "status", expression = "java(toResponse(deposit.getCurrentState()))")
   @Mapping(target = "returnable", expression = "java(deposit.isReturnable())")
   @Mapping(target = "retryOffered", expression = "java(deposit.offersRetry())")
+  @Mapping(target = "open", expression = "java(deposit.countsAsOpen())")
+  @Mapping(target = "pendingOrder", expression = "java(deposit.pendingOrder().map(this::toResponse).orElse(null))")
   OpsExtraDepositResponse toResponse(ExtraDeposit deposit);
+
+  OpsExtraDepositOrderResponse toResponse(ExtraDepositOrder order);
+
+  OpsExtraDepositOrderKind toResponse(ExtraDepositOrderKind kind);
 
   ExtraDepositStatus toResponse(ExtraDeposit.Status status);
 

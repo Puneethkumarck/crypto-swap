@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
@@ -128,6 +129,9 @@ public class ExchangeOperatorCommandHandler {
       log.info("Extra deposit order replayed exchangeId={} depositId={} kind={}", exchangeId, depositId,
         order.kind());
       return exchange;
+    }
+    if (exchange.extraDeposits().stream().anyMatch(other -> other.hasOrderKeyed(order.idempotencyKey()))) {
+      throw IdempotencyException.extraDepositKeyReused(order.idempotencyKey());
     }
     var change = exchange.orderExtraDeposit(depositId, order);
     var saved = exchanges.save(change.exchange());

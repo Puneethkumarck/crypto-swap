@@ -2019,6 +2019,24 @@ class ExchangeWorkflowImplTest {
       }
 
       @Test
+      void shouldKeepTheAddressForALaterDepositRecordedOnceThePayoutIsPosted() {
+        // given
+        given(activities.recordLaterDeposit(EXCHANGE_ID, OTHER_DEPOSIT)).willAnswer(invocation -> {
+          Thread.sleep(2_000);
+          return new LaterDeposit(true);
+        });
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+        then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
+      }
+
+      @Test
       void shouldIgnoreAnotherReportOfTheExchangesOwnDeposit() {
         // given
         var ownDeposit = depositSignal(3);

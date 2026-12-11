@@ -426,6 +426,10 @@ public record ExtraDeposit(
     return toBuilder().orders(added).build();
   }
 
+  public boolean hasOrderKeyed(String idempotencyKey) {
+    return orders.stream().anyMatch(each -> each.idempotencyKey().equals(idempotencyKey));
+  }
+
   public boolean isReplayOf(ExtraDepositOrder order) {
     var earlier = orders.stream().filter(each -> each.idempotencyKey().equals(order.idempotencyKey())).findFirst();
     if (earlier.isEmpty()) {

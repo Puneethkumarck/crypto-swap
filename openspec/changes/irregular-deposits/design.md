@@ -36,7 +36,8 @@ See proposal.md for why. The decisions are on #39: 10 Dec (Q1 to Q6) and the con
 `ExtraDeposit` is a record inside `Exchange` (`List<ExtraDeposit> extraDeposits`), with its own public ID, state machine (`ExtraDeposit.Status` and a static `StateMachine` table with `ExtraDepositStateMachineException`), status history (status, time, actor, nullable reason), required confirmations and below-minimum verdict fixed at first sight, return attempts and every order's `Idempotency-Key`.
 
 - It is stored in `exchange_extra_deposit`, one row per (exchange, transfer ID) and unique on that pair. The status history, return, orders and retries are JSON columns on that row.
-- It is saved only through `ExchangeRepository`. The adapter forces an increment of the Exchange's `@Version` on every save, so a change to a child alone still checks and bumps the Exchange's version. An integration test proves it.
+- It is saved only through `ExchangeRepository`. The records are a collection the Exchange entity owns, so Hibernate counts a change to a child alone as a change to the Exchange and checks and bumps its `@Version`. An integration test proves it.
+- Its public ID is name-based (`UuidCreator.getNameBasedSha1` of the Exchange and the transfer), not random. A first report delivered twice, or read again after a lost commit, then names the same record, so an operator's link to it stays valid. This departs from ADR-0012's random public IDs only here; the ID reveals nothing a caller does not already hold.
 - This satisfies "save the record through the Exchange aggregate, so its version check holds".
 - **Why not a separate aggregate** like `UnassignedDeposit`: the overlay, the hold and the candidates must be decided in one transaction with the Exchange's own state. Two aggregates would need two transactions (Architecture standard).
 - **Why not a JSON column on `exchange`:** the decision names the table, and #168 to #170 add columns per deposit.

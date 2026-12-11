@@ -84,6 +84,15 @@ import org.mapstruct.factory.Mappers;
 class GuestMapperTest {
 
   @Test
+  void shouldLeaveOutTheOwnStatusWithNoOverlay() {
+    // when
+    var actual = mapper.toResponse(createdExchange());
+
+    // then
+    assertThat(actual.ownStatus()).isNull();
+  }
+
+  @Test
   void shouldAnswerVerifyingWithTheStagesOwnStatusUnderAnOpenExtraDeposit() {
     // when
     var actual = mapper.toResponse(withConfirmingExtraDeposit(createdExchange()));
