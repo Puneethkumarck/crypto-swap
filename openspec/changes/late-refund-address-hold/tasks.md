@@ -16,6 +16,6 @@
 
 ## 4. Business tests and docs
 
-- [ ] 4.1 `HoldingWalletBusinessTest`: the later claim is held, then released through the Ops Console route and refunded; a late address refused waits again with no `REFUND_FROM_HOLDING`; a release of an address no longer held answers 409 `CSW-EXC-0039`. Verify: the class passes alone
-- [ ] 4.2 ADR-0009 paragraph says the late-address check is built (#135); `docs/agents/harness.md` exchange-service row names the route. Verify: read the diff
-- [ ] 4.3 `make fast` exits 0
+- [x] 4.1 `HoldingWalletBusinessTest`: the later claim is held, then released through the Ops Console route and refunded; a late address refused waits again with no `REFUND_FROM_HOLDING`; a release of an address no longer held answers 409 `CSW-EXC-0039`. Verify: the class passes alone
+- [x] 4.2 ADR-0009 paragraph says the late-address check is built (#135); `docs/agents/harness.md` exchange-service row names the route. Verify: read the diff
+- [x] 4.3 `make fast` exits 0

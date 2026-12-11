@@ -272,6 +272,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
         new BigDecimal("0.00009"), AssetCode.BTC)));
     helper.publishPosted(objectMapper.readValue(postingTopic.await(postingOf(created, "HOLDING_POSTING_TRIGGERED"), 1,
       PATIENCE).getFirst().value(), PostingRequestedEvent.class));
+    releaseTopic.await(keyedBy(created), 1, TIMERS);
     return created;
   }
 
