@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
@@ -27,6 +28,7 @@ import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
@@ -123,6 +125,13 @@ public interface OpsExchangeMapper {
 
   com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction toDomain(
     com.cryptoswap.exchange.api.model.RecoveryAction action);
+
+  default HeldRefundAddressOrder toHeldRefundAddressOrder(String key, HeldRefundAddressDecisionRequest request) {
+    return new HeldRefundAddressOrder(key, toDomain(request.outcome()), request.refundAddress(), request.reason());
+  }
+
+  com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome toDomain(
+    com.cryptoswap.exchange.api.model.HeldRefundAddressOutcome outcome);
 
   default ReviewOrder toReviewOrder(String key, ReviewDecisionRequest request) {
     return new ReviewOrder(key, toDomain(request.outcome()), request.reason());

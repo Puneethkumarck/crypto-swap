@@ -15,6 +15,7 @@ public record OpsExchangeResponse(
   String depositAddress,
   String recipientAddress,
   @Nullable String refundAddress,
+  @Nullable String heldRefundAddress,
   Instant depositDeadline,
   Instant createdAt,
   boolean delayed,

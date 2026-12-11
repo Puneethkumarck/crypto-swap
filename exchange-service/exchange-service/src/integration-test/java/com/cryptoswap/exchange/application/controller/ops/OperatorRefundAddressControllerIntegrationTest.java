@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.unique
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueExchangeCreatedFrom;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.uniqueHoldingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.uniqueFinishedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
@@ -129,6 +130,21 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
         .isEqualTo(exchangeResponseOf(pending.setRefundAddress(order("op-refund-pending")).exchange()));
       assertThat(refundAddressSignals(pending)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldReplaceAnAddressHeldAfterTheMoveAndTellTheWorkflow() throws Exception {
+      // given
+      var held = exchanges.save(uniqueHoldingHeldExchange());
+      validAddress();
+
+      // when
+      var result = setRefundAddress(held.publicId(), "op-refund-held", OTHER_REFUND_ADDRESS);
+
+      // then
+      assertThat(responseReader.read(result, OpsExchangeResponse.class)).usingRecursiveComparison()
+        .isEqualTo(exchangeResponseOf(held.setRefundAddress(order("op-refund-held")).exchange()));
+      assertThat(refundAddressSignals(held)).isEqualTo(1);
     }
 
     @ParameterizedTest

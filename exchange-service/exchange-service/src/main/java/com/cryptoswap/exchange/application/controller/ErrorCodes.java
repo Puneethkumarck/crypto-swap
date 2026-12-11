@@ -47,6 +47,7 @@ public final class ErrorCodes {
   public static final String REVIEW_NOT_OPEN = code(36);
   public static final String RECOVERY_NOT_OFFERED = code(37);
   public static final String POSTING_RETRY_NOT_OFFERED = code(38);
+  public static final String HELD_REFUND_ADDRESS_NOT_OPEN = code(39);
   public static final String INTERNAL_ERROR = code(500);
 
   static String code(int number) {

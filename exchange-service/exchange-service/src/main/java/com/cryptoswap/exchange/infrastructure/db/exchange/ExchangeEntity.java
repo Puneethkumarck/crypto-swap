@@ -152,6 +152,10 @@ public class ExchangeEntity {
   @Column(name = "held_refund_address", length = 128)
   private @Nullable String heldRefundAddress;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "held_refund_address_orders")
+  private @Nullable List<HeldRefundAddressOrderJson> heldRefundAddressOrders;
+
   @Column(name = "creation_ip_key", length = 64)
   private @Nullable String creationIpKey;
 

@@ -32,8 +32,10 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
@@ -101,6 +103,24 @@ class GuestMapperTest {
   void shouldMapAReturnWithNoAddressAsAskingForOne() {
     // when
     var actual = mapper.toResponse(returnAddressMissingExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.NO_REFUND_ADDRESS));
+  }
+
+  @Test
+  void shouldMapAnAddressHeldAfterTheMoveAsHeld() {
+    // when
+    var actual = mapper.toResponse(holdingHeldExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.ADDRESS_HELD));
+  }
+
+  @Test
+  void shouldAskForAnAddressAgainOnceAHeldOneIsRefused() {
+    // when
+    var actual = mapper.toResponse(holdingRefusedExchange());
 
     // then
     assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.NO_REFUND_ADDRESS));

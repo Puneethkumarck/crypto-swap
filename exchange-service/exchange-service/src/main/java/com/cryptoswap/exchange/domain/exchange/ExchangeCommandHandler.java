@@ -988,7 +988,12 @@ public class ExchangeCommandHandler {
     var change = exchange.giveRefundAddress(address, key);
     var saved = exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
-    log.info("Refund Address given exchangeId={}", exchangeId);
+    if (saved.holdsALateRefundAddress()) {
+      log.error("Refund Address held after the move to the holding wallet, the Exchange waits for an operator "
+        + "exchangeId={} stage={}", exchangeId, saved.getCurrentState());
+    } else {
+      log.info("Refund Address given exchangeId={}", exchangeId);
+    }
     return saved;
   }
 

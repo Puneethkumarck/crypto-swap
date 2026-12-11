@@ -4,6 +4,8 @@ import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
@@ -91,6 +93,34 @@ public class ExchangeOperatorCommandHandler {
     log.info("Recovery ordered exchangeId={} action={} stage={}", exchangeId, order.action(),
       saved.getCurrentState());
     return saved;
+  }
+
+  @Transactional
+  public Exchange decideHeldRefundAddress(UUID exchangeId, HeldRefundAddressOrder order, UserDetails operator) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    if (exchange.heldRefundAddressDecidedWith(order)) {
+      log.info("Decision on a held Refund Address replayed exchangeId={} outcome={}", exchangeId, order.outcome());
+      return exchange;
+    }
+    var change = exchange.decideHeldRefundAddress(order);
+    var saved = exchanges.save(change.exchange());
+    var event = change.event();
+    if (event != null) {
+      publisher.publish(event);
+    }
+    actions.save(OperatorAction.keyed(operator, actionOf(order.outcome()),
+      new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), order.reason(), order.idempotencyKey(),
+      clock));
+    log.info("Held Refund Address decided exchangeId={} outcome={} stage={}", exchangeId, order.outcome(),
+      saved.getCurrentState());
+    return saved;
+  }
+
+  private static OperatorActionType actionOf(HeldRefundAddressOutcome outcome) {
+    return switch (outcome) {
+      case RELEASE -> OperatorActionType.RELEASE_HELD_REFUND_ADDRESS;
+      case REFUSE -> OperatorActionType.REFUSE_HELD_REFUND_ADDRESS;
+    };
   }
 
   private static OperatorActionType actionOf(RecoveryAction action) {

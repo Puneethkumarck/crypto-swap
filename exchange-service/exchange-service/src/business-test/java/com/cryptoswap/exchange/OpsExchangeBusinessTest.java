@@ -152,7 +152,7 @@ class OpsExchangeBusinessTest extends BusinessTest {
     assertThat(actual).usingRecursiveComparison().ignoringFields("createdAt", "stageHistory.changedAt")
       .isEqualTo(new OpsExchangeResponse(created.exchangeId(), ExchangeStatus.CONFIRMING,
         ExchangeStage.DEPOSIT_POSTING_TRIGGERED, Side.SEND, created.sendAmount(), created.receiveAmount(),
-        created.depositAddress(), SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, created.depositDeadline(),
+        created.depositAddress(), SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, null, created.depositDeadline(),
         Instant.EPOCH, false, new OpsDepositResponse(SOME_TRANSFER_ID, hash, created.sendAmount(), 2, 2),
         List.of(), List.of(), List.of(systemStageHistory(ExchangeStage.AWAITING_DEPOSIT),
           systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMING),
