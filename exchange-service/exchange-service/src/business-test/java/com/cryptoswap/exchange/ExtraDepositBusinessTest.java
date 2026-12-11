@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange;
 
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.transferSettled;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper.depositOf;
@@ -11,6 +12,8 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.completedWithdrawal;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
+import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -20,10 +23,13 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.DepositDroppedNotification;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
+import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExchangeTopics;
+import com.cryptoswap.exchange.api.model.ExtraDepositRetryRequest;
 import com.cryptoswap.exchange.api.model.ExtraDepositReturnRequest;
+import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.VerifyingReason;
@@ -33,6 +39,8 @@ import com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
+import com.cryptoswap.ledger.api.model.Account;
+import com.cryptoswap.ledger.api.model.Asset;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -43,6 +51,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -226,6 +235,44 @@ class ExtraDepositBusinessTest extends BusinessTest {
     assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
   }
 
+  @Test
+  void shouldReverseAnotherAssetDroppedWhileItsFeePostingIsRefusedOnceTheRetriedFeeIsPosted() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var transferId = "transfer-extra-fee-" + UUID.randomUUID();
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DEPOSIT_POSTING_COMPLETED);
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.ETH, RETURN_ADDRESS, true, null, null));
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.ETH, AssetCode.ETH, new BigDecimal("0.001")));
+    orderReturn(created);
+    var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
+    helper.publishTransferResult(transferSettled(request, TransferOutcome.FAILED, null, new BigDecimal("0.0004"),
+      AssetCode.ETH, "The custody vendor refused the send", Instant.now()));
+    helper.publishRefused(extra.posting(created, referenceOf(created, transferId, "FEE:1")));
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.RETURN_FEE_POSTING_FAILED);
+    otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
+      objectMapper.writeValueAsString(new DepositDroppedNotification(created.exchangeId(), created.depositAddress(),
+        transferId, "0xextra", AssetCode.ETH, new BigDecimal("0.2"), Instant.now())));
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().droppedAt() != null);
+
+    // when
+    retry(created);
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "FEE:2")));
+    var reversal = extra.posting(created, referenceOf(created, transferId, "DROPPED:1"));
+    helper.publishPosted(reversal);
+
+    // then
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DROP_POSTING_COMPLETED);
+    assertThat(reversal.entries()).usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(List.of(debit(Account.OWED_TO_GUESTS, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")));
+  }
+
   private ExchangeResponse expired() {
     var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
       CREATE_EXCHANGE_REQUEST);
@@ -250,6 +297,21 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
       .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
         new ExtraDepositReturnRequest(destination, REASON))))
+      .build(), HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+  }
+
+  private void retry(ExchangeResponse created) throws IOException, InterruptedException {
+    var depositId = ops(created).extraDeposits().getFirst().extraDepositId();
+    var path = OpsRoutes.RETRY_EXTRA_DEPOSIT.replace("{exchangeId}", created.exchangeId().toString())
+      .replace("{depositId}", depositId.toString());
+    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, UUID.randomUUID().toString())
+      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
+        new ExtraDepositRetryRequest(REASON))))
       .build(), HttpResponse.BodyHandlers.ofString());
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
   }

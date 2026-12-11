@@ -314,7 +314,8 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     @ParameterizedTest
     @EnumSource(value = UnassignedDeposit.Status.class, names = {"CONFIRMING", "DROPPED", "DEPOSIT_POSTING_TRIGGERED",
       "DEPOSIT_POSTING_FAILED", "RETURN_TRIGGERED", "RETURN_COMPLETED", "RETURN_POSTING_TRIGGERED",
-      "DROP_POSTING_TRIGGERED", "DROP_POSTING_COMPLETED", "DROP_POSTING_FAILED", "RETURN_FEE_POSTING_TRIGGERED"})
+      "DROP_POSTING_TRIGGERED", "DROP_POSTING_COMPLETED", "DROP_POSTING_FAILED", "RETURN_FEE_POSTING_TRIGGERED",
+      "RETURN_FEE_POSTING_FAILED"})
     void shouldRefuseADepositThatCannotBeReturnedNow(UnassignedDeposit.Status status) throws Exception {
       // given
       var deposit = deposits.save(inStatus(status));
@@ -661,6 +662,30 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
     }
 
     @Test
+    void shouldRetryARefusedFeePostingAndRecordTheAction() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.RETURN_FEE_POSTING_FAILED));
+      var fee = Objects.requireNonNull(Objects.requireNonNull(deposit.depositReturn()).networkFee());
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-fee", retryBody(RETRY_REASON));
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, UnassignedDepositResponse.class).status())
+        .isEqualTo(UnassignedDepositStatus.RETURN_FEE_POSTING_TRIGGERED);
+      assertThat(postingRequests(deposit, 1)).singleElement().usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(new PostingRequestedEvent(null, BTC_DEPOSIT_ADDRESS,
+          deposit.key() + ":RETURN_FEE_POSTING_TRIGGERED:1:2", UnassignedDeposit.DEPOSIT_RETURN_FAILED, List.of(
+            debit(Account.NETWORK_FEES, com.cryptoswap.ledger.api.model.Asset.BTC, fee.value().toPlainString()),
+            credit(Account.CUSTODY, com.cryptoswap.ledger.api.model.Asset.BTC, fee.value().toPlainString()))));
+      assertThat(actionsOn(deposit)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
+        .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETRY_UNASSIGNED_POSTING,
+          SubjectType.UNASSIGNED_DEPOSIT, deposit.publicId().toString(), RETRY_REASON, Instant.EPOCH));
+    }
+
+    @Test
     void shouldRetryARefusedDropPostingAndRecordTheAction() throws Exception {
       // given
       var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DROP_POSTING_FAILED));
@@ -685,7 +710,7 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
 
     @ParameterizedTest
     @EnumSource(value = UnassignedDeposit.Status.class, mode = EnumSource.Mode.EXCLUDE, names = {
-      "DEPOSIT_POSTING_FAILED", "RETURN_POSTING_FAILED", "DROP_POSTING_FAILED"})
+      "DEPOSIT_POSTING_FAILED", "RETURN_POSTING_FAILED", "DROP_POSTING_FAILED", "RETURN_FEE_POSTING_FAILED"})
     void shouldRefuseAStatusThatOffersNoRetry(UnassignedDeposit.Status status) throws Exception {
       // given
       var deposit = deposits.save(inStatus(status));

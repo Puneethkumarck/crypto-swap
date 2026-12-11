@@ -12,6 +12,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.de
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingFailed;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -100,7 +101,11 @@ class UnassignedDepositDroppedHandlerTest {
 
   static Stream<UnassignedDeposit> depositsADropDoesNotReverse() {
     return Stream.of(depositPostingTriggered().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
-      .unassignedDeposit(), returnFailed());
+      .unassignedDeposit(), returnFeePostingFailed());
+  }
+
+  static Stream<UnassignedDeposit> depositsADropReverses() {
+    return Stream.of(depositPostingCompleted(), returnFailed());
   }
 
   @ParameterizedTest
@@ -121,11 +126,11 @@ class UnassignedDepositDroppedHandlerTest {
       + deposit.transferId() + " status=" + deposit.getCurrentState());
   }
 
-  @Test
+  @ParameterizedTest
+  @MethodSource("depositsADropReverses")
   @ExtendWith(OutputCaptureExtension.class)
-  void shouldReverseADepositDroppedAfterItsPosting(CapturedOutput output) {
+  void shouldReverseADepositDroppedAfterItsPosting(UnassignedDeposit deposit, CapturedOutput output) {
     // given
-    var deposit = depositPostingCompleted();
     given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
     var expected = new UnassignedDepositStateUpdater().apply(deposit, deposit.dropSteps(SOME_DEPOSIT_CLOCK))
       .getLast().unassignedDeposit();

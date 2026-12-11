@@ -618,6 +618,73 @@ class ExtraDepositTest {
     }
 
     @Test
+    void shouldRefuseAReturnOrACloseWhileTheFeePostingIsRefused() {
+      // given
+      var refused = feeRefused();
+
+      var again = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, "fee-refused-return", SOME_REFUND_ADDRESS,
+        "Again", OPERATOR, ETH_FEE, SOME_DEPOSIT_TIME, false);
+
+      // when / then
+      assertThatThrownBy(() -> refused.ordered(again)).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> refused.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+    }
+
+    @Test
+    void shouldOnlyRecordADropWhileTheFeePostingIsRefusedAndKeepItsRetry() {
+      // given
+      var refused = feeRefused();
+
+      // when
+      var dropped = last(refused, refused.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(dropped.getCurrentState()).isEqualTo(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED);
+      assertThat(dropped.isReportedDropped()).isTrue();
+      assertThat(dropped.offersRetry()).isTrue();
+      assertThat(dropped.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).isEmpty();
+    }
+
+    @Test
+    void shouldReverseADroppedDepositOnceItsRetriedFeeIsPosted() {
+      // given
+      var refused = feeRefused();
+      var dropped = last(refused, refused.droppedSteps(SOME_DEPOSIT_CLOCK)).ordered(retryOrder());
+      var retried = last(dropped, dropped.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+      var feePosted = last(retried, retried.postedSteps(retried.awaitedReference().orElseThrow(),
+        PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = run(feePosted, feePosted.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(feePosted.getCurrentState()).isEqualTo(ExtraDeposit.Status.RETURN_FEE_POSTING_COMPLETED);
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.event()).extracting("reference").isEqualTo(PREFIX + ":DROPPED:1");
+    }
+
+    @Test
+    void shouldReturnAgainOnceTheRetriedFeeIsPosted() {
+      // given
+      var refused = feeRefused().ordered(retryOrder());
+      var retried = last(refused, refused.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = last(retried, retried.postedSteps(retried.awaitedReference().orElseThrow(), PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.isReturnable()).isTrue();
+    }
+
+    private static ExtraDeposit feeRefused() {
+      var triggered = returnTriggered();
+      var failed = last(triggered, triggered.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.FAILED, null, eth("0.0007")), SOME_DEPOSIT_CLOCK));
+      return last(failed, failed.postedSteps(PREFIX + ":FEE:1", PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK));
+    }
+
+    @Test
     void shouldNumberTheSecondReturnAttempt() {
       // given
       var triggered = returnTriggered();
@@ -1000,9 +1067,6 @@ class ExtraDepositTest {
       transition(ExtraDeposit.Status.RETURN_FEE_POSTING_COMPLETED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.RETURN_FEE_POSTING_COMPLETED, ExtraDeposit.Status.CLOSED),
       transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.RETURN_FEE_POSTING_TRIGGERED),
-      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.RETURN_TRIGGERED),
-      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
-      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.CLOSED),
       transition(ExtraDeposit.Status.DROP_POSTING_TRIGGERED, ExtraDeposit.Status.DROP_POSTING_COMPLETED),
       transition(ExtraDeposit.Status.DROP_POSTING_TRIGGERED, ExtraDeposit.Status.DROP_POSTING_FAILED),
       transition(ExtraDeposit.Status.DROP_POSTING_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),

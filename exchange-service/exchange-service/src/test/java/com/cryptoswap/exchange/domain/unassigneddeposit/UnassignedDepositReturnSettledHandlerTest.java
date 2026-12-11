@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.domain.unassigneddeposit;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.DEPOSIT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FAILURE_REASON;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_PAID;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
@@ -115,6 +116,27 @@ class UnassignedDepositReturnSettledHandlerTest {
     then(deposits).should().save(deposit.returnFailed(null, FAILURE_REASON, null, SOME_DEPOSIT_CLOCK)
       .unassignedDeposit());
     then(publisher).should().publish(null);
+  }
+
+  @Test
+  void shouldReverseADepositDroppedWhileItsReturnWasInFlightOnceTheReturnFails() {
+    // given
+    var triggered = returnTriggered();
+    var deposit = new UnassignedDepositStateUpdater().apply(triggered, triggered.dropSteps(SOME_DEPOSIT_CLOCK))
+      .getLast().unassignedDeposit();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    var expected = new UnassignedDepositStateUpdater().apply(deposit,
+      deposit.returnFailedSteps(null, FAILURE_REASON, null, SOME_DEPOSIT_CLOCK)).getLast().unassignedDeposit();
+
+    // when
+    handler.handle(new UnassignedDepositReturnSettled(REFERENCE, false, null, null, FAILURE_REASON));
+
+    // then
+    then(deposits).should().save(expected);
+    then(publisher).should().publish(new UnassignedDepositPostingRequested(deposit.publicId(), UNASSIGNED_ADDRESS,
+      KEY + ":DEPOSIT_DROPPED", UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, DEPOSIT_AMOUNT))));
   }
 
   @Test
