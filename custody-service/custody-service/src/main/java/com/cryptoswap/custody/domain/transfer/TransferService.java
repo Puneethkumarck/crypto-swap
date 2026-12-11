@@ -10,6 +10,7 @@ import com.cryptoswap.custody.domain.transfer.model.core.Transfer;
 import com.cryptoswap.custody.domain.transfer.model.core.VendorSend;
 import com.cryptoswap.custody.domain.transfer.model.events.RequestTransfer;
 import com.cryptoswap.custody.domain.wallet.Wallet;
+import com.cryptoswap.custody.domain.webhook.model.core.ConfirmationThresholds;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Objects;
@@ -25,6 +26,8 @@ public class TransferService implements EventHandler<RequestTransfer> {
   static final String UNKNOWN_DEPOSIT = "No deposit %s to %s is recorded";
   static final String DEPOSIT_OF_ANOTHER_ASSET = "The deposit is in %s, not %s";
   static final String DEPOSIT_OF_ANOTHER_EXCHANGE = "The deposit was not made to this Exchange's Deposit Address";
+  static final String DROPPED_DEPOSIT = "The deposit was dropped from the chain";
+  static final String UNCONFIRMED_DEPOSIT = "The deposit has %d of the %d confirmations %s requires";
   static final String MORE_THAN_THE_DEPOSIT = "The amount %s is more than the deposit of %s";
   static final String RETURNED_ALREADY = "The deposit is returned by transfer %s";
   static final String REFUSED_AFTER_AN_ATTEMPT = "the vendor refused a send an earlier attempt may have made: %s";
@@ -36,6 +39,7 @@ public class TransferService implements EventHandler<RequestTransfer> {
   private final AddressValidator addressValidator;
   private final DepositRepository deposits;
   private final TransferRepository transfers;
+  private final ConfirmationThresholds thresholds;
 
   @Override
   public void handle(RequestTransfer request) {
@@ -146,6 +150,13 @@ public class TransferService implements EventHandler<RequestTransfer> {
     }
     if (!Objects.equals(deposit.exchangeId(), transfer.exchangeId())) {
       return Optional.of(DEPOSIT_OF_ANOTHER_EXCHANGE);
+    }
+    if (deposit.isDropped()) {
+      return Optional.of(DROPPED_DEPOSIT);
+    }
+    var required = thresholds.requiredFor(deposit.amount().asset());
+    if (deposit.confirmations() < required) {
+      return Optional.of(UNCONFIRMED_DEPOSIT.formatted(deposit.confirmations(), required, deposit.amount().asset()));
     }
     if (transfer.amount().value().compareTo(deposit.amount().value()) > 0) {
       return Optional.of(MORE_THAN_THE_DEPOSIT.formatted(transfer.amount().value().toPlainString(),

@@ -2,6 +2,7 @@ package com.cryptoswap.custody.domain.transfer;
 
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedDeposit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.CLAIM_DURATION;
@@ -19,6 +20,8 @@ import static com.cryptoswap.custody.test.fixtures.TransferFixtures.failedTransf
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.newTransfer;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.requestTransferBuilder;
 import static com.cryptoswap.custody.test.fixtures.TransferFixtures.returnRequest;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_CONFIRMATIONS;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.TEST_THRESHOLDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -48,13 +51,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -80,8 +83,12 @@ class TransferServiceTest {
   @Mock
   private TransferRepository transfers;
 
-  @InjectMocks
   private TransferService service;
+
+  @BeforeEach
+  void createService() {
+    service = new TransferService(commandHandler, wallet, addressValidator, deposits, transfers, TEST_THRESHOLDS);
+  }
 
   @Nested
   class WhenNoSendWasAttempted {
@@ -693,7 +700,7 @@ class TransferServiceTest {
 
     private void givenTheDeposit() {
       given(deposits.findByTransferIdAndAddress(SOME_TRANSFER_ID, SOME_ETH_ADDRESS))
-        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, 1)));
+        .willReturn(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, ETH_CONFIRMATIONS)));
     }
   }
 
@@ -704,7 +711,11 @@ class TransferServiceTest {
         "The deposit is in USDT_ERC20, not ETH"),
       Arguments.of(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), SOME_EXCHANGE_ID, 1)),
         "The deposit was not made to this Exchange's Deposit Address"),
-      Arguments.of(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.3"), null, 1)),
+      Arguments.of(Optional.of(droppedDeposit(SOME_ETH_ADDRESS, eth("0.5"), null)),
+        "The deposit was dropped from the chain"),
+      Arguments.of(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, ETH_CONFIRMATIONS - 1)),
+        "The deposit has 11 of the 12 confirmations ETH requires"),
+      Arguments.of(Optional.of(seenDeposit(SOME_ETH_ADDRESS, eth("0.3"), null, ETH_CONFIRMATIONS)),
         "The amount 0.4 is more than the deposit of 0.3"));
   }
 

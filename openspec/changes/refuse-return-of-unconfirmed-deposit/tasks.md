@@ -1,13 +1,13 @@
 ## 1. Refuse the return
 
-- [ ] 1.1 `TransferServiceTest`: a dropped deposit and an unconfirmed deposit (11 of 12 ETH) fail with their reasons, the deposit is not held and nothing is sent; a deposit at exactly its count is held and sent; the existing return tests use a confirmed deposit
-- [ ] 1.2 `TransferService.refusalOfReturn` checks drop then confirmations through `ConfirmationThresholds`
+- [x] 1.1 `TransferServiceTest`: a dropped deposit and an unconfirmed deposit (11 of 12 ETH) fail with their reasons, the deposit is not held and nothing is sent; a deposit at exactly its count is held and sent; the existing return tests use a confirmed deposit
+- [x] 1.2 `TransferService.refusalOfReturn` checks drop then confirmations through `ConfirmationThresholds`
 
 ## 2. Business tests
 
-- [ ] 2.1 `TransferBusinessTest`: the existing returns use the Asset's required confirmations; a return of an unconfirmed deposit publishes a failed result and BitGo is not asked to send
+- [x] 2.1 `TransferBusinessTest`: the existing returns use the Asset's required confirmations; a return of an unconfirmed deposit publishes a failed result and BitGo is not asked to send
 
 ## 3. Docs and checks
 
-- [ ] 3.1 `docs/agents/harness.md` custody-service row: a return is refused for a dropped or unconfirmed deposit (#176)
-- [ ] 3.2 `make fast`
+- [x] 3.1 `docs/agents/harness.md` custody-service row: a return is refused for a dropped or unconfirmed deposit (#176)
+- [x] 3.2 `make fast`
