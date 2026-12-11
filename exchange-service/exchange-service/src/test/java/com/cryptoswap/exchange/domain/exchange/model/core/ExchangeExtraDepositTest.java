@@ -479,7 +479,7 @@ class ExchangeExtraDepositTest {
     void shouldSignalTheWorkflowOnAReviewAndStayUnderReview() {
       // given
       var held = screened(finishedCoolingExchange(), ScreeningDecision.HOLD);
-      var reference = record(held).latestScreeningReference().orElseThrow();
+      var reference = record(held).heldScreeningReference().orElseThrow();
 
       // when
       var actual = run(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
@@ -497,7 +497,7 @@ class ExchangeExtraDepositTest {
       // given
       var held = screened(finishedCoolingExchange(), ScreeningDecision.HOLD);
       var decided = last(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
-        review(CooldownReviewAction.Kind.REFUND, record(held).latestScreeningReference().orElseThrow(), false),
+        review(CooldownReviewAction.Kind.REFUND, record(held).heldScreeningReference().orElseThrow(), false),
         SOME_COOLDOWN_START_CLOCK));
       var triggered = due(decided, RefundFeeQuote.of(BTC_FEE), SOME_COOLDOWN_START_CLOCK);
       var sent = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
@@ -524,7 +524,7 @@ class ExchangeExtraDepositTest {
 
       // when
       var actual = last(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
-        review(CooldownReviewAction.Kind.KEEP, record(held).latestScreeningReference().orElseThrow(), false),
+        review(CooldownReviewAction.Kind.KEEP, record(held).heldScreeningReference().orElseThrow(), false),
         SOME_COOLDOWN_START_CLOCK));
 
       // then

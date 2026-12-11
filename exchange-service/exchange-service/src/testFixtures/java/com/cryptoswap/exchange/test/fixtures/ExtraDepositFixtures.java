@@ -11,6 +11,8 @@ import static lombok.AccessLevel.PRIVATE;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
+import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
@@ -23,6 +25,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 @NoArgsConstructor(access = PRIVATE)
 public final class ExtraDepositFixtures {
@@ -106,6 +109,18 @@ public final class ExtraDepositFixtures {
   }
 
   public static final String SOME_COOLDOWN_REVIEW_REASON = "Checked by compliance";
+
+  public static Exchange heldCooldownExchange() {
+    return withHeldCooldownDeposit(CooldownFixtures.finishedCoolingExchange(), ScreeningDecision.HOLD);
+  }
+
+  public static ComplianceRecord heldCooldownComplianceRecord(Exchange held, ScreeningResult result, Clock clock) {
+    var deposit = held.requireExtraDeposit(EXTRA_TRANSFER_ID);
+    return new ComplianceRecord(held.publicId(), List.of(),
+      List.of(new ComplianceRecord.DepositScreening(cooldownScreeningReference(held), held.depositAddress(),
+        deposit.transactionHash(), deposit.amount(), result, ScreeningDecision.HOLD, clock.instant())),
+      List.of(), List.of());
+  }
 
   public static Exchange withRefundedCooldownDeposit(Exchange cooling, Clock clock) {
     var updater = new ExchangeStateUpdater();

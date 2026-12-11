@@ -287,7 +287,7 @@ class CooldownDepositControllerIntegrationTest extends RestControllerAbstractTes
     var answer = responseReader.read(result, OpsExtraDepositResponse.class);
     assertThat(answer.reportDue()).isFalse();
     assertThat(answer.reportMadeAt()).isEqualTo(madeAt);
-    assertThat(recordOf(held).reportMadeAt()).isEqualTo(madeAt);
+    assertThat(recordOf(held).reportMadeAt()).contains(madeAt);
     assertThat(actionsOn(held)).extracting(OperatorActionResponse::action)
       .contains(OperatorActionType.RECORD_COOLDOWN_DEPOSIT_REPORT);
   }

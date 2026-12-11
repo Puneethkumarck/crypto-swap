@@ -12,7 +12,6 @@ import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.CooldownDepositReviewService;
-import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
@@ -39,7 +38,7 @@ class CooldownDepositController {
     @PathVariable String transferId, @OperatorIdempotencyKeyHeader String idempotencyKey,
     @Valid @RequestBody CooldownDepositReviewRequest request) {
     var exchange = service.decide(exchangeId, transferId, idempotencyKey,
-      CooldownReviewAction.Kind.valueOf(request.outcome().name()), request.reason(),
+      mapper.toDomain(request.outcome()), request.reason(),
       opsMapper.toUserDetails(operator));
     return responseOf(exchange, transferId);
   }

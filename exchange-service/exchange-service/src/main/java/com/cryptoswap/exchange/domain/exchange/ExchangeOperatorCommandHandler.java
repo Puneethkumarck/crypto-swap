@@ -164,7 +164,7 @@ public class ExchangeOperatorCommandHandler {
       throw IdempotencyException.extraDepositKeyReused(action.idempotencyKey());
     }
     if (action.isDecision() && !record.admitsDecision(action.kind())) {
-      log.info("Cooldown deposit moved since its review decision was recorded exchangeId={} depositId={} status={}",
+      log.warn("Cooldown deposit moved since its review decision was recorded exchangeId={} depositId={} status={}",
         exchangeId, record.publicId(), record.getCurrentState());
       throw ConcurrentChangeException.ofCooldownDepositReview(record.publicId());
     }

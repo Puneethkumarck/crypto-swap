@@ -66,7 +66,6 @@ import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableExcepti
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
-import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
@@ -710,12 +709,10 @@ class ExchangeOperatorCommandHandlerTest {
         "extra deposit %s: %s".formatted(depositId, SOME_COOLDOWN_REVIEW_REASON), KEY, SOME_ACTION_CLOCK);
 
       // when
-      var actual = handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(held), ALICE_USER);
+      handler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, refund(held), ALICE_USER);
 
       // then
-      assertThat(actual).isEqualTo(expected);
-      assertThat(actual.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
-        .isEqualTo(ExtraDeposit.Status.REFUND_DECIDED);
+      then(exchanges).should().save(expected);
       then(publisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
       then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id", "publicId"));
     }

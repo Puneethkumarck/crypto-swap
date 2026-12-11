@@ -57,7 +57,8 @@ public record ExtraDeposit(
   List<ExtraDepositOrder> orders,
   List<ExtraDepositHistory> statusHistory,
   Kind kind,
-  List<CooldownReviewAction> reviewActions) implements StateProvider<ExtraDeposit.Status> {
+  List<CooldownReviewAction> reviewActions,
+  @Nullable String heldOn) implements StateProvider<ExtraDeposit.Status> {
 
   public static final int REFERENCE_HASH_LENGTH = 10;
   public static final int WORKFLOW_HASH_LENGTH = 12;
@@ -332,15 +333,24 @@ public record ExtraDeposit(
   }
 
   public boolean reportDue() {
-    return timesEntered(Status.KEPT) > 0 && reportMadeAt() == null;
+    return timesEntered(Status.KEPT) > 0 && reportMadeAt().isEmpty();
   }
 
-  public @Nullable Instant reportMadeAt() {
+  public Optional<Instant> reportMadeAt() {
     return reviewActions.stream().filter(action -> action.kind() == CooldownReviewAction.Kind.REPORT)
-      .map(CooldownReviewAction::reportMadeAt).filter(Objects::nonNull).findFirst().orElse(null);
+      .map(CooldownReviewAction::reportMadeAt).filter(Objects::nonNull).findFirst();
   }
 
-  public Optional<String> latestScreeningReference() {
+  // The screening whose hold or refusal put the record under review: a retried screening's late answer may hold it
+  // under an earlier number than the latest asked. A record held before #169 kept no reference; its latest asked is
+  // the best answer it has.
+  public Optional<String> heldScreeningReference() {
+    if (timesEntered(Status.SCREENING_HELD) == 0) {
+      return Optional.empty();
+    }
+    if (heldOn != null) {
+      return Optional.of(heldOn);
+    }
     var asked = timesEntered(Status.SCREENING_TRIGGERED);
     return asked == 0 ? Optional.empty() : Optional.of(referenceOf(Step.SCREENING, asked));
   }
@@ -394,7 +404,7 @@ public record ExtraDeposit(
   public List<Function<ExtraDeposit, ExtraDepositChange>> reviewedSteps(CooldownReviewAction action, Clock clock) {
     requireReviewable(action.kind());
     if (action.kind() != CooldownReviewAction.Kind.REPORT
-      && !Objects.equals(action.screeningReference(), latestScreeningReference().orElse(null))) {
+      && !Objects.equals(action.screeningReference(), heldScreeningReference().orElse(null))) {
       throw ConcurrentChangeException.ofCooldownDepositScreening(publicId);
     }
     if (action.kind() == CooldownReviewAction.Kind.RESCREEN && !action.rescreened()) {
@@ -562,8 +572,9 @@ public record ExtraDeposit(
       case HOLD -> SCREENING_HOLDS;
       case REFUSE -> SCREENING_REFUSES;
     };
-    return List.of(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
-      reason, clock));
+    var heldBy = next == Status.SCREENING_HELD ? reference : heldOn;
+    return List.of(deposit -> deposit.toBuilder().delayed(false).heldOn(heldBy).build().changeState(next,
+      UserDetails.SYSTEM_USER, reason, clock));
   }
 
   private boolean isScreeningReference(String reference) {

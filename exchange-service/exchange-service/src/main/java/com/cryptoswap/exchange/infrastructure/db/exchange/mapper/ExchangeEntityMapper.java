@@ -420,6 +420,7 @@ public interface ExchangeEntityMapper {
       .map(entry -> new ExtraDepositHistoryJson(entry.status(), entry.changedAt().toInstant().toString(),
         entry.changedBy().name(), entry.reason()))
       .toList());
+    row.setHeldOn(deposit.heldOn());
     row.setReviewActions(deposit.reviewActions().stream()
       .map(action -> new CooldownReviewActionJson(action.kind(), action.idempotencyKey(), action.reason(),
         action.operator(), action.screeningReference(), action.rescreened(),
@@ -446,7 +447,8 @@ public interface ExchangeEntityMapper {
         .map(json -> new CooldownReviewAction(json.kind(), json.idempotencyKey(), json.reason(), json.operator(),
           json.screeningReference(), json.rescreened(),
           json.reportMadeAt() == null ? null : Instant.parse(json.reportMadeAt()), Instant.parse(json.at())))
-        .toList());
+        .toList(),
+      row.getHeldOn());
   }
 
   private static @Nullable ExtraDepositReturnJson toJson(@Nullable ExtraDepositReturn sent) {

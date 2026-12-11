@@ -273,7 +273,7 @@ public final class OpsExchangeFixtures {
           action.reason(), action.operator(), action.screeningReference(), action.rescreened(),
           action.reportMadeAt(), action.at()))
         .toList(),
-      deposit.reportDue(), deposit.reportMadeAt());
+      deposit.reportDue(), deposit.reportMadeAt().orElse(null));
   }
 
   public static OpsPostingResponse postingResponseOf(Posting posting) {

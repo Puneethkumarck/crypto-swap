@@ -1066,6 +1066,22 @@ class ExtraDepositTest {
     }
 
     @Test
+    void shouldReviewTheScreeningThatHeldTheDepositAfterARetriedScreening() {
+      // given
+      var retried = withStatus(screening(cryptoAmount("0.3", Asset.BTC)), ExtraDeposit.Status.SCREENING_TRIGGERED);
+
+      // when
+      var held = last(retried, retried.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(held.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
+      assertThat(held.heldScreeningReference()).contains(PREFIX + ":SCREENING:1");
+      assertThat(reviewed(held, review(CooldownReviewAction.Kind.KEEP, false)).getLast().deposit().getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.KEPT);
+    }
+
+    @Test
     void shouldIgnoreTheDecisionOfAScreeningAskedBeforeTheHold() {
       // given
       var again = reviewed(held(cryptoAmount("0.3", Asset.BTC)), review(CooldownReviewAction.Kind.RESCREEN, true))
@@ -1093,7 +1109,7 @@ class ExtraDepositTest {
       // then
       assertThat(proceeded.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_COMPLETED);
       assertThat(heldAgain.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
-      assertThat(heldAgain.latestScreeningReference()).contains(PREFIX + ":SCREENING:2");
+      assertThat(heldAgain.heldScreeningReference()).contains(PREFIX + ":SCREENING:2");
     }
 
     @Test
@@ -1108,7 +1124,7 @@ class ExtraDepositTest {
       assertThat(actual.isReturnable()).isFalse();
       assertThat(actual.offersRetry()).isFalse();
       assertThat(actual.reportDue()).isTrue();
-      assertThat(actual.reportMadeAt()).isNull();
+      assertThat(actual.reportMadeAt()).isEmpty();
       assertThat(actual.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).isEmpty();
       assertThatThrownBy(() -> actual.ordered(returnOrder(null)))
         .isInstanceOf(ExtraDepositNotActionableException.class);
@@ -1187,7 +1203,7 @@ class ExtraDepositTest {
       assertThat(actual.event()).isNull();
       assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.KEPT);
       assertThat(actual.deposit().reportDue()).isFalse();
-      assertThat(actual.deposit().reportMadeAt()).isEqualTo(SOME_DEPOSIT_TIME);
+      assertThat(actual.deposit().reportMadeAt()).contains(SOME_DEPOSIT_TIME);
       assertThatThrownBy(() -> actual.deposit().requireReviewable(CooldownReviewAction.Kind.REPORT))
         .isInstanceOf(ReportNotDueException.class);
     }

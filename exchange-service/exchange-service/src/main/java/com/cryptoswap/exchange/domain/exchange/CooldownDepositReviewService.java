@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.ReportTimeInFutureException;
 import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
@@ -67,7 +68,7 @@ public class CooldownDepositReviewService {
     record.requireReviewable(CooldownReviewAction.Kind.RESCREEN);
     var reference = latestReference(record);
     if (!heldForAnUnavailableVendor(exchangeId, reference)) {
-      log.info("Re-screen refused, the vendor answered the screening exchangeId={} depositId={}", exchangeId,
+      log.warn("Re-screen refused, the vendor answered the screening exchangeId={} depositId={}", exchangeId,
         record.publicId());
       throw RescreenNotOfferedException.of(record);
     }
@@ -79,6 +80,10 @@ public class CooldownDepositReviewService {
     String reason, UserDetails operator) {
     var exchange = find(exchangeId);
     var record = cooldownDeposit(exchange, transferId);
+    if (madeAt.isAfter(clock.instant())) {
+      log.warn("Report time refused, it is in the future exchangeId={} transferId={}", exchangeId, transferId);
+      throw ReportTimeInFutureException.of(madeAt);
+    }
     var action = action(CooldownReviewAction.Kind.REPORT, idempotencyKey, reason, operator, null, false,
       madeAt.truncatedTo(ChronoUnit.MICROS));
     if (record.isReplayOf(action)) {
@@ -106,7 +111,7 @@ public class CooldownDepositReviewService {
   }
 
   private static String latestReference(ExtraDeposit record) {
-    return record.latestScreeningReference().orElseThrow(() -> new IllegalStateException(
+    return record.heldScreeningReference().orElseThrow(() -> new IllegalStateException(
       "Cooldown deposit %s is held without a screening".formatted(record.publicId())));
   }
 

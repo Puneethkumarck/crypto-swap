@@ -33,6 +33,7 @@ import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ReportNotDueException;
+import com.cryptoswap.exchange.domain.exceptions.ReportTimeInFutureException;
 import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyDecimalsException;
@@ -102,6 +103,12 @@ class GlobalExceptionHandler {
   @ExceptionHandler(InvalidClientAddressException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   ResponseEntity<ApiError> handleInvalidClientAddress(InvalidClientAddressException exception) {
+    return refused(ErrorCodes.INVALID_REQUEST, exception);
+  }
+
+  @ExceptionHandler(ReportTimeInFutureException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  ResponseEntity<ApiError> handleReportTimeInFuture(ReportTimeInFutureException exception) {
     return refused(ErrorCodes.INVALID_REQUEST, exception);
   }
 

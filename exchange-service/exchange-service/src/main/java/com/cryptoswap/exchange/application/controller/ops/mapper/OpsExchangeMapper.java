@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.controller.ops.mapper;
 
 import com.cryptoswap.exchange.api.model.ActionLinkOutcome;
 import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
+import com.cryptoswap.exchange.api.model.CooldownReviewOutcome;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
@@ -93,10 +94,12 @@ public interface OpsExchangeMapper {
   @Mapping(target = "pendingOrder", expression = "java(deposit.pendingOrder().map(this::toResponse).orElse(null))")
   @Mapping(target = "underReview", expression = "java(deposit.underReview())")
   @Mapping(target = "reportDue", expression = "java(deposit.reportDue())")
-  @Mapping(target = "reportMadeAt", expression = "java(deposit.reportMadeAt())")
+  @Mapping(target = "reportMadeAt", expression = "java(deposit.reportMadeAt().orElse(null))")
   OpsExtraDepositResponse toResponse(ExtraDeposit deposit);
 
   OpsCooldownReviewActionResponse toResponse(CooldownReviewAction action);
+
+  CooldownReviewAction.Kind toDomain(CooldownReviewOutcome outcome);
 
   OpsExtraDepositOrderResponse toResponse(ExtraDepositOrder order);
 

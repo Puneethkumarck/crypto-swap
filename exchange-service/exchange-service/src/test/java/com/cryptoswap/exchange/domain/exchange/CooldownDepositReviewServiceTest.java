@@ -3,20 +3,18 @@ package com.cryptoswap.exchange.domain.exchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
-import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REVIEW_REASON;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
-import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
-import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.heldCooldownComplianceRecord;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.heldCooldownExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -27,6 +25,7 @@ import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.ReportNotDueException;
+import com.cryptoswap.exchange.domain.exceptions.ReportTimeInFutureException;
 import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
@@ -34,7 +33,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
-import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -70,18 +68,6 @@ class CooldownDepositReviewServiceTest {
       SOME_ACTION_CLOCK);
   }
 
-  private static Exchange held() {
-    return withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
-  }
-
-  private static ComplianceRecord recordWith(Exchange exchange, ScreeningResult result) {
-    return new ComplianceRecord(SOME_EXCHANGE_ID, List.of(),
-      List.of(new ComplianceRecord.DepositScreening(cooldownScreeningReference(exchange), exchange.depositAddress(),
-        EXTRA_TRANSACTION_HASH, sameAssetSeen(12).amount(), result, ScreeningDecision.HOLD,
-        SOME_ACTION_CLOCK.instant())),
-      List.of(), List.of());
-  }
-
   private static CooldownReviewAction action(Exchange exchange, CooldownReviewAction.Kind kind, boolean rescreened) {
     return cooldownReview(kind, KEY, cooldownScreeningReference(exchange), rescreened, SOME_ACTION_CLOCK);
   }
@@ -89,9 +75,10 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldRecordARefundInComplianceServiceBeforeApplyingIt() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
-    given(complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID)).willReturn(recordWith(held, ScreeningResult.FLAGGED));
+    given(complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
+      .willReturn(heldCooldownComplianceRecord(held, ScreeningResult.FLAGGED, SOME_ACTION_CLOCK));
     var expected = action(held, CooldownReviewAction.Kind.REFUND, false);
     given(commandHandler.reviewCooldownDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, expected, ALICE_USER))
       .willReturn(held);
@@ -112,10 +99,10 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldScreenAgainOnARefundOfAHoldTheVendorCouldNotAnswer() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
     given(complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
-      .willReturn(recordWith(held, ScreeningResult.UNAVAILABLE));
+      .willReturn(heldCooldownComplianceRecord(held, ScreeningResult.UNAVAILABLE, SOME_ACTION_CLOCK));
 
     // when
     service.decide(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, KEY, CooldownReviewAction.Kind.REFUND,
@@ -129,7 +116,7 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldKeepWithoutReadingTheRecord() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
 
     // when
@@ -147,7 +134,7 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldAnswerAReplayWithoutCallingAnyone() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     var kept = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
       action(held, CooldownReviewAction.Kind.KEEP, false), SOME_ACTION_CLOCK)).getLast().exchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(kept));
@@ -165,7 +152,7 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldRefuseAKeyAnotherDepositsOrderUsedBeforeCallingComplianceService() {
     // given
-    var withOther = withPostedExtraDeposit(held(), new SeenDeposit("other-transfer", "0xother",
+    var withOther = withPostedExtraDeposit(heldCooldownExchange(), new SeenDeposit("other-transfer", "0xother",
       cryptoAmount("1.25", Asset.ETH), 12));
     var otherId = withOther.requireExtraDeposit("other-transfer").publicId();
     var ordered = withOther.orderExtraDeposit(otherId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, KEY, null,
@@ -199,7 +186,7 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldAnswerNotFoundForATransferWithNoCooldownDeposit() {
     // given
-    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held()));
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldCooldownExchange()));
 
     // when / then
     assertThatThrownBy(() -> service.decide(SOME_EXCHANGE_ID, "another-transfer", KEY,
@@ -210,10 +197,11 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldApplyNothingWhenComplianceServiceIsUnavailable() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
     willThrow(DependencyUnavailableException.unusableAnswer("compliance-service", "down", null))
-      .given(complianceReviews).recordCooldownDepositDecision(any(), any(), any(), any(), any());
+      .given(complianceReviews).recordCooldownDepositDecision(SOME_EXCHANGE_ID, KEY, CooldownReviewAction.Kind.KEEP,
+        cooldownScreeningReference(held), ALICE_USER);
 
     // when / then
     assertThatThrownBy(() -> service.decide(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, KEY,
@@ -225,10 +213,10 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldScreenAgainOnARescreenOfAHoldTheVendorCouldNotAnswer() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
     given(complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
-      .willReturn(recordWith(held, ScreeningResult.UNAVAILABLE));
+      .willReturn(heldCooldownComplianceRecord(held, ScreeningResult.UNAVAILABLE, SOME_ACTION_CLOCK));
 
     // when
     service.rescreen(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, KEY, SOME_COOLDOWN_REVIEW_REASON, ALICE_USER);
@@ -242,9 +230,10 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldRefuseARescreenOfAHoldTheVendorAnswered() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
-    given(complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID)).willReturn(recordWith(held, ScreeningResult.FLAGGED));
+    given(complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
+      .willReturn(heldCooldownComplianceRecord(held, ScreeningResult.FLAGGED, SOME_ACTION_CLOCK));
 
     // when / then
     assertThatThrownBy(() -> service.rescreen(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, KEY, SOME_COOLDOWN_REVIEW_REASON,
@@ -255,7 +244,7 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldAnswerUnavailableWhenTheRecordLacksTheHeldScreening() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
     given(complianceRecords.complianceRecordOf(SOME_EXCHANGE_ID))
       .willReturn(new ComplianceRecord(SOME_EXCHANGE_ID, List.of(), List.of(), List.of(), List.of()));
@@ -268,7 +257,7 @@ class CooldownDepositReviewServiceTest {
   @Test
   void shouldRecordTheReportOfAKeptDeposit() {
     // given
-    var held = held();
+    var held = heldCooldownExchange();
     var kept = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
       action(held, CooldownReviewAction.Kind.KEEP, false), SOME_ACTION_CLOCK)).getLast().exchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(kept));
@@ -287,9 +276,21 @@ class CooldownDepositReviewServiceTest {
   }
 
   @Test
+  void shouldRefuseAReportMadeAfterTheServicesClock() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldCooldownExchange()));
+
+    // when / then
+    assertThatThrownBy(() -> service.recordReport(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, KEY,
+      SOME_ACTION_CLOCK.instant().plusSeconds(1), "SAR filed", ALICE_USER))
+      .isInstanceOf(ReportTimeInFutureException.class);
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
   void shouldRefuseAReportOfADepositNeverKept() {
     // given
-    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held()));
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(heldCooldownExchange()));
 
     // when / then
     assertThatThrownBy(() -> service.recordReport(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, KEY,
