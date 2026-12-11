@@ -472,3 +472,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A new exchange-service route must be pinned in `RouteAdmissionIntegrationTest`
 
 #169, 2026-12-11. `RouteAdmissionIntegrationTest.shouldMapOnlyThePinnedGuestAndOpsRoutes` lists every mapped route exactly, so a new controller route fails the gate's `integrationTest` and nothing earlier. Add the route to its list, and run that class with `--tests` alongside the new controller's integration test.
+
+### A wait on the Deposit Address cooldown's end must handle a cooldown held by an extra deposit
+
+#170, 2026-12-11. When the cooldown ends while an extra deposit keeps the address, `releaseAddress` holds the address for that deposit (`DepositAddressCooldown.heldBy`), and a later `cooldownRestartedBy` moves `endsAt` but keeps `heldBy`. The first version of `Exchange.wakeUpOf` set a release timer only for a cooldown that was not held, so after the move to the holding wallet the address was never released. The first fix then set a timer even when another deposit kept the address. `releaseAddressAfterCooldown` changes nothing in that case, and with `endsAt` already past the Workflow woke again at once, in a loop. Wait for the cooldown's end only when no deposit keeps the address and the cooldown is not held, or is held by this deposit. A business test that asserts every outcome its scenario names (here, the release published once) is what found the first bug.
