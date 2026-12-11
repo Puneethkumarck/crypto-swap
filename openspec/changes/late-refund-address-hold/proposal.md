@@ -33,6 +33,7 @@ None.
 - `unclaimed-funds`: a Guest's Refund Address after the move is held for an operator, who releases or refuses it. The business test of a later claim goes through a release.
 - `ops-console-exchanges`: the Exchange view shows a held Refund Address.
 - `operator-audit-trail`: decisions on a held Refund Address are read under their Exchange.
+- `exchange-refund`: the Guest's Refund Address route holds an address given after the move instead of saving it.
 
 ## Impact
 

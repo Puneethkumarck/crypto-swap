@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.uniqueHoldingHeldExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.uniqueHoldingMoveFailedWithHeldAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.uniqueHoldingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
@@ -182,6 +183,22 @@ class HeldRefundAddressControllerIntegrationTest extends RestControllerAbstractT
   }
 
   @Test
+  void shouldAnswerARefusalRetriedWithoutRecordingItAgain() throws Exception {
+    // given
+    var held = exchanges.save(uniqueHoldingHeldExchange());
+    var first = decide(held.publicId(), "held-refuse-replay", HeldRefundAddressOutcome.REFUSE, SOME_REFUND_ADDRESS);
+
+    // when
+    var second = decide(held.publicId(), "held-refuse-replay", HeldRefundAddressOutcome.REFUSE, SOME_REFUND_ADDRESS);
+
+    // then
+    assertThat(responseReader.read(second, OpsExchangeResponse.class))
+      .isEqualTo(responseReader.read(first, OpsExchangeResponse.class));
+    assertThat(actionsOn(held)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.REFUSE_HELD_REFUND_ADDRESS);
+  }
+
+  @Test
   void shouldRefuseAKeyReusedForAnotherDecision() throws Exception {
     // given
     var held = exchanges.save(uniqueHoldingHeldExchange());
@@ -229,7 +246,8 @@ class HeldRefundAddressControllerIntegrationTest extends RestControllerAbstractT
   static Stream<Supplier<Exchange>> exchangesHoldingNoLateAddress() {
     return Stream.of(() -> uniqueRefundAddressMissingExchange(), () -> uniqueHoldingPostedExchange(),
       () -> uniqueReturnAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY)
-        .exchange());
+        .exchange(),
+      () -> uniqueHoldingMoveFailedWithHeldAddressExchange());
   }
 
   @Test
@@ -301,7 +319,7 @@ class HeldRefundAddressControllerIntegrationTest extends RestControllerAbstractT
       .content(body(HeldRefundAddressOutcome.RELEASE, SOME_REFUND_ADDRESS))).andReturn();
 
     // then
-    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
+    assertApiError(result, HttpStatus.UNAUTHORIZED, ErrorCodes.NOT_ADMITTED, "The caller is not admitted");
     assertUnchanged(held);
   }
 

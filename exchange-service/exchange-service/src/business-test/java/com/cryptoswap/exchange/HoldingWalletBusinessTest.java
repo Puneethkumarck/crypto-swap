@@ -14,7 +14,6 @@ import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.test.RestControllerAbstractTest.apiError;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
-import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_HASH;
@@ -229,8 +228,8 @@ class HoldingWalletBusinessTest extends BusinessTest {
       .isEqualTo(answer(created, ExchangeStatus.REFUND_PENDING, refundResponse(RefundState.NO_REFUND_ADDRESS)));
 
     // when
+    var staleRelease = decide(created, "business-held-stale", HeldRefundAddressOutcome.RELEASE, SOME_REFUND_ADDRESS);
     var heldAgain = exchangeServiceClient.giveRefundAddress(created.exchangeId(), key, REFUND_ADDRESS_REQUEST);
-    var staleRelease = decide(created, "business-held-stale", HeldRefundAddressOutcome.RELEASE, OTHER_REFUND_ADDRESS);
 
     // then
     assertThat(heldAgain).isEqualTo(answer(created, ExchangeStatus.REFUND_PENDING,

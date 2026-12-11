@@ -190,6 +190,12 @@ public final class HoldingFixtures {
     return uniqueHoldingPostedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
   }
 
+  public static Exchange uniqueHoldingMoveFailedWithHeldAddressExchange() {
+    return uniqueRefundAddressMissingExchange().requestHoldingMove(SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_CLOCK)
+      .exchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange()
+      .failHoldingMove(SOME_HOLDING_MOVE_CLOCK).exchange();
+  }
+
   public static Exchange holdingHeldExchange() {
     return holdingPostedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
   }

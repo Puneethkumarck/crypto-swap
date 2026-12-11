@@ -1071,6 +1071,24 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
     }
 
     @Test
+    void shouldAnswerTheHeldAddressGivenAgainAsHeldAndChangeNothing() throws Exception {
+      // given
+      var posted = uniqueHoldingPostedExchange();
+      exchanges.save(posted);
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      giveRefundAddress(posted.publicId(), key, REFUND_ADDRESS_REQUEST);
+      var held = exchanges.findByPublicId(posted.publicId()).orElseThrow();
+
+      // when
+      var result = giveRefundAddress(posted.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertThat(responseReader.read(result, ExchangeResponse.class).refund())
+        .isEqualTo(refundResponse(RefundState.ADDRESS_HELD));
+      assertThat(exchanges.findByPublicId(posted.publicId())).get().usingRecursiveComparison().isEqualTo(held);
+    }
+
+    @Test
     void shouldRefuseAnotherAddressWhileOneIsHeldAfterTheMove() throws Exception {
       // given
       var posted = uniqueHoldingPostedExchange();
@@ -1080,7 +1098,8 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       var held = exchanges.findByPublicId(posted.publicId()).orElseThrow();
 
       // when
-      var result = giveRefundAddress(posted.publicId(), UUID.randomUUID().toString(), REFUND_ADDRESS_REQUEST);
+      var result = giveRefundAddress(posted.publicId(), UUID.randomUUID().toString(),
+        REFUND_ADDRESS_REQUEST.toBuilder().refundAddress(OTHER_REFUND_ADDRESS).build());
 
       // then
       assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.REFUND_ADDRESS_NOT_WANTED,
