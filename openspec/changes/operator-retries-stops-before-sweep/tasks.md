@@ -28,7 +28,7 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
 
   Verify in `RecoveryTest`: the new factories.
 - [x] 2.2 Extend `Exchange.retrySteps` with each row of D4's table. Verify in `ExchangeRecoveryTest`, with one test per row comparing the whole `ExchangeChangeResult` list (`withStages`), including the numbered copies' references and amounts.
-- [ ] 2.3 While a `REFUND` order is open, `refundSteps`, `stopWithoutRefundAddress`, `stopRefundUnavailable` and `failRefundRequest` append `carryOutRecovery`, with reason `EXCHANGE_FAILED` from `SWEEP_FAILED`. `isRefundDecided()` is false for `SWEEP_FAILED` with an open `REFUND`, for `REFUND_FAILED` with no refund, and for `HOLDING_MOVE_FAILED` with an address on file and the move not `REQUESTED`. Verify in `ExchangeRecoveryTest`: the refund from `SWEEP_FAILED` with and without an address, and the order carried out.
+- [x] 2.3 While a `REFUND` order is open, `refundSteps`, `stopWithoutRefundAddress`, `stopRefundUnavailable` and `failRefundRequest` append `carryOutRecovery`, with reason `EXCHANGE_FAILED` from `SWEEP_FAILED`. `isRefundDecided()` is false for `SWEEP_FAILED` with an open `REFUND`, for `REFUND_FAILED` with no refund, and for `HOLDING_MOVE_FAILED` with an address on file and the move not `REQUESTED`. Verify in `ExchangeRecoveryTest`: the refund from `SWEEP_FAILED` with and without an address, and the order carried out.
 - [ ] 2.4 Make the held and set address changes in `HOLDING_MOVE_FAILED` (D6):
   - `holdsALateRefundAddress()` gains the Stage;
   - `RELEASE` emits `RefundAddressGiven` there;

@@ -343,7 +343,7 @@ class ExchangeRefundTest {
         case DEPOSIT_SCREENING_COMPLETED -> screenedExchange();
         case REFUND_TRIGGERED -> refundingExchange();
         case REFUND_UNAVAILABLE -> refundUnavailableExchange();
-        case REFUND_FAILED -> refundUnrequestedExchange();
+        case REFUND_FAILED -> refundRefusedExchange();
         case REFUND_COMPLETED -> refundedExchange();
         default -> throw new IllegalArgumentException("No fixture for " + stage);
       };

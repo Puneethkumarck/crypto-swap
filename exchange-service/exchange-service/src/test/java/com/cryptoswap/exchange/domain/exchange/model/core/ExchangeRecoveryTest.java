@@ -52,12 +52,14 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
@@ -851,6 +853,125 @@ class ExchangeRecoveryTest {
       assertThat(actual).isEmpty();
     }
 
+  }
+
+  @Nested
+  class WhenRefundingFromCustody {
+
+    @Test
+    void shouldRefundTheDepositFromTheDepositAddressAndCarryOutTheOrder() {
+      // given
+      var ordered = ordered(sweepRefusedExchange(), SOME_REFUND_ORDER);
+
+      // when
+      var actual = apply(ordered, ordered.refundSteps(RefundReason.EXCHANGE_FAILED, SOME_REFUND_FEE_ESTIMATE,
+        SOME_SWEEP_CLOCK));
+
+      // then
+      var refunding = actual.getLast().exchange();
+      assertThat(refunding.getCurrentState()).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
+      assertThat(refunding.refundReason()).isEqualTo(RefundReason.EXCHANGE_FAILED);
+      assertThat(refunding.recoveries().getLast().isCarriedOut()).isTrue();
+      assertThat(actual.stream().map(ExchangeChangeResult::event).toList()).containsExactly(
+        new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED, SOME_SWEEP_TIME),
+        new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS,
+          false),
+        null);
+    }
+
+    @Test
+    void shouldWaitForAnAddressAndCarryOutTheOrderWhenNoneIsOnFile() {
+      // given
+      var ordered = ordered(sweepRefusedExchange().toBuilder().refundAddress(null).build(), SOME_REFUND_ORDER);
+
+      // when
+      var actual = ordered.stopWithoutRefundAddress(RefundReason.EXCHANGE_FAILED, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual.exchange().getCurrentState()).isEqualTo(Exchange.Stage.REFUND_ADDRESS_MISSING);
+      assertThat(actual.exchange().recoveries().getLast().isCarriedOut()).isTrue();
+      assertThat(actual.event()).isEqualTo(new ExchangeStatusChanged(SOME_EXCHANGE_ID,
+        Exchange.Status.REFUND_PENDING, SOME_SWEEP_TIME));
+    }
+
+    @Test
+    void shouldCarryOutTheOrderWhenTheRefundCannotBeRequested() {
+      // given
+      var ordered = ordered(sweepRefusedExchange(), SOME_REFUND_ORDER);
+
+      // when
+      var actual = ordered.failRefundRequest(RefundReason.EXCHANGE_FAILED, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual.exchange().getCurrentState()).isEqualTo(Exchange.Stage.REFUND_FAILED);
+      assertThat(actual.exchange().recoveries().getLast().isCarriedOut()).isTrue();
+    }
+
+    @Test
+    void shouldCarryOutTheOrderWhenNothingCanBeRefunded() {
+      // given
+      var ordered = ordered(sweepRefusedExchange(), SOME_REFUND_ORDER);
+
+      // when
+      var actual = ordered.stopRefundUnavailable(RefundReason.EXCHANGE_FAILED, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual.exchange().getCurrentState()).isEqualTo(Exchange.Stage.REFUND_UNAVAILABLE);
+      assertThat(actual.exchange().recoveries().getLast().isCarriedOut()).isTrue();
+    }
+
+    @Test
+    void shouldLeaveNoOrderToCarryOutWhenNoneIsOpen() {
+      // given
+      var screened = screenedExchangeWithoutRefundAddress();
+
+      // when
+      var actual = screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual.exchange().recoveries()).isEmpty();
+    }
+
+    static Stream<Arguments> refundsStillToRequest() {
+      return Stream.of(
+        Arguments.of("a refund is ordered after a failed sweep",
+          (Supplier<Exchange>) () -> ordered(sweepRefusedExchange(), SOME_REFUND_ORDER)),
+        Arguments.of("the refund was never requested", (Supplier<Exchange>) () -> refundUnrequestedExchange()),
+        Arguments.of("an address is on file after a failed move",
+          (Supplier<Exchange>) () -> holdingMoveRefusedExchange().toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+            .build()),
+        Arguments.of("an address is on file and the move was never requested",
+          (Supplier<Exchange>) () -> holdingMoveUnrequestedExchange().toBuilder()
+            .refundAddress(SOME_REFUND_ADDRESS).build()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refundsStillToRequest")
+    void shouldLeaveTheRefundUndecided(String name, Supplier<Exchange> exchange) {
+      // when
+      var actual = exchange.get().isRefundDecided();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    static Stream<Arguments> refundsDecided() {
+      return Stream.of(
+        Arguments.of("the refund failed", (Supplier<Exchange>) () -> refundRefusedExchange()),
+        Arguments.of("an address is on file while the move has no result",
+          (Supplier<Exchange>) () -> holdingMoveTimedOutExchange().toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+            .build()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refundsDecided")
+    void shouldKeepTheRefundDecided(String name, Supplier<Exchange> exchange) {
+      // when
+      var actual = exchange.get().isRefundDecided();
+
+      // then
+      assertThat(actual).isTrue();
+    }
   }
 
   @Nested

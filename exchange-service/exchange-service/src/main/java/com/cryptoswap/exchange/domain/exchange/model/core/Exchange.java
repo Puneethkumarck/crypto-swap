@@ -1310,10 +1310,23 @@ public record Exchange(
 
   public List<Function<Exchange, ExchangeChangeResult>> refundSteps(RefundReason reason,
     @Nullable CryptoAmount feeEstimate, Clock clock) {
-    return List.of(exchange -> {
+    var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
+    steps.add(exchange -> {
       var withReason = exchange.withRefundReason(reason);
       return withReason.changeStage(withReason.refundStage(), clock.instant());
-    }, exchange -> exchange.recordRefund(feeEstimate));
+    });
+    steps.add(exchange -> exchange.recordRefund(feeEstimate));
+    if (awaitsRefundOrder()) {
+      steps.add(exchange -> exchange.carryOutRecovery(clock));
+    }
+    return List.copyOf(steps);
+  }
+
+  private ExchangeChangeResult carryingOutARefundOrder(ExchangeChangeResult change, Clock clock) {
+    if (!awaitsRefundOrder()) {
+      return change;
+    }
+    return new ExchangeChangeResult(change.exchange().carryOutRecovery(clock).exchange(), change.event());
   }
 
   public ExchangeChangeResult recordRefund(@Nullable CryptoAmount feeEstimate) {
@@ -1330,11 +1343,13 @@ public record Exchange(
   }
 
   public ExchangeChangeResult stopRefundUnavailable(RefundReason reason, Clock clock) {
-    return withRefundReason(reason).changeStage(Stage.REFUND_UNAVAILABLE, clock.instant());
+    return carryingOutARefundOrder(withRefundReason(reason).changeStage(Stage.REFUND_UNAVAILABLE, clock.instant()),
+      clock);
   }
 
   public ExchangeChangeResult stopWithoutRefundAddress(RefundReason reason, Clock clock) {
-    return withRefundReason(reason).changeStage(Stage.REFUND_ADDRESS_MISSING, clock.instant());
+    return carryingOutARefundOrder(withRefundReason(reason).changeStage(Stage.REFUND_ADDRESS_MISSING,
+      clock.instant()), clock);
   }
 
   public boolean awaitsRefundAddress() {
@@ -1362,7 +1377,16 @@ public record Exchange(
   }
 
   public boolean isRefundDecided() {
-    return refundReason != null && !refundStillToRequestForGivenAddress();
+    return refundReason != null && !refundStillToRequest();
+  }
+
+  private boolean refundStillToRequest() {
+    return switch (getCurrentState()) {
+      case REFUND_FAILED -> refund == null;
+      case HOLDING_MOVE_FAILED -> refundAddress != null
+        && (holdingMove == null || holdingMove.state() != TransferState.REQUESTED);
+      default -> refundStillToRequestForGivenAddress();
+    };
   }
 
   private boolean refundStillToRequestForGivenAddress() {
@@ -1483,7 +1507,7 @@ public record Exchange(
   }
 
   public ExchangeChangeResult failRefundRequest(RefundReason reason, Clock clock) {
-    return withRefundReason(reason).changeStage(Stage.REFUND_FAILED, clock.instant());
+    return carryingOutARefundOrder(withRefundReason(reason).changeStage(Stage.REFUND_FAILED, clock.instant()), clock);
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> refundResultSteps(TransferResult result, Clock clock) {

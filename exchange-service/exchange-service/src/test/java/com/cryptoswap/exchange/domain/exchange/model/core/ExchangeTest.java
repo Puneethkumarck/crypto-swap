@@ -1576,6 +1576,15 @@ class ExchangeTest {
       // then
       assertThat(actual).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
     }
+
+    @Test
+    void shouldRefundAFailedExchangeFromCustodyFromTheStageOfAnOutsideLimitsRefund() {
+      // when
+      var actual = RefundReason.EXCHANGE_FAILED.refundStage();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
+    }
   }
 
   @Nested
