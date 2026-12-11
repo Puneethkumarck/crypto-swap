@@ -215,6 +215,12 @@
             "enum" : [ "AMOUNT_OUTSIDE_LIMITS", "ESTIMATE_DECLINED", "APPROVAL_TIMED_OUT", "REVIEW_REFUSED", "EXCHANGE_FAILED" ],
             "type" : "string"
           },
+          "laterDeposits" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LaterDepositResponse"
+            },
+            "type" : "array"
+          },
           "ownStatus" : {
             "enum" : [ "WAITING", "CONFIRMING", "EXCHANGING", "SENDING", "FINISHED", "AWAITING_APPROVAL", "VERIFYING", "FAILED", "REFUND_PENDING", "REFUNDED", "EXPIRED" ],
             "type" : "string"
@@ -249,6 +255,28 @@
           },
           "verifyingReason" : {
             "enum" : [ "DEPOSIT_SCREENING", "IRREGULAR_DEPOSIT", "DEPOSIT_REVIEW" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LaterDepositResponse" : {
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "receivedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "refundedAmount" : {
+            "$ref" : "#/components/schemas/CryptoAmountResponse"
+          },
+          "state" : {
+            "enum" : [ "CHECKING", "NO_REFUND_ADDRESS", "ADDRESS_HELD", "REFUNDING", "REFUNDED", "NOTHING_TO_REFUND" ],
+            "type" : "string"
+          },
+          "transactionHash" : {
             "type" : "string"
           }
         },

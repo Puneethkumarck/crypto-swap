@@ -1,10 +1,14 @@
 package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_WINDOW;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXPIRY_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_DEPOSIT_WINDOW;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.COMPLETED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
@@ -47,6 +51,12 @@ public final class CooldownFixtures {
 
   public static Exchange expiredCoolingExchangeWithoutRefundAddress() {
     return startCooldown(expiredExchangeWithoutRefundAddress());
+  }
+
+  public static Exchange uniqueExpiredCoolingExchangeWithoutRefundAddress() {
+    var created = Exchange.createNew(uniqueNewExchangeWithoutRefundAddress(), SOME_DEPOSIT_WINDOW, SOME_CLOCK)
+      .exchange();
+    return startCooldown(created.expire(SOME_EXPIRY_CLOCK).exchange());
   }
 
   public static Exchange releasedExchange() {

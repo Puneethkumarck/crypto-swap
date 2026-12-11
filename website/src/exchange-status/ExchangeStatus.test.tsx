@@ -825,6 +825,75 @@ describe("ExchangeStatus", () => {
     });
   });
 
+  describe("Later deposits", () => {
+    const FIELD = "Your Refund Address (BTC on Bitcoin)";
+    const laterDeposit = (state: string, overrides: Record<string, unknown> = {}) => ({
+      amount: { value: "0.3", asset: "BTC" },
+      receivedAt: "2026-12-10T10:16:30Z",
+      state,
+      ...overrides,
+    });
+    const expiredWith = (...laterDeposits: unknown[]) =>
+      answers({
+        status: 200,
+        body: exchangeBody({ status: "REFUND_PENDING", ownStatus: "EXPIRED", laterDeposits }),
+      });
+
+    it("shows Refund Pending with the Exchange's own details and asks for a Refund Address", async () => {
+      openedAt(`#secret=${SECRET}`);
+      expiredWith(laterDeposit("NO_REFUND_ADDRESS"));
+
+      open();
+
+      expect(await screen.findByLabelText(FIELD)).toBeVisible();
+      expect(detail("Status")).toBe("Refund Pending");
+      expect(screen.getByText(EXPIRED_NOTICE, { exact: false })).toBeVisible();
+      expect(screen.getByText("0.3 BTC: Waiting for your Refund Address.")).toBeVisible();
+    });
+
+    it("asks for the private link before showing the form", async () => {
+      expiredWith(laterDeposit("NO_REFUND_ADDRESS"));
+
+      open();
+
+      expect(await screen.findByText("Later deposits to this address")).toBeVisible();
+      expect(screen.queryByLabelText(FIELD)).not.toBeInTheDocument();
+      expect(screen.getByText("To give a Refund Address, open the private link", { exact: false })).toBeVisible();
+    });
+
+    it.each([
+      ["CHECKING", "0.3 BTC: Being checked before it can be refunded."],
+      ["ADDRESS_HELD", "0.3 BTC: Your Refund Address was received and is being checked before the refund is sent."],
+      ["REFUNDING", "0.3 BTC: Being refunded to your Refund Address."],
+      ["NOTHING_TO_REFUND", "0.3 BTC: Too small to refund after network fees."],
+    ])("says a later deposit in %s with no form", async (state, line) => {
+      openedAt(`#secret=${SECRET}`);
+      expiredWith(laterDeposit(state));
+
+      open();
+
+      expect(await screen.findByText(line)).toBeVisible();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    it("says what a refunded later deposit sent", async () => {
+      expiredWith(laterDeposit("REFUNDED", { refundedAmount: { value: "0.2998", asset: "BTC" } }));
+
+      open();
+
+      expect(await screen.findByText("0.3 BTC: Refunded. 0.2998 BTC sent.")).toBeVisible();
+    });
+
+    it("shows no later deposits section without any", async () => {
+      answers({ status: 200, body: exchangeBody({ status: "EXPIRED" }) });
+
+      open();
+
+      expect(await screen.findByText(EXPIRED_NOTICE, { exact: false })).toBeVisible();
+      expect(screen.queryByText("Later deposits to this address")).not.toBeInTheDocument();
+    });
+  });
+
   describe("Awaiting Approval", () => {
     const MOVED = "The rate moved against you since you saw the Estimate, so this Exchange waits for your answer.";
     const NO_ANSWER = "Approve to go on at the new Estimate, or decline to have your deposit refunded.";

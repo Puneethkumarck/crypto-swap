@@ -19,6 +19,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundExch
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.refundResponse;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.verifyingExchangeResponse;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.uniqueAwaitingApprovalExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueExpiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY_HASHER;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueIpKey;
@@ -37,6 +38,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueExchangeCreatedFrom;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.uniqueHoldingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_REASON;
@@ -1015,6 +1017,22 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(responseReader.read(result, ExchangeResponse.class)).isEqualTo(refundExchangeResponse(
         pending.publicId(), pending.depositDeadline(), SOME_TRANSACTION_HASH, ExchangeStatus.REFUND_PENDING,
         refundResponse(RefundState.REFUNDING), false));
+    }
+
+    @Test
+    void shouldPutTheAddressOnFileForALaterDepositOfAnExpiredExchange() throws Exception {
+      // given
+      var waiting = exchanges.save(withWaitingCooldownDeposit(
+        exchanges.save(uniqueExpiredCoolingExchangeWithoutRefundAddress())));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+
+      // when
+      giveRefundAddress(waiting.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertThat(exchanges.findByPublicId(waiting.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version")
+        .isEqualTo(waiting.giveRefundAddress(SOME_REFUND_ADDRESS, IdempotencyKey.parse(key)).exchange());
     }
 
     @Test

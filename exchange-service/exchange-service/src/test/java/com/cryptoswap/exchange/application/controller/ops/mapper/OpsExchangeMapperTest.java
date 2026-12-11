@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.application.controller.ops.mapper;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
@@ -14,6 +15,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
@@ -201,6 +203,20 @@ class OpsExchangeMapperTest {
     assertThat(actual).isEqualTo(exchangeResponseOf(exchange));
     assertThat(List.of(actual.status(), actual.ownStatus()))
       .containsExactly(ExchangeStatus.VERIFYING, ExchangeStatus.WAITING);
+  }
+
+  @Test
+  void shouldListADepositInTheHoldingWalletWithItsMoveUnderRefundPending() {
+    // given
+    var exchange = withMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(exchangeResponseOf(exchange));
+    assertThat(List.of(actual.status(), actual.ownStatus()))
+      .containsExactly(ExchangeStatus.REFUND_PENDING, ExchangeStatus.EXPIRED);
   }
 
   @Test

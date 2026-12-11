@@ -21,6 +21,8 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApp
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.timedOutRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH;
@@ -30,9 +32,15 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.CREATE_EXCH
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
@@ -67,6 +75,8 @@ import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.FailedReason;
+import com.cryptoswap.exchange.api.model.LaterDepositRefundState;
+import com.cryptoswap.exchange.api.model.LaterDepositResponse;
 import com.cryptoswap.exchange.api.model.PairResponse;
 import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.domain.common.model.Asset;
@@ -90,6 +100,58 @@ class GuestMapperTest {
 
     // then
     assertThat(actual.ownStatus()).isNull();
+  }
+
+  @Test
+  void shouldAnswerRefundPendingWithTheOwnStatusAndTheLaterDepositWantingAnAddress() {
+    // given
+    var exchange = withWaitingCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+    var deposit = exchange.requireExtraDeposit(EXTRA_TRANSFER_ID);
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(List.of(actual.status(), actual.ownStatus())).containsExactly(ExchangeStatus.REFUND_PENDING,
+      ExchangeStatus.EXPIRED);
+    assertThat(actual.laterDeposits()).containsExactly(new LaterDepositResponse(
+      mapper.toResponse(deposit.amount()), deposit.firstSeenAt(), LaterDepositRefundState.NO_REFUND_ADDRESS,
+      null, null));
+    assertThat(actual.refund()).isNull();
+  }
+
+  @Test
+  void shouldShowALaterDepositBeingCheckedWhileItIsScreened() {
+    // given
+    var exchange = withScreeningCooldownDeposit(finishedCoolingExchange());
+
+    // when
+    var actual = mapper.toResponse(exchange).laterDeposits();
+
+    // then
+    assertThat(actual).extracting(LaterDepositResponse::state).containsExactly(LaterDepositRefundState.CHECKING);
+  }
+
+  @Test
+  void shouldShowAnAddressHeldForALaterDepositInTheHoldingWallet() {
+    // given
+    var moved = withMovedCooldownDeposit(expiredCoolingExchangeWithoutRefundAddress());
+    var held = moved.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+
+    // when
+    var actual = mapper.toResponse(held).laterDeposits();
+
+    // then
+    assertThat(actual).extracting(LaterDepositResponse::state).containsExactly(LaterDepositRefundState.ADDRESS_HELD);
+  }
+
+  @Test
+  void shouldListNoLaterDepositsWithoutAny() {
+    // when
+    var actual = mapper.toResponse(finishedCoolingExchange()).laterDeposits();
+
+    // then
+    assertThat(actual).isNull();
   }
 
   @Test

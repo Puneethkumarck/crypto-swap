@@ -106,6 +106,12 @@ public final class ExtraDepositFixtures {
     return due(withScreenedCooldownDeposit(coolingWithoutRefundAddress), RefundFeeQuote.NOT_READ);
   }
 
+  public static Exchange withMoveFailedCooldownDeposit(Exchange coolingWithoutRefundAddress) {
+    var waiting = withWaitingCooldownDeposit(coolingWithoutRefundAddress);
+    return new ExchangeStateUpdater().apply(waiting, waiting.extraDepositHoldingMoveSteps(EXTRA_TRANSFER_ID,
+      RefundFeeQuote.REFUSED, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK)).getLast().exchange();
+  }
+
   public static Exchange withMovedCooldownDeposit(Exchange cooling) {
     var updater = new ExchangeStateUpdater();
     var waiting = withWaitingCooldownDeposit(cooling);
