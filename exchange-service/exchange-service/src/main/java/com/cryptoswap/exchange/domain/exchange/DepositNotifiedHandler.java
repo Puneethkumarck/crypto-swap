@@ -24,8 +24,8 @@ public class DepositNotifiedHandler implements EventHandler<DepositNotified> {
       return;
     }
     var exchange = exchanges.findByPublicId(exchangeId);
-    if (exchange.isPresent() && exchange.get().fitOf(event.deposit()) == DepositFit.EXTRA_DEPOSIT) {
-      commandHandler.recordDeposit(exchangeId, event.deposit());
+    if (exchange.isPresent() && exchange.get().fitOf(event.deposit()) == DepositFit.EXTRA_DEPOSIT
+      && !commandHandler.recordLaterDeposit(exchangeId, event.deposit()).keepsTheAddress()) {
       return;
     }
     workflows.depositSeen(exchangeId, event.deposit());

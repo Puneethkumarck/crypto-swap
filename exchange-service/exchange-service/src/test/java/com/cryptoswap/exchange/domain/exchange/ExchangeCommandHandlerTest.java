@@ -1632,6 +1632,28 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldForgetADroppedCandidateAndKeepConfirming(CapturedOutput output) {
+      // given
+      var confirming = confirmingExchange();
+      var withCandidate = new ExchangeStateUpdater().apply(confirming, confirming.depositSteps(sameAssetSeen(0),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+      var expected = new ExchangeStateUpdater().apply(withCandidate, withCandidate.dropSteps(EXTRA_TRANSFER_ID,
+        SOME_DROP_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(withCandidate));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      var actual = handler.dropDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.CONFIRMING);
+      then(exchanges).should().save(expected);
+      assertThat(output).contains("Transfer seen while the deposit confirmed dropped")
+        .doesNotContain("the Exchange waits for a deposit again");
+    }
+
+    @Test
     void shouldWriteNothingForTheDropOfAnotherTransfer() {
       // given
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmingExchange()));

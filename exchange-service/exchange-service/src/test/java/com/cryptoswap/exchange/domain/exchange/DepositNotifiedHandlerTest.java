@@ -12,6 +12,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 
 import com.cryptoswap.exchange.domain.exceptions.ExchangeWorkflowNotStartedException;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositNotified;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -50,12 +51,27 @@ class DepositNotifiedHandlerTest {
     // given
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmedExchange()));
 
+    given(commandHandler.recordLaterDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0))).willReturn(new LaterDeposit(false));
+
     // when
     handler.handle(new DepositNotified(SOME_EXCHANGE_ID, wrongAssetSeen(0)));
 
     // then
-    then(commandHandler).should().recordDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0));
+    then(commandHandler).should().recordLaterDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0));
     then(workflows).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldHandTheWorkflowATransferThatKeepsTheAddressOnceTheExchangeFinished() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmedExchange()));
+    given(commandHandler.recordLaterDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0))).willReturn(new LaterDeposit(true));
+
+    // when
+    handler.handle(new DepositNotified(SOME_EXCHANGE_ID, wrongAssetSeen(0)));
+
+    // then
+    then(workflows).should().depositSeen(SOME_EXCHANGE_ID, wrongAssetSeen(0));
   }
 
   @Test
