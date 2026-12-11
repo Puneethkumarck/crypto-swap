@@ -12,6 +12,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
@@ -155,7 +156,22 @@ class OpsExchangeMapperTest {
       new OpsDepositResponse(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, HALF_A_BITCOIN, 2, 2), List.of(), List.of(),
       List.of(new StageHistoryResponse(ExchangeStage.AWAITING_DEPOSIT, SOME_CREATION_TIME, "system", null),
         new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME, "system", null),
-        new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME, "system", null))));
+        new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME, "system", null)),
+      ExchangeStatus.CONFIRMING, List.of()));
+  }
+
+  @Test
+  void shouldListTheExtraDepositsAndTheStagesOwnStatusUnderTheOverlay() {
+    // given
+    var exchange = withPostedExtraDeposit(createdExchange());
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(exchangeResponseOf(exchange));
+    assertThat(List.of(actual.status(), actual.ownStatus()))
+      .containsExactly(ExchangeStatus.VERIFYING, ExchangeStatus.WAITING);
   }
 
   @Test

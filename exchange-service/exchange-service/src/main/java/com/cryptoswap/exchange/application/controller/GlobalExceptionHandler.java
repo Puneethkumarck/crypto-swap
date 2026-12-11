@@ -16,6 +16,9 @@ import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException
 import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
 import com.cryptoswap.exchange.domain.exceptions.EmailUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.HeldRefundAddressNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InternalException;
@@ -223,6 +226,26 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleRecoveryNotOffered(RecoveryNotOfferedException exception) {
     return conflict(ErrorCodes.RECOVERY_NOT_OFFERED, exception);
+  }
+
+  @ExceptionHandler(ExtraDepositNotFoundException.class)
+  @ResponseStatus(HttpStatus.NOT_FOUND)
+  ResponseEntity<ApiError> handleExtraDepositNotFound(ExtraDepositNotFoundException exception) {
+    var message = String.valueOf(exception.getMessage());
+    log.info("Refused a request code={} reason={}", ErrorCodes.EXTRA_DEPOSIT_NOT_FOUND, message);
+    return answer(HttpStatus.NOT_FOUND, ErrorCodes.EXTRA_DEPOSIT_NOT_FOUND, message);
+  }
+
+  @ExceptionHandler(ExtraDepositNotActionableException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleExtraDepositNotActionable(ExtraDepositNotActionableException exception) {
+    return conflict(ErrorCodes.EXTRA_DEPOSIT_NOT_ACTIONABLE, exception);
+  }
+
+  @ExceptionHandler(ExtraDepositRetryNotOfferedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleExtraDepositRetryNotOffered(ExtraDepositRetryNotOfferedException exception) {
+    return conflict(ErrorCodes.EXTRA_DEPOSIT_RETRY_NOT_OFFERED, exception);
   }
 
   @ExceptionHandler(PostingRetryNotOfferedException.class)

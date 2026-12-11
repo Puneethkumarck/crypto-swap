@@ -130,7 +130,7 @@ Each Asset SHALL have a minimum returnable amount, read from `EXTRA_DEPOSIT_MINI
 
 #### Scenario: Return ordered
 - **WHEN** an operator orders the return of a posted ETH extra deposit of 0.2 ETH to a valid address, with a fee estimate of 0.001 ETH
-- **THEN** the answer is 200 with the record in `RETURN_TRIGGERED`, a `RETURN_DEPOSIT` request for 0.199 ETH to that address is published once, and the operator action `RETURN_EXTRA_DEPOSIT` is recorded with the key and reason
+- **THEN** the answer is 200 with the record and its return order, the record's Workflow moves it to `RETURN_TRIGGERED` and publishes a `RETURN_DEPOSIT` request for 0.199 ETH to that address once, and the operator action `RETURN_EXTRA_DEPOSIT` is recorded with the key and reason
 
 #### Scenario: Same key again
 - **WHEN** the same order is sent again with the same key, address and reason
@@ -150,11 +150,11 @@ Each Asset SHALL have a minimum returnable amount, read from `EXTRA_DEPOSIT_MINI
 
 #### Scenario: Deposit no larger than the fee
 - **WHEN** a BTC record's amount is no larger than the fee estimate
-- **THEN** the answer is 409 and nothing is published
+- **THEN** the answer is 400 `DEPOSIT_BELOW_NETWORK_FEE`, as for an unassigned deposit, and nothing is published
 
 #### Scenario: Unknown deposit
 - **WHEN** the deposit ID names no extra deposit of that Exchange
-- **THEN** the answer is 404
+- **THEN** the answer is 404 `CSW-EXC-0042`
 
 ### Requirement: The return and its Posting are Workflow steps with timeouts
 The Workflow SHALL wait for the return's result for `EXCHANGE_REFUND_TIMEOUT`. A completed return SHALL request the return's Posting (`OWED_TO_GUESTS` debit of the deposit, `CUSTODY` credit of the amount sent, `NETWORK_FEES` credit of the amount withheld, and `NETWORK_FEES` debit with `CUSTODY` credit of the reported fee, zero figures left out, reference `…:RETURNED:{attempt}`), waited for `EXCHANGE_POSTING_TIMEOUT`. A recorded return Posting SHALL close the record. A failed return SHALL post any fee it paid (`…:FEE:{attempt}`) and wait for a new return order. Past either timeout the Workflow SHALL log at ERROR, mark the record delayed and keep waiting.

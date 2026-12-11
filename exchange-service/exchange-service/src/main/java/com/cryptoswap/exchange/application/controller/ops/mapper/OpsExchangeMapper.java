@@ -5,6 +5,7 @@ import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
 import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
@@ -12,6 +13,8 @@ import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsTransferResponse;
@@ -28,6 +31,8 @@ import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositReturn;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
@@ -70,7 +75,19 @@ public interface OpsExchangeMapper {
   @Mapping(target = "stage", expression = "java(toResponse(exchange.getCurrentState()))")
   @Mapping(target = "delayed", expression = "java(exchange.isDelayed())")
   @Mapping(target = "transfers", expression = "java(toTransferResponses(exchange.transfers()))")
+  @Mapping(target = "ownStatus", expression = "java(toResponse(exchange.ownStatus()))")
   OpsExchangeResponse toResponse(Exchange exchange);
+
+  @Mapping(target = "extraDepositId", source = "publicId")
+  @Mapping(target = "status", expression = "java(toResponse(deposit.getCurrentState()))")
+  @Mapping(target = "returnable", expression = "java(deposit.isReturnable())")
+  @Mapping(target = "retryOffered", expression = "java(deposit.offersRetry())")
+  OpsExtraDepositResponse toResponse(ExtraDeposit deposit);
+
+  ExtraDepositStatus toResponse(ExtraDeposit.Status status);
+
+  @Mapping(target = "attempt", source = "attempt")
+  OpsExtraDepositReturnResponse toResponse(ExtraDepositReturn depositReturn);
 
   OpsVenueOrderResponse toResponse(VenueOrder order);
 
