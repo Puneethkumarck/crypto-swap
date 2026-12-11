@@ -5,7 +5,7 @@ custody-service sends a deposit's return (`RETURN_DEPOSIT`) after checking the d
 ## What Changes
 
 - A return naming a deposit in status `DROPPED` is refused with a failed result, and the vendor is not asked to send.
-- A return naming a deposit below its Asset's required confirmations (`application.deposit-confirmations`, the `DEPOSIT_CONFIRMATIONS_*` variables exchange-service reads too) is refused the same way.
+- A return naming a deposit below the confirmations its Asset required when custody-service first saw it is refused the same way. Each deposit now keeps that count (V7, nullable for older rows, which use the count configured now), as exchange-service already does.
 - The refusals come before the amount and earlier-return checks, so a refused deposit is never held.
 - Nothing changes for other purposes: sweeps, refunds and holding moves name no deposit.
 
@@ -20,4 +20,4 @@ custody-service sends a deposit's return (`RETURN_DEPOSIT`) after checking the d
 
 - custody-service `TransferService` (refusal of a return) now reads `ConfirmationThresholds`.
 - Tests: `TransferServiceTest`, and the `TransferBusinessTest` returns, whose deposits now carry their Asset's confirmations.
-- No API, schema or configuration change. The pull request touches custody-service, so it waits for a human merge.
+- Migration V7 adds `deposit.required_confirmations`. No API or configuration change. The pull request touches custody-service, so it waits for a human merge.

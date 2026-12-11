@@ -11,6 +11,7 @@ import com.cryptoswap.custody.domain.deposit.model.events.DepositNotified;
 import com.cryptoswap.custody.domain.depositaddress.DepositAddressRepository;
 import com.cryptoswap.custody.domain.depositaddress.model.core.DepositAddress;
 import com.cryptoswap.custody.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.custody.domain.webhook.model.core.ConfirmationThresholds;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
@@ -32,6 +33,7 @@ public class DepositCommandHandler {
   private final DepositAddressRepository depositAddresses;
   private final EventPublisher<DepositNotified> notifiedPublisher;
   private final EventPublisher<DepositDropped> droppedPublisher;
+  private final ConfirmationThresholds thresholds;
   private final Clock clock;
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -101,7 +103,8 @@ public class DepositCommandHandler {
       var address = slot.map(DepositAddress::address).orElse(credit.address());
       log.info("Deposit seen transferId={} address={} exchangeId={} asset={} confirmations={}",
         transfer.transferId(), address, exchangeId, credit.amount().asset(), transfer.confirmations());
-      return Optional.of(Deposit.createNew(transfer, new Credit(address, credit.amount()), exchangeId, clock));
+      return Optional.of(Deposit.createNew(transfer, new Credit(address, credit.amount()), exchangeId,
+        thresholds.requiredFor(credit.amount().asset()), clock));
     }
     if (known.get().isDropped()) {
       log.error("A dropped deposit is reported live again; nothing is published, an operator must look at it "

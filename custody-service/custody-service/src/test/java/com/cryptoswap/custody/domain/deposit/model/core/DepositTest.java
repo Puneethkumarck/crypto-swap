@@ -15,6 +15,7 @@ import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedDeposi
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedTransfer;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
+import static com.cryptoswap.custody.test.fixtures.WebhookFixtures.ETH_CONFIRMATIONS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -43,11 +44,12 @@ class DepositTest {
     var credit = credit(SOME_ETH_ADDRESS, eth("0.5"));
 
     // when
-    var actual = Deposit.createNew(deposit(0, credit), credit, SOME_EXCHANGE_ID, SEEN_CLOCK);
+    var actual = Deposit.createNew(deposit(0, credit), credit, SOME_EXCHANGE_ID, ETH_CONFIRMATIONS, SEEN_CLOCK);
 
     // then
     var deposit = new Deposit(actual.deposit().id(), actual.deposit().publicId(), null, SOME_TRANSFER_ID,
-      SOME_ETH_ADDRESS, SOME_EXCHANGE_ID, eth("0.5"), SOME_TX_HASH, 0, FIRST_SEEN_AT, FIRST_SEEN_AT,
+      SOME_ETH_ADDRESS, SOME_EXCHANGE_ID, eth("0.5"), SOME_TX_HASH, 0, ETH_CONFIRMATIONS, FIRST_SEEN_AT,
+      FIRST_SEEN_AT,
       List.of(new StatusHistory(Deposit.Status.SEEN, FIRST_SEEN_AT.atZone(ZoneOffset.UTC), UserDetails.SYSTEM_USER,
         null)));
     var expected = new DepositChangeResult(deposit, new DepositNotified(deposit.publicId(), SOME_EXCHANGE_ID,
@@ -78,7 +80,7 @@ class DepositTest {
     var clock = Clock.fixed(Instant.parse("2026-12-01T09:00:00.123456789Z"), ZoneOffset.UTC);
 
     // when
-    var actual = Deposit.createNew(deposit(0, credit), credit, SOME_EXCHANGE_ID, clock).deposit();
+    var actual = Deposit.createNew(deposit(0, credit), credit, SOME_EXCHANGE_ID, ETH_CONFIRMATIONS, clock).deposit();
 
     // then
     assertThat(List.of(actual.firstSeenAt(), actual.updatedAt(), actual.statusHistory().getLast().changedAt()

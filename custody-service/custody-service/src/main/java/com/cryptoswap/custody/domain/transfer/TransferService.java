@@ -154,7 +154,7 @@ public class TransferService implements EventHandler<RequestTransfer> {
     if (deposit.isDropped()) {
       return Optional.of(DROPPED_DEPOSIT);
     }
-    var required = thresholds.requiredFor(deposit.amount().asset());
+    var required = deposit.requiredConfirmationsOr(thresholds.requiredFor(deposit.amount().asset()));
     if (deposit.confirmations() < required) {
       return Optional.of(UNCONFIRMED_DEPOSIT.formatted(deposit.confirmations(), required, deposit.amount().asset()));
     }

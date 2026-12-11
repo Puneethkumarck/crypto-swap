@@ -4,6 +4,7 @@ import static com.cryptoswap.custody.api.model.CustodyApiFixtures.requestTransfe
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_BTC_BECH32_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.AddressFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
+import static com.cryptoswap.custody.test.fixtures.DepositFixtures.droppedDeposit;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.eth;
 import static com.cryptoswap.custody.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.custody.test.fixtures.TransferContractFixtures.SWEEP_AMOUNT_WEI;
@@ -322,6 +323,25 @@ class TransferBusinessTest extends BusinessTest {
     var result = resultsIn(results.read(1, WAIT)).getFirst();
     assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt").isEqualTo(
       failedEvent(command, "The deposit has 11 of the 12 confirmations ETH requires"));
+    assertThat(bitGo.sendCoinsRequests()).isZero();
+  }
+
+  @Test
+  void shouldFailAReturnOfADroppedDepositWithoutSending() {
+    // given
+    deposits.save(droppedDeposit(SOME_ETH_ADDRESS, eth("0.5"), null, ETH_CONFIRMATIONS));
+    var command = requestTransferCommandBuilder().idempotencyReference("return-" + UUID.randomUUID())
+      .purpose(TransferPurpose.RETURN_DEPOSIT).exchangeId(null).amount(new BigDecimal("0.4"))
+      .destinationAddress(VENUE_ADDRESS).depositTransferId(SOME_TRANSFER_ID).depositAddress(SOME_ETH_ADDRESS)
+      .build();
+
+    // when
+    requests.send(CustodyTopics.TRANSFER_REQUESTS, SOME_ETH_ADDRESS, command);
+
+    // then
+    var result = resultsIn(results.read(1, WAIT)).getFirst();
+    assertThat(result).usingRecursiveComparison().ignoringFields("transferId", "settledAt").isEqualTo(
+      failedEvent(command, "The deposit was dropped from the chain"));
     assertThat(bitGo.sendCoinsRequests()).isZero();
   }
 
