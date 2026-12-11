@@ -916,6 +916,46 @@ class ExtraDepositTest {
     }
 
     @Test
+    void shouldNotClaimBeforeTheMovePostingIsRecorded() {
+      // given
+      var triggered = woken(waiting(), RefundFeeQuote.of(BTC_FEE));
+      var sent = last(triggered, triggered.transferSteps(PREFIX + ":HOLD:1",
+        new TransferResult(TransferOutcome.COMPLETED, "move-hash", null), WAKE));
+      var refused = last(sent, sent.postedSteps(PREFIX + ":HELD:1", PostingOutcome.REFUSED, WAKE));
+
+      // when
+      var actual = refused.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.of(BTC_FEE), WAKE);
+
+      // then
+      assertThat(refused.getCurrentState()).isEqualTo(ExtraDeposit.Status.HOLDING_POSTING_FAILED);
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldNotAskForAnAddressOnceTheMoveFailed() {
+      // given
+      var failed = moveFailed();
+
+      // when
+      var actual = failed.laterDepositState(false, false);
+
+      // then
+      assertThat(actual).contains(LaterDepositState.REFUNDING);
+    }
+
+    @Test
+    void shouldNotAskForAnAddressWhileAnOperatorOrderIsPending() {
+      // given
+      var ordered = waiting().ordered(returnOrder(BTC_FEE));
+
+      // when
+      var actual = ordered.laterDepositState(false, false);
+
+      // then
+      assertThat(actual).contains(LaterDepositState.REFUNDING);
+    }
+
+    @Test
     void shouldSettleAsNothingToRefundWhenTheClaimCannotPayItsFee() {
       // given
       var moved = inTheHoldingWallet();
@@ -1006,15 +1046,11 @@ class ExtraDepositTest {
       transition(ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED, ExtraDeposit.Status.HOLDING_POSTING_FAILED),
       transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED, ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED),
-      transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED, ExtraDeposit.Status.NOTHING_TO_REFUND),
       transition(ExtraDeposit.Status.HOLDING_POSTING_COMPLETED, ExtraDeposit.Status.HOLDING_REFUND_FAILED),
-      transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.NOTHING_TO_REFUND),
-      transition(ExtraDeposit.Status.HOLDING_POSTING_FAILED, ExtraDeposit.Status.HOLDING_REFUND_FAILED),
       transition(ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED, ExtraDeposit.Status.HOLDING_REFUND_COMPLETED),
       transition(ExtraDeposit.Status.HOLDING_REFUND_TRIGGERED, ExtraDeposit.Status.HOLDING_REFUND_FAILED),
       transition(ExtraDeposit.Status.HOLDING_REFUND_FAILED, ExtraDeposit.Status.HOLDING_POSTING_COMPLETED),
-      transition(ExtraDeposit.Status.HOLDING_REFUND_FAILED, ExtraDeposit.Status.HOLDING_POSTING_FAILED),
       transition(ExtraDeposit.Status.HOLDING_REFUND_COMPLETED, ExtraDeposit.Status.HOLDING_REFUND_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_REFUND_POSTING_TRIGGERED,
         ExtraDeposit.Status.HOLDING_REFUND_POSTING_COMPLETED),

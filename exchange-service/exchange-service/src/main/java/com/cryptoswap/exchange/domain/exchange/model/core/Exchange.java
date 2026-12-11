@@ -585,7 +585,7 @@ public record Exchange(
 
   public boolean lateClaim() {
     return LATE_CLAIM_STAGES.contains(getCurrentState())
-      || extraDeposits.stream().anyMatch(ExtraDeposit::moveRequested);
+      || extraDeposits.stream().anyMatch(deposit -> deposit.moveRequested() && !deposit.isSettled());
   }
 
   private boolean anExtraDepositCanBeToldOfARefundAddress() {
@@ -655,7 +655,9 @@ public record Exchange(
       return ExtraDepositStep.waitingUntil(moveDue.get());
     }
     var cooldown = depositAddressCooldown;
-    if (record.movedToHolding() && cooldown != null && !cooldown.isReleased() && !cooldown.isHeld()) {
+    if (record.movedToHolding() && cooldown != null && !cooldown.isReleased()
+      && firstExtraDepositKeepingTheAddress().isEmpty()
+      && (!cooldown.isHeld() || record.transferId().equals(cooldown.heldBy()))) {
       return ExtraDepositStep.waitingUntil(cooldown.endsAt());
     }
     return ExtraDepositStep.WAITING_FOR_A_CHANGE;

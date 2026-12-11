@@ -16,10 +16,13 @@ ALTER TABLE exchange
   ADD COLUMN refund_pending_extra_deposits INT NOT NULL DEFAULT 0
     COMMENT 'Cooldown deposits waiting for a Refund Address or refunded from one, not yet settled';
 
+-- As ExtraDeposit.refundPending(): once a cooldown deposit has waited for a Refund Address, until it settles.
 UPDATE exchange e
   SET e.refund_pending_extra_deposits = (
     SELECT COUNT(*) FROM exchange_extra_deposit d
-    WHERE d.exchange_id = e.id AND d.kind = 'COOLDOWN' AND d.status = 'REFUND_ADDRESS_MISSING');
+    WHERE d.exchange_id = e.id AND d.kind = 'COOLDOWN' AND NOT d.below_minimum
+      AND JSON_CONTAINS(d.status_history, JSON_OBJECT('status', 'REFUND_ADDRESS_MISSING'))
+      AND d.status NOT IN ('DROPPED', 'DROP_POSTING_COMPLETED', 'RETURN_POSTING_COMPLETED', 'CLOSED'));
 
 CREATE OR REPLACE VIEW exchange_search_view AS
 SELECT e.id,

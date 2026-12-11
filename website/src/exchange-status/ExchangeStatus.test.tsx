@@ -877,11 +877,16 @@ describe("ExchangeStatus", () => {
     });
 
     it("says what a refunded later deposit sent", async () => {
-      expiredWith(laterDeposit("REFUNDED", { refundedAmount: { value: "0.2998", asset: "BTC" } }));
+      expiredWith(
+        laterDeposit("REFUNDED", { refundedAmount: { value: "0.2998", asset: "BTC" }, transactionHash: "0xrefund" }),
+      );
 
       open();
 
-      expect(await screen.findByText("0.3 BTC: Refunded. 0.2998 BTC sent.")).toBeVisible();
+      const hash = await screen.findByText("0xrefund");
+      expect(hash.closest("li")).toHaveTextContent(
+        "0.3 BTC: Refunded. 0.2998 BTC sent; network fees were deducted. Transaction: 0xrefund",
+      );
     });
 
     it("shows no later deposits section without any", async () => {

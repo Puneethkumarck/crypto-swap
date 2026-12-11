@@ -521,6 +521,17 @@ const LATER_DEPOSIT_STATES: Record<string, string> = {
 
 // Later deposits to the Deposit Address, under any Status (#170). While one waits for a Refund Address, the form asks
 // for one; an Exchange that waits for its own Refund Address shows the form in its Refund Pending section instead.
+function LaterDepositTransaction({ hash, network }: { hash: string; network: string | undefined }) {
+  const link = network && explorerLink(network, hash);
+  return link ? (
+    <a href={link} target="_blank" rel="noopener noreferrer">
+      <code>{hash}</code>
+    </a>
+  ) : (
+    <code>{hash}</code>
+  );
+}
+
 function LaterDeposits({
   exchange,
   laterDeposits,
@@ -548,7 +559,13 @@ function LaterDeposits({
             {`${deposit.amount.value} ${deposit.amount.asset}: ${LATER_DEPOSIT_STATES[deposit.state] ?? ""}`}
             {deposit.state === "REFUNDED" &&
               deposit.refundedAmount &&
-              ` ${deposit.refundedAmount.value} ${deposit.refundedAmount.asset} sent.`}
+              ` ${deposit.refundedAmount.value} ${deposit.refundedAmount.asset} sent; network fees were deducted.`}
+            {deposit.state === "REFUNDED" && deposit.transactionHash && (
+              <>
+                {" Transaction: "}
+                <LaterDepositTransaction hash={deposit.transactionHash} network={asset?.network} />
+              </>
+            )}
           </li>
         ))}
       </ul>

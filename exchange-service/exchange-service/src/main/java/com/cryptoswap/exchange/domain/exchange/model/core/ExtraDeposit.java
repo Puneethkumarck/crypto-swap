@@ -139,8 +139,6 @@ public record ExtraDeposit(
     Status.HOLDING_POSTING_TRIGGERED, Status.HOLDING_POSTING_COMPLETED, Status.HOLDING_POSTING_FAILED);
   static final Set<Status> UNLISTED = EnumSet.of(Status.CONFIRMING, Status.CONFIRMED, Status.DROPPED,
     Status.CLOSED, Status.DROP_POSTING_TRIGGERED, Status.DROP_POSTING_COMPLETED, Status.DROP_POSTING_FAILED);
-  static final Set<Status> IN_THE_HOLDING_WALLET = EnumSet.of(Status.HOLDING_POSTING_COMPLETED,
-    Status.HOLDING_POSTING_FAILED);
   static final Set<Status> POSTED_WITH_NO_RETURN_IN_FLIGHT = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED,
     Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED,
     Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE);
@@ -209,16 +207,11 @@ public record ExtraDeposit(
       ExtraDeposit::holdingPostingRequest)
     .withTransition(Status.HOLDING_POSTING_COMPLETED, Status.HOLDING_REFUND_TRIGGERED,
       ExtraDeposit::holdingRefundRequest)
-    .withTransition(Status.HOLDING_POSTING_FAILED, Status.HOLDING_REFUND_TRIGGERED,
-      ExtraDeposit::holdingRefundRequest)
     .withTransitionsFrom(Status.HOLDING_POSTING_COMPLETED,
-      Set.of(Status.NOTHING_TO_REFUND, Status.HOLDING_REFUND_FAILED), StateMachine.noAction())
-    .withTransitionsFrom(Status.HOLDING_POSTING_FAILED,
       Set.of(Status.NOTHING_TO_REFUND, Status.HOLDING_REFUND_FAILED), StateMachine.noAction())
     .withTransitionsFrom(Status.HOLDING_REFUND_TRIGGERED,
       Set.of(Status.HOLDING_REFUND_COMPLETED, Status.HOLDING_REFUND_FAILED), StateMachine.noAction())
-    .withTransitionsFrom(Status.HOLDING_REFUND_FAILED,
-      Set.of(Status.HOLDING_POSTING_COMPLETED, Status.HOLDING_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.HOLDING_REFUND_FAILED, Status.HOLDING_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Status.HOLDING_REFUND_COMPLETED, Status.HOLDING_REFUND_POSTING_TRIGGERED,
       ExtraDeposit::holdingRefundPostingRequest)
     .withTransitionsFrom(Status.HOLDING_REFUND_POSTING_TRIGGERED,
@@ -412,7 +405,7 @@ public record ExtraDeposit(
       || status == Status.DEPOSIT_POSTING_COMPLETED || status == Status.DEPOSIT_POSTING_FAILED) {
       return Optional.of(LaterDepositState.CHECKING);
     }
-    if (awaitsRefundAddress(addressOnFile)) {
+    if (awaitsRefundAddress(addressOnFile) && status != Status.HOLDING_MOVE_FAILED && pendingOrder().isEmpty()) {
       return Optional.of(addressHeld ? LaterDepositState.ADDRESS_HELD : LaterDepositState.NO_REFUND_ADDRESS);
     }
     return Optional.of(LaterDepositState.REFUNDING);
@@ -452,7 +445,7 @@ public record ExtraDeposit(
   public boolean needsRefundFee() {
     var status = getCurrentState();
     return kind == Kind.COOLDOWN && (REFUND_DUE.contains(status) || status == Status.REFUND_ADDRESS_MISSING
-      || IN_THE_HOLDING_WALLET.contains(status)) && !isReportedDropped() && amount.asset().paysItsOwnNetworkFee();
+      || status == Status.HOLDING_POSTING_COMPLETED) && !isReportedDropped() && amount.asset().paysItsOwnNetworkFee();
   }
 
   public boolean awaitsReview() {
@@ -643,7 +636,7 @@ public record ExtraDeposit(
       && pendingOrder().isEmpty()) {
       return List.of(deposit -> deposit.refunded(refundAddress, fee, clock));
     }
-    if (kind == Kind.COOLDOWN && refundAddress != null && IN_THE_HOLDING_WALLET.contains(status)) {
+    if (kind == Kind.COOLDOWN && refundAddress != null && status == Status.HOLDING_POSTING_COMPLETED) {
       return List.of(deposit -> deposit.claimed(refundAddress, fee, clock));
     }
     var pending = pendingOrder();
@@ -822,7 +815,7 @@ public record ExtraDeposit(
       case HOLDING_REFUND_POSTING_FAILED -> changeState(Status.HOLDING_REFUND_POSTING_TRIGGERED, operator, reason,
         clock);
       case HOLDING_MOVE_FAILED -> changeState(Status.REFUND_ADDRESS_MISSING, operator, reason, clock);
-      case HOLDING_REFUND_FAILED -> changeState(lastInTheHoldingWallet(), operator, reason, clock);
+      case HOLDING_REFUND_FAILED -> changeState(Status.HOLDING_POSTING_COMPLETED, operator, reason, clock);
       default -> {
         if (!delayed || awaitedStep().isEmpty()) {
           yield new ExtraDepositChange(this, null);
@@ -831,16 +824,6 @@ public record ExtraDeposit(
         yield new ExtraDepositChange(again, requestFor(again, again.getCurrentState()));
       }
     };
-  }
-
-  private Status lastInTheHoldingWallet() {
-    for (var index = statusHistory.size() - 1; index >= 0; index--) {
-      var status = statusHistory.get(index).status();
-      if (IN_THE_HOLDING_WALLET.contains(status)) {
-        return status;
-      }
-    }
-    throw new IllegalStateException("Extra deposit %s was never in the holding wallet".formatted(publicId));
   }
 
   private boolean closableAfterAFailedMove() {

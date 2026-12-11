@@ -754,7 +754,11 @@ class ExchangeExtraDepositTest {
     }
 
     private static Exchange moved() {
-      var triggered = moveTriggered();
+      return movedFrom(waiting());
+    }
+
+    private static Exchange movedFrom(Exchange waiting) {
+      var triggered = woken(waiting, RefundFeeQuote.of(BTC_FEE)).getLast().exchange();
       var sent = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, awaited(triggered),
         new TransferResult(TransferOutcome.COMPLETED, MOVE_HASH, null), WAKE));
       return last(sent, sent.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(sent), PostingOutcome.POSTED,
@@ -783,6 +787,21 @@ class ExchangeExtraDepositTest {
 
       // then
       assertThat(actual).isEqualTo(ExtraDepositStep.waitingUntil(WAKE.instant()));
+    }
+
+    @Test
+    void shouldNotHoldLaterAddressesForAFailedMoveThatWasClosed() {
+      // given
+      var failed = woken(waiting(), RefundFeeQuote.REFUSED).getLast().exchange();
+      var ordered = failed.orderExtraDeposit(record(failed).publicId(), closeOrder()).exchange();
+      var closed = due(ordered, RefundFeeQuote.NOT_READ, WAKE);
+
+      // when
+      var actual = closed.lateClaim();
+
+      // then
+      assertThat(record(closed).getCurrentState()).isEqualTo(ExtraDeposit.Status.CLOSED);
+      assertThat(actual).isFalse();
     }
 
     @Test
@@ -875,6 +894,44 @@ class ExchangeExtraDepositTest {
       assertThat(record(actual).getCurrentState()).isIn(ExtraDeposit.Status.HOLDING_MOVE_FAILED,
         ExtraDeposit.Status.NOTHING_TO_REFUND);
       assertThat(actual.status()).isIn(Exchange.Status.REFUND_PENDING, Exchange.Status.FINISHED);
+    }
+
+    @Test
+    void shouldReleaseTheAddressHeldForTheDepositOnceTheRestartedCooldownEnds() {
+      // given
+      var waiting = waiting();
+      var firstEnd = Objects.requireNonNull(waiting.depositAddressCooldown()).endsAt();
+      var held = waiting.releaseAddressAfterCooldown(firstEnd, Clock.fixed(firstEnd, ZoneOffset.UTC)).exchange();
+      var moved = movedFrom(held);
+      var restartedEnd = Objects.requireNonNull(moved.depositAddressCooldown()).endsAt();
+
+      // when
+      var actual = moved.releaseAddressAfterCooldown(restartedEnd, Clock.fixed(restartedEnd, ZoneOffset.UTC));
+
+      // then
+      assertThat(Objects.requireNonNull(held.depositAddressCooldown()).isHeld()).isTrue();
+      assertThat(stepOf(moved)).isEqualTo(ExtraDepositStep.waitingUntil(restartedEnd));
+      assertThat(actual.event()).isEqualTo(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldLeaveTheReleaseToAnotherDepositThatStillKeepsTheAddress() {
+      // given
+      var waiting = waiting();
+      var firstEnd = Objects.requireNonNull(waiting.depositAddressCooldown()).endsAt();
+      var held = waiting.releaseAddressAfterCooldown(firstEnd, Clock.fixed(firstEnd, ZoneOffset.UTC)).exchange();
+      var another = new SeenDeposit("transfer-another-asset", EXTRA_TRANSACTION_HASH,
+        cryptoAmount("1.25", Asset.ETH), 0);
+      var withAnother = last(held, held.depositSteps(another, REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS,
+        SOME_COOLDOWN_START_CLOCK));
+
+      // when
+      var actual = movedFrom(withAnother);
+
+      // then
+      assertThat(actual.firstExtraDepositKeepingTheAddress()).map(ExtraDeposit::transferId)
+        .contains("transfer-another-asset");
+      assertThat(stepOf(actual)).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
     }
 
     @Test

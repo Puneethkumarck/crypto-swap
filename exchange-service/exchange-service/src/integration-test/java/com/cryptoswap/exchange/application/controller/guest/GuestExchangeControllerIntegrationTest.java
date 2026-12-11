@@ -38,6 +38,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueExchangeCreatedFrom;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMoveFailedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withWaitingCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.uniqueHoldingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.LedgerServiceFixtures.OTHER_EXCHANGE_ID;
@@ -1033,6 +1035,42 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       assertThat(exchanges.findByPublicId(waiting.publicId())).get().usingRecursiveComparison()
         .ignoringFields("version")
         .isEqualTo(waiting.giveRefundAddress(SOME_REFUND_ADDRESS, IdempotencyKey.parse(key)).exchange());
+    }
+
+    @Test
+    void shouldHoldTheAddressForALaterDepositMovedToTheHoldingWallet() throws Exception {
+      // given
+      var moved = exchanges.save(withMovedCooldownDeposit(
+        exchanges.save(uniqueExpiredCoolingExchangeWithoutRefundAddress())));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+
+      // when
+      giveRefundAddress(moved.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      var expected = moved.giveRefundAddress(SOME_REFUND_ADDRESS, IdempotencyKey.parse(key)).exchange();
+      assertThat(expected.heldRefundAddress()).isEqualTo(SOME_REFUND_ADDRESS);
+      assertThat(exchanges.findByPublicId(moved.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version")
+        .isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRefuseTheAddressWhenOnlyAFailedMoveWaits() throws Exception {
+      // given
+      var failed = exchanges.save(withMoveFailedCooldownDeposit(
+        exchanges.save(uniqueExpiredCoolingExchangeWithoutRefundAddress())));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+
+      // when
+      var result = giveRefundAddress(failed.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.REFUND_ADDRESS_NOT_WANTED,
+        "Exchange %s wants no Refund Address".formatted(failed.publicId()));
+      assertThat(exchanges.findByPublicId(failed.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version")
+        .isEqualTo(failed);
     }
 
     @Test

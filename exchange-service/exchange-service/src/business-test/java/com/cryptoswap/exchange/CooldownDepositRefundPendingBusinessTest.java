@@ -1,8 +1,10 @@
 package com.cryptoswap.exchange;
 
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
+import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST_WITHOUT_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.REFUND_ADDRESS_REQUEST;
-import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.createExchangeRequestBuilder;
+import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper.depositOf;
 import static com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper.referenceOf;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
@@ -15,9 +17,10 @@ import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
+import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.custody.api.model.TransferPurpose;
-import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
@@ -33,6 +36,7 @@ import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
+import com.cryptoswap.exchange.test.KafkaTestTopic;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -65,8 +69,6 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(90);
   private static final Duration LATE_DEPOSIT_WINDOW = Duration.ofSeconds(3);
-  private static final CreateExchangeRequest WITHOUT_REFUND_ADDRESS = createExchangeRequestBuilder().refundAddress(null)
-    .build();
 
   private final ObjectMapper objectMapper;
   private final WorkflowClient workflowClient;
@@ -75,6 +77,7 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
   private KafkaTestProducer otherServices;
   private ExchangeBusinessTestHelper helper;
   private ExtraDepositBusinessTestHelper extra;
+  private KafkaTestTopic releaseTopic;
 
   @Autowired
   CooldownDepositRefundPendingBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper,
@@ -91,11 +94,13 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
     extra = new ExtraDepositBusinessTestHelper(context, objectMapper, helper);
+    releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
   }
 
   @AfterEach
   void closeTopics() {
     extra.close();
+    releaseTopic.close();
     otherServices.close();
   }
 
@@ -114,6 +119,7 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
 
     // then
+    assertThat(refund.purpose()).isEqualTo(TransferPurpose.RETURN_DEPOSIT);
     assertThat(refund.destinationAddress()).isEqualTo(SOME_REFUND_ADDRESS);
     assertThat(refund.amount()).isEqualByComparingTo("0.0099");
     await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()),
@@ -131,6 +137,7 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "HELD:1")));
     await().atMost(PATIENCE).until(() -> recordOf(created).status(),
       status -> status == ExtraDepositStatus.HOLDING_POSTING_COMPLETED);
+    var releases = releaseTopic.await(keyedBy(created), 1, PATIENCE);
     exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
       REFUND_ADDRESS_REQUEST);
     await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()),
@@ -147,6 +154,10 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
       .containsExactly(TransferPurpose.MOVE_TO_HOLDING, TransferPurpose.REFUND_FROM_HOLDING);
     assertThat(move.amount()).isEqualByComparingTo("0.0099");
     assertThat(released.statusCode()).as(released.body()).isEqualTo(200);
+    assertThat(releases)
+      .extracting(release -> objectMapper.readValue(release.value(), ReleaseDepositAddressCommand.class))
+      .containsExactly(releaseDepositAddressCommand(created.exchangeId()));
+    assertThat(releaseTopic.readToEnd(keyedBy(created))).hasSize(1);
     assertThat(claim.destinationAddress()).isEqualTo(SOME_REFUND_ADDRESS);
     assertThat(claim.amount()).isEqualByComparingTo("0.0098");
     await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()),
@@ -157,7 +168,7 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
     givenEveryCheckPasses();
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
-      WITHOUT_REFUND_ADDRESS);
+      CREATE_EXCHANGE_REQUEST_WITHOUT_REFUND_ADDRESS);
     await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()).status(),
       status -> status == ExchangeStatus.EXPIRED);
     var cooling = created.depositDeadline().plus(LATE_DEPOSIT_WINDOW).plusSeconds(1);

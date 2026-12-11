@@ -4,6 +4,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
@@ -18,12 +19,32 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ExtraDepositStepper {
 
+  private static final int MOST_STEPS = 3;
+
   private final ExchangeRepository exchanges;
   private final RefundFeeProvider refundFees;
   private final ExchangeCommandHandler commandHandler;
 
   public ExtraDepositStep next(UUID exchangeId, String transferId) {
-    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    var exchange = find(exchangeId);
+    for (var steps = 1;; steps++) {
+      var status = exchange.requireExtraDeposit(transferId).getCurrentState();
+      var step = nextOf(exchange, exchangeId, transferId);
+      if (!ExtraDepositStep.WAITING_FOR_A_CHANGE.equals(step) || steps == MOST_STEPS) {
+        return step;
+      }
+      exchange = find(exchangeId);
+      if (exchange.requireExtraDeposit(transferId).getCurrentState() == status) {
+        return step;
+      }
+    }
+  }
+
+  private Exchange find(UUID exchangeId) {
+    return exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+  }
+
+  private ExtraDepositStep nextOf(Exchange exchange, UUID exchangeId, String transferId) {
     var record = exchange.requireExtraDeposit(transferId);
     var fee = RefundFeeQuote.NOT_READ;
     if (record.needsRefundFee() && exchange.refundAddress() != null) {

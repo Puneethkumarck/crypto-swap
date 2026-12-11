@@ -80,11 +80,15 @@ public class NoticeComposer {
   }
 
   private String refundAddressNeeded(Exchange exchange, @Nullable ActionToken token, String opening, String closing) {
-    var reason = Objects.requireNonNull(exchange.refundReason(), "refundReason");
+    var why = exchange.ownStageAwaitsRefundAddress()
+      ? "Your Exchange %s cannot go ahead. %s".formatted(exchange.publicId(),
+        why(Objects.requireNonNull(exchange.refundReason(), "refundReason")))
+      : ("We received a later deposit to the deposit address of your Exchange %s after it ended. It cannot be "
+        + "exchanged and will be refunded.").formatted(exchange.publicId());
     return """
       Hello,
 
-      %sYour Exchange %s cannot go ahead. %s
+      %s%s
 
       We need an address to send it to. Give a Refund Address for %s here:
       %s
@@ -94,8 +98,7 @@ public class NoticeComposer {
       %s
 
       %s
-      """.formatted(opening, exchange.publicId(), why(reason), exchange.pair().send(), actionLink(exchange, token),
-      KEEP_PRIVATE, closing);
+      """.formatted(opening, why, exchange.pair().send(), actionLink(exchange, token), KEEP_PRIVATE, closing);
   }
 
   private String finished(Exchange exchange) {

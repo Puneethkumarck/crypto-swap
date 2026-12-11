@@ -11,6 +11,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldow
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withAddressForMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMoveFailedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withMovedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
@@ -82,6 +83,24 @@ class ExtraDepositStepperTest {
 
     // then
     assertThat(actual).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+  }
+
+  @Test
+  void shouldStepAgainWhenAnOperatorOrderLeftTheDepositWithNothingToWaitFor() {
+    // given
+    var cooling = expiredCoolingExchangeWithoutRefundAddress();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(
+      Optional.of(withMoveFailedCooldownDeposit(cooling)), Optional.of(withWaitingCooldownDeposit(cooling)),
+      Optional.of(withWaitingCooldownDeposit(cooling)));
+    var moveDue = ExtraDepositStep.waitingUntil(SOME_COOLDOWN_DEPOSIT_MOVE_CLOCK.instant());
+    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ))
+      .willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE, moveDue);
+
+    // when
+    var actual = stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+    // then
+    assertThat(actual).isEqualTo(moveDue);
   }
 
   @Test

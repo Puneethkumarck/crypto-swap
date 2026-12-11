@@ -219,14 +219,17 @@ public class ExchangeCommandHandler {
       return;
     }
     var exchangeId = after.publicId();
+    var deposit = after.requireExtraDeposit(transferId);
     switch (now) {
       case REFUND_ADDRESS_MISSING -> log.info("The cooldown deposit waits in Refund Pending for a Refund Address "
         + "exchangeId={} transferId={}", exchangeId, transferId);
       case HOLDING_MOVE_TRIGGERED -> log.info("The cooldown deposit is moved to the holding wallet exchangeId={} "
         + "transferId={}", exchangeId, transferId);
       case HOLDING_MOVE_FAILED -> log.error("The cooldown deposit's move to the holding wallet failed; it keeps the "
-        + "Deposit Address and an operator must retry or close it exchangeId={} transferId={}", exchangeId,
-        transferId);
+        + "Deposit Address and an operator must retry or close it exchangeId={} transferId={} reference={}",
+        exchangeId, transferId, deposit.holdingMove() == null
+          ? null
+          : deposit.referenceOf(ExtraDeposit.Step.HOLD, deposit.holdingMove().attempt()));
       case HOLDING_REFUND_FAILED -> log.error("The cooldown deposit's refund from the holding wallet failed; an "
         + "operator must retry it exchangeId={} transferId={}", exchangeId, transferId);
       case NOTHING_TO_REFUND -> log.info("The cooldown deposit is too small to move or refund after network fees "

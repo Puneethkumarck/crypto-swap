@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The extra-deposit view shows a cooldown deposit's holding move and claim
-The Exchange view's extra deposits SHALL show, for a cooldown deposit, when it started to wait for a Refund Address, whether it waits for one, and its move to the holding wallet and its refund from it as transfers (reference, amount, Asset, hash and network fee once reported), with the new statuses `HOLDING_*` and `NOTHING_TO_REFUND` as they are.
+The Exchange view's extra deposits SHALL show, for a cooldown deposit, when it started to wait for a Refund Address, whether it holds the Exchange in Refund Pending (`refundPending`), and its move to the holding wallet and its refund from it as transfers (reference, amount, Asset, hash and network fee once reported), with the new statuses `HOLDING_*` and `NOTHING_TO_REFUND` as they are.
 
 #### Scenario: Moved deposit
 - **WHEN** an operator reads an Exchange whose cooldown deposit is in `HOLDING_POSTING_COMPLETED`
