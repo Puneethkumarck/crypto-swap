@@ -12,6 +12,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -24,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,6 +87,39 @@ class ExtraDepositWorkflowHistoryRecorder {
 
     // when
     var history = write("returned-and-posted.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordACooldownDepositScreenedRefundedAndReleased() throws IOException {
+    // given
+    var deposit = PREFIX + ":DEPOSIT:1";
+    var screening = PREFIX + ":SCREENING:1";
+    var returning = PREFIX + ":RETURN:1";
+    var returned = PREFIX + ":RETURNED:1";
+    var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(
+      ExtraDepositStep.waitingFor(new ResultWait(deposit, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingFor(new ResultWait(screening, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(returning, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(returned, POSTING_TIMEOUT)),
+      ExtraDepositStep.settledReleasingAt(releaseAt));
+    start();
+    workflow().postingResult(new PostingSignal(deposit, PostingOutcome.POSTED));
+    awaitNext(2);
+    workflow().screeningResult(new ScreeningSignal(screening, ScreeningDecision.PROCEED));
+    awaitNext(3);
+    workflow().transferResult(new TransferSignal(returning, TransferOutcome.COMPLETED, "0xrefund", null, null));
+    awaitNext(4);
+    workflow().postingResult(new PostingSignal(returned, PostingOutcome.POSTED));
+    awaitNext(5);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitClosed();
+
+    // when
+    var history = write("cooldown-refunded-and-released.json");
 
     // then
     assertThat(history).isNotEmptyFile();

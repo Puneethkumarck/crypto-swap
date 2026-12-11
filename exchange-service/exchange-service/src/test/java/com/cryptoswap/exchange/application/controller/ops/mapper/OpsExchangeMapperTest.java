@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.application.controller.ops.mapper;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -14,6 +15,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
@@ -58,6 +60,8 @@ import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EntrySide;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.ExtraDepositKind;
+import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
 import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
@@ -197,6 +201,23 @@ class OpsExchangeMapperTest {
     assertThat(actual).isEqualTo(exchangeResponseOf(exchange));
     assertThat(List.of(actual.status(), actual.ownStatus()))
       .containsExactly(ExchangeStatus.VERIFYING, ExchangeStatus.WAITING);
+  }
+
+  @Test
+  void shouldListACooldownDepositUnderTheExchangesOwnStatus() {
+    // given
+    var exchange = withScreeningCooldownDeposit(finishedCoolingExchange());
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    var listed = actual.extraDeposits().getFirst();
+    assertThat(actual).isEqualTo(exchangeResponseOf(exchange));
+    assertThat(listed.kind()).isEqualTo(ExtraDepositKind.COOLDOWN);
+    assertThat(listed.status()).isEqualTo(ExtraDepositStatus.SCREENING_TRIGGERED);
+    assertThat(listed.open()).isFalse();
+    assertThat(actual.status()).isEqualTo(ExchangeStatus.FINISHED);
   }
 
   @Test

@@ -56,9 +56,13 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withRefundedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
@@ -247,7 +251,9 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -4690,6 +4696,76 @@ class ExchangeCommandHandlerTest {
   @Nested
   @ExtendWith(OutputCaptureExtension.class)
   class ExtraDepositTests {
+
+    @Test
+    void shouldSaveAHeldScreeningAndPublishNothing() {
+      // given
+      var screening = withScreeningCooldownDeposit(finishedCoolingExchange());
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      var expected = new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(
+        EXTRA_TRANSFER_ID, cooldownScreeningReference(screening), ScreeningDecision.HOLD, SOME_COOLDOWN_START_CLOCK))
+        .getLast().exchange();
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        cooldownScreeningReference(screening), ScreeningDecision.HOLD);
+
+      // then
+      assertThat(expected.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
+      then(exchanges).should().save(expected);
+    }
+
+    @Test
+    void shouldChangeNothingForAScreeningDecisionAgain() {
+      // given
+      var screened = withScreenedCooldownDeposit(finishedCoolingExchange());
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).applyExtraDepositScreening(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+        cooldownScreeningReference(screened), ScreeningDecision.PROCEED);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldReleaseTheAddressOnceAfterTheRestartedCooldown() {
+      // given
+      var restarted = withRefundedCooldownDeposit(finishedCoolingExchange(), SOME_COOLDOWN_START_CLOCK);
+      var end = Objects.requireNonNull(restarted.depositAddressCooldown()).endsAt();
+      var atEnd = Clock.fixed(end, ZoneOffset.UTC);
+      var expected = restarted.releaseAddressAfterCooldown(end, atEnd).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted), Optional.of(expected));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handlerAt(atEnd).releaseAddressAfterCooldown(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, end);
+      handlerAt(atEnd).releaseAddressAfterCooldown(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, end);
+
+      // then
+      then(exchanges).should().save(expected);
+      then(eventPublisher).should().publish(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldWriteNothingAtTheOldEndOnceACooldownDepositMovedIt() {
+      // given
+      var restarted = withRefundedCooldownDeposit(finishedCoolingExchange(), SOME_COOLDOWN_END_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted));
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
 
     private static final String CLOSE_KEY = "6e2d1f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a";
 

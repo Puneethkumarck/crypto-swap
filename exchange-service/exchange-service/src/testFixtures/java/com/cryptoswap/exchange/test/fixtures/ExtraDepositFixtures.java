@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -8,13 +9,18 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmoun
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import lombok.NoArgsConstructor;
+import java.time.Clock;
 
 @NoArgsConstructor(access = PRIVATE)
 public final class ExtraDepositFixtures {
@@ -53,5 +59,45 @@ public final class ExtraDepositFixtures {
   public static Exchange withConfirmingExtraDeposit(Exchange exchange) {
     return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+
+  public static final CryptoAmount SOME_COOLDOWN_REFUND_FEE = cryptoAmount("0.0001", Asset.BTC);
+
+  public static Exchange withScreeningCooldownDeposit(Exchange cooling) {
+    var updater = new ExchangeStateUpdater();
+    var opened = updater.apply(cooling, cooling.depositSteps(sameAssetSeen(12), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+    var triggered = due(opened, RefundFeeQuote.NOT_READ);
+    var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    var posted = updater.apply(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
+      PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+    return due(posted, RefundFeeQuote.NOT_READ);
+  }
+
+  public static String cooldownScreeningReference(Exchange exchange) {
+    return exchange.publicId() + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":SCREENING:1";
+  }
+
+  public static Exchange withScreenedCooldownDeposit(Exchange cooling) {
+    var screening = withScreeningCooldownDeposit(cooling);
+    return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
+      cooldownScreeningReference(screening), ScreeningDecision.PROCEED, SOME_COOLDOWN_START_CLOCK)).getLast()
+      .exchange();
+  }
+
+  public static Exchange withRefundedCooldownDeposit(Exchange cooling, Clock clock) {
+    var updater = new ExchangeStateUpdater();
+    var triggered = due(withScreenedCooldownDeposit(cooling), RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE));
+    var sending = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    var sent = updater.apply(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, sending,
+      new TransferResult(TransferOutcome.COMPLETED, EXTRA_TRANSACTION_HASH, null), clock)).getLast().exchange();
+    var posting = sent.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return updater.apply(sent, sent.extraDepositPostedSteps(EXTRA_TRANSFER_ID, posting, PostingOutcome.POSTED,
+      SOME_ADDRESS_COOLDOWN, clock)).getLast().exchange();
+  }
+
+  private static Exchange due(Exchange exchange, RefundFeeQuote fee) {
+    return new ExchangeStateUpdater().apply(exchange, exchange.extraDepositDueSteps(EXTRA_TRANSFER_ID, fee,
+      SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
   }
 }
