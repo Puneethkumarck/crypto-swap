@@ -1,0 +1,246 @@
+# Spec Delta
+
+## Purpose
+
+Deposits an Exchange did not take as its own: a transfer in another Asset than the Exchange's, or a second transfer while the Exchange is in progress. Each gets a record, a Workflow, Ledger Postings, an operator's return or close, and the Verifying overlay on its Exchange, so it is never silently lost (#39).
+
+## ADDED Requirements
+
+### Requirement: A deposit in another Asset is an extra deposit on arrival
+A deposit notification that carries an Exchange ID and an Asset other than the one the Exchange sends SHALL open an extra deposit record on that Exchange, in any Stage. It is never recorded as the Exchange's deposit and SHALL NOT change the Exchange's Stage. Transfers the custody vendor never reports are out of scope.
+
+#### Scenario: USDT sent to a Waiting ETH Exchange
+- **WHEN** a Waiting Exchange that sends ETH receives a deposit notification in USDT
+- **THEN** the Exchange stays in `AWAITING_DEPOSIT`, records no deposit of its own, holds one extra deposit record for that transfer in `CONFIRMING`, and reads Verifying with `verifyingReason` `IRREGULAR_DEPOSIT`
+
+#### Scenario: Wrong Asset after the cooldown started
+- **WHEN** a Finished Exchange that sends BTC, in its cooldown, receives a deposit notification in ETH
+- **THEN** an extra deposit record is opened for it, and the cooldown's address is not released while that record counts as open
+
+#### Scenario: Wrong Asset on an Exchange whose Workflow has closed
+- **WHEN** a deposit notification in another Asset arrives for an Exchange whose own Workflow has completed
+- **THEN** an extra deposit record is opened and its own Workflow is started
+
+### Requirement: A same-Asset transfer is an extra deposit once the Exchange's deposit is confirmed
+A transfer in the Exchange's own Asset, other than its recorded deposit, SHALL be an extra deposit when the Exchange's deposit has its confirmations and the Stage's own Status is Confirming, Exchanging, Sending, Awaiting Approval, Verifying, Failed or Refund Pending. Before the confirmation it SHALL stay a candidate for the Exchange's deposit, as today. Once the Stage's own Status is Finished, Refunded or Expired after the late-deposit window, it SHALL keep today's behaviour (#168).
+
+#### Scenario: Second deposit while Exchanging
+- **WHEN** an Exchange in Exchanging receives a deposit notification of another transfer in its own Asset
+- **THEN** an extra deposit record is opened for it, the Exchange's Stage, sweep and Venue Orders are unchanged, and it reads Verifying
+
+#### Scenario: Second transfer while the deposit confirms
+- **WHEN** an Exchange in Confirming whose deposit `T1` has not reached its confirmations receives a notification of another transfer `T2` in its own Asset
+- **THEN** no extra deposit record is opened yet, `T2` is kept on the Exchange as a candidate with its confirmations, and the Exchange still reads Confirming
+
+#### Scenario: Confirmation opens the candidates' records
+- **WHEN** `T1` then reaches its confirmations
+- **THEN** in the transaction that confirms `T1`, an extra deposit record is opened for `T2` with the confirmations last reported, and its Workflow is started
+
+#### Scenario: Two transfers reported before either is recorded
+- **WHEN** two transfers in the Exchange's Asset are notified for a Waiting Exchange before either is recorded, and the first reaches its confirmations at once
+- **THEN** the first becomes the Exchange's deposit and the second has an extra deposit record
+
+#### Scenario: Second transfer handled after the confirmation
+- **WHEN** a transfer judged a candidate when its notification was read is applied only after the Exchange's deposit was confirmed
+- **THEN** it gets an extra deposit record, and does not keep the Deposit Address for the cooldown
+
+#### Scenario: Same-Asset deposit after Finished
+- **WHEN** a Finished Exchange receives a deposit notification of another transfer in its own Asset
+- **THEN** no extra deposit record is opened, the transfer keeps the address, and an ERROR line names the Exchange ID and the transfer ID, as before #39
+
+#### Scenario: Drop of the deposit replays a candidate
+- **WHEN** the Exchange's unconfirmed deposit `T1` is dropped while `T2` is a candidate
+- **THEN** the Exchange returns to Waiting, `T2` is applied as its deposit, and it is no longer a candidate
+
+### Requirement: A transfer with a record is never the Exchange's deposit
+A transfer that has an extra deposit record SHALL NOT be taken as the Exchange's deposit, whatever later reports or drops say. This SHALL be decided from the Exchange record.
+
+#### Scenario: Report of a recorded transfer to a Waiting Exchange
+- **WHEN** an Exchange in Waiting receives a report of a transfer that already has an extra deposit record
+- **THEN** the report updates that record's confirmations only, and the Exchange records no deposit
+
+### Requirement: Further reports of a recorded transfer update its record
+A later report of a transfer that has a record SHALL raise the record's confirmations when it reports more. It SHALL change nothing otherwise. The confirmations a record needs SHALL be the Asset's `DEPOSIT_CONFIRMATIONS_*` in force when it was first recorded.
+
+#### Scenario: Confirmations rise
+- **WHEN** a record in `CONFIRMING` that needs 12 confirmations is reported with 12
+- **THEN** it moves to `CONFIRMED` and its Workflow requests its deposit Posting
+
+#### Scenario: Report applied twice
+- **WHEN** the same report is applied again
+- **THEN** the Exchange and the outbox are as after the first time
+
+### Requirement: An extra deposit's Workflow runs beside the Exchange's
+Each extra deposit SHALL have its own Temporal Workflow of type `ExtraDepositWorkflow`, Workflow ID `extra-deposit-{exchangeId}-{first 12 hex of the SHA-256 of the transfer ID}`. It is started through the outbox by signal-with-start, in the transaction that opens the record, under the reuse policy that allows a new run only after a failed one. A start that finds the Workflow running counts as done. The Workflow SHALL end only once its record is closed, and SHALL end at once when its record is already closed.
+
+#### Scenario: Started with the record
+- **WHEN** an extra deposit record is opened
+- **THEN** the same transaction writes an outbox entry that starts its Workflow by signal-with-start, and the relay starts it once
+
+#### Scenario: Start redelivered for a closed record
+- **WHEN** the start is delivered again after the record was closed and its Workflow's history is no longer retained
+- **THEN** the new run reads the record as closed and ends without publishing anything
+
+### Requirement: The extra deposit is posted once confirmed
+Once confirmed, the Workflow SHALL request the extra deposit's Posting: `CUSTODY` debit and `OWED_TO_GUESTS` credit of the amount in its Asset, under the Exchange ID, with reference `{exchangeId}:X{10 hex}:DEPOSIT:1`. Past `EXCHANGE_POSTING_TIMEOUT` with no result it SHALL log at ERROR and keep waiting. A refusal SHALL wait for an operator's retry, which requests it under the next number.
+
+#### Scenario: Posting recorded
+- **WHEN** ledger-service records the extra deposit's Posting
+- **THEN** the record moves to `DEPOSIT_POSTING_COMPLETED` and waits for an operator
+
+#### Scenario: Posting refused, then retried
+- **WHEN** ledger-service refuses it and an operator orders a retry
+- **THEN** the Posting is requested again under `…:DEPOSIT:2`
+
+#### Scenario: Posting result late
+- **WHEN** no result arrives within `EXCHANGE_POSTING_TIMEOUT`, and it arrives later
+- **THEN** an ERROR line names the Exchange ID and the record, the record reads delayed, and the late result is still applied
+
+### Requirement: Every reference fits custody-service's limit
+Every reference the extra deposits use SHALL be `{exchangeId}:X{first 10 hex of the SHA-256 of the transfer ID}:{STEP}:{N}`. `{STEP}` is one of `DEPOSIT` (its Posting), `RETURN` (the return transfer), `RETURNED` (the return's Posting), `DROPPED` (the reversing Posting after a drop) and `FEE` (the fee Posting of a failed return). `{N}` counts the attempt. Each reference SHALL be at most 64 characters.
+
+#### Scenario: Longest reference
+- **WHEN** the reference for attempt 999 of each step is built
+- **THEN** each is at most 64 characters
+
+### Requirement: Results reach the extra deposit's Workflow
+The transfer-result and Posting-result consumers SHALL route a result whose reference has the `:X` segment after the Exchange ID to that extra deposit's Workflow, not the Exchange's. A drop of a transfer that has a record SHALL be routed to its record. A result for a Workflow that has closed SHALL be logged at ERROR.
+
+#### Scenario: Return result
+- **WHEN** custody-service reports the result of a `RETURN_DEPOSIT` transfer carrying the Exchange ID and an `X` reference
+- **THEN** the extra deposit's Workflow applies it and the Exchange's Workflow receives nothing
+
+#### Scenario: Result for a closed Workflow
+- **WHEN** a Posting result arrives for an extra deposit whose Workflow has completed
+- **THEN** it is logged at ERROR with the reference and the record is unchanged
+
+### Requirement: A minimum returnable amount per Asset
+Each Asset SHALL have a minimum returnable amount, read from `EXTRA_DEPOSIT_MINIMUM_RETURN_BTC`, `_ETH`, `_USDT_ERC20` and `_USDC_ERC20`, with defaults 0.0005, 0.005, 20 and 20. A missing or non-positive value SHALL stop the service at start. A record whose amount is below its Asset's minimum when first recorded SHALL be posted as any other, count as below the minimum, open no Verifying overlay, not keep the Deposit Address, and stay returnable.
+
+#### Scenario: Dust
+- **WHEN** a Finished BTC Exchange's own Workflow is waiting out its cooldown and a deposit of 0.0001 ETH arrives
+- **THEN** a record is opened and posted, the Exchange still reads Finished, and the address is released when the cooldown ends
+
+#### Scenario: Invalid minimum
+- **WHEN** `EXTRA_DEPOSIT_MINIMUM_RETURN_USDT_ERC20` is 0
+- **THEN** exchange-service does not start
+
+### Requirement: An operator returns an extra deposit to an address they give
+`POST /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/return` SHALL take an operator's `Idempotency-Key`, a destination address and a reason. It SHALL check the address with custody-service for the deposit's Asset. For BTC and ETH it SHALL read custody-service's fee estimate in the request and send the amount less the fee. USDT and USDC are sent whole. One transaction SHALL record the order, the `RETURN_EXTRA_DEPOSIT` operator action and the signal to the record's Workflow. The Workflow SHALL publish custody-service's `RETURN_DEPOSIT` request, carrying the Exchange ID, the transfer ID and the Deposit Address, with reference `{exchangeId}:X{hash}:RETURN:{attempt}`.
+
+#### Scenario: Return ordered
+- **WHEN** an operator orders the return of a posted ETH extra deposit of 0.2 ETH to a valid address, with a fee estimate of 0.001 ETH
+- **THEN** the answer is 200 with the record in `RETURN_TRIGGERED`, a `RETURN_DEPOSIT` request for 0.199 ETH to that address is published once, and the operator action `RETURN_EXTRA_DEPOSIT` is recorded with the key and reason
+
+#### Scenario: Same key again
+- **WHEN** the same order is sent again with the same key, address and reason
+- **THEN** the answer is 200 with the record as it is, and nothing more is published or recorded
+
+#### Scenario: Same key, another address
+- **WHEN** the same key is sent with another address
+- **THEN** the answer is 422 and nothing changes
+
+#### Scenario: Not returnable yet
+- **WHEN** the record is still confirming, its Posting is not recorded, a return is in flight, it is dropped, or it is closed
+- **THEN** the answer is 409 `CSW-EXC-0040` and nothing is published
+
+#### Scenario: Address invalid for the Asset
+- **WHEN** custody-service refuses the address for the deposit's Asset
+- **THEN** the answer is 400 and nothing changes
+
+#### Scenario: Deposit no larger than the fee
+- **WHEN** a BTC record's amount is no larger than the fee estimate
+- **THEN** the answer is 409 and nothing is published
+
+#### Scenario: Unknown deposit
+- **WHEN** the deposit ID names no extra deposit of that Exchange
+- **THEN** the answer is 404
+
+### Requirement: The return and its Posting are Workflow steps with timeouts
+The Workflow SHALL wait for the return's result for `EXCHANGE_REFUND_TIMEOUT`. A completed return SHALL request the return's Posting (`OWED_TO_GUESTS` debit of the deposit, `CUSTODY` credit of the amount sent, `NETWORK_FEES` credit of the amount withheld, and `NETWORK_FEES` debit with `CUSTODY` credit of the reported fee, zero figures left out, reference `…:RETURNED:{attempt}`), waited for `EXCHANGE_POSTING_TIMEOUT`. A recorded return Posting SHALL close the record. A failed return SHALL post any fee it paid (`…:FEE:{attempt}`) and wait for a new return order. Past either timeout the Workflow SHALL log at ERROR, mark the record delayed and keep waiting.
+
+#### Scenario: Return completed and posted
+- **WHEN** custody-service reports the return completed with a fee and ledger-service records its Posting
+- **THEN** the record is `RETURN_POSTING_COMPLETED`, closed, and its Workflow completes
+
+#### Scenario: Return failed
+- **WHEN** custody-service reports the return failed
+- **THEN** the record is `RETURN_FAILED`, stays returnable, and a new order sends attempt 2 under `…:RETURN:2`
+
+#### Scenario: Return result late
+- **WHEN** no return result arrives within `EXCHANGE_REFUND_TIMEOUT`
+- **THEN** an ERROR line is logged, the record reads delayed, its Workflow keeps running, and a late result is applied
+
+### Requirement: An operator retries a step after a timeout or refusal
+`POST /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/retry` SHALL take an `Idempotency-Key` and a reason. It SHALL record a `RETRY_EXTRA_DEPOSIT_STEP` action and signal the Workflow. A retry after a timeout republishes the same request under the same reference. A retry after a refused Posting requests it under the next number. A record with nothing to retry SHALL answer 409 `CSW-EXC-0041`.
+
+#### Scenario: Retry after a return timeout
+- **WHEN** an operator retries a record whose return result is past its timeout
+- **THEN** the same `RETURN_DEPOSIT` request is published again under the same reference
+
+#### Scenario: Nothing to retry
+- **WHEN** an operator retries a record waiting for a return order
+- **THEN** the answer is 409 `CSW-EXC-0041`
+
+### Requirement: An operator closes an extra deposit without a return
+`POST /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/close` SHALL take an `Idempotency-Key` and a required reason. A record that is posted and has no return in flight SHALL close with the reason. The `CLOSE_EXTRA_DEPOSIT` operator action SHALL be recorded in the same transaction. The liability stays in `OWED_TO_GUESTS`. Any other record SHALL answer 409 `CSW-EXC-0040`.
+
+#### Scenario: Closed by an operator
+- **WHEN** an operator closes a posted record with a reason
+- **THEN** the record is `CLOSED`, it no longer counts as open, its Workflow completes, and the action is recorded with the reason
+
+### Requirement: A drop of an extra deposit is handled on its record
+A drop of a transfer that has a record SHALL be applied by its Workflow:
+- before its confirmations: the record moves to `DROPPED` and closes;
+- once its Posting is recorded, with no return sent: a reversing Posting (`OWED_TO_GUESTS` debit, `CUSTODY` credit, `…:DROPPED:1`) is requested, and the record closes once it is recorded;
+- after a return was sent: it is logged at ERROR for an operator, and the record is otherwise unchanged.
+
+A dropped record SHALL NOT be returnable.
+
+#### Scenario: Dropped while confirming
+- **WHEN** custody-service drops a transfer whose record is in `CONFIRMING`
+- **THEN** the record is `DROPPED`, no Posting is requested, and its Workflow completes
+
+#### Scenario: Dropped after its Posting
+- **WHEN** custody-service drops a transfer whose record is `DEPOSIT_POSTING_COMPLETED`
+- **THEN** the reversing Posting is requested, and a return order is answered 409
+
+### Requirement: An open extra deposit makes the Exchange read Verifying
+A record SHALL count as open from its creation until it is closed, dropped or returned and posted, unless it is below the minimum. While any record counts as open, the Exchange's Status SHALL be Verifying with `verifyingReason` `IRREGULAR_DEPOSIT`, whatever its Stage. A Status change SHALL be published when the first such record opens and when the last closes. The Exchange's own flow SHALL NOT wait on any record.
+
+#### Scenario: Exchange finishes while a record is open
+- **WHEN** an Exchange with an open record completes its payout
+- **THEN** its Stage is `PAYOUT_COMPLETED`, it reads Verifying with `ownStatus` Finished and its payout, the Finished email is sent, and the payout's Posting is requested
+
+#### Scenario: Last record closes
+- **WHEN** the last open record of a Finished Exchange closes
+- **THEN** the Exchange reads Finished and one Finished record is published on the Status topic
+
+### Requirement: The address held for a record is released after the last close
+While a record counts as open, the cooldown's end SHALL hold the Deposit Address for that record instead of releasing it. When the last such record closes after the cooldown ended, and the address is held for a record, the deposit's Workflow SHALL, in one transaction, release the hold and request the address's release, once. A hold for a transfer that has no record (#168) SHALL NOT be released this way.
+
+#### Scenario: Record closes after the cooldown
+- **WHEN** a record that held the address through the cooldown's end is returned and posted
+- **THEN** one release request is published on `custody.deposit-address-releases.v1` for the Exchange
+
+#### Scenario: Record closes during the cooldown
+- **WHEN** the last open record closes before the cooldown ends
+- **THEN** no release is requested by the deposit's Workflow, and the Exchange's own Workflow releases the address at the cooldown's end
+
+#### Scenario: Another record still open
+- **WHEN** one of two open records closes after the cooldown ended
+- **THEN** no release is requested
+
+### Requirement: Every extra-deposit Activity and consumer changes state once
+Every Activity of the extra deposit's Workflow, and each consumer path that opens or updates a record, SHALL change the Exchange and the outbox once when run twice with the same input.
+
+#### Scenario: Activity run twice
+- **WHEN** any extra-deposit Activity runs again with the same input
+- **THEN** the Exchange and the outbox are as after its first run
+
+### Requirement: The extra deposit's Workflow replays its recorded histories
+The replay test SHALL replay each committed history of `ExtraDepositWorkflow` against it from its first commit, as ADR-0030 requires of the Exchange Workflow.
+
+#### Scenario: Replay
+- **WHEN** the replay test runs
+- **THEN** every committed `ExtraDepositWorkflow` history replays without a non-determinism error
