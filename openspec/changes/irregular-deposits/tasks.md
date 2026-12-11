@@ -4,51 +4,51 @@ Each group ends compiling, with its tests passing, committed and pushed. Run the
 
 ## 1. Domain: the extra deposit record
 
-- [ ] 1.1 `ExtraDeposit` record in `domain.exchange.model.core`.
+- [x] 1.1 `ExtraDeposit` record in `domain.exchange.model.core`.
   - Fields: public ID, transfer ID, hash, amount, confirmations, required confirmations, `belowMinimum`, first seen, dropped at, delayed, return (`ExtraDepositReturn`: attempt, key, destination, reason, operator, amount sent, withheld, state, hash, fee), orders (return, close, retry, each with its key), retries counted per step, and status history (status, time, actor, reason).
   - Statuses: `CONFIRMING`, `CONFIRMED`, `DROPPED`, `DEPOSIT_POSTING_TRIGGERED/COMPLETED/FAILED`, `RETURN_TRIGGERED/COMPLETED/FAILED`, `RETURN_POSTING_TRIGGERED/COMPLETED/FAILED`, `RETURN_FEE_POSTING_TRIGGERED/COMPLETED/FAILED`, `DROP_POSTING_TRIGGERED/COMPLETED/FAILED`, `CLOSED`, with a static `StateMachine` and `ExtraDepositStateMachineException`.
   - Verify: `ExtraDepositTest`, with a transition test over every pair and a `@Nested` group per step.
-- [ ] 1.2 References: `{exchangeId}:X{10 hex}:{STEP}:{N}` with tokens `DEPOSIT`, `RETURN`, `RETURNED`, `DROPPED`, `FEE`, numbered on a retry after a refusal, and kept after a timeout. Workflow ID `extra-deposit-{exchangeId}-{12 hex}`, and `isExtraDepositReference`. Verify: `ExtraDepositReferenceTest`, which pins the longest at 64 characters or fewer.
-- [ ] 1.3 Each step's Posting entries: deposit, return (zero figures left out), fee, and drop reversal. Verify: unit tests compare whole `PostingEntry` lists.
+- [x] 1.2 References: `{exchangeId}:X{10 hex}:{STEP}:{N}` with tokens `DEPOSIT`, `RETURN`, `RETURNED`, `DROPPED`, `FEE`, numbered on a retry after a refusal, and kept after a timeout. Workflow ID `extra-deposit-{exchangeId}-{12 hex}`, and `isExtraDepositReference`. Verify: `ExtraDepositReferenceTest`, which pins the longest at 64 characters or fewer.
+- [x] 1.3 Each step's Posting entries: deposit, return (zero figures left out), fee, and drop reversal. Verify: unit tests compare whole `PostingEntry` lists.
 - [ ] 1.4 `ExtraDepositMinimums` configuration record, `EXTRA_DEPOSIT_MINIMUM_RETURN_*` with defaults 0.0005, 0.005, 20 and 20, refusing a missing or non-positive value. Verify: a properties test with an empty map, 0 and the defaults.
-- [ ] 1.5 `Exchange` gains `extraDeposits` and `depositCandidates`, in `createNew` and the fixtures. Verify: compile, and the existing `ExchangeTest` passes.
-- [ ] 1.6 `Exchange.fitOf` with `EXTRA_DEPOSIT`, `CANDIDATE` and `KEEPS_THE_ADDRESS`, decided from the Stage's own Status. A transfer with a record is always `EXTRA_DEPOSIT`. Verify: `ExchangeTest` cases per Stage group, wrong Asset in every Status, and no promotion.
-- [ ] 1.7 Candidates: `depositSteps` records a candidate (or raises its confirmations), `recordDeposit` removes the transfer taken, `dropSteps` removes a dropped candidate, and `confirmDeposit` opens a record per candidate in the same change. Verify: `ExchangeTest`, including the drop that replays a candidate.
-- [ ] 1.8 `Exchange.extraDepositSteps(seen, required, minimums, clock)`: open a record or raise its confirmations, and emit `ExtraDepositChanged`. Also `dropExtraDepositSteps`, which moves it to `DROPPED`, or marks it dropped after its Posting, or logs after a return. Verify: `ExchangeExtraDepositTest`, with run-twice cases.
-- [ ] 1.9 Overlay: `openExtraDeposits()`, `status()`, `ownStatus()` and `verifyingReason()`. One `ExchangeStatusChanged` when the first record counting as open opens and when the last closes, none for a record below the minimum. Verify: `ExchangeExtraDepositTest`, which builds expected `ExchangeChangeResult` lists whole.
-- [ ] 1.10 Record steps driven by the Workflow: `nextExtraDepositStep`, `applyExtraDepositPosting`, `applyExtraDepositTransfer`, `extraDepositTimedOut`, operator orders (return with fee, close, retry), each guarded and idempotent on its key. Also `releaseHeldAddress`, and the hold for an open record at the cooldown's end. Verify: `ExchangeExtraDepositTest` `@Nested` groups per step, and the release guard against a hold for a transfer with no record.
+- [x] 1.5 `Exchange` gains `extraDeposits` and `depositCandidates`, in `createNew` and the fixtures. Verify: compile, and the existing `ExchangeTest` passes.
+- [x] 1.6 `Exchange.fitOf` with `EXTRA_DEPOSIT`, `CANDIDATE` and `KEEPS_THE_ADDRESS`, decided from the Stage's own Status. A transfer with a record is always `EXTRA_DEPOSIT`. Verify: `ExchangeTest` cases per Stage group, wrong Asset in every Status, and no promotion.
+- [x] 1.7 Candidates: `depositSteps` records a candidate (or raises its confirmations), `recordDeposit` removes the transfer taken, `dropSteps` removes a dropped candidate, and `confirmDeposit` opens a record per candidate in the same change. Verify: `ExchangeTest`, including the drop that replays a candidate.
+- [x] 1.8 `Exchange.extraDepositSteps(seen, required, minimums, clock)`: open a record or raise its confirmations, and emit `ExtraDepositChanged`. Also `dropExtraDepositSteps`, which moves it to `DROPPED`, or marks it dropped after its Posting, or logs after a return. Verify: `ExchangeExtraDepositTest`, with run-twice cases.
+- [x] 1.9 Overlay: `openExtraDeposits()`, `status()`, `ownStatus()` and `verifyingReason()`. One `ExchangeStatusChanged` when the first record counting as open opens and when the last closes, none for a record below the minimum. Verify: `ExchangeExtraDepositTest`, which builds expected `ExchangeChangeResult` lists whole.
+- [x] 1.10 Record steps driven by the Workflow: `nextExtraDepositStep`, `applyExtraDepositPosting`, `applyExtraDepositTransfer`, `extraDepositTimedOut`, operator orders (return with fee, close, retry), each guarded and idempotent on its key. Also `releaseHeldAddress`, and the hold for an open record at the cooldown's end. Verify: `ExchangeExtraDepositTest` `@Nested` groups per step, and the release guard against a hold for a transfer with no record.
 
 ## 2. Persistence
 
-- [ ] 2.1 Flyway migration: `exchange_extra_deposit`, unique on (exchange, transfer ID) and on public ID, with JSON columns; `exchange.open_extra_deposits` and `exchange.deposit_candidates`; `exchange_search_view` redefined with `open_extra_deposits`. Verify: the service starts in `ExchangeRepositoryAdapterIntegrationTest`.
+- [x] 2.1 Flyway migration: `exchange_extra_deposit`, unique on (exchange, transfer ID) and on public ID, with JSON columns; `exchange.open_extra_deposits` and `exchange.deposit_candidates`; `exchange_search_view` redefined with `open_extra_deposits`. Verify: the service starts in `ExchangeRepositoryAdapterIntegrationTest`.
 - [ ] 2.2 Entity, embeddable and JSON records, and the mapper (amounts as decimal strings, times as ISO strings), plus the forced version increment on save. Verify:
   - `ExchangeEntityMapperTest`;
   - `ExchangeRepositoryAdapterIntegrationTest`: a round trip of a record with odd microseconds, a change to a child alone that bumps the version, and a stale version refused.
-- [ ] 2.3 Search: Status `VERIFYING` includes `open_extra_deposits > 0`, other Statuses exclude it, and `ExchangeSummary` reads the overlay. Verify: `ExchangeRepositoryAdapterIntegrationTest` search cases.
+- [x] 2.3 Search: Status `VERIFYING` includes `open_extra_deposits > 0`, other Statuses exclude it, and `ExchangeSummary` reads the overlay. Verify: `ExchangeRepositoryAdapterIntegrationTest` search cases.
 
 ## 3. Command handlers and Activities' domain
 
-- [ ] 3.1 `ExchangeCommandHandler.recordDeposit` applies the classifier: candidates, records, and the outbox `ExtraDepositSignalEntry` written in the same transaction. `recordLaterDeposit` answers `LaterDeposit(keepsTheAddress)`. Verify: `ExchangeCommandHandlerTest` `ExtraDepositTests`, with `shouldWriteNothing…` run-twice tests for each new public method.
-- [ ] 3.2 `dropExtraDeposit`, `nextExtraDepositStep`, `applyExtraDepositPosting`, `applyExtraDepositTransfer` and `extraDepositTimedOut` (ERROR and delayed), with the last-close release. Verify: `ExchangeCommandHandlerTest`, including run-twice cases.
-- [ ] 3.3 `releaseAddress` holds the address for an open record. Verify: `ExchangeCommandHandlerTest`.
+- [x] 3.1 `ExchangeCommandHandler.recordDeposit` applies the classifier: candidates, records, and the outbox `ExtraDepositSignalEntry` written in the same transaction. `recordLaterDeposit` answers `LaterDeposit(keepsTheAddress)`. Verify: `ExchangeCommandHandlerTest` `ExtraDepositTests`, with `shouldWriteNothing…` run-twice tests for each new public method.
+- [x] 3.2 `dropExtraDeposit`, `nextExtraDepositStep`, `applyExtraDepositPosting`, `applyExtraDepositTransfer` and `extraDepositTimedOut` (ERROR and delayed), with the last-close release. Verify: `ExchangeCommandHandlerTest`, including run-twice cases.
+- [x] 3.3 `releaseAddress` holds the address for an open record. Verify: `ExchangeCommandHandlerTest`.
 - [ ] 3.4 Operator commands in `ExchangeOperatorCommandHandler` (return, close, retry, each writing its operator action), and `ExtraDepositReturnService` (address check, fee read, not transactional). Verify:
   - `ExchangeOperatorCommandHandlerTest` and `ExtraDepositReturnServiceTest`: replay, key reuse, 409 states, fee no larger than the deposit;
   - an integration test that a failed operator-action write rolls back.
 
 ## 4. Workflows
 
-- [ ] 4.1 `ExtraDepositWorkflow` with `ExtraDepositWorkflowImpl`, `ExtraDepositActivities` with its Impl, the `ExtraDepositStep` and result records, and the signals `changed`, `postingResult` and `transferResult`.
+- [x] 4.1 `ExtraDepositWorkflow` with `ExtraDepositWorkflowImpl`, `ExtraDepositActivities` with its Impl, the `ExtraDepositStep` and result records, and the signals `changed`, `postingResult` and `transferResult`.
   - Timeouts from `EXCHANGE_POSTING_TIMEOUT` and `EXCHANGE_REFUND_TIMEOUT`.
   - The run ends at once when the record is closed.
   - Verify: `ExtraDepositWorkflowImplTest` on the time-skipping environment: confirmed then posted, refused then retried, late result, return completed and posted, return failed then ordered again, return timeout, drop while confirming, closed at start.
 - [ ] 4.2 Start and signals. `TemporalExtraDepositWorkflowSignals` uses signal-with-start, `ALLOW_DUPLICATE_FAILED_ONLY` and already-started as done. `ExchangeOutboxHandler` relays `ExtraDepositSignalEntry`, and a result for a closed Workflow is logged at ERROR. `TemporalConfiguration` registers the type and Activities. Verify: `TemporalExtraDepositWorkflowSignalsTest`, `ExchangeOutboxHandlerTest` and `TemporalExtraDepositWorkflowSignalsIntegrationTest`.
-- [ ] 4.3 Exchange Workflow: the follower calls `recordLaterDeposit` under `Workflow.getVersion("extra-deposit-reports", DEFAULT_VERSION, 1)`, and confirmation no longer seeds `transfersKeepingTheAddress`. Verify: `ExchangeWorkflowImplTest` cases for a report after confirmation (record vs keeps the address), and a deliberate break showing a recorded history fails.
+- [x] 4.3 Exchange Workflow: the follower calls `recordLaterDeposit` under `Workflow.getVersion("extra-deposit-reports", DEFAULT_VERSION, 1)`, and confirmation no longer seeds `transfersKeepingTheAddress`. Verify: `ExchangeWorkflowImplTest` cases for a report after confirmation (record vs keeps the address), and a deliberate break showing a recorded history fails.
 - [ ] 4.4 Recorded histories for `ExtraDepositWorkflow` (returned and posted, dropped while confirming) and `ExtraDepositWorkflowReplayTest`, plus one new Exchange Workflow history with a report after confirmation. Verify: both replay tests pass, and a deliberate break of `ExtraDepositStep`'s shape fails one.
 
 ## 5. Consumers
 
-- [ ] 5.1 `DepositNotifiedHandler`: `EXTRA_DEPOSIT` goes to the command handler, everything else to the Exchange Workflow. Verify: `DepositNotifiedHandlerTest`.
-- [ ] 5.2 `DepositDroppedHandler`: a transfer with a record goes to `dropExtraDeposit`. Verify: `DepositDroppedHandlerTest`.
+- [x] 5.1 `DepositNotifiedHandler`: `EXTRA_DEPOSIT` goes to the command handler, everything else to the Exchange Workflow. Verify: `DepositNotifiedHandlerTest`.
+- [x] 5.2 `DepositDroppedHandler`: a transfer with a record goes to `dropExtraDeposit`. Verify: `DepositDroppedHandlerTest`.
 - [ ] 5.3 `TransferSettledHandler` and `DepositPostedHandler` route `X` references to the extra deposit's Workflow. Verify: their tests, and the consumers' integration tests through the binding for a return result and a Posting result.
 
 ## 6. Ops Console
