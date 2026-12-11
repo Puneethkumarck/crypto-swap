@@ -1,0 +1,80 @@
+package com.cryptoswap.exchange.infrastructure.workflow;
+
+import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import io.temporal.activity.ActivityOptions;
+import io.temporal.common.RetryOptions;
+import io.temporal.workflow.Workflow;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
+
+  private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
+    .setStartToCloseTimeout(Duration.ofSeconds(30))
+    .setRetryOptions(RetryOptions.newBuilder()
+      .setInitialInterval(Duration.ofSeconds(1))
+      .setMaximumInterval(Duration.ofMinutes(1))
+      .build())
+    .build();
+
+  private final ExtraDepositActivities activities = Workflow.newActivityStub(ExtraDepositActivities.class, ACTIVITY);
+  private final Map<String, PostingSignal> postingResults = new LinkedHashMap<>();
+  private final Map<String, TransferSignal> transferResults = new LinkedHashMap<>();
+  private int changes;
+
+  @Override
+  public void run(ExtraDepositStart start) {
+    var exchangeId = start.exchangeId();
+    var transferId = start.transferId();
+    while (true) {
+      var seen = changes;
+      var step = activities.next(exchangeId, transferId);
+      if (step.settled()) {
+        return;
+      }
+      var awaited = step.awaited();
+      if (awaited == null) {
+        Workflow.await(() -> changes > seen);
+        continue;
+      }
+      var answered = Workflow.await(awaited.timeout(), () -> hasResult(awaited) || changes > seen);
+      if (!answered) {
+        activities.timedOut(exchangeId, transferId, awaited.reference());
+        Workflow.await(() -> hasResult(awaited) || changes > seen);
+      }
+      apply(exchangeId, transferId, awaited);
+    }
+  }
+
+  private boolean hasResult(ResultWait awaited) {
+    return postingResults.containsKey(awaited.reference()) || transferResults.containsKey(awaited.reference());
+  }
+
+  private void apply(UUID exchangeId, String transferId, ResultWait awaited) {
+    var posted = postingResults.remove(awaited.reference());
+    if (posted != null) {
+      activities.applyPosting(exchangeId, transferId, posted);
+    }
+    var transferred = transferResults.remove(awaited.reference());
+    if (transferred != null) {
+      activities.applyTransfer(exchangeId, transferId, transferred);
+    }
+  }
+
+  @Override
+  public void changed() {
+    changes++;
+  }
+
+  @Override
+  public void postingResult(PostingSignal result) {
+    postingResults.put(result.reference(), result);
+  }
+
+  @Override
+  public void transferResult(TransferSignal result) {
+    transferResults.put(result.reference(), result);
+  }
+}

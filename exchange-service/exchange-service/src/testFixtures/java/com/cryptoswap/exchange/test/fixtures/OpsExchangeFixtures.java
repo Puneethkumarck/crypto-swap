@@ -152,7 +152,8 @@ public final class OpsExchangeFixtures {
 
   public static ExchangeSummary summaryOf(Exchange exchange) {
     var deposit = exchange.deposit();
-    return new ExchangeSummary(exchange.publicId(), exchange.getCurrentState(), exchange.sendAmount(),
+    return new ExchangeSummary(exchange.publicId(), exchange.getCurrentState(), exchange.openExtraDeposits(),
+      exchange.sendAmount(),
       exchange.receiveAmount(), exchange.depositAddress(), exchange.recipientAddress(), exchange.refundAddress(),
       deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
   }

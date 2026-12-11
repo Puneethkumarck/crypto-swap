@@ -5,7 +5,6 @@ import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -17,7 +16,7 @@ public interface ExchangeRepository {
 
   long countByCreationIpKey(IpKey ipKey);
 
-  ExchangeSummaryPage search(ListExchangesQuery query, @Nullable Set<Exchange.Stage> stages);
+  ExchangeSummaryPage search(ListExchangesQuery query, @Nullable StatusFilter status);
 
   Exchange save(Exchange exchange);
 }

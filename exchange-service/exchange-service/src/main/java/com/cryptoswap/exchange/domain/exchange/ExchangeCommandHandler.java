@@ -55,6 +55,9 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.cryptoswap.exchange.domain.exchange.model.core.DepositFit;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 
 @Slf4j
 @Service
@@ -104,6 +107,110 @@ public class ExchangeCommandHandler {
     log.info("Deposit recorded exchangeId={} transferId={} confirmations={} stage={}", exchangeId,
       seen.transferId(), seen.confirmations(), saved.getCurrentState());
     return saved.depositProgress();
+  }
+
+  @Transactional
+  public LaterDeposit recordLaterDeposit(UUID exchangeId, SeenDeposit seen) {
+    var exchange = find(exchangeId);
+    var fit = exchange.fitOf(seen);
+    if (fit == DepositFit.KEEPS_THE_ADDRESS) {
+      log.info("Another transfer after the Exchange finished keeps the Deposit Address exchangeId={} transferId={}",
+        exchangeId, seen.transferId());
+      return new LaterDeposit(true);
+    }
+    recordDeposit(exchangeId, seen);
+    return new LaterDeposit(false);
+  }
+
+  @Transactional
+  public void dropExtraDeposit(UUID exchangeId, String transferId) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.dropExtraDepositSteps(transferId, clock));
+    if (changes.isEmpty()) {
+      log.info("Extra deposit drop changes nothing exchangeId={} transferId={}", exchangeId, transferId);
+      return;
+    }
+    var saved = save(exchange, changes);
+    var record = saved.requireExtraDeposit(transferId);
+    if (record.returnWasSent()) {
+      log.error("Extra deposit dropped after its return was sent; an operator must reconcile it exchangeId={} "
+        + "transferId={} status={}", exchangeId, transferId, record.getCurrentState());
+      return;
+    }
+    log.warn("Extra deposit dropped exchangeId={} transferId={} status={}", exchangeId, transferId,
+      record.getCurrentState());
+  }
+
+  @Transactional
+  public ExtraDepositStep nextExtraDepositStep(UUID exchangeId, String transferId) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositDueSteps(transferId, clock));
+    var current = changes.isEmpty() ? exchange : save(exchange, changes);
+    var step = current.extraDepositStep(transferId, postingTimeout, refundTimeout);
+    log.info("Extra deposit step exchangeId={} transferId={} status={} settled={} awaits={}", exchangeId,
+      transferId, current.requireExtraDeposit(transferId).getCurrentState(), step.settled(),
+      step.awaited() == null ? null : step.awaited().reference());
+    return step;
+  }
+
+  @Transactional
+  public void applyExtraDepositPosting(UUID exchangeId, String transferId, String reference, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositPostedSteps(transferId, reference, outcome,
+      clock));
+    if (changes.isEmpty()) {
+      log.info("Extra deposit Posting result changes nothing exchangeId={} transferId={} reference={}", exchangeId,
+        transferId, reference);
+      return;
+    }
+    var saved = save(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("ledger-service refused the extra deposit's Posting; an operator must retry it exchangeId={} "
+        + "transferId={} reference={}", exchangeId, transferId, reference);
+      return;
+    }
+    log.info("Extra deposit Posting applied exchangeId={} transferId={} status={}", exchangeId, transferId,
+      saved.requireExtraDeposit(transferId).getCurrentState());
+  }
+
+  @Transactional
+  public void applyExtraDepositTransfer(UUID exchangeId, String transferId, String reference,
+    TransferResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositTransferSteps(transferId, reference, result,
+      clock));
+    if (changes.isEmpty()) {
+      log.info("Extra deposit return result changes nothing exchangeId={} transferId={} reference={}", exchangeId,
+        transferId, reference);
+      return;
+    }
+    save(exchange, changes);
+    if (result.outcome() == TransferOutcome.FAILED) {
+      log.error("The extra deposit's return failed; an operator must order another or close it exchangeId={} "
+        + "transferId={} reference={}", exchangeId, transferId, reference);
+      return;
+    }
+    log.info("Extra deposit returned exchangeId={} transferId={} reference={} hash={}", exchangeId, transferId,
+      reference, result.transactionHash());
+  }
+
+  @Transactional
+  public void extraDepositTimedOut(UUID exchangeId, String transferId, String reference) {
+    var exchange = find(exchangeId);
+    var change = exchange.extraDepositTimedOut(transferId, reference);
+    log.error("No result for the extra deposit's step in time; an operator must look at it exchangeId={} "
+      + "transferId={} reference={}", exchangeId, transferId, reference);
+    if (change.exchange().equals(exchange)) {
+      return;
+    }
+    exchanges.save(change.exchange());
+  }
+
+  private Exchange save(Exchange before, List<ExchangeChangeResult> changes) {
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(before, changes);
+    return saved;
   }
 
   @Transactional
@@ -1320,6 +1427,11 @@ public class ExchangeCommandHandler {
     var change = exchange.releaseAddress(clock);
     exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
+    if (change.event() == null) {
+      log.warn("Deposit Address kept for an open extra deposit exchangeId={} transferId={}", exchangeId,
+        Objects.requireNonNull(change.exchange().depositAddressCooldown()).heldBy());
+      return;
+    }
     log.info("Deposit Address release requested exchangeId={}", exchangeId);
   }
 

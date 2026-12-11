@@ -55,7 +55,7 @@ public class ExtraDepositEmbeddable {
   @Column(name = "dropped_at")
   private @Nullable Instant droppedAt;
 
-  @Column(name = "delayed", nullable = false)
+  @Column(name = "result_delayed", nullable = false)
   private boolean delayed;
 
   @Enumerated(EnumType.STRING)
