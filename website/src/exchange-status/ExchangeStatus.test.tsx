@@ -1089,6 +1089,74 @@ describe("ExchangeStatus", () => {
       expect(container.textContent).not.toMatch(/didit|flagged|score|risk|\d+ (minutes|hours)/i);
     });
 
+    const IRREGULAR_REASON = "We received another deposit to this address that this Exchange did not take.";
+    const overlaid = (body: Record<string, unknown>) => ({
+      ...body,
+      status: "VERIFYING",
+      verifyingReason: "IRREGULAR_DEPOSIT",
+      ownStatus: body.status,
+    });
+
+    it("says another deposit is under review for an irregular deposit", async () => {
+      answers(exchange(overlaid({ status: "CONFIRMING", deposit: depositBody() })));
+
+      open();
+
+      await screen.findByText("Verifying");
+      expect(
+        screen.getByText(
+          "We received another deposit to this address that this Exchange did not take. Our team is handling it.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Another deposit to this address" })).toBeVisible();
+      expect(screen.queryByText(/return it|held for/i)).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: SUPPORT_EMAIL })).toHaveAttribute(
+        "href",
+        supportMailto(SUPPORT_EMAIL, {
+          message: "I have a question about another deposit to my Exchange's address.",
+          exchangeId: EXCHANGE_ID,
+        }),
+      );
+    });
+
+    it("still says the funds are safe of a delayed Sending Exchange under the overlay", async () => {
+      answers(exchange(overlaid({ status: "SENDING", deposit: depositBody(), delayed: true })));
+
+      open();
+
+      await screen.findByText("Verifying");
+      expect(screen.getByText(/Your funds are safe\./)).toBeInTheDocument();
+    });
+
+    it("still asks for the answer of an Exchange Awaiting Approval under the overlay", async () => {
+      answers({ status: 200, body: overlaid(awaitingApprovalBody()) });
+      openedAt(`#secret=${SECRET}`);
+
+      open();
+
+      expect(await screen.findByRole("button", { name: "Approve" })).toBeVisible();
+      expect(screen.getByText("Verifying")).toBeInTheDocument();
+      expect(screen.getByText(IRREGULAR_REASON, { exact: false })).toBeInTheDocument();
+    });
+
+    it("still asks for a Refund Address of an Exchange in Refund Pending under the overlay", async () => {
+      answers({ status: 200, body: overlaid(refundPendingBody("NO_REFUND_ADDRESS")) });
+
+      open();
+
+      expect(await screen.findByText("Claim your refund")).toBeVisible();
+      expect(screen.getByText("Verifying")).toBeInTheDocument();
+    });
+
+    it("still shows the deposit instructions of a Waiting Exchange under the overlay", async () => {
+      answers(exchange(overlaid({ status: "WAITING" })));
+
+      open();
+
+      expect(await screen.findByText("Send your deposit")).toBeVisible();
+      expect(screen.getByText("Verifying")).toBeInTheDocument();
+    });
+
     it("shows no review notice and no support link outside Verifying", async () => {
       answers(exchange({ status: "CONFIRMING", deposit: depositBody() }));
 

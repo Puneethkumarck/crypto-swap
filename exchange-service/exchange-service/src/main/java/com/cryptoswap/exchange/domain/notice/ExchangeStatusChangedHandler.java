@@ -39,7 +39,8 @@ public class ExchangeStatusChangedHandler implements EventHandler<ExchangeStatus
       log.info("No notice, the Exchange has no email exchangeId={} status={}", event.publicId(), event.status());
       return;
     }
-    var due = noticeDue(event.status(), exchange);
+    var status = event.status() == Exchange.Status.VERIFYING ? exchange.ownStatus() : event.status();
+    var due = noticeDue(status, exchange);
     if (due.isEmpty()) {
       log.debug("No notice due exchangeId={} status={}", event.publicId(), event.status());
       return;
@@ -70,7 +71,7 @@ public class ExchangeStatusChangedHandler implements EventHandler<ExchangeStatus
       case REFUND_PENDING -> exchange.awaitsRefundAddress()
         ? Optional.of(NoticeKind.REFUND_ADDRESS_NEEDED)
         : Optional.empty();
-      case FINISHED -> exchange.status() == Exchange.Status.FINISHED
+      case FINISHED -> exchange.ownStatus() == Exchange.Status.FINISHED
         ? Optional.of(NoticeKind.FINISHED)
         : Optional.empty();
       case WAITING, CONFIRMING, EXCHANGING, SENDING, VERIFYING, FAILED, REFUNDED, EXPIRED -> Optional.empty();

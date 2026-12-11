@@ -7,6 +7,9 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
@@ -29,6 +32,7 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedD
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
@@ -100,6 +104,12 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
         requested.depositAddress());
       case UnassignedDepositReturnRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),
         requested.depositAddress());
+      case ExtraDepositChanged changed -> outbox.schedule(new ExtraDepositSignalEntry(changed.publicId(),
+        changed.transferId()), changed.publicId().toString());
+      case ExtraDepositPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
+        requested.publicId().toString());
+      case ExtraDepositReturnRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),
+        requested.publicId().toString());
       default -> throw new IllegalArgumentException("No outbox entry for " + event.getClass().getSimpleName());
     }
   }

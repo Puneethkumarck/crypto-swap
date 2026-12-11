@@ -14,6 +14,7 @@ public class DepositDroppedHandler implements EventHandler<DepositDropped> {
 
   private final ExchangeRepository exchanges;
   private final ExchangeWorkflowSignals workflows;
+  private final ExchangeCommandHandler commandHandler;
 
   @Override
   public void handle(DepositDropped event) {
@@ -23,6 +24,10 @@ public class DepositDroppedHandler implements EventHandler<DepositDropped> {
       return;
     }
     var exchange = exchanges.findByPublicId(exchangeId);
+    if (exchange.isPresent() && exchange.get().extraDepositOf(event.transferId()).isPresent()) {
+      commandHandler.dropExtraDeposit(exchangeId, event.transferId());
+      return;
+    }
     if (exchange.isPresent() && exchange.get().dropFitOf(event.transferId()) == DropFit.AFTER_CONFIRMATION) {
       log.error("Deposit dropped after its confirmations, nothing changed, the Exchange waits for an operator "
         + "exchangeId={} transferId={} stage={}", exchangeId, event.transferId(), exchange.get().getCurrentState());

@@ -1,10 +1,9 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange;
 
-import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.StatusFilter;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import jakarta.persistence.criteria.Predicate;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.domain.Specification;
@@ -18,15 +17,17 @@ final class ExchangeSearchSpecifications {
   private ExchangeSearchSpecifications() {
   }
 
-  static Specification<ExchangeSearchViewEntity> of(ListExchangesQuery query,
-    @Nullable Set<Exchange.Stage> stages) {
+  static Specification<ExchangeSearchViewEntity> of(ListExchangesQuery query, @Nullable StatusFilter status) {
     return (root, criteriaQuery, builder) -> {
       var predicates = new ArrayList<Predicate>();
       if (query.exchangeId() != null) {
         predicates.add(builder.equal(root.get("publicId"), query.exchangeId()));
       }
-      if (stages != null) {
-        predicates.add(root.get("stage").in(stages));
+      if (status != null) {
+        var inStages = root.get("stage").in(status.stages());
+        var overlaid = builder.greaterThan(root.<Integer>get("openExtraDeposits"), 0);
+        predicates
+          .add(status.verifying() ? builder.or(inStages, overlaid) : builder.and(inStages, builder.not(overlaid)));
       }
       var address = query.address();
       if (address != null) {

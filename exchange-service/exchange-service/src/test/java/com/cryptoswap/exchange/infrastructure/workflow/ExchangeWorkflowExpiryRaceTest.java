@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.SOME_APPROVAL_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_TIMEOUT;
@@ -26,9 +27,11 @@ import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.StatusFilter;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
@@ -55,7 +58,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -91,7 +93,8 @@ class ExchangeWorkflowExpiryRaceTest {
   void startEnvironment() {
     environment = TestWorkflowEnvironment.newInstance();
     var handler = new ExchangeCommandHandler(exchanges, published::add, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-      REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+      REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+      new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT),
       new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
       SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -210,6 +213,11 @@ class ExchangeWorkflowExpiryRaceTest {
     }
 
     @Override
+    public LaterDeposit recordLaterDeposit(UUID exchangeId, DepositSignal deposit) {
+      return activities.recordLaterDeposit(exchangeId, deposit);
+    }
+
+    @Override
     public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
       return activities.dropDeposit(exchangeId, transferId);
     }
@@ -241,7 +249,7 @@ class ExchangeWorkflowExpiryRaceTest {
     }
 
     @Override
-    public ExchangeSummaryPage search(ListExchangesQuery query, @Nullable Set<Exchange.Stage> stages) {
+    public ExchangeSummaryPage search(ListExchangesQuery query, @Nullable StatusFilter status) {
       throw new UnsupportedOperationException("The Workflow never searches Exchanges");
     }
 

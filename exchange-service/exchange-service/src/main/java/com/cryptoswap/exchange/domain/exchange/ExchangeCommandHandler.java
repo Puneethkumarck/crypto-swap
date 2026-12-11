@@ -10,13 +10,18 @@ import com.cryptoswap.exchange.domain.exchange.model.core.AddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
+import com.cryptoswap.exchange.domain.exchange.model.core.DepositFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositWindow;
 import com.cryptoswap.exchange.domain.exchange.model.core.DropFit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositMinimums;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.LateDepositWindow;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutResult;
@@ -65,6 +70,7 @@ public class ExchangeCommandHandler {
   private final DepositWindow depositWindow;
   private final LateDepositWindow lateDepositWindow;
   private final RequiredConfirmations requiredConfirmations;
+  private final ExtraDepositMinimums extraDepositMinimums;
   private final PostingTimeout postingTimeout;
   private final ScreeningTimeout screeningTimeout;
   private final SweepTimeout sweepTimeout;
@@ -90,7 +96,8 @@ public class ExchangeCommandHandler {
   @Transactional
   public DepositProgress recordDeposit(UUID exchangeId, SeenDeposit seen) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.depositSteps(seen, requiredConfirmations, clock));
+    var changes = stateUpdater.apply(exchange, exchange.depositSteps(seen, requiredConfirmations,
+      extraDepositMinimums, clock));
     if (changes.isEmpty()) {
       logUnchanged(exchange, seen);
       return exchange.depositProgress();
@@ -104,8 +111,121 @@ public class ExchangeCommandHandler {
   }
 
   @Transactional
+  public LaterDeposit recordLaterDeposit(UUID exchangeId, SeenDeposit seen) {
+    var exchange = find(exchangeId);
+    var fit = exchange.fitOf(seen);
+    if (fit == DepositFit.KEEPS_THE_ADDRESS) {
+      log.info("Another transfer after the Exchange finished keeps the Deposit Address exchangeId={} transferId={}",
+        exchangeId, seen.transferId());
+      return new LaterDeposit(true);
+    }
+    recordDeposit(exchangeId, seen);
+    return new LaterDeposit(false);
+  }
+
+  @Transactional
+  public void dropExtraDeposit(UUID exchangeId, String transferId) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.dropExtraDepositSteps(transferId, clock));
+    if (changes.isEmpty()) {
+      log.info("Extra deposit drop changes nothing exchangeId={} transferId={}", exchangeId, transferId);
+      return;
+    }
+    var saved = save(exchange, changes);
+    var record = saved.requireExtraDeposit(transferId);
+    if (record.returnWasSent()) {
+      log.error("Extra deposit dropped after its return was sent; an operator must reconcile it exchangeId={} "
+        + "transferId={} status={}", exchangeId, transferId, record.getCurrentState());
+      return;
+    }
+    if (record.getCurrentState() == ExtraDeposit.Status.CLOSED) {
+      log.error("Extra deposit dropped after an operator closed it; its deposit Posting stands and an operator must "
+        + "reconcile it exchangeId={} transferId={}", exchangeId, transferId);
+      return;
+    }
+    log.warn("Extra deposit dropped exchangeId={} transferId={} status={}", exchangeId, transferId,
+      record.getCurrentState());
+  }
+
+  @Transactional
+  public ExtraDepositStep nextExtraDepositStep(UUID exchangeId, String transferId) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositDueSteps(transferId, clock));
+    var current = changes.isEmpty() ? exchange : save(exchange, changes);
+    var step = current.extraDepositStep(transferId, postingTimeout, refundTimeout);
+    log.info("Extra deposit step exchangeId={} transferId={} status={} settled={} awaits={}", exchangeId,
+      transferId, current.requireExtraDeposit(transferId).getCurrentState(), step.settled(),
+      step.awaited() == null ? null : step.awaited().reference());
+    return step;
+  }
+
+  @Transactional
+  public void applyExtraDepositPosting(UUID exchangeId, String transferId, String reference, PostingOutcome outcome) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositPostedSteps(transferId, reference, outcome,
+      clock));
+    if (changes.isEmpty()) {
+      log.info("Extra deposit Posting result changes nothing exchangeId={} transferId={} reference={}", exchangeId,
+        transferId, reference);
+      return;
+    }
+    var saved = save(exchange, changes);
+    if (outcome == PostingOutcome.REFUSED) {
+      log.error("ledger-service refused the extra deposit's Posting; an operator must retry it exchangeId={} "
+        + "transferId={} reference={}", exchangeId, transferId, reference);
+      return;
+    }
+    log.info("Extra deposit Posting applied exchangeId={} transferId={} status={}", exchangeId, transferId,
+      saved.requireExtraDeposit(transferId).getCurrentState());
+  }
+
+  @Transactional
+  public void applyExtraDepositTransfer(UUID exchangeId, String transferId, String reference,
+    TransferResult result) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.extraDepositTransferSteps(transferId, reference, result,
+      clock));
+    if (changes.isEmpty()) {
+      log.info("Extra deposit return result changes nothing exchangeId={} transferId={} reference={}", exchangeId,
+        transferId, reference);
+      return;
+    }
+    save(exchange, changes);
+    if (result.outcome() == TransferOutcome.FAILED) {
+      log.error("The extra deposit's return failed; an operator must order another or close it exchangeId={} "
+        + "transferId={} reference={}", exchangeId, transferId, reference);
+      return;
+    }
+    log.info("Extra deposit returned exchangeId={} transferId={} reference={} hash={}", exchangeId, transferId,
+      reference, result.transactionHash());
+  }
+
+  @Transactional
+  public void extraDepositTimedOut(UUID exchangeId, String transferId, String reference) {
+    var exchange = find(exchangeId);
+    var change = exchange.extraDepositTimedOut(transferId, reference);
+    log.error("No result for the extra deposit's step in time; an operator must look at it exchangeId={} "
+      + "transferId={} reference={}", exchangeId, transferId, reference);
+    if (change.exchange().equals(exchange)) {
+      return;
+    }
+    exchanges.save(change.exchange());
+  }
+
+  private Exchange save(Exchange before, List<ExchangeChangeResult> changes) {
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(before, changes);
+    return saved;
+  }
+
+  @Transactional
   public DepositProgress dropDeposit(UUID exchangeId, String transferId) {
     var exchange = find(exchangeId);
+    if (exchange.extraDepositOf(transferId).isPresent()) {
+      dropExtraDeposit(exchangeId, transferId);
+      return exchange.depositProgress();
+    }
     var fit = exchange.dropFitOf(transferId);
     if (fit == DropFit.AFTER_CONFIRMATION) {
       logDroppedAfterConfirmation(exchange, transferId);
@@ -120,6 +240,11 @@ public class ExchangeCommandHandler {
     var saved = exchanges.save(changes.getLast().exchange());
     changes.forEach(change -> eventPublisher.publish(change.event()));
     logStageChanges(exchange, changes);
+    if (fit == DropFit.NOT_RECORDED) {
+      log.info("Transfer seen while the deposit confirmed dropped exchangeId={} transferId={}", exchangeId,
+        transferId);
+      return saved.depositProgress();
+    }
     log.warn("Deposit dropped, the Exchange waits for a deposit again exchangeId={} transferId={}", exchangeId,
       transferId);
     return saved.depositProgress();
@@ -1314,9 +1439,19 @@ public class ExchangeCommandHandler {
         recorded.releasedAt());
       return;
     }
+    if (recorded != null && recorded.isHeld()) {
+      log.info("Deposit Address already kept for an open extra deposit exchangeId={} transferId={}", exchangeId,
+        recorded.heldBy());
+      return;
+    }
     var change = exchange.releaseAddress(clock);
     exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
+    if (change.event() == null) {
+      log.warn("Deposit Address kept for an open extra deposit exchangeId={} transferId={}", exchangeId,
+        Objects.requireNonNull(change.exchange().depositAddressCooldown()).heldBy());
+      return;
+    }
     log.info("Deposit Address release requested exchangeId={}", exchangeId);
   }
 
@@ -1352,12 +1487,6 @@ public class ExchangeCommandHandler {
 
   private static void logUnchanged(Exchange exchange, SeenDeposit seen) {
     var fit = exchange.fitOf(seen);
-    if (fit.isIrregular()) {
-      // TODO(#39): send the Exchange to Verifying.
-      log.warn("Irregular deposit left for an operator exchangeId={} transferId={} asset={} reason={}",
-        exchange.publicId(), seen.transferId(), seen.amount().asset(), fit);
-      return;
-    }
     log.info("Deposit changes nothing exchangeId={} transferId={} confirmations={} reason={}", exchange.publicId(),
       seen.transferId(), seen.confirmations(), fit);
   }

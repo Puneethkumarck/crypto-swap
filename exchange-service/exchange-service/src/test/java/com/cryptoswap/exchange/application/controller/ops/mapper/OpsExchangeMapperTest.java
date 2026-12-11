@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_TIME;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
@@ -12,6 +13,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
@@ -64,6 +66,8 @@ import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderKind;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.RecoveryOrderRequest;
@@ -76,6 +80,8 @@ import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
@@ -155,7 +161,42 @@ class OpsExchangeMapperTest {
       new OpsDepositResponse(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, HALF_A_BITCOIN, 2, 2), List.of(), List.of(),
       List.of(new StageHistoryResponse(ExchangeStage.AWAITING_DEPOSIT, SOME_CREATION_TIME, "system", null),
         new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME, "system", null),
-        new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME, "system", null))));
+        new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMED, SOME_DEPOSIT_TIME, "system", null)),
+      ExchangeStatus.CONFIRMING, List.of()));
+  }
+
+  @Test
+  void shouldListAnOperatorsOrderStillPendingOnAnOpenExtraDeposit() {
+    // given
+    var posted = withPostedExtraDeposit(createdExchange());
+    var depositId = posted.extraDeposits().getFirst().publicId();
+    var order = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, "order-1", "0xdestination", "Guest asked",
+      "alice", cryptoAmount("0.001", com.cryptoswap.exchange.domain.common.model.Asset.ETH),
+      Instant.parse("2026-12-11T10:00:00Z"), false);
+    var exchange = posted.orderExtraDeposit(depositId, order).exchange();
+
+    // when
+    var actual = mapper.toResponse(exchange).extraDeposits().getFirst();
+
+    // then
+    assertThat(actual.open()).isTrue();
+    assertThat(actual.pendingOrder()).isEqualTo(new OpsExtraDepositOrderResponse(OpsExtraDepositOrderKind.RETURN,
+      "0xdestination", "Guest asked", "alice", new CryptoAmountResponse("0.001", Asset.ETH),
+      Instant.parse("2026-12-11T10:00:00Z")));
+  }
+
+  @Test
+  void shouldListTheExtraDepositsAndTheStagesOwnStatusUnderTheOverlay() {
+    // given
+    var exchange = withPostedExtraDeposit(createdExchange());
+
+    // when
+    var actual = mapper.toResponse(exchange);
+
+    // then
+    assertThat(actual).isEqualTo(exchangeResponseOf(exchange));
+    assertThat(List.of(actual.status(), actual.ownStatus()))
+      .containsExactly(ExchangeStatus.VERIFYING, ExchangeStatus.WAITING);
   }
 
   @Test

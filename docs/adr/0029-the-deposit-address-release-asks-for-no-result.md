@@ -24,3 +24,5 @@ ADR-0024 makes every request the Exchange Workflow sends another service a wait 
 - A release custody-service dead-letters leaves the Exchange recorded as released while the slot stays assigned. custody-service's dead-letter alert brings in an operator, and the low-pool alert (#46) shows the slot it holds; no funds are at stake.
 - A release lost before the outbox commits cannot happen: the record and the request commit together.
 - Exchanges finished before #33 was deployed never ask for a release; an operator releases their addresses once, by publishing the command, which is safe to repeat.
+
+An extra deposit (#39) refines this: a Deposit Address held at the cooldown's end for an open extra deposit is released by that deposit's Workflow when the last record closes, under the same conditions and through the same command, once.

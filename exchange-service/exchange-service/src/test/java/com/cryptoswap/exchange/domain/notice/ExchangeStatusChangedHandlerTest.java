@@ -8,6 +8,7 @@ import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedR
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchangeWithoutEmail;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_ACTION_TOKEN;
 import static com.cryptoswap.exchange.test.fixtures.NoticeFixtures.SOME_NOTICE_LINKS;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
@@ -119,6 +120,56 @@ class ExchangeStatusChangedHandlerTest {
       SOME_ANSWER_TIME));
     then(tokenGenerator).shouldHaveNoInteractions();
     then(tokens).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldStillAskForTheApprovalOfAnExchangeHeldInVerifyingByAnExtraDeposit() {
+    // given
+    var exchange = withConfirmingExtraDeposit(awaitingApprovalExchange());
+    var email = composer.compose(exchange, NoticeKind.APPROVAL_NEEDED, SOME_ACTION_TOKEN);
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+    given(notices.find(exchange.id(), NoticeKind.APPROVAL_NEEDED)).willReturn(Optional.empty());
+    given(tokenGenerator.next()).willReturn(SOME_ACTION_TOKEN);
+    given(sender.send(email)).willReturn(new EmailReceipt.Sent(SOME_MESSAGE_ID));
+
+    // when
+    handler().handle(changedTo(Exchange.Status.VERIFYING));
+
+    // then
+    then(notices).should().record(new Notice(exchange.id(), NoticeKind.APPROVAL_NEEDED, NoticeOutcome.SENT,
+      SOME_MESSAGE_ID, SOME_ANSWER_TIME));
+  }
+
+  @Test
+  void shouldStillSendTheFinishedNoticeOfAnExchangeHeldInVerifyingByAnExtraDeposit() {
+    // given
+    var exchange = withConfirmingExtraDeposit(paidOutExchange());
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+    given(notices.find(exchange.id(), NoticeKind.FINISHED)).willReturn(Optional.empty());
+    given(sender.send(composer.compose(exchange, NoticeKind.FINISHED, null)))
+      .willReturn(new EmailReceipt.Sent(SOME_MESSAGE_ID));
+
+    // when
+    handler().handle(changedTo(Exchange.Status.VERIFYING));
+
+    // then
+    then(notices).should().record(new Notice(exchange.id(), NoticeKind.FINISHED, NoticeOutcome.SENT, SOME_MESSAGE_ID,
+      SOME_ANSWER_TIME));
+  }
+
+  @Test
+  void shouldSendNothingMoreWhenTheOverlayClosesOnANoticeAlreadySent() {
+    // given
+    var exchange = paidOutExchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(exchange));
+    given(notices.find(exchange.id(), NoticeKind.FINISHED)).willReturn(Optional.of(new Notice(exchange.id(),
+      NoticeKind.FINISHED, NoticeOutcome.SENT, SOME_MESSAGE_ID, SOME_ANSWER_TIME)));
+
+    // when
+    handler().handle(changedTo(Exchange.Status.FINISHED));
+
+    // then
+    then(sender).shouldHaveNoInteractions();
   }
 
   @Test

@@ -79,6 +79,7 @@ public interface GuestMapper {
   @Mapping(target = "receive", source = "pair.receive")
   @Mapping(target = "delayed", expression = "java(exchange.isDelayed())")
   @Mapping(target = "verifyingReason", expression = "java(toResponse(exchange.verifyingReason()))")
+  @Mapping(target = "ownStatus", expression = "java(ownStatusOf(exchange))")
   @Mapping(target = "payout", expression = "java(toPayoutResponse(exchange.payout()))")
   @Mapping(target = "failedReason", expression = "java(toResponse(exchange.refundReason()))")
   @Mapping(target = "refund", expression = "java(toRefundResponse(exchange))")
@@ -175,5 +176,9 @@ public interface GuestMapper {
 
   default String toDecimalString(BigDecimal value) {
     return value.toPlainString();
+  }
+
+  default @Nullable ExchangeStatus ownStatusOf(Exchange exchange) {
+    return exchange.status() == exchange.ownStatus() ? null : toResponse(exchange.ownStatus());
   }
 }

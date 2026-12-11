@@ -187,6 +187,8 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
   }
 
   const { exchange, stale } = view;
+  // Under an open extra deposit the shown Status is Verifying; the panels follow the Stage's own Status.
+  const panel = exchange.ownStatus ?? exchange.status;
   return (
     <div className="exchange-status">
       <dl className="exchange-status__details">
@@ -203,13 +205,13 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       {exchange.delayed && (
         <p className="exchange-status__note" role="status">
           This Exchange is taking longer than usual. Our team has been told and is looking into it.
-          {FUNDS_SAFE_STATUSES.has(exchange.status) && " Your funds are safe."}
+          {FUNDS_SAFE_STATUSES.has(panel) && " Your funds are safe."}
         </p>
       )}
       {exchange.status === "VERIFYING" && (
         <VerifyingNotice exchangeId={exchange.exchangeId} reason={exchange.verifyingReason} />
       )}
-      {exchange.status === "AWAITING_APPROVAL" && exchange.approval && (
+      {panel === "AWAITING_APPROVAL" && exchange.approval && (
         <AwaitingApproval
           exchange={exchange}
           approval={exchange.approval}
@@ -219,9 +221,9 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
         />
       )}
       <EstimateNotice className="exchange-status__note" />
-      {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
-      {exchange.status === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
-      {exchange.status === "REFUND_PENDING" && (
+      {panel === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
+      {panel === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
+      {panel === "REFUND_PENDING" && (
         <RefundPending
           exchange={exchange}
           actionSecret={actionSecret}
@@ -230,9 +232,9 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
           onReadAgain={readAgain}
         />
       )}
-      {(exchange.status === "FAILED" || exchange.status === "REFUNDED") && (
+      {(panel === "FAILED" || panel === "REFUNDED") && (
         <FailedDetails
-          failed={exchange.status === "FAILED"}
+          failed={panel === "FAILED"}
           reason={exchange.failedReason}
           refund={exchange.refund}
           network={assets?.find((asset) => asset.code === exchange.refund?.amount?.asset)?.network}
@@ -247,7 +249,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       {exchange.deposit && (
         <DepositProgress
           deposit={exchange.deposit}
-          confirming={exchange.status === "CONFIRMING"}
+          confirming={panel === "CONFIRMING"}
           network={assets?.find((asset) => asset.code === exchange.deposit?.amount.asset)?.network}
         />
       )}
@@ -273,15 +275,29 @@ const VERIFYING_REASONS: Record<string, string> = {
 };
 const REVIEW = "Your Exchange is held for a review before anything moves.";
 
+// An irregular deposit does not hold the Exchange, which goes on under its own Status. Its record may be returned or
+// closed without a return, so the page promises neither.
+const IRREGULAR_DEPOSIT = "IRREGULAR_DEPOSIT";
+
 function VerifyingNotice({ exchangeId, reason }: { exchangeId: string; reason: string | undefined }) {
-  const mailto = supportMailto(SUPPORT_EMAIL, { message: "My Exchange is held for a review.", exchangeId });
+  const irregular = reason === IRREGULAR_DEPOSIT;
+  const mailto = supportMailto(SUPPORT_EMAIL, {
+    message: irregular
+      ? "I have a question about another deposit to my Exchange's address."
+      : "My Exchange is held for a review.",
+    exchangeId,
+  });
   return (
     <section className="exchange-status__deposit" aria-labelledby="exchange-status-verifying">
-      <h2 id="exchange-status-verifying">Held for review</h2>
-      <p className="exchange-status__note">{(reason && VERIFYING_REASONS[reason]) ?? REVIEW}</p>
+      <h2 id="exchange-status-verifying">{irregular ? "Another deposit to this address" : "Held for review"}</h2>
       <p className="exchange-status__note">
-        Support may ask you for verification. Write to support at <a href={mailto}>{SUPPORT_EMAIL}</a>, quoting your
-        Exchange ID {exchangeId}.
+        {irregular
+          ? "We received another deposit to this address that this Exchange did not take. Our team is handling it."
+          : ((reason && VERIFYING_REASONS[reason]) ?? REVIEW)}
+      </p>
+      <p className="exchange-status__note">
+        {irregular ? "For questions, write" : "Support may ask you for verification. Write"} to support at{" "}
+        <a href={mailto}>{SUPPORT_EMAIL}</a>, quoting your Exchange ID {exchangeId}.
       </p>
     </section>
   );

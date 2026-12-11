@@ -235,6 +235,21 @@ describe("guest API", () => {
     ]);
   });
 
+  it("reads the Stage's own Status of an Exchange held in Verifying by an extra deposit", async () => {
+    service.on(EXCHANGES, () => ({
+      status: 200,
+      body: exchangeBody({ status: "VERIFYING", verifyingReason: "IRREGULAR_DEPOSIT", ownStatus: "SENDING" }),
+    }));
+
+    const result = await getExchange(EXCHANGE_ID);
+
+    expect(result.ok && [result.value.status, result.value.verifyingReason, result.value.ownStatus]).toEqual([
+      "VERIFYING",
+      "IRREGULAR_DEPOSIT",
+      "SENDING",
+    ]);
+  });
+
   it("keeps a reason for Verifying the document does not list", async () => {
     service.on(EXCHANGES, () => ({ status: 200, body: exchangeBody({ status: "VERIFYING", verifyingReason: "KYC" }) }));
 

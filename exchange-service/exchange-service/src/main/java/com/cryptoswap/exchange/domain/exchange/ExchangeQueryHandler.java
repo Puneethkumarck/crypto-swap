@@ -37,7 +37,7 @@ public class ExchangeQueryHandler {
     var stages = Arrays.stream(Exchange.Stage.values())
       .filter(stage -> stage.status() == status)
       .collect(Collectors.toUnmodifiableSet());
-    return exchanges.search(query, Set.copyOf(stages));
+    return exchanges.search(query, new StatusFilter(Set.copyOf(stages), status == Exchange.Status.VERIFYING));
   }
 
   public PostingPage postingsOf(ListPostingsQuery query) {

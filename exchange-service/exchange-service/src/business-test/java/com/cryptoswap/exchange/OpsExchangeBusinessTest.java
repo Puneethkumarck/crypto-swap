@@ -157,7 +157,8 @@ class OpsExchangeBusinessTest extends BusinessTest {
         List.of(), List.of(), List.of(systemStageHistory(ExchangeStage.AWAITING_DEPOSIT),
           systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMING),
           systemStageHistory(ExchangeStage.DEPOSIT_CONFIRMED),
-          systemStageHistory(ExchangeStage.DEPOSIT_POSTING_TRIGGERED))));
+          systemStageHistory(ExchangeStage.DEPOSIT_POSTING_TRIGGERED)),
+        ExchangeStatus.CONFIRMING, List.of()));
   }
 
   @Test

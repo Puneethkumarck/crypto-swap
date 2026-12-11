@@ -33,10 +33,15 @@ import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.ExtraDepositStatus;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderKind;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositOrderResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositResponse;
+import com.cryptoswap.exchange.api.model.OpsExtraDepositReturnResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingEntryResponse;
 import com.cryptoswap.exchange.api.model.OpsPostingResponse;
 import com.cryptoswap.exchange.api.model.OpsTransferKind;
@@ -53,6 +58,7 @@ import com.cryptoswap.exchange.domain.exchange.model.compliance.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -152,7 +158,8 @@ public final class OpsExchangeFixtures {
 
   public static ExchangeSummary summaryOf(Exchange exchange) {
     var deposit = exchange.deposit();
-    return new ExchangeSummary(exchange.publicId(), exchange.getCurrentState(), exchange.sendAmount(),
+    return new ExchangeSummary(exchange.publicId(), exchange.getCurrentState(), exchange.openExtraDeposits(),
+      exchange.sendAmount(),
       exchange.receiveAmount(), exchange.depositAddress(), exchange.recipientAddress(), exchange.refundAddress(),
       deposit == null ? null : deposit.transactionHash(), exchange.createdAt());
   }
@@ -233,7 +240,28 @@ public final class OpsExchangeFixtures {
           amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations()),
       venueOrders, transfers, exchange.stageHistory().stream().map(entry -> new StageHistoryResponse(
         ExchangeStage.valueOf(entry.stage().name()), entry.changedAt().toInstant(), entry.changedBy().name(),
-        entry.reason())).toList());
+        entry.reason())).toList(),
+      ExchangeStatus.valueOf(exchange.ownStatus().name()),
+      exchange.extraDeposits().stream().map(OpsExchangeFixtures::extraDepositResponseOf).toList());
+  }
+
+  public static OpsExtraDepositResponse extraDepositResponseOf(ExtraDeposit deposit) {
+    var sent = deposit.depositReturn();
+    return new OpsExtraDepositResponse(deposit.publicId(), deposit.transferId(), deposit.transactionHash(),
+      amountOf(deposit.amount()), deposit.confirmations(), deposit.requiredConfirmations(),
+      ExtraDepositStatus.valueOf(deposit.getCurrentState().name()), deposit.countsAsOpen(), deposit.belowMinimum(),
+      deposit.delayed(),
+      deposit.isReturnable(), deposit.offersRetry(), deposit.firstSeenAt(), deposit.droppedAt(),
+      sent == null
+        ? null
+        : new OpsExtraDepositReturnResponse(sent.attempt(), sent.destinationAddress(), amountOf(sent.amount()),
+          amountOf(sent.withheld()), OpsTransferState.valueOf(sent.state().name()), sent.transactionHash(),
+          sent.networkFee() == null ? null : amountOf(sent.networkFee())),
+      deposit.pendingOrder()
+        .map(order -> new OpsExtraDepositOrderResponse(OpsExtraDepositOrderKind.valueOf(order.kind().name()),
+          order.destinationAddress(), order.reason(), order.operator(),
+          order.feeEstimate() == null ? null : amountOf(order.feeEstimate()), order.orderedAt()))
+        .orElse(null));
   }
 
   public static OpsPostingResponse postingResponseOf(Posting posting) {

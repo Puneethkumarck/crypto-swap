@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.SOME_STAT
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_DEADLINE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -15,8 +16,10 @@ import static org.mockito.BDDMockito.willThrow;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
@@ -59,6 +62,8 @@ class ExchangeOutboxHandlerTest {
   @Mock
   private ExchangeWorkflowSignals workflowSignals;
   @Mock
+  private ExtraDepositWorkflowSignals extraDepositSignals;
+  @Mock
   private StreamBridge streamBridge;
 
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -77,7 +82,8 @@ class ExchangeOutboxHandlerTest {
   void setUp() {
     var routing = new EventRouting(Map.of(), Map.of(ExchangeStatusChangedEvent.class.getSimpleName(),
       new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC)));
-    handler = new ExchangeOutboxHandler(workflowStarter, workflowSignals, streamBridge, routing,
+    handler = new ExchangeOutboxHandler(workflowStarter, workflowSignals, extraDepositSignals, streamBridge,
+      routing,
       JsonMapper.builder().build(), meterRegistry);
   }
 
@@ -120,6 +126,28 @@ class ExchangeOutboxHandlerTest {
     // then
     then(workflowSignals).should().reviewDecided(SOME_EXCHANGE_ID);
     then(streamBridge).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldSignalTheExtraDepositsWorkflowThatItChanged() {
+    // when
+    handler.handle(new ExtraDepositSignalEntry(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID), METADATA);
+
+    // then
+    then(extraDepositSignals).should().changed(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+    then(workflowSignals).shouldHaveNoInteractions();
+    then(streamBridge).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldThrowWhenTheExtraDepositSignalFailsSoTheEntryIsTriedAgain() {
+    // given
+    var failure = new IllegalStateException("Temporal unreachable");
+    willThrow(failure).given(extraDepositSignals).changed(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+    // when / then
+    assertThatThrownBy(() -> handler.handle(new ExtraDepositSignalEntry(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID),
+      METADATA)).isSameAs(failure);
   }
 
   @Test

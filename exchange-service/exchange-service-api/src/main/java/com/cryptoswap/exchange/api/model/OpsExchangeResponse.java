@@ -22,5 +22,7 @@ public record OpsExchangeResponse(
   @Nullable OpsDepositResponse deposit,
   List<OpsVenueOrderResponse> venueOrders,
   List<OpsTransferResponse> transfers,
-  List<StageHistoryResponse> stageHistory) {
+  List<StageHistoryResponse> stageHistory,
+  ExchangeStatus ownStatus,
+  List<OpsExtraDepositResponse> extraDeposits) {
 }

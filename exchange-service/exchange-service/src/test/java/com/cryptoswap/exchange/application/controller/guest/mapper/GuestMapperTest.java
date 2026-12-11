@@ -32,6 +32,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
@@ -74,12 +75,32 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.VerifyingReason;
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mapstruct.factory.Mappers;
 
 class GuestMapperTest {
+
+  @Test
+  void shouldLeaveOutTheOwnStatusWithNoOverlay() {
+    // when
+    var actual = mapper.toResponse(createdExchange());
+
+    // then
+    assertThat(actual.ownStatus()).isNull();
+  }
+
+  @Test
+  void shouldAnswerVerifyingWithTheStagesOwnStatusUnderAnOpenExtraDeposit() {
+    // when
+    var actual = mapper.toResponse(withConfirmingExtraDeposit(createdExchange()));
+
+    // then
+    assertThat(List.of(actual.status(), actual.ownStatus(), String.valueOf(actual.verifyingReason())))
+      .containsExactly(ExchangeStatus.VERIFYING, ExchangeStatus.WAITING, "IRREGULAR_DEPOSIT");
+  }
 
   @Test
   void shouldMapAReturnInFlightAsRefundingTheSweptAmount() {

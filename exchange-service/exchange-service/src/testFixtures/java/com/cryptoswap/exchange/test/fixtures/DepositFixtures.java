@@ -9,6 +9,7 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositMinimums;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.infrastructure.workflow.DepositSignal;
@@ -33,6 +34,9 @@ public final class DepositFixtures {
   public static final Clock SOME_DROP_CLOCK = Clock.fixed(SOME_DROP_TIME, ZoneOffset.UTC);
   public static final RequiredConfirmations REQUIRED_CONFIRMATIONS = new RequiredConfirmations(
     Map.of(Asset.BTC, 2, Asset.ETH, 12, Asset.USDT, 12, Asset.USDC, 12));
+  public static final ExtraDepositMinimums EXTRA_DEPOSIT_MINIMUMS = new ExtraDepositMinimums(
+    Map.of(Asset.BTC, new BigDecimal("0.0005"), Asset.ETH, new BigDecimal("0.005"), Asset.USDT, new BigDecimal("20"),
+      Asset.USDC, new BigDecimal("20")));
 
   public static SeenDeposit seenDeposit(int confirmations) {
     return new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), confirmations);
@@ -48,7 +52,8 @@ public final class DepositFixtures {
 
   public static List<ExchangeChangeResult> depositSeen(Exchange exchange, SeenDeposit seen,
     RequiredConfirmations required) {
-    return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(seen, required, SOME_DEPOSIT_CLOCK));
+    return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(seen, required,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK));
   }
 
   public static Exchange confirmingExchange() {

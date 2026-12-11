@@ -22,6 +22,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
@@ -93,6 +94,8 @@ public record Exchange(
   @Nullable VenueReturnTransfer venueReturn,
   @Nullable String heldRefundAddress,
   List<HeldRefundAddressOrder> heldRefundAddressOrders,
+  List<SeenDeposit> depositCandidates,
+  List<ExtraDeposit> extraDeposits,
   @Nullable IpKey creationIpKey,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
@@ -301,6 +304,8 @@ public record Exchange(
     recoveries = List.copyOf(Objects.requireNonNull(recoveries, "recoveries"));
     heldRefundAddressOrders = List.copyOf(Objects.requireNonNull(heldRefundAddressOrders,
       "heldRefundAddressOrders"));
+    depositCandidates = List.copyOf(Objects.requireNonNull(depositCandidates, "depositCandidates"));
+    extraDeposits = List.copyOf(Objects.requireNonNull(extraDeposits, "extraDeposits"));
     stageHistory = List.copyOf(Objects.requireNonNull(stageHistory, "stageHistory"));
     if (stageHistory.isEmpty()) {
       throw new IllegalArgumentException("An Exchange has at least one Stage");
@@ -342,6 +347,8 @@ public record Exchange(
       .venueReturn(null)
       .heldRefundAddress(null)
       .heldRefundAddressOrders(List.of())
+      .depositCandidates(List.of())
+      .extraDeposits(List.of())
       .creationIpKey(created.creationIpKey())
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
@@ -350,10 +357,17 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> depositSteps(SeenDeposit seen, RequiredConfirmations required,
-    Clock clock) {
-    if (fitOf(seen) != DepositFit.FITS) {
-      return List.of();
-    }
+    ExtraDepositMinimums minimums, Clock clock) {
+    return switch (fitOf(seen)) {
+      case FITS -> ownDepositSteps(seen, required, minimums, clock);
+      case CANDIDATE -> candidateSteps(seen);
+      case EXTRA_DEPOSIT -> extraDepositSteps(seen, required, minimums, clock);
+      case NOT_NEWER, ALREADY_CONFIRMED, KEEPS_THE_ADDRESS -> List.of();
+    };
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> ownDepositSteps(SeenDeposit seen,
+    RequiredConfirmations required, ExtraDepositMinimums minimums, Clock clock) {
     var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
     var needed = deposit == null ? required.of(seen.amount().asset()) : deposit.requiredConfirmations();
     if (deposit == null) {
@@ -363,8 +377,201 @@ public record Exchange(
     }
     if (seen.confirmations() >= needed) {
       steps.add(exchange -> exchange.confirmDeposit(clock));
+      var others = depositCandidates.stream().filter(candidate -> !candidate.transferId().equals(seen.transferId()))
+        .toList();
+      steps.addAll(openedSteps(others, required, minimums, clock));
     }
     return List.copyOf(steps);
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> candidateSteps(SeenDeposit seen) {
+    var known = candidateOf(seen.transferId());
+    if (known.isPresent() && seen.confirmations() <= known.get().confirmations()) {
+      return List.of();
+    }
+    return List.of(exchange -> exchange.withCandidate(seen));
+  }
+
+  private ExchangeChangeResult withCandidate(SeenDeposit seen) {
+    var kept = new ArrayList<SeenDeposit>();
+    depositCandidates.stream().filter(candidate -> !candidate.transferId().equals(seen.transferId()))
+      .forEach(kept::add);
+    kept.add(seen);
+    return new ExchangeChangeResult(toBuilder().depositCandidates(kept).build(), null);
+  }
+
+  public Optional<SeenDeposit> candidateOf(String transferId) {
+    return depositCandidates.stream().filter(candidate -> candidate.transferId().equals(transferId)).findFirst();
+  }
+
+  private Exchange withoutCandidate(String transferId) {
+    return toBuilder().depositCandidates(depositCandidates.stream()
+      .filter(candidate -> !candidate.transferId().equals(transferId)).toList()).build();
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> openedSteps(List<SeenDeposit> seen,
+    RequiredConfirmations required, ExtraDepositMinimums minimums, Clock clock) {
+    if (seen.isEmpty()) {
+      return List.of();
+    }
+    var before = status();
+    var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
+    for (var each : seen) {
+      steps.add(exchange -> exchange.withoutCandidate(each.transferId()).opened(each, required, minimums, clock));
+    }
+    steps.add(exchange -> exchange.overlayChanged(before, clock));
+    return List.copyOf(steps);
+  }
+
+  private ExchangeChangeResult opened(SeenDeposit seen, RequiredConfirmations required, ExtraDepositMinimums minimums,
+    Clock clock) {
+    var record = ExtraDeposit.firstSeen(publicId, depositAddress, seen, required, minimums, clock);
+    var added = new ArrayList<>(extraDeposits);
+    added.add(record);
+    return new ExchangeChangeResult(toBuilder().extraDeposits(added).build(),
+      new ExtraDepositChanged(publicId, seen.transferId()));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> extraDepositSteps(SeenDeposit seen,
+    RequiredConfirmations required, ExtraDepositMinimums minimums, Clock clock) {
+    var known = extraDepositOf(seen.transferId());
+    if (known.isEmpty()) {
+      return openedSteps(List.of(seen), required, minimums, clock);
+    }
+    return onExtraDeposit(seen.transferId(), known.get().reportedSteps(seen), true, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> dropExtraDepositSteps(String transferId, Clock clock) {
+    var known = extraDepositOf(transferId);
+    if (known.isEmpty()) {
+      return List.of();
+    }
+    return onExtraDeposit(transferId, known.get().droppedSteps(clock), true, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> extraDepositDueSteps(String transferId, Clock clock) {
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).dueSteps(clock), false, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> extraDepositPostedSteps(String transferId, String reference,
+    PostingOutcome outcome, Clock clock) {
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).postedSteps(reference, outcome, clock), false,
+      clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> extraDepositTransferSteps(String transferId,
+    String reference, TransferResult result, Clock clock) {
+    return onExtraDeposit(transferId, requireExtraDeposit(transferId).transferSteps(reference, result, clock), false,
+      clock);
+  }
+
+  public ExchangeChangeResult extraDepositTimedOut(String transferId, String reference) {
+    return withExtraDeposit(requireExtraDeposit(transferId).timedOut(reference).deposit(), null);
+  }
+
+  public ExchangeChangeResult orderExtraDeposit(UUID depositId, ExtraDepositOrder order) {
+    var record = extraDepositById(depositId)
+      .orElseThrow(() -> new IllegalArgumentException("Exchange %s has no extra deposit %s".formatted(publicId,
+        depositId)));
+    if (record.isReplayOf(order)) {
+      return new ExchangeChangeResult(this, null);
+    }
+    return withExtraDeposit(record.ordered(order), new ExtraDepositChanged(publicId, record.transferId()));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> onExtraDeposit(String transferId,
+    List<Function<ExtraDeposit, ExtraDepositChange>> recordSteps, boolean signal, Clock clock) {
+    if (recordSteps.isEmpty()) {
+      return List.of();
+    }
+    var before = status();
+    var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
+    for (var recordStep : recordSteps) {
+      steps.add(exchange -> {
+        var change = recordStep.apply(exchange.requireExtraDeposit(transferId));
+        return exchange.withExtraDeposit(change.deposit(), change.event());
+      });
+    }
+    steps.add(exchange -> exchange.overlayChanged(before, clock));
+    steps.add(exchange -> exchange.canReleaseHeldAddress(clock.instant())
+      ? exchange.releaseHeldAddress(clock)
+      : new ExchangeChangeResult(exchange, null));
+    if (signal) {
+      steps.add(exchange -> new ExchangeChangeResult(exchange, new ExtraDepositChanged(publicId, transferId)));
+    }
+    return List.copyOf(steps);
+  }
+
+  private ExchangeChangeResult withExtraDeposit(ExtraDeposit changed, @Nullable StateChangedEvent event) {
+    var updated = extraDeposits.stream()
+      .map(each -> each.transferId().equals(changed.transferId()) ? changed : each).toList();
+    return new ExchangeChangeResult(toBuilder().extraDeposits(updated).build(), event);
+  }
+
+  private ExchangeChangeResult overlayChanged(Status before, Clock clock) {
+    var now = status();
+    if (now == before) {
+      return new ExchangeChangeResult(this, null);
+    }
+    return new ExchangeChangeResult(this, new ExchangeStatusChanged(publicId, now,
+      clock.instant().truncatedTo(ChronoUnit.MICROS)));
+  }
+
+  public Optional<ExtraDeposit> extraDepositOf(String transferId) {
+    return extraDeposits.stream().filter(each -> each.transferId().equals(transferId)).findFirst();
+  }
+
+  public Optional<ExtraDeposit> extraDepositById(UUID depositId) {
+    return extraDeposits.stream().filter(each -> each.publicId().equals(depositId)).findFirst();
+  }
+
+  public Optional<ExtraDeposit> extraDepositByReference(String reference) {
+    var hash = ExtraDeposit.referenceHashIn(reference);
+    if (hash.isEmpty() || !reference.startsWith(publicId + ":")) {
+      return Optional.empty();
+    }
+    return extraDeposits.stream().filter(each -> each.referenceHash().equals(hash.get())).findFirst();
+  }
+
+  public ExtraDeposit requireExtraDeposit(String transferId) {
+    return extraDepositOf(transferId).orElseThrow(() -> new IllegalStateException(
+      "Exchange %s has no extra deposit of transfer %s".formatted(publicId, transferId)));
+  }
+
+  public int openExtraDeposits() {
+    return (int) extraDeposits.stream().filter(ExtraDeposit::countsAsOpen).count();
+  }
+
+  public Optional<ExtraDeposit> firstOpenExtraDeposit() {
+    return extraDeposits.stream().filter(ExtraDeposit::countsAsOpen).findFirst();
+  }
+
+  public ExtraDepositStep extraDepositStep(String transferId, PostingTimeout postingTimeout,
+    RefundTimeout refundTimeout) {
+    var record = requireExtraDeposit(transferId);
+    if (record.isSettled()) {
+      return ExtraDepositStep.SETTLED;
+    }
+    return record.awaitedStep()
+      .map(step -> ExtraDepositStep.waitingFor(new ResultWait(record.referenceOf(step),
+        step.kind() == ExtraDepositWaitKind.POSTING ? postingTimeout.duration() : refundTimeout.duration())))
+      .orElse(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+  }
+
+  public boolean canReleaseHeldAddress(Instant now) {
+    var cooldown = depositAddressCooldown;
+    return cooldown != null && cooldown.isHeld() && !cooldown.isReleased() && !now.isBefore(cooldown.endsAt())
+      && openExtraDeposits() == 0 && extraDepositOf(Objects.requireNonNull(cooldown.heldBy())).isPresent();
+  }
+
+  public ExchangeChangeResult releaseHeldAddress(Clock clock) {
+    var now = clock.instant();
+    if (!canReleaseHeldAddress(now)) {
+      throw new ExchangeStateMachineException(this, "release the Deposit Address held for an extra deposit");
+    }
+    var cooldown = Objects.requireNonNull(depositAddressCooldown);
+    return new ExchangeChangeResult(toBuilder().depositAddressCooldown(cooldown.released(now)).build(),
+      new DepositAddressReleaseRequested(publicId));
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> expirySteps(Clock clock) {
@@ -387,7 +594,8 @@ public record Exchange(
   }
 
   public ExchangeChangeResult recordDeposit(SeenDeposit seen, RequiredConfirmations required, Clock clock) {
-    var recorded = toBuilder().deposit(Deposit.firstSeen(seen, required)).build().releasedFromWaitingCap();
+    var recorded = withoutCandidate(seen.transferId()).toBuilder().deposit(Deposit.firstSeen(seen, required)).build()
+      .releasedFromWaitingCap();
     return recorded.changeStage(Stage.DEPOSIT_CONFIRMING, clock.instant());
   }
 
@@ -407,11 +615,14 @@ public record Exchange(
   }
 
   public DepositFit fitOf(SeenDeposit seen) {
-    if (seen.amount().asset() != pair.send()) {
-      return DepositFit.WRONG_ASSET;
+    if (extraDepositOf(seen.transferId()).isPresent() || seen.amount().asset() != pair.send()) {
+      return DepositFit.EXTRA_DEPOSIT;
     }
     if (deposit != null && !deposit.transferId().equals(seen.transferId())) {
-      return DepositFit.OTHER_TRANSFER;
+      if (!deposit.isConfirmed()) {
+        return DepositFit.CANDIDATE;
+      }
+      return isInProgress() ? DepositFit.EXTRA_DEPOSIT : DepositFit.KEEPS_THE_ADDRESS;
     }
     return switch (getCurrentState()) {
       case AWAITING_DEPOSIT, EXPIRED -> DepositFit.FITS;
@@ -435,6 +646,13 @@ public record Exchange(
     };
   }
 
+  public boolean isInProgress() {
+    return switch (ownStatus()) {
+      case CONFIRMING, EXCHANGING, SENDING, AWAITING_APPROVAL, VERIFYING, FAILED, REFUND_PENDING -> true;
+      case WAITING, FINISHED, REFUNDED, EXPIRED -> false;
+    };
+  }
+
   public DropFit dropFitOf(String transferId) {
     if (deposit == null || !deposit.transferId().equals(transferId)) {
       return DropFit.NOT_RECORDED;
@@ -443,6 +661,9 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> dropSteps(String transferId, Clock clock) {
+    if (candidateOf(transferId).isPresent()) {
+      return List.of(exchange -> new ExchangeChangeResult(exchange.withoutCandidate(transferId), null));
+    }
     if (dropFitOf(transferId) != DropFit.RETURNS_TO_WAITING) {
       return List.of();
     }
@@ -1616,7 +1837,10 @@ public record Exchange(
   }
 
   public @Nullable VerifyingReason verifyingReason() {
-    return getCurrentState().status() == Status.VERIFYING ? VerifyingReason.DEPOSIT_SCREENING : null;
+    if (ownStatus() == Status.VERIFYING) {
+      return VerifyingReason.DEPOSIT_SCREENING;
+    }
+    return openExtraDeposits() > 0 ? VerifyingReason.IRREGULAR_DEPOSIT : null;
   }
 
   public static UUID newExchangeId() {
@@ -1624,6 +1848,10 @@ public record Exchange(
   }
 
   public Status status() {
+    return openExtraDeposits() > 0 ? Status.VERIFYING : ownStatus();
+  }
+
+  public Status ownStatus() {
     return getCurrentState().status();
   }
 
@@ -1651,6 +1879,10 @@ public record Exchange(
     if (depositAddressCooldown == null || now.isBefore(depositAddressCooldown.endsAt())
       || depositAddressCooldown.isReleased() || depositAddressCooldown.isHeld()) {
       throw new ExchangeStateMachineException(this, "release its Deposit Address");
+    }
+    var open = firstOpenExtraDeposit();
+    if (open.isPresent()) {
+      return holdAddress(open.get().transferId(), clock);
     }
     return new ExchangeChangeResult(toBuilder().depositAddressCooldown(depositAddressCooldown.released(now)).build(),
       new DepositAddressReleaseRequested(publicId));

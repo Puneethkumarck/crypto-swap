@@ -26,6 +26,8 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrde
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
@@ -47,6 +49,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
@@ -132,6 +135,7 @@ class ExchangeWorkflowImplTest {
     posting = mock(PostingActivities.class, withSettings().withoutAnnotations());
     screening = mock(ScreeningActivities.class, withSettings().withoutAnnotations());
     given(posting.requestPosting(EXCHANGE_ID)).willReturn(new ResultWait(POSTING_REFERENCE, POSTING_TIMEOUT));
+    given(activities.recordLaterDeposit(eq(EXCHANGE_ID), any())).willReturn(new LaterDeposit(true));
     given(screening.requestScreening(EXCHANGE_ID)).willReturn(new ResultWait(SCREENING_REFERENCE, SCREENING_TIMEOUT));
     sweep = mock(SweepActivities.class, withSettings().withoutAnnotations());
     venueCredit = mock(VenueCreditActivities.class, withSettings().withoutAnnotations());
@@ -1999,6 +2003,40 @@ class ExchangeWorkflowImplTest {
       }
 
       @Test
+      void shouldLeaveTheAddressToTheRecordOfALaterDepositAndRelease() {
+        // given
+        given(activities.recordLaterDeposit(EXCHANGE_ID, OTHER_DEPOSIT)).willReturn(new LaterDeposit(false));
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(activities).should().recordLaterDeposit(EXCHANGE_ID, OTHER_DEPOSIT);
+        then(cooldown).should().releaseAddress(EXCHANGE_ID);
+        then(cooldown).should(never()).holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+      }
+
+      @Test
+      void shouldKeepTheAddressForALaterDepositRecordedOnceThePayoutIsPosted() {
+        // given
+        given(activities.recordLaterDeposit(EXCHANGE_ID, OTHER_DEPOSIT)).willAnswer(invocation -> {
+          Thread.sleep(2_000);
+          return new LaterDeposit(true);
+        });
+        posted(PAYOUT_POSTING, PostingOutcome.POSTED);
+        client.newWorkflowStub(ExchangeWorkflow.class, EXCHANGE_ID.toString()).depositSeen(OTHER_DEPOSIT);
+
+        // when
+        client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
+
+        // then
+        then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+        then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
+      }
+
+      @Test
       void shouldIgnoreAnotherReportOfTheExchangesOwnDeposit() {
         // given
         var ownDeposit = depositSignal(3);
@@ -2311,7 +2349,7 @@ class ExchangeWorkflowImplTest {
     }
 
     @Test
-    void shouldKeepTheAddressForAnotherTransferReportedWhileTheDepositWasConfirming() {
+    void shouldLeaveTheAddressOfATransferReportedWhileTheDepositWasConfirmingToItsRecord() {
       // given
       var other = depositSignal(OTHER_TRANSFER_ID, 0);
       endTheCooldownAtOnce();
@@ -2332,8 +2370,9 @@ class ExchangeWorkflowImplTest {
       client.newUntypedWorkflowStub(EXCHANGE_ID.toString()).getResult(Void.class);
 
       // then
-      then(cooldown).should().holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
-      then(cooldown).should(never()).releaseAddress(EXCHANGE_ID);
+      then(cooldown).should().releaseAddress(EXCHANGE_ID);
+      then(cooldown).should(never()).holdAddress(EXCHANGE_ID, OTHER_TRANSFER_ID);
+      then(activities).should(never()).recordLaterDeposit(EXCHANGE_ID, other);
     }
 
     @Test

@@ -17,9 +17,11 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -88,7 +90,22 @@ class ExchangeQueryHandlerTest {
       Exchange.Stage.DEPOSIT_POSTING_TRIGGERED, Exchange.Stage.DEPOSIT_POSTING_COMPLETED,
       Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED,
       Exchange.Stage.DEPOSIT_SCREENING_COMPLETED, Exchange.Stage.DEPOSIT_SCREENING_FAILED);
-    given(exchanges.search(query, confirming)).willReturn(SOME_SUMMARY_PAGE);
+    given(exchanges.search(query, new StatusFilter(confirming, false))).willReturn(SOME_SUMMARY_PAGE);
+
+    // when
+    var actual = handler.search(query);
+
+    // then
+    assertThat(actual).isEqualTo(SOME_SUMMARY_PAGE);
+  }
+
+  @Test
+  void shouldSearchVerifyingByItsStagesAndOpenExtraDeposits() {
+    // given
+    var query = new ListExchangesQuery(null, Exchange.Status.VERIFYING, null, null, 0, 20);
+    var verifying = Arrays.stream(Exchange.Stage.values())
+      .filter(stage -> stage.status() == Exchange.Status.VERIFYING).collect(Collectors.toSet());
+    given(exchanges.search(query, new StatusFilter(verifying, true))).willReturn(SOME_SUMMARY_PAGE);
 
     // when
     var actual = handler.search(query);
@@ -101,7 +118,8 @@ class ExchangeQueryHandlerTest {
   void shouldSearchAwaitingApprovalByItsStage() {
     // given
     var query = new ListExchangesQuery(null, Exchange.Status.AWAITING_APPROVAL, null, null, 2, 10);
-    given(exchanges.search(query, Set.of(Exchange.Stage.AWAITING_APPROVAL))).willReturn(SOME_SUMMARY_PAGE);
+    given(exchanges.search(query, new StatusFilter(Set.of(Exchange.Stage.AWAITING_APPROVAL), false)))
+      .willReturn(SOME_SUMMARY_PAGE);
 
     // when
     var actual = handler.search(query);

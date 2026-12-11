@@ -94,6 +94,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleas
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
@@ -689,6 +691,48 @@ class ExchangeEventMapperTest {
 
       // when
       var actual = MAPPER.toTransferRequest(Objects.requireNonNull(event));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldAskForTheReturnOfAnExtraDepositNamedByItsTransferAndAddressForTheExchange() {
+      // given
+      var event = new ExtraDepositReturnRequested(SOME_EXCHANGE_ID, "ref:RETURN:1", "extra-transfer",
+        "0xdeposit", "0xguest", cryptoAmount("125.5", Asset.USDT));
+      var expected = new RequestTransferCommand("ref:RETURN:1", TransferPurpose.RETURN_DEPOSIT, SOME_EXCHANGE_ID,
+        AssetCode.USDT_ERC20, new BigDecimal("125.5"), "0xguest", "extra-transfer", "0xdeposit");
+
+      // when
+      var actual = MAPPER.toTransferRequest(event);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldAskForAnExtraDepositsPostingWithItsEntriesForTheExchange() {
+      // given
+      var event = new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, "ref:DEPOSIT:1", "Extra deposit received",
+        List.of(new com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry(
+          com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount.CUSTODY,
+          com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide.DEBIT, cryptoAmount("1.25", Asset.ETH)),
+          new com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry(
+            com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount.OWED_TO_GUESTS,
+            com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide.CREDIT, cryptoAmount("1.25", Asset.ETH))));
+      var expected = PostingRequestedEvent.builder()
+        .exchangeId(SOME_EXCHANGE_ID)
+        .reference("ref:DEPOSIT:1")
+        .description("Extra deposit received")
+        .entries(List.of(new PostingEntry(Account.CUSTODY, Side.DEBIT, com.cryptoswap.ledger.api.model.Asset.ETH,
+          new BigDecimal("1.25")),
+          new PostingEntry(Account.OWED_TO_GUESTS, Side.CREDIT,
+            com.cryptoswap.ledger.api.model.Asset.ETH, new BigDecimal("1.25"))))
+        .build();
+
+      // when
+      var actual = MAPPER.toPostingRequest(event);
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);

@@ -39,3 +39,5 @@ Temporal runs the Exchange Workflow (ADR-0005) by replaying its recorded history
   - a second `checkAmountReceived` before the sweep failed with a `NonDeterministicException`.
 - A change the recorded histories do not reach is not caught. That includes a step no history has taken yet. It also includes a command a still-running history has not recorded: replay checks the new code's commands only against the events the history holds, so an Activity added after the last recorded event of `held-for-review.json` passes. A Workflow change adds or re-records a history that reaches the step it changes, and review holds it to that.
 - A history recorded on the test environment and one exported from a real server hold the same events, so the replay test reads both.
+
+An extra deposit (#39) refines this: `ExtraDepositWorkflow` is a second Workflow type, whose histories are recorded under `src/test/resources/extra-deposit-workflow-histories` by the same `recordWorkflowHistories` task and replayed by `ExtraDepositWorkflowReplayTest`. The Exchange Workflow's change for it is behind `Workflow.getVersion("extra-deposit-reports", DEFAULT_VERSION, 1)`.

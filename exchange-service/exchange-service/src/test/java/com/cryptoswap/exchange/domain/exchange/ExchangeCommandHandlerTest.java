@@ -21,11 +21,12 @@ import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_KEEPIN
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.addressKeptExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DROP_CLOCK;
-import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.confirmingExchange;
@@ -54,6 +55,11 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
@@ -199,11 +205,17 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -215,14 +227,17 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningTimeout;
-import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.SweepTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueCreditTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
@@ -231,7 +246,9 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -265,7 +282,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -309,7 +327,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -394,31 +413,52 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
-    void shouldWriteNothingForAnIrregularDeposit() {
+    void shouldSaveAnExtraDepositAndPublishItsSignalAndTheVerifyingStatus() {
       // given
-      var wrongAsset = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
+      var created = createdExchange();
+      var changes = depositSeen(created, wrongAssetSeen(0), REQUIRED_CONFIRMATIONS);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(created));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+      InOrder inOrder = Mockito.inOrder(eventPublisher);
 
       // when
-      handler.recordDeposit(SOME_EXCHANGE_ID, wrongAsset);
+      handler.recordDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0));
+
+      // then
+      then(exchanges).should().save(changes.getLast().exchange());
+      then(eventPublisher).should(inOrder).publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+      then(eventPublisher).should(inOrder).publish(new ExchangeStatusChanged(SOME_EXCHANGE_ID,
+        Exchange.Status.VERIFYING, SOME_DEPOSIT_TIME));
+    }
+
+    @Test
+    void shouldStillReportWaitingForAnExtraDeposit() {
+      // given
+      var created = createdExchange();
+      var changes = depositSeen(created, wrongAssetSeen(0), REQUIRED_CONFIRMATIONS);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(created));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handler.recordDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0));
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.WAITING);
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSameExtraDepositIsRecordedAgain() {
+      // given
+      var opened = depositSeen(createdExchange(), wrongAssetSeen(0), REQUIRED_CONFIRMATIONS).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(opened));
+
+      // when
+      handler.recordDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0));
 
       // then
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
-    }
-
-    @Test
-    void shouldStillReportWaitingForAnIrregularDeposit() {
-      // given
-      var wrongAsset = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
-      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
-
-      // when
-      var actual = handler.recordDeposit(SOME_EXCHANGE_ID, wrongAsset);
-
-      // then
-      assertThat(actual).isEqualTo(DepositProgress.WAITING);
     }
 
     @Test
@@ -455,7 +495,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -542,7 +583,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -623,7 +665,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -685,7 +728,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -771,7 +815,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -850,7 +895,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -1515,7 +1561,8 @@ class ExchangeCommandHandlerTest {
 
   private ExchangeCommandHandler sweepHandler() {
     return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-      REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+      REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+      new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
       new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
       new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
       new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -1529,7 +1576,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -1586,6 +1634,45 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldForgetADroppedCandidateAndKeepConfirming(CapturedOutput output) {
+      // given
+      var confirming = confirmingExchange();
+      var withCandidate = new ExchangeStateUpdater().apply(confirming, confirming.depositSteps(sameAssetSeen(0),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+      var expected = new ExchangeStateUpdater().apply(withCandidate, withCandidate.dropSteps(EXTRA_TRANSFER_ID,
+        SOME_DROP_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(withCandidate));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      var actual = handler.dropDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(DepositProgress.CONFIRMING);
+      then(exchanges).should().save(expected);
+      assertThat(output).contains("Transfer seen while the deposit confirmed dropped")
+        .doesNotContain("the Exchange waits for a deposit again");
+    }
+
+    @Test
+    void shouldDropTheRecordOfACandidateTheConfirmationTurnedIntoAnExtraDeposit() {
+      // given
+      var withRecord = withConfirmingExtraDeposit(confirmingExchange());
+      var expected = new ExchangeStateUpdater().apply(withRecord, withRecord.dropExtraDepositSteps(EXTRA_TRANSFER_ID,
+        SOME_DROP_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(withRecord));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handler.dropDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should().save(expected);
+      assertThat(expected.requireExtraDeposit(EXTRA_TRANSFER_ID).droppedAt()).isNotNull();
+    }
+
+    @Test
     void shouldWriteNothingForTheDropOfAnotherTransfer() {
       // given
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmingExchange()));
@@ -1635,7 +1722,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT),
         new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
         SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
@@ -2246,7 +2334,8 @@ class ExchangeCommandHandlerTest {
 
     private ExchangeCommandHandler handlerWithCap(VenueOrderCap cap) {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), cap, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -2589,7 +2678,8 @@ class ExchangeCommandHandlerTest {
 
     private ExchangeCommandHandler payoutHandler(Margin margin) {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -2606,7 +2696,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -3450,7 +3541,8 @@ class ExchangeCommandHandlerTest {
 
     private ExchangeCommandHandler handlerAt(Clock clock) {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -3708,7 +3800,8 @@ class ExchangeCommandHandlerTest {
 
     private ExchangeCommandHandler handlerAt(Clock clock) {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -3883,7 +3976,8 @@ class ExchangeCommandHandlerTest {
 
     private ExchangeCommandHandler handlerAt(Clock clock) {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -3902,7 +3996,8 @@ class ExchangeCommandHandlerTest {
     @BeforeEach
     void setUp() {
       handler = new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -4407,7 +4502,8 @@ class ExchangeCommandHandlerTest {
 
     private ExchangeCommandHandler handlerAt(Clock clock) {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
@@ -4581,12 +4677,289 @@ class ExchangeCommandHandlerTest {
 
     private ExchangeCommandHandler handlerAt(Clock clock) {
       return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
-        REQUIRED_CONFIRMATIONS, new PostingTimeout(SOME_POSTING_TIMEOUT), new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
         new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
         new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
         new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
         SOME_MARGIN,
         new ExchangeStateUpdater(), clock);
+    }
+  }
+
+  @Nested
+  @ExtendWith(OutputCaptureExtension.class)
+  class ExtraDepositTests {
+
+    private static final String CLOSE_KEY = "6e2d1f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a";
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT), new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT),
+        new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT), SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT),
+        new RefundTimeout(SOME_REFUND_TIMEOUT), SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN,
+        SOME_MARGIN,
+        new ExchangeStateUpdater(), clock);
+    }
+
+    private static Exchange last(Exchange exchange, List<Function<Exchange, ExchangeChangeResult>> steps) {
+      return new ExchangeStateUpdater().apply(exchange, steps).getLast().exchange();
+    }
+
+    private static Exchange opened(Exchange exchange, int confirmations) {
+      return last(exchange, exchange.depositSteps(wrongAssetSeen(confirmations), REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static Exchange postingTriggered() {
+      var opened = opened(createdExchange(), 12);
+      return last(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static String awaited(Exchange exchange) {
+      return exchange.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    }
+
+    private static Exchange posted() {
+      var triggered = postingTriggered();
+      return last(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static Exchange returnTriggered() {
+      var posted = posted();
+      var order = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, CLOSE_KEY, SOME_REFUND_ADDRESS, "Mistake",
+        "ops-alice", cryptoAmount("0.002", Asset.ETH), SOME_DEPOSIT_TIME, false);
+      var ordered = posted.orderExtraDeposit(posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId(), order)
+        .exchange();
+      return last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+    }
+
+    @Test
+    void shouldKeepTheAddressForAnotherTransferAfterTheExchangeFinished() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(payoutPostedExchange()));
+
+      // when
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).recordLaterDeposit(SOME_EXCHANGE_ID, sameAssetSeen(3));
+
+      // then
+      assertThat(actual).isEqualTo(new LaterDeposit(true));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldOpenARecordForALaterDepositInAnotherAsset() {
+      // given
+      var finished = payoutPostedExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finished));
+      var expected = opened(finished, 0);
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).recordLaterDeposit(SOME_EXCHANGE_ID, wrongAssetSeen(0));
+
+      // then
+      assertThat(actual).isEqualTo(new LaterDeposit(false));
+      then(exchanges).should().save(expected);
+      then(eventPublisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+    }
+
+    @Test
+    void shouldRequestTheDepositPostingOnceConfirmedAndAwaitIt() {
+      // given
+      var confirmed = opened(createdExchange(), 12);
+      var expected = last(confirmed, confirmed.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirmed));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(ExtraDepositStep.waitingFor(new ResultWait(awaited(expected),
+        SOME_POSTING_TIMEOUT)));
+      then(eventPublisher).should().publish(new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, awaited(expected),
+        ExtraDeposit.DEPOSIT_RECEIVED, List.of(
+          new com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry(
+            com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount.CUSTODY,
+            com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide.DEBIT, cryptoAmount("1.25", Asset.ETH)),
+          new com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry(
+            com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount.OWED_TO_GUESTS,
+            com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide.CREDIT, cryptoAmount("1.25", Asset.ETH)))));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheNextStepIsAskedAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(postingTriggered()));
+
+      // when
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(actual.awaited()).isNotNull();
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWaitForAChangeOnceThePostingIsDone() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted()));
+
+      // when
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+    }
+
+    @Test
+    void shouldAnswerSettledForADroppedDeposit() {
+      // given
+      var dropped = last(opened(createdExchange(), 0), opened(createdExchange(), 0).dropExtraDepositSteps(
+        EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(dropped));
+
+      // when
+      var actual = handlerAt(SOME_DEPOSIT_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(actual).isEqualTo(ExtraDepositStep.SETTLED);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
+    void shouldSaveThePostedDepositAndWriteNothingForTheSameResultAgain() {
+      // given
+      var triggered = postingTriggered();
+      var posted = last(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, awaited(triggered),
+        PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(triggered), Optional.of(posted));
+      given(exchanges.save(posted)).willReturn(posted);
+      var handler = handlerAt(SOME_DEPOSIT_CLOCK);
+
+      // when
+      handler.applyExtraDepositPosting(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, awaited(triggered), PostingOutcome.POSTED);
+      handler.applyExtraDepositPosting(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, awaited(triggered), PostingOutcome.POSTED);
+
+      // then
+      then(exchanges).should(times(1)).save(posted);
+    }
+
+    @Test
+    void shouldRequestTheReturnsPostingOnceTheReturnCompletes() {
+      // given
+      var triggered = returnTriggered();
+      var reference = awaited(triggered);
+      var result = new TransferResult(TransferOutcome.COMPLETED, "0xreturn", cryptoAmount("0.0015", Asset.ETH));
+      var expected = last(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, reference, result,
+        SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(triggered));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).applyExtraDepositTransfer(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference, result);
+
+      // then
+      then(exchanges).should().save(expected);
+      assertThat(expected.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.RETURN_POSTING_TRIGGERED);
+    }
+
+    @Test
+    void shouldMarkTheDepositDelayedOnceAndLogForAnOperator(CapturedOutput output) {
+      // given
+      var triggered = postingTriggered();
+      var reference = awaited(triggered);
+      var delayed = triggered.extraDepositTimedOut(EXTRA_TRANSFER_ID, reference).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(triggered), Optional.of(delayed));
+      var handler = handlerAt(SOME_DEPOSIT_CLOCK);
+
+      // when
+      handler.extraDepositTimedOut(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference);
+      handler.extraDepositTimedOut(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, reference);
+
+      // then
+      then(exchanges).should(times(1)).save(delayed);
+      assertThat(output).contains("ERROR").contains("No result for the extra deposit's step in time");
+    }
+
+    @Test
+    void shouldAlertAnOperatorToTheDropOfARecordTheyClosed(CapturedOutput output) {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+      var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
+        "close-1", null, "Returned by hand", "ops-alice", null, SOME_DEPOSIT_TIME, false)).exchange();
+      var closed = last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      var dropped = last(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
+      given(exchanges.save(dropped)).willReturn(dropped);
+
+      // when
+      handlerAt(SOME_DEPOSIT_CLOCK).dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      assertThat(output).contains("ERROR").contains("Extra deposit dropped after an operator closed it");
+    }
+
+    @Test
+    void shouldDropTheRecordAndSignalItsWorkflowOnce() {
+      // given
+      var opened = opened(createdExchange(), 0);
+      var dropped = last(opened, opened.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(opened), Optional.of(dropped));
+      given(exchanges.save(dropped)).willReturn(dropped);
+      var handler = handlerAt(SOME_DEPOSIT_CLOCK);
+
+      // when
+      handler.dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+      handler.dropExtraDeposit(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+      // then
+      then(exchanges).should(times(1)).save(dropped);
+      then(eventPublisher).should(times(1)).publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+      then(eventPublisher).should(times(1)).publish(new ExchangeStatusChanged(SOME_EXCHANGE_ID,
+        Exchange.Status.WAITING, SOME_DEPOSIT_TIME));
+    }
+
+    @Test
+    void shouldHoldTheAddressForAnOpenRecordAtTheCooldownsEnd(CapturedOutput output) {
+      // given
+      var cooling = opened(finishedCoolingExchange(), 0);
+      var held = cooling.releaseAddress(SOME_COOLDOWN_END_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(cooling));
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should().save(held);
+      then(eventPublisher).should().publish(null);
+      assertThat(output).contains("Deposit Address kept for an open extra deposit");
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReleaseIsRetriedAfterTheAddressWasHeld(CapturedOutput output) {
+      // given
+      var held = opened(finishedCoolingExchange(), 0).releaseAddress(SOME_COOLDOWN_END_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+
+      // when
+      handlerAt(SOME_COOLDOWN_END_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
+
+      // then
+      then(exchanges).should(never()).save(any());
+      then(eventPublisher).shouldHaveNoInteractions();
+      assertThat(output).contains("Deposit Address already kept for an open extra deposit");
     }
   }
 }

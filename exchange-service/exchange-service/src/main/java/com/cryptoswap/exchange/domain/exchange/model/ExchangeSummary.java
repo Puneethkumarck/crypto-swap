@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 public record ExchangeSummary(
   UUID exchangeId,
   Exchange.Stage stage,
+  int openExtraDeposits,
   CryptoAmount sendAmount,
   CryptoAmount receiveAmount,
   String depositAddress,
@@ -29,6 +30,6 @@ public record ExchangeSummary(
   }
 
   public Exchange.Status status() {
-    return stage.status();
+    return openExtraDeposits > 0 ? Exchange.Status.VERIFYING : stage.status();
   }
 }

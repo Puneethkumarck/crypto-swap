@@ -4,15 +4,23 @@ import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.failed;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.uniquePostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
@@ -21,8 +29,11 @@ import com.cryptoswap.custody.api.model.TransferSettledEvent;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
@@ -56,6 +67,12 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   @MockitoSpyBean
   private ExchangeWorkflowSignals signals;
+
+  @MockitoSpyBean
+  private ExtraDepositWorkflowSignals extraDepositSignals;
+
+  @Autowired
+  private ExchangeRepository exchanges;
 
   private final String kafkaBrokers;
   private final String topic;
@@ -122,6 +139,24 @@ class TransferResultConsumerIntegrationTest extends FullContextIntegrationTest {
     assertThat(deadLetteredAndCounted(key, before)).singleElement()
       .extracting(record -> record.value()).isEqualTo("not json");
     then(signals).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldHandAnExtraDepositsReturnToItsOwnWorkflow() {
+    // given
+    var exchange = exchanges.save(withConfirmingExtraDeposit(uniquePostedExchange()));
+    var reference = exchange.publicId() + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":RETURN:1";
+    var request = new RequestTransferCommand(reference, TransferPurpose.RETURN_DEPOSIT, exchange.publicId(),
+      AssetCode.ETH, new BigDecimal("1.249"), "0x52908400098527886E0F7030069857D2E4169EE7", EXTRA_TRANSFER_ID,
+      exchange.depositAddress());
+
+    // when
+    send(exchange.publicId().toString(), completed(request, "0xreturn", new BigDecimal("0.0004"), AssetCode.ETH));
+
+    // then
+    then(extraDepositSignals).should(timeout(PATIENCE.toMillis())).transferResult(eq(exchange.publicId()),
+      eq(EXTRA_TRANSFER_ID), eq(reference), any());
+    then(signals).should(never()).transferSettled(eq(exchange.publicId()), anyString(), any());
   }
 
   @Test

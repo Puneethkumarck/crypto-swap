@@ -4,13 +4,13 @@ import com.cryptoswap.exchange.domain.creationlimit.model.core.IpKey;
 import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
+import com.cryptoswap.exchange.domain.exchange.StatusFilter;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.infrastructure.db.exchange.mapper.ExchangeEntityMapper;
 import lombok.RequiredArgsConstructor;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -48,8 +48,8 @@ public class ExchangeRepositoryAdapter implements ExchangeRepository {
   }
 
   @Override
-  public ExchangeSummaryPage search(ListExchangesQuery query, @Nullable Set<Exchange.Stage> stages) {
-    var page = searchView.findAll(ExchangeSearchSpecifications.of(query, stages),
+  public ExchangeSummaryPage search(ListExchangesQuery query, @Nullable StatusFilter status) {
+    var page = searchView.findAll(ExchangeSearchSpecifications.of(query, status),
       PageRequest.of(query.page(), query.size(), NEWEST_FIRST));
     return new ExchangeSummaryPage(page.getContent().stream().map(mapper::toSummary).toList(), query.page(),
       query.size(), page.getTotalElements());

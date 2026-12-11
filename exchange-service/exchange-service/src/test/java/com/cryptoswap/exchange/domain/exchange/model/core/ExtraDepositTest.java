@@ -1,0 +1,871 @@
+package com.cryptoswap.exchange.domain.exchange.model.core;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.common.model.Sha256;
+import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositRetryNotOfferedException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
+import com.cryptoswap.exchange.domain.statemachine.StateMachine;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+class ExtraDepositTest {
+
+  private static final String OPERATOR = "ops-alice";
+  private static final String RETURN_KEY = "5d1c0e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f";
+  private static final String CLOSE_KEY = "6e2d1f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a";
+  private static final String RETRY_KEY = "7f3e2a4b-5c6d-4e7f-8a8b-9c0d1e2f3a4b";
+  private static final String RETURN_HASH = "0xabc123";
+  private static final CryptoAmount ETH_FEE = eth("0.002");
+  private static final String PREFIX = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID);
+
+  private static CryptoAmount eth(String value) {
+    return cryptoAmount(value, Asset.ETH);
+  }
+
+  private static ExtraDeposit confirming() {
+    return ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
+  }
+
+  private static List<ExtraDepositChange> run(ExtraDeposit deposit,
+    List<Function<ExtraDeposit, ExtraDepositChange>> steps) {
+    var changes = new ArrayList<ExtraDepositChange>();
+    var current = deposit;
+    for (var step : steps) {
+      var change = step.apply(current);
+      changes.add(change);
+      current = change.deposit();
+    }
+    return List.copyOf(changes);
+  }
+
+  private static ExtraDeposit last(ExtraDeposit deposit, List<Function<ExtraDeposit, ExtraDepositChange>> steps) {
+    return run(deposit, steps).getLast().deposit();
+  }
+
+  private static ExtraDeposit postingTriggered() {
+    var confirmed = confirming().toBuilder().confirmations(12).build();
+    return last(confirmed, confirmed.dueSteps(SOME_DEPOSIT_CLOCK));
+  }
+
+  private static ExtraDeposit posted() {
+    var triggered = postingTriggered();
+    return last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+  }
+
+  private static ExtraDepositOrder returnOrder(@Nullable CryptoAmount fee) {
+    return new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, RETURN_KEY, SOME_REFUND_ADDRESS, "Sent USDT by mistake",
+      OPERATOR, fee, SOME_DEPOSIT_TIME, false);
+  }
+
+  private static ExtraDepositOrder closeOrder() {
+    return new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, CLOSE_KEY, null, "Returned by hand", OPERATOR, null,
+      SOME_DEPOSIT_TIME, false);
+  }
+
+  private static ExtraDepositOrder retryOrder() {
+    return new ExtraDepositOrder(ExtraDepositOrderKind.RETRY, RETRY_KEY, null, "Ledger fixed", OPERATOR, null,
+      SOME_DEPOSIT_TIME, false);
+  }
+
+  private static ExtraDeposit returnTriggered() {
+    var ordered = posted().ordered(returnOrder(ETH_FEE));
+    return last(ordered, ordered.dueSteps(SOME_DEPOSIT_CLOCK));
+  }
+
+  private static ExtraDeposit withStatus(ExtraDeposit deposit, ExtraDeposit.Status status, @Nullable String reason,
+    UserDetails by, Clock clock) {
+    var history = new ArrayList<>(deposit.statusHistory());
+    history.add(ExtraDepositHistory.newStatus(status, by, reason, clock));
+    return deposit.toBuilder().statusHistory(history).build();
+  }
+
+  private static ExtraDeposit withStatus(ExtraDeposit deposit, ExtraDeposit.Status status) {
+    return withStatus(deposit, status, null, UserDetails.SYSTEM_USER, SOME_DEPOSIT_CLOCK);
+  }
+
+  @Nested
+  class WhenFirstSeen {
+
+    @Test
+    void shouldBeConfirmingWithTheConfirmationsItsAssetNeeds() {
+      // given
+      var expected = ExtraDeposit.builder()
+        .publicId(confirming().publicId())
+        .exchangeId(SOME_EXCHANGE_ID)
+        .depositAddress(SOME_DEPOSIT_ADDRESS)
+        .transferId(EXTRA_TRANSFER_ID)
+        .transactionHash(EXTRA_TRANSACTION_HASH)
+        .amount(eth("1.25"))
+        .confirmations(0)
+        .requiredConfirmations(12)
+        .belowMinimum(false)
+        .firstSeenAt(SOME_DEPOSIT_TIME)
+        .droppedAt(null)
+        .delayed(false)
+        .depositReturn(null)
+        .orders(List.of())
+        .statusHistory(List.of(ExtraDepositHistory.newStatus(ExtraDeposit.Status.CONFIRMING, UserDetails.SYSTEM_USER,
+          null, SOME_DEPOSIT_CLOCK)))
+        .build();
+
+      // when
+      var actual = confirming();
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+      assertThat(actual.countsAsOpen()).isTrue();
+    }
+
+    @Test
+    void shouldTakeTheSameIdForTheSameExchangeAndTransfer() {
+      // when
+      var actual = confirming().publicId();
+
+      // then
+      assertThat(actual).isEqualTo(confirming().publicId());
+    }
+
+    @Test
+    void shouldNotCountADepositBelowTheMinimumAsOpen() {
+      // given
+      var small = new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH, eth("0.001"), 0);
+
+      // when
+      var actual = ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, small, REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual.belowMinimum()).isTrue();
+      assertThat(actual.countsAsOpen()).isFalse();
+      assertThat(actual.isSettled()).isFalse();
+    }
+  }
+
+  @Nested
+  class References {
+
+    @Test
+    void shouldNameEachStepUnderTheTransfersHash() {
+      // when
+      var actual = postingTriggered().awaitedReference();
+
+      // then
+      assertThat(actual).contains(PREFIX + ":DEPOSIT:1");
+    }
+
+    @Test
+    void shouldFitTheLongestReferenceIn64Characters() {
+      // given
+      var deposit = confirming();
+
+      // when
+      var actual = List.of(ExtraDeposit.Step.values()).stream().map(step -> deposit.referenceOf(step, 9999))
+        .mapToInt(String::length).max().orElseThrow();
+
+      // then
+      assertThat(actual).isLessThanOrEqualTo(64);
+    }
+
+    @Test
+    void shouldReadTheHashBackOnlyFromAnExtraDepositReference() {
+      // when
+      var actual = ExtraDeposit.referenceHashIn(PREFIX + ":RETURN:2");
+
+      // then
+      assertThat(actual).contains(ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID));
+      assertThat(ExtraDeposit.isExtraDepositReference(SOME_EXCHANGE_ID + ":DEPOSIT_POSTING_TRIGGERED")).isFalse();
+      assertThat(ExtraDeposit.isExtraDepositReference(SOME_EXCHANGE_ID + ":Xshort:DEPOSIT:1")).isFalse();
+    }
+
+    @Test
+    void shouldNameTheWorkflowWith12HexOfTheTransfersHash() {
+      // when
+      var actual = confirming().workflowId();
+
+      // then
+      assertThat(actual).isEqualTo("extra-deposit-" + SOME_EXCHANGE_ID + "-"
+        + Sha256.hex(EXTRA_TRANSFER_ID).substring(0, 12));
+    }
+
+    @Test
+    void shouldTakeTheNextNumberForARetryAfterARefusal() {
+      // given
+      var triggered = postingTriggered();
+      var refused = last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.REFUSED,
+        SOME_DEPOSIT_CLOCK));
+      var ordered = refused.ordered(retryOrder());
+
+      // when
+      var actual = last(ordered, ordered.dueSteps(SOME_DEPOSIT_CLOCK)).awaitedReference();
+
+      // then
+      assertThat(actual).contains(PREFIX + ":DEPOSIT:2");
+    }
+
+    @Test
+    void shouldKeepTheReferenceForARetryAfterATimeout() {
+      // given
+      var delayed = postingTriggered().timedOut(PREFIX + ":DEPOSIT:1").deposit();
+      var ordered = delayed.ordered(retryOrder());
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      var expectedDeposit = ordered.toBuilder().delayed(false)
+        .orders(List.of(retryOrder().done())).build();
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(expectedDeposit,
+        new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, PREFIX + ":DEPOSIT:1", ExtraDeposit.DEPOSIT_RECEIVED,
+          List.of(new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, eth("1.25")),
+            new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, eth("1.25")))))));
+    }
+  }
+
+  @Nested
+  class WhenReported {
+
+    @Test
+    void shouldRaiseTheConfirmations() {
+      // given
+      var deposit = confirming();
+
+      // when
+      var actual = run(deposit, deposit.reportedSteps(wrongAssetSeen(5)));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(deposit.toBuilder().confirmations(5).build(),
+        null)));
+    }
+
+    @Test
+    void shouldChangeNothingForAReportWithNoMoreConfirmations() {
+      // given
+      var deposit = confirming().toBuilder().confirmations(5).build();
+
+      // when
+      var actual = deposit.reportedSteps(wrongAssetSeen(5));
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldChangeNothingForAReportOnceConfirmed() {
+      // when
+      var actual = posted().reportedSteps(wrongAssetSeen(40));
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldWaitForAReportWhileConfirming() {
+      // when
+      var actual = confirming().dueSteps(SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class WhenConfirmed {
+
+    @Test
+    void shouldConfirmThenRequestTheDepositPosting() {
+      // given
+      var deposit = confirming().toBuilder().confirmations(12).build();
+      var confirmed = withStatus(deposit, ExtraDeposit.Status.CONFIRMED);
+      var triggered = withStatus(confirmed, ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED);
+      var expected = List.of(new ExtraDepositChange(confirmed, null),
+        new ExtraDepositChange(triggered, new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, PREFIX + ":DEPOSIT:1",
+          ExtraDeposit.DEPOSIT_RECEIVED, List.of(
+            new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, eth("1.25")),
+            new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, eth("1.25"))))));
+
+      // when
+      var actual = run(deposit, deposit.dueSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
+    void shouldAwaitThePostingWithinThePostingTimeout() {
+      // given
+      var exchange = createdExchange().toBuilder()
+        .extraDeposits(List.of(postingTriggered())).build();
+      var timeout = new PostingTimeout(Duration.ofMinutes(30));
+      var refundTimeout = new RefundTimeout(Duration.ofHours(2));
+
+      // when
+      var actual = exchange.extraDepositStep(EXTRA_TRANSFER_ID, timeout, refundTimeout);
+
+      // then
+      assertThat(actual).isEqualTo(ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":DEPOSIT:1",
+        Duration.ofMinutes(30))));
+    }
+  }
+
+  @Nested
+  class WhenPosted {
+
+    @Test
+    void shouldCompleteThePosting() {
+      // given
+      var triggered = postingTriggered();
+
+      // when
+      var actual = run(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(withStatus(triggered,
+        ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED), null)));
+      assertThat(actual.getLast().deposit().isReturnable()).isTrue();
+      assertThat(actual.getLast().deposit().countsAsOpen()).isTrue();
+    }
+
+    @Test
+    void shouldRecordARefusalWithItsReason() {
+      // given
+      var triggered = postingTriggered();
+
+      // when
+      var actual = last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.REFUSED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(withStatus(triggered, ExtraDeposit.Status.DEPOSIT_POSTING_FAILED,
+        "ledger-service refused the Posting", UserDetails.SYSTEM_USER, SOME_DEPOSIT_CLOCK));
+      assertThat(actual.offersRetry()).isTrue();
+    }
+
+    @Test
+    void shouldIgnoreAResultForAnotherReference() {
+      // when
+      var actual = postingTriggered().postedSteps(PREFIX + ":DEPOSIT:2", PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldIgnoreAResultAgain() {
+      // when
+      var actual = posted().postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class WhenTimedOut {
+
+    @Test
+    void shouldMarkTheDepositDelayedOnce() {
+      // given
+      var triggered = postingTriggered();
+      var delayed = triggered.timedOut(PREFIX + ":DEPOSIT:1").deposit();
+
+      // when
+      var actual = delayed.timedOut(PREFIX + ":DEPOSIT:1").deposit();
+
+      // then
+      assertThat(actual).isEqualTo(triggered.toBuilder().delayed(true).build());
+      assertThat(actual.offersRetry()).isTrue();
+    }
+
+    @Test
+    void shouldIgnoreATimeoutForAnotherReference() {
+      // given
+      var triggered = postingTriggered();
+
+      // when
+      var actual = triggered.timedOut(PREFIX + ":RETURN:1").deposit();
+
+      // then
+      assertThat(actual).isEqualTo(triggered);
+    }
+
+    @Test
+    void shouldClearTheDelayWhenTheResultArrives() {
+      // given
+      var delayed = postingTriggered().timedOut(PREFIX + ":DEPOSIT:1").deposit();
+
+      // when
+      var actual = last(delayed, delayed.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.delayed()).isFalse();
+    }
+  }
+
+  @Nested
+  class WhenOrderedToReturn {
+
+    @Test
+    void shouldWithholdTheEthFeeAndRequestTheReturn() {
+      // given
+      var ordered = posted().ordered(returnOrder(ETH_FEE));
+      var done = ordered.toBuilder().orders(List.of(returnOrder(ETH_FEE).done()))
+        .depositReturn(new ExtraDepositReturn(1, RETURN_KEY, SOME_REFUND_ADDRESS, eth("1.248"), ETH_FEE,
+          TransferState.REQUESTED, null, null))
+        .build();
+      var expected = List.of(new ExtraDepositChange(withStatus(done, ExtraDeposit.Status.RETURN_TRIGGERED,
+        "Sent USDT by mistake", new UserDetails(OPERATOR), SOME_DEPOSIT_CLOCK),
+        new ExtraDepositReturnRequested(SOME_EXCHANGE_ID, PREFIX + ":RETURN:1", EXTRA_TRANSFER_ID,
+          SOME_DEPOSIT_ADDRESS, SOME_REFUND_ADDRESS, eth("1.248"))));
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
+    void shouldReturnAStablecoinWhole() {
+      // given
+      var seen = new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH, cryptoAmount("150", Asset.USDT), 12);
+      var deposit = ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, seen, REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
+      var triggered = last(deposit, deposit.dueSteps(SOME_DEPOSIT_CLOCK));
+      var postedUsdt = last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK)).ordered(returnOrder(null));
+
+      // when
+      var actual = last(postedUsdt, postedUsdt.dueSteps(SOME_DEPOSIT_CLOCK)).depositReturn();
+
+      // then
+      assertThat(actual).isEqualTo(new ExtraDepositReturn(1, RETURN_KEY, SOME_REFUND_ADDRESS,
+        cryptoAmount("150", Asset.USDT), cryptoAmount("0", Asset.USDT), TransferState.REQUESTED, null, null));
+    }
+
+    @Test
+    void shouldRefuseAReturnNoLargerThanTheFee() {
+      // given
+      var deposit = posted();
+
+      // when / then
+      assertThatThrownBy(() -> deposit.ordered(returnOrder(eth("1.25"))))
+        .isInstanceOf(DepositBelowNetworkFeeException.class);
+    }
+
+    @Test
+    void shouldRefuseAReturnBeforeThePosting() {
+      // given
+      var deposit = postingTriggered();
+
+      // when / then
+      assertThatThrownBy(() -> deposit.ordered(returnOrder(ETH_FEE)))
+        .isInstanceOf(ExtraDepositNotActionableException.class)
+        .hasMessage("Extra deposit %s takes no RETURN order in status DEPOSIT_POSTING_TRIGGERED"
+          .formatted(deposit.publicId()));
+    }
+
+    @Test
+    void shouldAnswerARepeatOfTheSameOrderWithNoChange() {
+      // given
+      var ordered = posted().ordered(returnOrder(ETH_FEE));
+
+      // when
+      var actual = ordered.ordered(returnOrder(eth("0.003")));
+
+      // then
+      assertThat(actual).isEqualTo(ordered);
+    }
+
+    @Test
+    void shouldRefuseTheSameKeyForAnotherOrder() {
+      // given
+      var ordered = posted().ordered(returnOrder(ETH_FEE));
+      var other = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, RETURN_KEY, "bc1qother", "Other", OPERATOR,
+        ETH_FEE, SOME_DEPOSIT_TIME, false);
+
+      // when / then
+      assertThatThrownBy(() -> ordered.ordered(other)).isInstanceOf(IdempotencyException.class);
+    }
+
+    @Test
+    void shouldRefuseASecondOrderWhileOneIsPending() {
+      // given
+      var ordered = posted().ordered(returnOrder(ETH_FEE));
+
+      // when / then
+      assertThatThrownBy(() -> ordered.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+    }
+  }
+
+  @Nested
+  class WhenReturnSettled {
+
+    @Test
+    void shouldPostACompletedReturnWithTheFeeWithheldAndPaid() {
+      // given
+      var triggered = returnTriggered();
+      var result = new TransferResult(TransferOutcome.COMPLETED, RETURN_HASH, eth("0.0015"));
+      var settled = triggered.toBuilder().depositReturn(new ExtraDepositReturn(1, RETURN_KEY, SOME_REFUND_ADDRESS,
+        eth("1.248"), ETH_FEE, TransferState.COMPLETED, RETURN_HASH, eth("0.0015"))).build();
+      var completed = withStatus(settled, ExtraDeposit.Status.RETURN_COMPLETED);
+      var postingTriggered = withStatus(completed, ExtraDeposit.Status.RETURN_POSTING_TRIGGERED);
+      var expected = List.of(new ExtraDepositChange(completed, null),
+        new ExtraDepositChange(postingTriggered, new ExtraDepositPostingRequested(SOME_EXCHANGE_ID,
+          PREFIX + ":RETURNED:1", ExtraDeposit.DEPOSIT_RETURNED, List.of(
+            new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, eth("1.25")),
+            new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, eth("1.248")),
+            new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.CREDIT, ETH_FEE),
+            new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, eth("0.0015")),
+            new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, eth("0.0015"))))));
+
+      // when
+      var actual = run(triggered, triggered.transferSteps(PREFIX + ":RETURN:1", result, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
+    void shouldSettleOnceTheReturnIsPosted() {
+      // given
+      var triggered = returnTriggered();
+      var postingTriggered = last(triggered, triggered.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.COMPLETED, RETURN_HASH, null), SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = last(postingTriggered, postingTriggered.postedSteps(PREFIX + ":RETURNED:1", PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.RETURN_POSTING_COMPLETED);
+      assertThat(actual.isSettled()).isTrue();
+      assertThat(actual.countsAsOpen()).isFalse();
+    }
+
+    @Test
+    void shouldPostTheFeeOfAFailedReturnAndOfferAnotherReturn() {
+      // given
+      var triggered = returnTriggered();
+      var result = new TransferResult(TransferOutcome.FAILED, null, eth("0.0007"));
+
+      // when
+      var actual = run(triggered, triggered.transferSteps(PREFIX + ":RETURN:1", result, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.getLast().event()).isEqualTo(new ExtraDepositPostingRequested(SOME_EXCHANGE_ID,
+        PREFIX + ":FEE:1", ExtraDeposit.RETURN_FAILED_FEE, List.of(
+          new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, eth("0.0007")),
+          new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, eth("0.0007")))));
+      var feePosted = last(actual.getLast().deposit(), actual.getLast().deposit().postedSteps(PREFIX + ":FEE:1",
+        PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
+      assertThat(feePosted.isReturnable()).isTrue();
+    }
+
+    @Test
+    void shouldNumberTheSecondReturnAttempt() {
+      // given
+      var triggered = returnTriggered();
+      var failed = last(triggered, triggered.transferSteps(PREFIX + ":RETURN:1",
+        new TransferResult(TransferOutcome.FAILED, null, null), SOME_DEPOSIT_CLOCK));
+      var again = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, CLOSE_KEY, SOME_REFUND_ADDRESS, "Again",
+        OPERATOR, ETH_FEE, SOME_DEPOSIT_TIME, false);
+      var ordered = failed.ordered(again);
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.deposit().returnAttempt()).isEqualTo(2);
+      assertThat(actual.event()).isEqualTo(new ExtraDepositReturnRequested(SOME_EXCHANGE_ID, PREFIX + ":RETURN:2",
+        EXTRA_TRANSFER_ID, SOME_DEPOSIT_ADDRESS, SOME_REFUND_ADDRESS, eth("1.248")));
+    }
+
+    @Test
+    void shouldIgnoreAResultForAnotherReference() {
+      // when
+      var actual = returnTriggered().transferSteps(PREFIX + ":RETURN:2",
+        new TransferResult(TransferOutcome.COMPLETED, RETURN_HASH, null), SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+  }
+
+  @Nested
+  class WhenClosed {
+
+    @Test
+    void shouldCloseOnTheOperatorsOrder() {
+      // given
+      var ordered = posted().ordered(closeOrder());
+      var done = ordered.toBuilder().orders(List.of(closeOrder().done())).build();
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(withStatus(done, ExtraDeposit.Status.CLOSED,
+        "Returned by hand", new UserDetails(OPERATOR), SOME_DEPOSIT_CLOCK), null)));
+      assertThat(actual.getLast().deposit().isSettled()).isTrue();
+    }
+
+    @Test
+    void shouldOfferNoRetryWithNothingToRetry() {
+      // given
+      var deposit = posted();
+
+      // when / then
+      assertThatThrownBy(() -> deposit.ordered(retryOrder())).isInstanceOf(ExtraDepositRetryNotOfferedException.class)
+        .hasMessage("Extra deposit %s offers no retry in status DEPOSIT_POSTING_COMPLETED"
+          .formatted(deposit.publicId()));
+    }
+  }
+
+  @Nested
+  class WhenDropped {
+
+    @Test
+    void shouldSettleADepositDroppedWhileConfirming() {
+      // given
+      var deposit = confirming();
+      var dropped = withStatus(deposit.toBuilder().droppedAt(SOME_DEPOSIT_TIME).build(), ExtraDeposit.Status.DROPPED,
+        "The custody vendor reports the transfer dropped", UserDetails.SYSTEM_USER, SOME_DEPOSIT_CLOCK);
+
+      // when
+      var actual = run(deposit, deposit.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(dropped, null)));
+      assertThat(dropped.isSettled()).isTrue();
+    }
+
+    @Test
+    void shouldReverseThePostingOfADepositDroppedAfterIt() {
+      // given
+      var deposit = posted();
+      var marked = last(deposit, deposit.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = run(marked, marked.dueSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(withStatus(marked,
+        ExtraDeposit.Status.DROP_POSTING_TRIGGERED, "The custody vendor reports the transfer dropped",
+        UserDetails.SYSTEM_USER, SOME_DEPOSIT_CLOCK),
+        new ExtraDepositPostingRequested(SOME_EXCHANGE_ID,
+          PREFIX + ":DROPPED:1", ExtraDeposit.DEPOSIT_DROPPED, List.of(
+            new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, eth("1.25")),
+            new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, eth("1.25")))))));
+      assertThat(marked.isReturnable()).isFalse();
+    }
+
+    @Test
+    void shouldRecordADropOnce() {
+      // given
+      var marked = last(posted(), posted().droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = marked.droppedSteps(SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldDropAConfirmedDepositBeforeItsPosting() {
+      // given
+      var confirmed = withStatus(confirming().toBuilder().confirmations(12).droppedAt(SOME_DEPOSIT_TIME).build(),
+        ExtraDeposit.Status.CONFIRMED);
+
+      // when
+      var actual = last(confirmed, confirmed.dueSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.DROPPED);
+    }
+
+    @Test
+    void shouldWaitForARetryOfARefusedReversal() {
+      // given
+      var marked = last(posted(), posted().droppedSteps(SOME_DEPOSIT_CLOCK));
+      var triggered = last(marked, marked.dueSteps(SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = last(triggered, triggered.postedSteps(PREFIX + ":DROPPED:1", PostingOutcome.REFUSED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.isSettled()).isFalse();
+      assertThat(actual.offersRetry()).isTrue();
+    }
+  }
+
+  @Nested
+  class Settled {
+
+    @ParameterizedTest
+    @EnumSource(value = ExtraDeposit.Status.class, names = {"DROPPED", "DROP_POSTING_COMPLETED",
+      "RETURN_POSTING_COMPLETED", "CLOSED"})
+    void shouldBeSettledOnlyInItsFinalStatuses(ExtraDeposit.Status status) {
+      // when
+      var actual = withStatus(confirming(), status).isSettled();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ExtraDeposit.Status.class, names = {"DROPPED", "DROP_POSTING_COMPLETED",
+      "RETURN_POSTING_COMPLETED", "CLOSED"}, mode = EnumSource.Mode.EXCLUDE)
+    void shouldCountAsOpenInEveryOtherStatus(ExtraDeposit.Status status) {
+      // when
+      var actual = withStatus(confirming(), status).countsAsOpen();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+  }
+
+  @Nested
+  class StateMachineTable {
+
+    private static final Set<StateMachine.Transition<ExtraDeposit.Status>> LISTED = Set.of(
+      transition(ExtraDeposit.Status.CONFIRMING, ExtraDeposit.Status.CONFIRMED),
+      transition(ExtraDeposit.Status.CONFIRMING, ExtraDeposit.Status.DROPPED),
+      transition(ExtraDeposit.Status.CONFIRMED, ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.CONFIRMED, ExtraDeposit.Status.DROPPED),
+      transition(ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED, ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED),
+      transition(ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED, ExtraDeposit.Status.DEPOSIT_POSTING_FAILED),
+      transition(ExtraDeposit.Status.DEPOSIT_POSTING_FAILED, ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.DEPOSIT_POSTING_FAILED, ExtraDeposit.Status.DROPPED),
+      transition(ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED, ExtraDeposit.Status.RETURN_TRIGGERED),
+      transition(ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED, ExtraDeposit.Status.CLOSED),
+      transition(ExtraDeposit.Status.RETURN_TRIGGERED, ExtraDeposit.Status.RETURN_COMPLETED),
+      transition(ExtraDeposit.Status.RETURN_TRIGGERED, ExtraDeposit.Status.RETURN_FAILED),
+      transition(ExtraDeposit.Status.RETURN_COMPLETED, ExtraDeposit.Status.RETURN_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_POSTING_TRIGGERED, ExtraDeposit.Status.RETURN_POSTING_COMPLETED),
+      transition(ExtraDeposit.Status.RETURN_POSTING_TRIGGERED, ExtraDeposit.Status.RETURN_POSTING_FAILED),
+      transition(ExtraDeposit.Status.RETURN_POSTING_FAILED, ExtraDeposit.Status.RETURN_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FAILED, ExtraDeposit.Status.RETURN_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FAILED, ExtraDeposit.Status.RETURN_FEE_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FAILED, ExtraDeposit.Status.CLOSED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_TRIGGERED, ExtraDeposit.Status.RETURN_FEE_POSTING_COMPLETED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_TRIGGERED, ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_COMPLETED, ExtraDeposit.Status.RETURN_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_COMPLETED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_COMPLETED, ExtraDeposit.Status.CLOSED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.RETURN_FEE_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.RETURN_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED, ExtraDeposit.Status.CLOSED),
+      transition(ExtraDeposit.Status.DROP_POSTING_TRIGGERED, ExtraDeposit.Status.DROP_POSTING_COMPLETED),
+      transition(ExtraDeposit.Status.DROP_POSTING_TRIGGERED, ExtraDeposit.Status.DROP_POSTING_FAILED),
+      transition(ExtraDeposit.Status.DROP_POSTING_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED));
+
+    private static StateMachine.Transition<ExtraDeposit.Status> transition(ExtraDeposit.Status from,
+      ExtraDeposit.Status to) {
+      return new StateMachine.Transition<>(from, to);
+    }
+
+    @Test
+    void shouldListExactlyTheAllowedStatusChanges() {
+      // when
+      var actual = ExtraDeposit.STATE_MACHINE.transitions();
+
+      // then
+      assertThat(actual).isEqualTo(LISTED);
+    }
+
+    @Test
+    void shouldRefuseEveryStatusChangeNotListed() {
+      // given
+      var notListed = new ArrayList<StateMachine.Transition<ExtraDeposit.Status>>();
+      for (var from : ExtraDeposit.Status.values()) {
+        for (var to : ExtraDeposit.Status.values()) {
+          var candidate = transition(from, to);
+          if (!LISTED.contains(candidate)) {
+            notListed.add(candidate);
+          }
+        }
+      }
+
+      // when
+      var refused = notListed.stream().filter(candidate -> refuses(withStatus(returnTriggered(), candidate.from()),
+        candidate.to())).toList();
+
+      // then
+      assertThat(refused).isEqualTo(notListed);
+    }
+
+    @Test
+    void shouldNameTheDepositAndBothStatusesWhenRefusing() {
+      // given
+      var deposit = confirming();
+
+      // when / then
+      assertThatThrownBy(() -> ExtraDeposit.STATE_MACHINE.getTransitionAction(deposit, ExtraDeposit.Status.CLOSED))
+        .isInstanceOf(ExtraDepositStateMachineException.class)
+        .hasMessage("Extra deposit %s cannot move from CONFIRMING to CLOSED".formatted(deposit.publicId()));
+    }
+
+    private static boolean refuses(ExtraDeposit deposit, ExtraDeposit.Status to) {
+      try {
+        ExtraDeposit.STATE_MACHINE.getTransitionAction(deposit, to);
+        return false;
+      } catch (ExtraDepositStateMachineException e) {
+        return true;
+      }
+    }
+  }
+
+  @Test
+  void shouldRefuseANonPositiveAmount() {
+    // given
+    var deposit = confirming();
+
+    // when / then
+    assertThatThrownBy(() -> deposit.toBuilder().amount(eth("0")).build())
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThat(UUID.fromString(deposit.publicId().toString())).isEqualTo(deposit.publicId());
+  }
+}

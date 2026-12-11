@@ -1,0 +1,46 @@
+package com.cryptoswap.exchange.domain.exchange;
+
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ExtraDepositResults {
+
+  private final ExchangeRepository exchanges;
+  private final ExtraDepositWorkflowSignals signals;
+
+  public boolean postingResult(UUID exchangeId, String reference, PostingOutcome outcome) {
+    if (!ExtraDeposit.isExtraDepositReference(reference)) {
+      return false;
+    }
+    transferOf(exchangeId, reference)
+      .ifPresent(transferId -> signals.postingResult(exchangeId, transferId, reference, outcome));
+    return true;
+  }
+
+  public boolean transferResult(UUID exchangeId, String reference, TransferResult result) {
+    if (!ExtraDeposit.isExtraDepositReference(reference)) {
+      return false;
+    }
+    transferOf(exchangeId, reference)
+      .ifPresent(transferId -> signals.transferResult(exchangeId, transferId, reference, result));
+    return true;
+  }
+
+  private Optional<String> transferOf(UUID exchangeId, String reference) {
+    var record = exchanges.findByPublicId(exchangeId).flatMap(exchange -> exchange.extraDepositByReference(reference));
+    if (record.isEmpty()) {
+      log.error("Result for no extra deposit of the Exchange dropped; an operator must reconcile it exchangeId={} "
+        + "reference={}", exchangeId, reference);
+    }
+    return record.map(ExtraDeposit::transferId);
+  }
+}

@@ -120,17 +120,6 @@ A notification for the recorded transfer whose confirmations are not above those
 - **WHEN** the Activity that records a deposit runs again with the same deposit
 - **THEN** the Exchange and the outbox are as after its first run
 
-### Requirement: Deposits that do not fit the Exchange change nothing yet
-A deposit in an Asset other than the one the Exchange expects, or a second transfer to an Exchange that has recorded a deposit, SHALL be logged and SHALL change nothing. Moving such an Exchange to Verifying is #39. A second transfer seen while the recorded deposit gains confirmations is applied, with its latest confirmations, once a drop of the recorded deposit returns the Exchange to Waiting.
-
-#### Scenario: Wrong Asset
-- **WHEN** a Waiting Exchange that sends USDT receives a deposit notification in USDC
-- **THEN** the Exchange stays Waiting and records no deposit
-
-#### Scenario: Second transfer
-- **WHEN** an Exchange in Confirming receives a notification for another transfer
-- **THEN** its recorded deposit and Status do not change
-
 ### Requirement: Business tests play deposit notifications as events
 The business tests SHALL publish deposit notifications on the deposit notification topic as custody-service would, and SHALL assert on what exchange-service's public API answers and on the records on the Status topic.
 

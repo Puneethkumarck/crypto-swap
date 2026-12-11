@@ -12,6 +12,7 @@ import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.addressKept
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.releasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.SOME_IP_KEY;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.OTHER_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
@@ -57,6 +58,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.firstSeenBy;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
@@ -220,6 +224,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
@@ -289,6 +294,8 @@ class ExchangeTest {
         .refusedPostings(List.of())
         .recoveries(List.of())
         .heldRefundAddressOrders(List.of())
+        .depositCandidates(List.of())
+        .extraDeposits(List.of())
         .creationIpKey(SOME_IP_KEY)
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
@@ -397,7 +404,8 @@ class ExchangeTest {
 
       // when
       var actual = new ExchangeStateUpdater().apply(expired,
-        expired.depositSteps(seenDeposit(0), REQUIRED_CONFIRMATIONS, SOME_EXPIRY_CLOCK)).getLast().exchange();
+        expired.depositSteps(seenDeposit(0), REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, SOME_EXPIRY_CLOCK))
+        .getLast().exchange();
 
       // then
       assertThat(actual.creationIpKey()).isNull();
@@ -999,15 +1007,22 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldChangeNothingForADepositInAnotherAsset() {
+    void shouldOpenAnExtraDepositForADepositInAnotherAsset() {
       // given
-      var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+      var exchange = createdExchange();
+      var seen = wrongAssetSeen(0);
+      var opened = exchange.toBuilder().extraDeposits(List.of(firstSeenBy(exchange, seen))).build();
+      var expected = List.of(
+        new ExchangeChangeResult(opened, new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID)),
+        new ExchangeChangeResult(opened, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.VERIFYING,
+          SOME_DEPOSIT_TIME)));
 
       // when
-      var actual = depositSeen(createdExchange(), seen, REQUIRED_CONFIRMATIONS);
+      var actual = depositSeen(exchange, seen, REQUIRED_CONFIRMATIONS);
 
       // then
-      assertThat(actual).isEmpty();
+      assertThat(actual).isEqualTo(expected);
+      assertThat(opened.verifyingReason()).isEqualTo(VerifyingReason.IRREGULAR_DEPOSIT);
     }
 
     @Test
@@ -1033,15 +1048,18 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldChangeNothingForAnotherTransfer() {
+    void shouldKeepAnotherTransferAsACandidateWhileTheDepositConfirms() {
       // given
+      var confirming = confirmingExchange();
       var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 2);
+      var expected = List.of(new ExchangeChangeResult(confirming.toBuilder().depositCandidates(List.of(seen)).build(),
+        null));
 
       // when
-      var actual = depositSeen(confirmingExchange(), seen, REQUIRED_CONFIRMATIONS);
+      var actual = depositSeen(confirming, seen, REQUIRED_CONFIRMATIONS);
 
       // then
-      assertThat(actual).isEmpty();
+      assertThat(actual).isEqualTo(expected);
     }
   }
 
@@ -1927,22 +1945,29 @@ class ExchangeTest {
 
       // when
       var actual = new ExchangeStateUpdater().apply(expired,
-        expired.depositSteps(seenDeposit(0), REQUIRED_CONFIRMATIONS, lateClock));
+        expired.depositSteps(seenDeposit(0), REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, lateClock));
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
     @Test
-    void shouldChangeNothingForALateDepositInAnotherAsset() {
+    void shouldOpenAnExtraDepositForALateDepositInAnotherAsset() {
       // given
-      var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+      var exchange = expiredExchange();
+      var seen = wrongAssetSeen(0);
+      var opened = exchange.toBuilder().extraDeposits(List.of(firstSeenBy(exchange, seen))).build();
+      var expected = List.of(
+        new ExchangeChangeResult(opened, new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID)),
+        new ExchangeChangeResult(opened, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.VERIFYING,
+          SOME_DEPOSIT_TIME)));
 
       // when
-      var actual = depositSeen(expiredExchange(), seen, REQUIRED_CONFIRMATIONS);
+      var actual = depositSeen(exchange, seen, REQUIRED_CONFIRMATIONS);
 
       // then
-      assertThat(actual).isEmpty();
+      assertThat(actual).isEqualTo(expected);
+      assertThat(opened.verifyingReason()).isEqualTo(VerifyingReason.IRREGULAR_DEPOSIT);
     }
   }
 
@@ -2095,15 +2120,40 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldNameAnotherAssetWrong() {
+    void shouldNameAnotherAssetAnExtraDeposit() {
       // given
-      var seen = new SeenDeposit(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+      var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
 
       // when
       var actual = confirmingExchange().fitOf(seen);
 
       // then
-      assertThat(actual).isEqualTo(DepositFit.WRONG_ASSET);
+      assertThat(actual).isEqualTo(DepositFit.EXTRA_DEPOSIT);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldNameAnotherAssetAnExtraDepositInEveryStage(Exchange.Stage stage) {
+      // given
+      var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("10", Asset.ETH), 0);
+
+      // when
+      var actual = TransitionTests.inStage(stage).fitOf(seen);
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.EXTRA_DEPOSIT);
+    }
+
+    @Test
+    void shouldNameAnotherTransferOfAnUnconfirmedDepositACandidate() {
+      // given
+      var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 1);
+
+      // when
+      var actual = confirmingExchange().fitOf(seen);
+
+      // then
+      assertThat(actual).isEqualTo(DepositFit.CANDIDATE);
     }
 
     @Test
@@ -2115,7 +2165,24 @@ class ExchangeTest {
       var actual = confirmedExchange().fitOf(seen);
 
       // then
-      assertThat(actual).isEqualTo(DepositFit.OTHER_TRANSFER);
+      assertThat(actual).isEqualTo(DepositFit.EXTRA_DEPOSIT);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"AWAITING_DEPOSIT", "DEPOSIT_CONFIRMING",
+      "EXPIRED"}, mode = EnumSource.Mode.EXCLUDE)
+    void shouldNameAnotherTransferAfterConfirmationByTheStagesOwnStatus(Exchange.Stage stage) {
+      // given
+      var seen = new SeenDeposit(OTHER_TRANSFER_ID, SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC), 9);
+      var finished = Set.of(Exchange.Status.FINISHED, Exchange.Status.REFUNDED);
+
+      // when
+      var actual = TransitionTests.inStage(stage).fitOf(seen);
+
+      // then
+      assertThat(actual).isEqualTo(finished.contains(stage.status())
+        ? DepositFit.KEEPS_THE_ADDRESS
+        : DepositFit.EXTRA_DEPOSIT);
     }
 
     @Test
@@ -2145,16 +2212,6 @@ class ExchangeTest {
 
       // then
       assertThat(actual).isEqualTo(DepositFit.ALREADY_CONFIRMED);
-    }
-
-    @ParameterizedTest
-    @EnumSource(DepositFit.class)
-    void shouldCallOnlyAWrongAssetAndAnotherTransferIrregular(DepositFit fit) {
-      // when
-      var actual = fit.isIrregular();
-
-      // then
-      assertThat(actual).isEqualTo(fit == DepositFit.WRONG_ASSET || fit == DepositFit.OTHER_TRANSFER);
     }
   }
 

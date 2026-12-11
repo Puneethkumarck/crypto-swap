@@ -28,6 +28,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_D
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.wrongAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovedExchange;
@@ -64,6 +66,7 @@ import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exchange.CreationRequestRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
+import com.cryptoswap.exchange.domain.exchange.StatusFilter;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
@@ -78,11 +81,14 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -274,6 +280,56 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(stored).isEqualTo("0.49998");
+    }
+
+    @Test
+    void shouldReadBackAnExtraDepositAndTheCandidates() {
+      // given
+      exchanges.save(createdExchange());
+      var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+      var opened = depositSeen(recorded, wrongAssetSeen(3), REQUIRED_CONFIRMATIONS).getLast().exchange();
+      var confirming = depositSeen(opened, seenDeposit(1), REQUIRED_CONFIRMATIONS).getLast().exchange();
+      var withCandidate = depositSeen(confirming, new SeenDeposit("candidate-transfer", SOME_TRANSACTION_HASH,
+        cryptoAmount("0.12345678", Asset.BTC), 1), REQUIRED_CONFIRMATIONS).getLast().exchange();
+      exchanges.save(withCandidate);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(withCandidate);
+      assertThat(jdbcTemplate.queryForObject("select open_extra_deposits from exchange", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRaiseTheExchangesVersionForAChangeToAnExtraDepositAlone() {
+      // given
+      exchanges.save(createdExchange());
+      var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+      var opened = exchanges.save(depositSeen(recorded, wrongAssetSeen(3), REQUIRED_CONFIRMATIONS).getLast()
+        .exchange());
+      var raised = depositSeen(opened, wrongAssetSeen(5), REQUIRED_CONFIRMATIONS).getLast().exchange();
+
+      // when
+      var actual = exchanges.save(raised);
+
+      // then
+      assertThat(actual.version()).isEqualTo(Objects.requireNonNull(opened.version()) + 1);
+      assertThat(actual.requireExtraDeposit(EXTRA_TRANSFER_ID).confirmations()).isEqualTo(5);
+    }
+
+    @Test
+    void shouldRefuseAStaleChangeToAnExtraDepositAlone() {
+      // given
+      exchanges.save(createdExchange());
+      var recorded = exchanges.findByPublicId(SOME_EXCHANGE_ID).orElseThrow();
+      var opened = exchanges.save(depositSeen(recorded, wrongAssetSeen(3), REQUIRED_CONFIRMATIONS).getLast()
+        .exchange());
+      exchanges.save(depositSeen(opened, wrongAssetSeen(5), REQUIRED_CONFIRMATIONS).getLast().exchange());
+      var stale = depositSeen(opened, wrongAssetSeen(4), REQUIRED_CONFIRMATIONS).getLast().exchange();
+
+      // when / then
+      assertThatThrownBy(() -> exchanges.save(stale)).isInstanceOf(ConcurrentChangeException.class);
     }
 
     @Test
@@ -634,11 +690,33 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       var confirming = withDeposit(second);
 
       // when
-      var actual = exchanges.search(query(null, null), Set.of(Exchange.Stage.DEPOSIT_CONFIRMING));
+      var actual = exchanges.search(query(null, null),
+        new StatusFilter(Set.of(Exchange.Stage.DEPOSIT_CONFIRMING), false));
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeSummaryPage(
         List.of(summaryOf(confirming)), 0, 20, 1));
+    }
+
+    @Test
+    void shouldFindAnExchangeWithAnOpenExtraDepositUnderVerifyingOnly() {
+      // given
+      var overlaid = exchanges.save(depositSeen(second, wrongAssetSeen(0), REQUIRED_CONFIRMATIONS).getLast()
+        .exchange());
+      var verifyingStages = Arrays.stream(Exchange.Stage.values())
+        .filter(stage -> stage.status() == Exchange.Status.VERIFYING).collect(Collectors.toSet());
+      var waitingStages = Arrays.stream(Exchange.Stage.values())
+        .filter(stage -> stage.status() == Exchange.Status.WAITING).collect(Collectors.toSet());
+
+      // when
+      var verifying = exchanges.search(query(null, null), new StatusFilter(verifyingStages, true));
+      var waiting = exchanges.search(query(null, null), new StatusFilter(waitingStages, false));
+
+      // then
+      assertThat(verifying.items()).extracting(ExchangeSummary::exchangeId).containsExactly(overlaid.publicId());
+      assertThat(verifying.items()).extracting(ExchangeSummary::status).containsExactly(Exchange.Status.VERIFYING);
+      assertThat(waiting.items()).extracting(ExchangeSummary::exchangeId)
+        .containsExactly(third.publicId(), first.publicId());
     }
 
     @ParameterizedTest
@@ -699,7 +777,8 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     @Test
     void shouldMatchEveryFilterGiven() {
       // when
-      var actual = exchanges.search(query(RECIPIENT_A, null), Set.of(Exchange.Stage.EXPIRED));
+      var actual = exchanges.search(query(RECIPIENT_A, null),
+        new StatusFilter(Set.of(Exchange.Stage.EXPIRED), false));
 
       // then
       assertThat(actual).isEqualTo(new ExchangeSummaryPage(List.of(), 0, 20, 0));

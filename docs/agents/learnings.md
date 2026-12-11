@@ -448,3 +448,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A check against configuration two services share must use the value fixed when the thing was first seen
 
 #176, 2026-12-11. custody-service's first return check compared a deposit's confirmations with `DEPOSIT_CONFIRMATIONS_*` as configured now, while exchange-service fixes the count when it first sees the deposit. Raising the variable would have made custody-service refuse, for good, a return exchange-service rightly asked for: BitGo's webhooks report only up to the counts registered. When a guard in one service re-checks a value another service decided, keep the value in force at first sight on the record (nullable for older rows, which fall back to the configured value).
+
+### Temporal names an Activity type after its method, so two Activity interfaces on one worker cannot share a method name
+
+#39, 2026-12-11. `ExtraDepositActivities.applyPosting` and the Exchange Workflow's `PostingActivities.applyPosting` registered the same type name, and the worker failed at startup with `TypeAlreadyRegisteredException`. Unit tests with one Workflow per environment never see it; only an integration test that loads `TemporalConfiguration` does. Give a new Activity interface `@ActivityInterface(namePrefix = "...")` before recording any history, since the prefix is part of every recorded `ActivityTaskScheduled`.
+
+### A Workflow follower that runs an Activity per queued report must keep the report queued until the Activity answers
+
+#39, 2026-12-11. `Workflow.await(reports::isEmpty)` in `ExchangeWorkflowImpl` lets the cooldown decide once the queue is empty, so a follower that removes a report and then blocks on an Activity leaves a gap where the decision misses the answer. Peek, run the Activity, then remove. The time-skipping environment does not fire the cooldown timer while an Activity runs, so no unit test reproduces the race: the review finds it, or nobody does.
+
+### A history recorder must signal after the Workflow reaches the step it answers
+
+#39, 2026-12-11. A recorder that sends a Posting or transfer result before the Workflow asked for it records a history whose signal lands in an earlier Workflow task, and the replay test then passes for the wrong order. In `ExtraDepositWorkflowHistoryRecorder` each signal waits until the stubbed `next` has been called the expected number of times (`awaitNext(times)`).

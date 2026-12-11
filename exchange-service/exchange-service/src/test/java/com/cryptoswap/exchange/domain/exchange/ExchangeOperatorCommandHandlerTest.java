@@ -1,8 +1,16 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.OTHER_HELD_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
@@ -12,6 +20,7 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaim
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_REASON;
@@ -31,16 +40,29 @@ import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchan
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.HeldRefundAddressNotOpenException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.RecoveryOrdered;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
@@ -51,6 +73,7 @@ import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionTy
 import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -499,6 +522,156 @@ class ExchangeOperatorCommandHandlerTest {
       assertThatThrownBy(() -> handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE,
         ALICE_USER))
         .isInstanceOf(ExchangeNotFoundException.class);
+    }
+  }
+
+  @Nested
+  class ExtraDepositOrders {
+
+    private static final String KEY = "6c1f2a8e-0d4b-4e7a-9b3c-5f8d2e1a7c40";
+    private static final String REASON = "Guest asked for it back";
+
+    private static ExtraDepositOrder order(ExtraDepositOrderKind kind, String reason) {
+      return new ExtraDepositOrder(kind, KEY, kind == ExtraDepositOrderKind.RETURN ? "0xdestination" : null, reason,
+        ALICE, kind == ExtraDepositOrderKind.RETURN ? cryptoAmount("0.001", Asset.ETH) : null,
+        SOME_ACTION_CLOCK.instant(), false);
+    }
+
+    private static UUID depositIdOf(Exchange exchange) {
+      return exchange.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+    }
+
+    @Test
+    void shouldRecordTheCloseSignalTheWorkflowAndRecordTheAction() {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var depositId = depositIdOf(posted);
+      var close = order(ExtraDepositOrderKind.CLOSE, REASON);
+      var expected = posted.orderExtraDeposit(depositId, close).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+      given(exchanges.save(expected)).willReturn(expected);
+      var action = OperatorAction.keyed(ALICE_USER, OperatorActionType.CLOSE_EXTRA_DEPOSIT,
+        new OperatorActionSubject(SubjectType.EXCHANGE, SOME_EXCHANGE_ID.toString()),
+        "extra deposit %s: %s".formatted(depositId, REASON), KEY, SOME_ACTION_CLOCK);
+
+      // when
+      var actual = handler.orderExtraDeposit(SOME_EXCHANGE_ID, depositId, close, ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(expected);
+      then(publisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(action, "id", "publicId"));
+    }
+
+    @Test
+    void shouldRecordAReturnAsItsOwnAction() {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var depositId = depositIdOf(posted);
+      var expected = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.RETURN, REASON)).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+      given(exchanges.save(expected)).willReturn(expected);
+
+      // when
+      handler.orderExtraDeposit(SOME_EXCHANGE_ID, depositId, order(ExtraDepositOrderKind.RETURN, REASON), ALICE_USER);
+
+      // then
+      then(actions).should().save(argThat(action -> action.action() == OperatorActionType.RETURN_EXTRA_DEPOSIT));
+      then(publisher).should().publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSameOrderIsSentAgain() {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var depositId = depositIdOf(posted);
+      var closed = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.CLOSE, REASON)).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
+
+      // when
+      var actual = handler.orderExtraDeposit(SOME_EXCHANGE_ID, depositId, order(ExtraDepositOrderKind.CLOSE, REASON),
+        ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(closed);
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(publisher).shouldHaveNoInteractions();
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseTheSameKeyForAnotherOrder() {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var depositId = depositIdOf(posted);
+      var closed = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.CLOSE, REASON)).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, depositId,
+        order(ExtraDepositOrderKind.CLOSE, "Another reason"), ALICE_USER))
+        .isInstanceOf(IdempotencyException.class);
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseTheKeyOfAnotherExtraDepositsOrderOnTheSameExchange() {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      var closed = posted.orderExtraDeposit(depositIdOf(posted), order(ExtraDepositOrderKind.CLOSE, REASON))
+        .exchange();
+      var other = new SeenDeposit("transfer-other", EXTRA_TRANSACTION_HASH, cryptoAmount("0.5", Asset.ETH), 0);
+      var twoRecords = new ExchangeStateUpdater().apply(closed, closed.depositSteps(other, REQUIRED_CONFIRMATIONS,
+        EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+      var otherId = twoRecords.requireExtraDeposit("transfer-other").publicId();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(twoRecords));
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, otherId,
+        order(ExtraDepositOrderKind.CLOSE, REASON), ALICE_USER))
+        .isInstanceOf(IdempotencyException.class);
+      then(exchanges).should(never()).save(any());
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseToCloseARecordStillConfirming() {
+      // given
+      var confirming = withConfirmingExtraDeposit(createdExchange());
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(confirming));
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, depositIdOf(confirming),
+        order(ExtraDepositOrderKind.CLOSE, REASON), ALICE_USER))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
+      then(publisher).shouldHaveNoInteractions();
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRefuseARetryWithNothingToRetry() {
+      // given
+      var posted = withPostedExtraDeposit(createdExchange());
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, depositIdOf(posted),
+        order(ExtraDepositOrderKind.RETRY, REASON), ALICE_USER))
+        .isInstanceOf(ExtraDepositRetryNotOfferedException.class);
+      then(actions).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerNotFoundForAnotherDeposit() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(createdExchange()));
+      var unknown = UUID.fromString("0f9e8d7c-6b5a-4940-8a3b-2c1d0e9f8a7b");
+
+      // when / then
+      assertThatThrownBy(() -> handler.orderExtraDeposit(SOME_EXCHANGE_ID, unknown,
+        order(ExtraDepositOrderKind.CLOSE, REASON), ALICE_USER))
+        .isInstanceOf(ExtraDepositNotFoundException.class);
     }
   }
 }

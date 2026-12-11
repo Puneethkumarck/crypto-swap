@@ -1,0 +1,556 @@
+package com.cryptoswap.exchange.domain.exchange.model.core;
+
+import static lombok.AccessLevel.PACKAGE;
+
+import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.common.model.Sha256;
+import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositRetryNotOfferedException;
+import com.cryptoswap.exchange.domain.exceptions.ExtraDepositStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
+import com.cryptoswap.exchange.domain.statemachine.StateMachine;
+import com.cryptoswap.exchange.domain.statemachine.StateProvider;
+import com.github.f4b6a3.uuid.UuidCreator;
+import lombok.Builder;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
+
+@Builder(toBuilder = true, access = PACKAGE)
+public record ExtraDeposit(
+  UUID publicId,
+  UUID exchangeId,
+  String depositAddress,
+  String transferId,
+  String transactionHash,
+  CryptoAmount amount,
+  int confirmations,
+  int requiredConfirmations,
+  boolean belowMinimum,
+  Instant firstSeenAt,
+  @Nullable Instant droppedAt,
+  boolean delayed,
+  @Nullable ExtraDepositReturn depositReturn,
+  List<ExtraDepositOrder> orders,
+  List<ExtraDepositHistory> statusHistory) implements StateProvider<ExtraDeposit.Status> {
+
+  public static final int REFERENCE_HASH_LENGTH = 10;
+  public static final int WORKFLOW_HASH_LENGTH = 12;
+  public static final String REFERENCE_MARK = "X";
+  public static final String WORKFLOW_ID_PREFIX = "extra-deposit-";
+  public static final String DEPOSIT_RECEIVED = "Extra deposit received";
+  public static final String DEPOSIT_RETURNED = "Extra deposit returned";
+  public static final String DEPOSIT_DROPPED = "Extra deposit dropped";
+  public static final String RETURN_FAILED_FEE = "Extra deposit return failed";
+  private static final String REFUSED = "ledger-service refused the Posting";
+  private static final String DROPPED_REASON = "The custody vendor reports the transfer dropped";
+
+  public enum Status {
+    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, CLOSED
+  }
+
+  public enum Step {
+
+    DEPOSIT(Status.DEPOSIT_POSTING_TRIGGERED, ExtraDepositWaitKind.POSTING), RETURN(Status.RETURN_TRIGGERED,
+      ExtraDepositWaitKind.TRANSFER), RETURNED(Status.RETURN_POSTING_TRIGGERED, ExtraDepositWaitKind.POSTING), DROPPED(
+        Status.DROP_POSTING_TRIGGERED,
+        ExtraDepositWaitKind.POSTING), FEE(Status.RETURN_FEE_POSTING_TRIGGERED, ExtraDepositWaitKind.POSTING);
+
+    private final Status triggered;
+    private final ExtraDepositWaitKind kind;
+
+    Step(Status triggered, ExtraDepositWaitKind kind) {
+      this.triggered = triggered;
+      this.kind = kind;
+    }
+
+    public ExtraDepositWaitKind kind() {
+      return kind;
+    }
+
+    static Optional<Step> awaitedIn(Status status) {
+      for (var step : values()) {
+        if (step.triggered == status) {
+          return Optional.of(step);
+        }
+      }
+      return Optional.empty();
+    }
+  }
+
+  static final Set<Status> SETTLED = EnumSet.of(Status.DROPPED, Status.DROP_POSTING_COMPLETED,
+    Status.RETURN_POSTING_COMPLETED, Status.CLOSED);
+  static final Set<Status> POSTED_WITH_NO_RETURN_IN_FLIGHT = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED,
+    Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED);
+  static final Set<Status> REFUSED_POSTINGS = EnumSet.of(Status.DEPOSIT_POSTING_FAILED, Status.RETURN_POSTING_FAILED,
+    Status.RETURN_FEE_POSTING_FAILED, Status.DROP_POSTING_FAILED);
+
+  // @formatter:off
+  static final StateMachine<Status, ExtraDeposit> STATE_MACHINE = StateMachine.<Status, ExtraDeposit>builder()
+    .withExceptionProvider(ExtraDepositStateMachineException::new)
+    .withTransitionsFrom(Status.CONFIRMING, Set.of(Status.CONFIRMED, Status.DROPPED), StateMachine.noAction())
+    .withTransition(Status.CONFIRMED, Status.DEPOSIT_POSTING_TRIGGERED, ExtraDeposit::depositPostingRequest)
+    .withTransition(Status.CONFIRMED, Status.DROPPED, StateMachine.noAction())
+    .withTransitionsFrom(Status.DEPOSIT_POSTING_TRIGGERED,
+      Set.of(Status.DEPOSIT_POSTING_COMPLETED, Status.DEPOSIT_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.DEPOSIT_POSTING_FAILED, Status.DEPOSIT_POSTING_TRIGGERED,
+      ExtraDeposit::depositPostingRequest)
+    .withTransition(Status.DEPOSIT_POSTING_FAILED, Status.DROPPED, StateMachine.noAction())
+    .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.DROP_POSTING_TRIGGERED,
+      ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.CLOSED, StateMachine.noAction())
+    .withTransitionsFrom(Status.RETURN_TRIGGERED, Set.of(Status.RETURN_COMPLETED, Status.RETURN_FAILED),
+      StateMachine.noAction())
+    .withTransition(Status.RETURN_COMPLETED, Status.RETURN_POSTING_TRIGGERED, ExtraDeposit::returnPostingRequest)
+    .withTransitionsFrom(Status.RETURN_POSTING_TRIGGERED,
+      Set.of(Status.RETURN_POSTING_COMPLETED, Status.RETURN_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.RETURN_POSTING_FAILED, Status.RETURN_POSTING_TRIGGERED,
+      ExtraDeposit::returnPostingRequest)
+    .withTransition(Status.RETURN_FAILED, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransition(Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_TRIGGERED, ExtraDeposit::feePostingRequest)
+    .withTransition(Status.RETURN_FAILED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.RETURN_FAILED, Status.CLOSED, StateMachine.noAction())
+    .withTransitionsFrom(Status.RETURN_FEE_POSTING_TRIGGERED,
+      Set.of(Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransition(Status.RETURN_FEE_POSTING_COMPLETED, Status.DROP_POSTING_TRIGGERED,
+      ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.RETURN_FEE_POSTING_COMPLETED, Status.CLOSED, StateMachine.noAction())
+    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.RETURN_FEE_POSTING_TRIGGERED,
+      ExtraDeposit::feePostingRequest)
+    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.DROP_POSTING_TRIGGERED,
+      ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.CLOSED, StateMachine.noAction())
+    .withTransitionsFrom(Status.DROP_POSTING_TRIGGERED,
+      Set.of(Status.DROP_POSTING_COMPLETED, Status.DROP_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.DROP_POSTING_FAILED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .build();
+  // @formatter:on
+
+  public ExtraDeposit {
+    Objects.requireNonNull(publicId, "publicId");
+    Objects.requireNonNull(exchangeId, "exchangeId");
+    Objects.requireNonNull(depositAddress, "depositAddress");
+    Objects.requireNonNull(transferId, "transferId");
+    Objects.requireNonNull(transactionHash, "transactionHash");
+    Objects.requireNonNull(amount, "amount");
+    Objects.requireNonNull(firstSeenAt, "firstSeenAt");
+    orders = List.copyOf(Objects.requireNonNull(orders, "orders"));
+    statusHistory = List.copyOf(Objects.requireNonNull(statusHistory, "statusHistory"));
+    if (statusHistory.isEmpty()) {
+      throw new IllegalArgumentException("An extra deposit has at least one status");
+    }
+    if (amount.value().signum() <= 0) {
+      throw new IllegalArgumentException("An extra deposit has a positive amount, got " + amount);
+    }
+    if (confirmations < 0 || requiredConfirmations < 1) {
+      throw new IllegalArgumentException("An extra deposit has %d of %d confirmations"
+        .formatted(confirmations, requiredConfirmations));
+    }
+  }
+
+  public static ExtraDeposit firstSeen(UUID exchangeId, String depositAddress, SeenDeposit seen,
+    RequiredConfirmations required, ExtraDepositMinimums minimums, Clock clock) {
+    return ExtraDeposit.builder()
+      .publicId(UuidCreator.getNameBasedSha1(exchangeId + ":" + seen.transferId()))
+      .exchangeId(exchangeId)
+      .depositAddress(depositAddress)
+      .transferId(seen.transferId())
+      .transactionHash(seen.transactionHash())
+      .amount(seen.amount())
+      .confirmations(seen.confirmations())
+      .requiredConfirmations(required.of(seen.amount().asset()))
+      .belowMinimum(minimums.isBelow(seen.amount()))
+      .firstSeenAt(clock.instant().truncatedTo(ChronoUnit.MICROS))
+      .droppedAt(null)
+      .delayed(false)
+      .depositReturn(null)
+      .orders(List.of())
+      .statusHistory(List.of(ExtraDepositHistory.newStatus(Status.CONFIRMING, UserDetails.SYSTEM_USER, null, clock)))
+      .build();
+  }
+
+  public static String referenceHashOf(String transferId) {
+    return Sha256.hex(transferId).substring(0, REFERENCE_HASH_LENGTH);
+  }
+
+  public static String workflowIdOf(UUID exchangeId, String transferId) {
+    return WORKFLOW_ID_PREFIX + exchangeId + "-" + Sha256.hex(transferId).substring(0, WORKFLOW_HASH_LENGTH);
+  }
+
+  public static Optional<String> referenceHashIn(String reference) {
+    var parts = reference.split(":", -1);
+    if (parts.length < 3 || !parts[1].startsWith(REFERENCE_MARK)
+      || parts[1].length() != REFERENCE_MARK.length() + REFERENCE_HASH_LENGTH) {
+      return Optional.empty();
+    }
+    return Optional.of(parts[1].substring(REFERENCE_MARK.length()));
+  }
+
+  public static boolean isExtraDepositReference(String reference) {
+    return referenceHashIn(reference).isPresent();
+  }
+
+  public String referenceHash() {
+    return referenceHashOf(transferId);
+  }
+
+  public String workflowId() {
+    return workflowIdOf(exchangeId, transferId);
+  }
+
+  public String referenceOf(Step step) {
+    return referenceOf(step, Math.max(1, timesEntered(step.triggered)));
+  }
+
+  String referenceOf(Step step, int number) {
+    return exchangeId + ":" + REFERENCE_MARK + referenceHash() + ":" + step.name() + ":" + number;
+  }
+
+  private int timesEntered(Status status) {
+    return (int) statusHistory.stream().filter(entry -> entry.status() == status).count();
+  }
+
+  public int returnAttempt() {
+    return timesEntered(Status.RETURN_TRIGGERED);
+  }
+
+  @Override
+  public UUID getIdentifier() {
+    return publicId;
+  }
+
+  @Override
+  public Status getCurrentState() {
+    return statusHistory.getLast().status();
+  }
+
+  public boolean isSettled() {
+    return SETTLED.contains(getCurrentState());
+  }
+
+  public boolean countsAsOpen() {
+    return !belowMinimum && !isSettled();
+  }
+
+  public boolean isReportedDropped() {
+    return droppedAt != null;
+  }
+
+  public boolean isReturnable() {
+    return !isReportedDropped() && pendingOrder().isEmpty()
+      && POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState());
+  }
+
+  public boolean isConfirmed() {
+    return confirmations >= requiredConfirmations;
+  }
+
+  public boolean returnWasSent() {
+    return depositReturn != null && depositReturn.state() != TransferState.FAILED;
+  }
+
+  public Optional<ExtraDepositOrder> pendingOrder() {
+    return orders.stream().filter(order -> !order.carriedOut()).findFirst();
+  }
+
+  public Optional<Step> awaitedStep() {
+    return Step.awaitedIn(getCurrentState());
+  }
+
+  public Optional<String> awaitedReference() {
+    return awaitedStep().map(this::referenceOf);
+  }
+
+  public boolean offersRetry() {
+    return REFUSED_POSTINGS.contains(getCurrentState()) || (delayed && awaitedStep().isPresent());
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> reportedSteps(SeenDeposit seen) {
+    if (getCurrentState() != Status.CONFIRMING || seen.confirmations() <= confirmations) {
+      return List.of();
+    }
+    return List.of(deposit -> new ExtraDepositChange(deposit.toBuilder().confirmations(seen.confirmations()).build(),
+      null));
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> droppedSteps(Clock clock) {
+    if (isReportedDropped()) {
+      return List.of();
+    }
+    var at = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    if (getCurrentState() == Status.CONFIRMING) {
+      return List.of(deposit -> deposit.toBuilder().droppedAt(at).build().changeState(Status.DROPPED,
+        UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
+    }
+    return List.of(deposit -> new ExtraDepositChange(deposit.toBuilder().droppedAt(at).build(), null));
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> dueSteps(Clock clock) {
+    var status = getCurrentState();
+    var steps = new ArrayList<Function<ExtraDeposit, ExtraDepositChange>>();
+    if (status == Status.CONFIRMING && isConfirmed()) {
+      steps.add(deposit -> deposit.changeState(Status.CONFIRMED, UserDetails.SYSTEM_USER, null, clock));
+      steps.add(deposit -> deposit.changeState(Status.DEPOSIT_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, null,
+        clock));
+      return List.copyOf(steps);
+    }
+    if (status == Status.CONFIRMED) {
+      return List.of(deposit -> deposit.isReportedDropped()
+        ? deposit.changeState(Status.DROPPED, UserDetails.SYSTEM_USER, DROPPED_REASON, clock)
+        : deposit.changeState(Status.DEPOSIT_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, null, clock));
+    }
+    if (isReportedDropped() && status == Status.DEPOSIT_POSTING_FAILED) {
+      return List.of(deposit -> deposit.changeState(Status.DROPPED, UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
+    }
+    if (isReportedDropped() && POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(status)) {
+      return List.of(deposit -> deposit.carriedOutAll().changeState(Status.DROP_POSTING_TRIGGERED,
+        UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
+    }
+    var pending = pendingOrder();
+    if (pending.isEmpty()) {
+      return List.of();
+    }
+    var order = pending.get();
+    return List.of(deposit -> deposit.carryOut(order, clock));
+  }
+
+  private ExtraDepositChange carryOut(ExtraDepositOrder order, Clock clock) {
+    var done = withOrderCarriedOut(order);
+    var operator = new UserDetails(order.operator());
+    return switch (order.kind()) {
+      case RETURN -> POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState())
+        ? done.withReturnFor(order).changeState(Status.RETURN_TRIGGERED, operator, order.reason(), clock)
+        : new ExtraDepositChange(done, null);
+      case CLOSE -> POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState())
+        ? done.changeState(Status.CLOSED, operator, order.reason(), clock)
+        : new ExtraDepositChange(done, null);
+      case RETRY -> done.retried(operator, order.reason(), clock);
+    };
+  }
+
+  private ExtraDepositChange retried(UserDetails operator, String reason, Clock clock) {
+    var status = getCurrentState();
+    return switch (status) {
+      case DEPOSIT_POSTING_FAILED -> changeState(Status.DEPOSIT_POSTING_TRIGGERED, operator, reason, clock);
+      case RETURN_POSTING_FAILED -> changeState(Status.RETURN_POSTING_TRIGGERED, operator, reason, clock);
+      case RETURN_FEE_POSTING_FAILED -> changeState(Status.RETURN_FEE_POSTING_TRIGGERED, operator, reason, clock);
+      case DROP_POSTING_FAILED -> changeState(Status.DROP_POSTING_TRIGGERED, operator, reason, clock);
+      default -> {
+        if (!delayed || awaitedStep().isEmpty()) {
+          yield new ExtraDepositChange(this, null);
+        }
+        var again = toBuilder().delayed(false).build();
+        yield new ExtraDepositChange(again, requestFor(again, again.getCurrentState()));
+      }
+    };
+  }
+
+  private ExtraDeposit withOrderCarriedOut(ExtraDepositOrder order) {
+    var updated = orders.stream().map(each -> each.equals(order) ? each.done() : each).toList();
+    return toBuilder().orders(updated).build();
+  }
+
+  private ExtraDeposit carriedOutAll() {
+    return toBuilder().orders(orders.stream().map(ExtraDepositOrder::done).toList()).build();
+  }
+
+  private ExtraDeposit withReturnFor(ExtraDepositOrder order) {
+    var withheld = withheldFor(order.feeEstimate());
+    var sent = CryptoAmount.difference(amount, withheld);
+    var attempt = returnAttempt() + 1;
+    return toBuilder().depositReturn(new ExtraDepositReturn(attempt, order.idempotencyKey(),
+      Objects.requireNonNull(order.destinationAddress(), "a return's destination"), sent, withheld,
+      TransferState.REQUESTED, null, null)).build();
+  }
+
+  private CryptoAmount withheldFor(@Nullable CryptoAmount feeEstimate) {
+    if (!amount.asset().paysItsOwnNetworkFee()) {
+      return new CryptoAmount(BigDecimal.ZERO, amount.asset());
+    }
+    var fee = Objects.requireNonNull(feeEstimate, "A BTC or ETH return needs a fee estimate");
+    if (fee.asset() != amount.asset()) {
+      throw new IllegalArgumentException("A %s return's fee is in %s, got %s".formatted(amount.asset(),
+        amount.asset(), fee));
+    }
+    if (!amount.isGreaterThan(fee)) {
+      throw DepositBelowNetworkFeeException.ofExtraDeposit(publicId, amount, fee);
+    }
+    return fee;
+  }
+
+  public ExtraDeposit ordered(ExtraDepositOrder order) {
+    if (isReplayOf(order)) {
+      return this;
+    }
+    switch (order.kind()) {
+      case RETURN -> {
+        if (!isReturnable()) {
+          throw ExtraDepositNotActionableException.of(this, order.kind());
+        }
+        withheldFor(order.feeEstimate());
+      }
+      case CLOSE -> {
+        if (!isReturnable()) {
+          throw ExtraDepositNotActionableException.of(this, order.kind());
+        }
+      }
+      case RETRY -> {
+        if (pendingOrder().isPresent() || !offersRetry()) {
+          throw ExtraDepositRetryNotOfferedException.of(this);
+        }
+      }
+    }
+    var added = new ArrayList<>(orders);
+    added.add(order);
+    return toBuilder().orders(added).build();
+  }
+
+  public boolean hasOrderKeyed(String idempotencyKey) {
+    return orders.stream().anyMatch(each -> each.idempotencyKey().equals(idempotencyKey));
+  }
+
+  public boolean isReplayOf(ExtraDepositOrder order) {
+    var earlier = orders.stream().filter(each -> each.idempotencyKey().equals(order.idempotencyKey())).findFirst();
+    if (earlier.isEmpty()) {
+      return false;
+    }
+    if (!earlier.get().sameAs(order)) {
+      throw IdempotencyException.extraDepositKeyReused(order.idempotencyKey());
+    }
+    return true;
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> postedSteps(String reference, PostingOutcome outcome,
+    Clock clock) {
+    var step = awaitedStep();
+    if (step.isEmpty() || step.get().kind() != ExtraDepositWaitKind.POSTING
+      || !referenceOf(step.get()).equals(reference)) {
+      return List.of();
+    }
+    var posted = outcome == PostingOutcome.POSTED;
+    var next = switch (step.get()) {
+      case DEPOSIT -> posted ? Status.DEPOSIT_POSTING_COMPLETED : Status.DEPOSIT_POSTING_FAILED;
+      case RETURNED -> posted ? Status.RETURN_POSTING_COMPLETED : Status.RETURN_POSTING_FAILED;
+      case FEE -> posted ? Status.RETURN_FEE_POSTING_COMPLETED : Status.RETURN_FEE_POSTING_FAILED;
+      case DROPPED -> posted ? Status.DROP_POSTING_COMPLETED : Status.DROP_POSTING_FAILED;
+      case RETURN -> throw new IllegalStateException("A return is not a Posting");
+    };
+    return List.of(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
+      posted ? null : REFUSED, clock));
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> transferSteps(String reference, TransferResult result,
+    Clock clock) {
+    if (getCurrentState() != Status.RETURN_TRIGGERED || !referenceOf(Step.RETURN).equals(reference)) {
+      return List.of();
+    }
+    var settled = toBuilder().delayed(false)
+      .depositReturn(Objects.requireNonNull(depositReturn, "a return in flight").settled(result)).build();
+    if (result.outcome() == TransferOutcome.COMPLETED) {
+      return List.of(deposit -> settled.changeState(Status.RETURN_COMPLETED, UserDetails.SYSTEM_USER, null, clock),
+        deposit -> deposit.changeState(Status.RETURN_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, null, clock));
+    }
+    var failed = new ArrayList<Function<ExtraDeposit, ExtraDepositChange>>();
+    failed.add(deposit -> settled.changeState(Status.RETURN_FAILED, UserDetails.SYSTEM_USER,
+      "custody-service reports the return failed", clock));
+    var fee = result.networkFee();
+    if (fee != null && fee.value().signum() > 0) {
+      failed.add(deposit -> deposit.changeState(Status.RETURN_FEE_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, null,
+        clock));
+    }
+    return List.copyOf(failed);
+  }
+
+  public ExtraDepositChange timedOut(String reference) {
+    if (delayed || awaitedReference().filter(reference::equals).isEmpty()) {
+      return new ExtraDepositChange(this, null);
+    }
+    return new ExtraDepositChange(toBuilder().delayed(true).build(), null);
+  }
+
+  private ExtraDepositChange changeState(Status next, UserDetails by, @Nullable String reason, Clock clock) {
+    var action = STATE_MACHINE.getTransitionAction(this, next);
+    var history = new ArrayList<>(statusHistory);
+    history.add(ExtraDepositHistory.newStatus(next, by, reason, clock));
+    var changed = toBuilder().statusHistory(List.copyOf(history)).build();
+    return new ExtraDepositChange(changed, action.apply(changed));
+  }
+
+  private static @Nullable StateChangedEvent requestFor(ExtraDeposit deposit, Status status) {
+    return switch (status) {
+      case DEPOSIT_POSTING_TRIGGERED -> depositPostingRequest(deposit);
+      case RETURN_TRIGGERED -> returnRequest(deposit);
+      case RETURN_POSTING_TRIGGERED -> returnPostingRequest(deposit);
+      case RETURN_FEE_POSTING_TRIGGERED -> feePostingRequest(deposit);
+      case DROP_POSTING_TRIGGERED -> dropPostingRequest(deposit);
+      default -> null;
+    };
+  }
+
+  private static StateChangedEvent depositPostingRequest(ExtraDeposit deposit) {
+    return new ExtraDepositPostingRequested(deposit.exchangeId(), deposit.referenceOf(Step.DEPOSIT),
+      DEPOSIT_RECEIVED, List.of(
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, deposit.amount()),
+        new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, deposit.amount())));
+  }
+
+  private static StateChangedEvent dropPostingRequest(ExtraDeposit deposit) {
+    return new ExtraDepositPostingRequested(deposit.exchangeId(), deposit.referenceOf(Step.DROPPED),
+      DEPOSIT_DROPPED, List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, deposit.amount()),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, deposit.amount())));
+  }
+
+  private static StateChangedEvent feePostingRequest(ExtraDeposit deposit) {
+    var returned = Objects.requireNonNull(deposit.depositReturn(), "a failed return");
+    var fee = Objects.requireNonNull(returned.networkFee(), "A fee Posting needs the fee paid");
+    return new ExtraDepositPostingRequested(deposit.exchangeId(), deposit.referenceOf(Step.FEE), RETURN_FAILED_FEE,
+      List.of(
+        new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, fee),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, fee)));
+  }
+
+  private static StateChangedEvent returnRequest(ExtraDeposit deposit) {
+    var asked = Objects.requireNonNull(deposit.depositReturn(), "a return to request");
+    return new ExtraDepositReturnRequested(deposit.exchangeId(), deposit.referenceOf(Step.RETURN),
+      deposit.transferId(), deposit.depositAddress(), asked.destinationAddress(), asked.amount());
+  }
+
+  private static StateChangedEvent returnPostingRequest(ExtraDeposit deposit) {
+    var returned = Objects.requireNonNull(deposit.depositReturn(), "a completed return");
+    var entries = new ArrayList<PostingEntry>();
+    entries.add(new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.DEBIT, deposit.amount()));
+    entries.add(new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, returned.amount()));
+    if (returned.withheld().value().signum() > 0) {
+      entries.add(new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.CREDIT, returned.withheld()));
+    }
+    var fee = returned.networkFee();
+    if (fee != null && fee.value().signum() > 0) {
+      entries.add(new PostingEntry(LedgerAccount.NETWORK_FEES, EntrySide.DEBIT, fee));
+      entries.add(new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, fee));
+    }
+    return new ExtraDepositPostingRequested(deposit.exchangeId(), deposit.referenceOf(Step.RETURNED),
+      DEPOSIT_RETURNED, entries);
+  }
+}

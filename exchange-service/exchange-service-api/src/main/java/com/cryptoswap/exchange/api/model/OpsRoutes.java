@@ -24,5 +24,8 @@ public final class OpsRoutes {
   public static final String UNASSIGNED_DEPOSITS = "/ops/v1/unassigned-deposits";
   public static final String RETURN_UNASSIGNED_DEPOSIT = "/ops/v1/unassigned-deposits/{unassignedDepositId}/return";
   public static final String RETRY_UNASSIGNED_POSTING = "/ops/v1/unassigned-deposits/{unassignedDepositId}/posting-retry";
+  public static final String RETURN_EXTRA_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/return";
+  public static final String CLOSE_EXTRA_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/close";
+  public static final String RETRY_EXTRA_DEPOSIT = "/ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/retry";
   public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 }

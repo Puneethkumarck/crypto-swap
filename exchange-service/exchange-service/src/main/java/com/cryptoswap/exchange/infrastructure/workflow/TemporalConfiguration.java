@@ -40,15 +40,16 @@ class TemporalConfiguration {
     RefundActivities refundActivities, RefundPostingActivities refundPostingActivities,
     ApprovalActivities approvalActivities, CooldownActivities cooldownActivities,
     HoldingActivities holdingActivities, HoldingPostingActivities holdingPostingActivities,
-    RecoveryActivities recoveryActivities, ReturnActivities returnActivities) {
+    RecoveryActivities recoveryActivities, ReturnActivities returnActivities,
+    ExtraDepositActivities extraDepositActivities) {
     var factory = WorkerFactory.newInstance(client);
     var worker = factory.newWorker(properties.taskQueue());
-    worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
+    worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class, ExtraDepositWorkflowImpl.class);
     worker.registerActivitiesImplementations(depositActivities, postingActivities, screeningActivities,
       sweepActivities, venueCreditActivities, sweepPostingActivities, venueOrderActivities,
       venueOrderPostingActivities, payoutActivities, payoutPostingActivities, refundActivities,
       refundPostingActivities, approvalActivities, cooldownActivities, holdingActivities, holdingPostingActivities,
-      recoveryActivities, returnActivities);
+      recoveryActivities, returnActivities, extraDepositActivities);
     return factory;
   }
 

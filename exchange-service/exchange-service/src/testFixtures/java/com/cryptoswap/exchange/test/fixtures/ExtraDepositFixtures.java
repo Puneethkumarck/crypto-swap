@@ -1,0 +1,51 @@
+package com.cryptoswap.exchange.test.fixtures;
+
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static lombok.AccessLevel.PRIVATE;
+
+import com.cryptoswap.exchange.domain.common.model.Asset;
+import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
+import lombok.NoArgsConstructor;
+
+@NoArgsConstructor(access = PRIVATE)
+public final class ExtraDepositFixtures {
+
+  public static final String EXTRA_TRANSFER_ID = "c3d4e5f6a7b8490a8b1c2d3e4f5a6b7c";
+  public static final String EXTRA_TRANSACTION_HASH = "1a3c5e7f9b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f1a3c5e7f9b2d4f";
+
+  public static SeenDeposit wrongAssetSeen(int confirmations) {
+    return new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH, cryptoAmount("1.25", Asset.ETH), confirmations);
+  }
+
+  public static SeenDeposit sameAssetSeen(int confirmations) {
+    return new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH, cryptoAmount("0.3", Asset.BTC), confirmations);
+  }
+
+  public static ExtraDeposit firstSeenBy(Exchange exchange, SeenDeposit seen) {
+    return ExtraDeposit.firstSeen(exchange.publicId(), exchange.depositAddress(), seen, REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
+  }
+
+  public static Exchange withPostedExtraDeposit(Exchange exchange) {
+    var updater = new ExchangeStateUpdater();
+    var opened = updater.apply(exchange, exchange.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+    var triggered = updater.apply(opened, opened.extraDepositDueSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK)).getLast()
+      .exchange();
+    var reference = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return updater.apply(triggered, triggered.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
+      PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange withConfirmingExtraDeposit(Exchange exchange) {
+    return new ExchangeStateUpdater().apply(exchange, exchange.depositSteps(wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+}

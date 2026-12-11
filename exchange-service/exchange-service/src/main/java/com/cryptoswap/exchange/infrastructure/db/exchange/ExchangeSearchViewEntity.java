@@ -42,6 +42,9 @@ public class ExchangeSearchViewEntity {
   @Column(name = "stage", nullable = false, length = 32)
   private Exchange.@Nullable Stage stage;
 
+  @Column(name = "open_extra_deposits", nullable = false)
+  private int openExtraDeposits;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "send_asset", nullable = false, length = 16)
   private @Nullable Asset sendAsset;
