@@ -257,7 +257,7 @@ When the amount received is outside the pair's limits and no Refund Address is o
 - **THEN** the Exchange and the outbox are as after its first run and custody-service is not asked for a fee estimate
 
 ### Requirement: The Guest gives a Refund Address with the action secret
-exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-address`, a public route, with a body of the Refund Address and the action secret and a required `Idempotency-Key` header, a random (version 4) UUID as at creation, since the address starts the refund (Architecture standard, Idempotency keys). It SHALL check, in this order: the action secret against the stored hash; whether this key already gave a Refund Address; that a Refund Address is wanted (Stage `REFUND_ADDRESS_MISSING`, or after the move to the holding wallet `HOLDING_MOVE_TRIGGERED`, `HOLDING_MOVE_COMPLETED` or one of the three `HOLDING_POSTING_*` Stages (unclaimed-funds), none on file); the address for the Asset sent, through custody-service, as at creation. It SHALL then save the address with the key and answer 200 with the Exchange as the guest read does. A repeat with the same key and address SHALL answer 200 with the Exchange as it is, ask custody-service nothing and publish nothing; the same key with another address SHALL answer 422 with `CSW-EXC-0018`.
+exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-address`, a public route, with a body of the Refund Address and the action secret and a required `Idempotency-Key` header, a random (version 4) UUID as at creation, since the address starts the refund (Architecture standard, Idempotency keys). It SHALL check, in this order: the action secret against the stored hash; whether this key already gave a Refund Address; that a Refund Address is wanted (Stage `REFUND_ADDRESS_MISSING`, or after the move to the holding wallet `HOLDING_MOVE_TRIGGERED`, `HOLDING_MOVE_COMPLETED` or one of the three `HOLDING_POSTING_*` Stages (unclaimed-funds), none on file and none held); the address for the Asset sent, through custody-service, as at creation. It SHALL then save the address with the key and answer 200 with the Exchange as the guest read does; after the move to the holding wallet the address SHALL instead be held for an operator with the key (unclaimed-funds), the Workflow not told, and the answer SHALL carry refund state `ADDRESS_HELD`. A repeat with the same key and address SHALL answer 200 with the Exchange as it is, ask custody-service nothing and publish nothing; the same key with another address SHALL answer 422 with `CSW-EXC-0018`.
 
 #### Scenario: Refund Address given
 - **WHEN** a Guest posts a valid BTC address and the Exchange's action secret for a BTC Exchange in Refund Pending
@@ -284,7 +284,7 @@ exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-addr
 - **THEN** the answer is 400 with `CSW-EXC-0001`, custody-service is not asked, and the Exchange is unchanged
 
 #### Scenario: No Refund Address wanted
-- **WHEN** the action secret is right and the Exchange is in none of those Stages (`HOLDING_MOVE_FAILED` among them), or a Refund Address is already on file there given with another key
+- **WHEN** the action secret is right and the Exchange is in none of those Stages (`HOLDING_MOVE_FAILED` among them), or a Refund Address is already on file or held there, given with another key
 - **THEN** the answer is 409 with `CSW-EXC-0031`, custody-service is not asked, and the Exchange is unchanged
 
 #### Scenario: Unknown Exchange
