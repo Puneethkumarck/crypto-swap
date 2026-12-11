@@ -16,7 +16,7 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
 
 ## 2. Domain: orders and retry steps
 
-- [ ] 2.1 Make these domain changes:
+- [x] 2.1 Make these domain changes:
   - `RETRY_STAGES` gains the six Stages;
   - add `RecoveryAction.REFUND` and `RecoveryKind.REFUND` and `RESTART`, with `Recovery.refunding()` and `Recovery.restarted()`;
   - add `refundOffered()`, checked in `orderRecovery`, and `awaitsRefundOrder()`.

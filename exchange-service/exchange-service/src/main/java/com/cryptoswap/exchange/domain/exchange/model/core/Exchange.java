@@ -300,8 +300,10 @@ public record Exchange(
   static final Set<Stage> LATE_CLAIM_STAGES = Set.of(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED,
     Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_COMPLETED, Stage.HOLDING_POSTING_FAILED);
 
-  static final Set<Stage> RETRY_STAGES = Set.of(Stage.VENUE_CREDIT_FAILED, Stage.SWEEP_POSTING_FAILED,
-    Stage.VENUE_ORDER_FAILED, Stage.VENUE_ORDER_POSTING_FAILED, Stage.PAYOUT_FAILED, Stage.VENUE_RETURN_FAILED);
+  static final Set<Stage> RETRY_STAGES = Set.of(Stage.DEPOSIT_POSTING_FAILED, Stage.DEPOSIT_SCREENING_FAILED,
+    Stage.SWEEP_FAILED, Stage.HOLDING_MOVE_FAILED, Stage.REFUND_FAILED, Stage.REFUND_POSTING_FAILED,
+    Stage.VENUE_CREDIT_FAILED, Stage.SWEEP_POSTING_FAILED, Stage.VENUE_ORDER_FAILED, Stage.VENUE_ORDER_POSTING_FAILED,
+    Stage.PAYOUT_FAILED, Stage.VENUE_RETURN_FAILED);
 
   public Exchange {
     Objects.requireNonNull(id, "id");
@@ -1764,9 +1766,18 @@ public record Exchange(
     };
   }
 
+  public boolean refundOffered() {
+    return openRecovery() == null && getCurrentState() == Stage.SWEEP_FAILED
+      && (sweep == null || sweep.state() == TransferState.FAILED);
+  }
+
   public ExchangeChangeResult orderRecovery(RecoveryOrder order, Clock clock) {
     Objects.requireNonNull(order, "order");
-    var offered = order.action() == RecoveryAction.RETRY ? retryOffered() : returnOffered();
+    var offered = switch (order.action()) {
+      case RETRY -> retryOffered();
+      case RETURN -> returnOffered();
+      case REFUND -> refundOffered();
+    };
     if (!offered) {
       throw RecoveryNotOfferedException.of(publicId, order.action(), getCurrentState());
     }
@@ -1783,6 +1794,11 @@ public record Exchange(
   public boolean awaitsReturnOrder() {
     var open = openRecovery();
     return open != null && open.action() == RecoveryAction.RETURN;
+  }
+
+  public boolean awaitsRefundOrder() {
+    var open = openRecovery();
+    return open != null && open.action() == RecoveryAction.REFUND;
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> retrySteps(Margin margin, Clock clock) {

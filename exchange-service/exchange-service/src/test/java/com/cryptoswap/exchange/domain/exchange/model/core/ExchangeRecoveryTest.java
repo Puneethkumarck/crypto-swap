@@ -1,10 +1,15 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
@@ -15,6 +20,7 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.FAILED_RETU
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_HELD_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_REFUND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
@@ -36,6 +42,12 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.sweepPostin
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
@@ -46,6 +58,8 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_VENUE_CRE
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
@@ -121,14 +135,99 @@ class ExchangeRecoveryTest {
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
     }
 
-    @Test
-    void shouldRefuseARetryOfAStopBeforeTheSweep() {
+    static Stream<Arguments> stopsBeforeTheSweep() {
+      return Stream.of(
+        Arguments.of("the deposit Posting was refused", (Supplier<Exchange>) () -> postingRefusedExchange()),
+        Arguments.of("the deposit Posting timed out", (Supplier<Exchange>) () -> postingFailedExchange()),
+        Arguments.of("the screening timed out", (Supplier<Exchange>) () -> screeningFailedExchange()),
+        Arguments.of("the sweep failed", (Supplier<Exchange>) () -> sweepRefusedExchange()),
+        Arguments.of("the sweep timed out", (Supplier<Exchange>) () -> sweepTimedOutExchange()),
+        Arguments.of("the sweep was not requested", (Supplier<Exchange>) () -> sweepUnrequestedExchange()),
+        Arguments.of("the move failed", (Supplier<Exchange>) () -> holdingMoveRefusedExchange()),
+        Arguments.of("the move timed out", (Supplier<Exchange>) () -> holdingMoveTimedOutExchange()),
+        Arguments.of("the move was not requested", (Supplier<Exchange>) () -> holdingMoveUnrequestedExchange()),
+        Arguments.of("the refund failed", (Supplier<Exchange>) () -> refundRefusedExchange()),
+        Arguments.of("the refund timed out", (Supplier<Exchange>) () -> refundTimedOutExchange()),
+        Arguments.of("the refund was not requested", (Supplier<Exchange>) () -> refundUnrequestedExchange()),
+        Arguments.of("the refund Posting was refused", (Supplier<Exchange>) () -> refundPostingRefusedExchange()),
+        Arguments.of("the refund Posting timed out", (Supplier<Exchange>) () -> refundPostingFailedExchange()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stopsBeforeTheSweep")
+    void shouldOfferARetryOfAStopBeforeTheSweep(String name, Supplier<Exchange> exchange) {
+      // when
+      var actual = exchange.get().retryOffered();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    static Stream<Arguments> refundStops() {
+      return Stream.of(
+        Arguments.of("the sweep failed", (Supplier<Exchange>) () -> sweepRefusedExchange()),
+        Arguments.of("the sweep was not requested", (Supplier<Exchange>) () -> sweepUnrequestedExchange()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refundStops")
+    void shouldRecordTheRefundOrderWhenTheCoinsAreStillAtTheDepositAddress(String name,
+      Supplier<Exchange> exchange) {
       // given
-      var refused = sweepRefusedExchange();
+      var stopped = exchange.get();
+      var recoveries = new ArrayList<>(stopped.recoveries());
+      recoveries.add(OperatorRecovery.ordered(SOME_REFUND_ORDER, Exchange.Stage.SWEEP_FAILED, SOME_SWEEP_TIME));
+      var expected = new ExchangeChangeResult(stopped.toBuilder().recoveries(recoveries).build(),
+        new RecoveryOrdered(SOME_EXCHANGE_ID));
+
+      // when
+      var actual = stopped.orderRecovery(SOME_REFUND_ORDER, SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    static Stream<Arguments> noRefund() {
+      return Stream.of(
+        Arguments.of("the sweep timed out", (Supplier<Exchange>) () -> sweepTimedOutExchange()),
+        Arguments.of("the deposit Posting was refused", (Supplier<Exchange>) () -> postingRefusedExchange()),
+        Arguments.of("the screening timed out", (Supplier<Exchange>) () -> screeningFailedExchange()),
+        Arguments.of("the move failed", (Supplier<Exchange>) () -> holdingMoveRefusedExchange()),
+        Arguments.of("the sweep Posting timed out", (Supplier<Exchange>) () -> sweepPostingFailedExchange()),
+        Arguments.of("a refund is ordered", (Supplier<Exchange>) () -> ordered(sweepRefusedExchange(),
+          SOME_REFUND_ORDER)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("noRefund")
+    void shouldRefuseTheRefundUnlessTheSweepFailedOrNeverLeft(String name, Supplier<Exchange> exchange) {
+      // given
+      var stopped = exchange.get();
 
       // when / then
-      assertThatThrownBy(() -> refused.orderRecovery(SOME_RETRY_ORDER, SOME_SWEEP_CLOCK))
+      assertThatThrownBy(() -> stopped.orderRecovery(new RecoveryOrder("recovery-2", RecoveryAction.REFUND,
+        SOME_RECOVERY_REASON), SOME_SWEEP_CLOCK))
+        .isInstanceOf(RecoveryNotOfferedException.class)
+        .hasMessage("Exchange %s is offered no REFUND in %s".formatted(SOME_EXCHANGE_ID, stopped.getCurrentState()));
+    }
+
+    @Test
+    void shouldRefuseAReturnWhenTheSweepFailed() {
+      // given
+      var failed = sweepRefusedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> failed.orderRecovery(SOME_RETURN_ORDER, SOME_SWEEP_CLOCK))
         .isInstanceOf(RecoveryNotOfferedException.class);
+    }
+
+    @Test
+    void shouldAwaitTheRefundOnceOrdered() {
+      // when
+      var actual = ordered(sweepRefusedExchange(), SOME_REFUND_ORDER).awaitsRefundOrder();
+
+      // then
+      assertThat(actual).isTrue();
     }
 
     @Test

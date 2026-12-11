@@ -64,6 +64,10 @@ public final class DepositPostingFixtures {
     return posted(postingExchange(), PostingOutcome.POSTED).getLast().exchange();
   }
 
+  public static Exchange postingRefusedExchange() {
+    return posted(postingExchange(), PostingOutcome.REFUSED).getLast().exchange();
+  }
+
   public static Exchange postingFailedExchange() {
     return postingExchange().failPosting(SOME_POSTING_CLOCK).exchange();
   }

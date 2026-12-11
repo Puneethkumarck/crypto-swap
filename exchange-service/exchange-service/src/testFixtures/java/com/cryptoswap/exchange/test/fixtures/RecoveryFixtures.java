@@ -38,6 +38,8 @@ public final class RecoveryFixtures {
   public static final String SOME_HELD_REFUND_ADDRESS = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
   public static final RecoveryOrder SOME_RETRY_ORDER = new RecoveryOrder(SOME_RECOVERY_KEY, RecoveryAction.RETRY,
     SOME_RECOVERY_REASON);
+  public static final RecoveryOrder SOME_REFUND_ORDER = new RecoveryOrder(SOME_RECOVERY_KEY, RecoveryAction.REFUND,
+    SOME_RECOVERY_REASON);
   public static final RecoveryOrder SOME_RETURN_ORDER = new RecoveryOrder(SOME_RECOVERY_KEY, RecoveryAction.RETURN,
     SOME_RECOVERY_REASON);
 
