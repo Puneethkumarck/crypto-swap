@@ -1859,7 +1859,7 @@ class ExchangeTest {
     private static Exchange settled(Exchange exchange, TransferState state, @Nullable String hash,
       @Nullable CryptoAmount fee) {
       var sweep = Objects.requireNonNull(exchange.sweep());
-      return exchange.toBuilder().sweep(new SweepTransfer(sweep.reference(), sweep.amount(),
+      return exchange.toBuilder().sweep(new SweepTransfer(sweep.reference(), 1, sweep.amount(),
         sweep.destinationAddress(), state, hash, fee)).build();
     }
 
@@ -2984,7 +2984,7 @@ class ExchangeTest {
 
       // then
       assertThat(actual.getCurrentState()).isEqualTo(Exchange.Stage.HOLDING_MOVE_COMPLETED);
-      assertThat(actual.holdingMove()).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT,
+      assertThat(actual.holdingMove()).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, 1, SOME_MOVED_AMOUNT,
         SOME_REFUND_FEE_ESTIMATE, TransferState.COMPLETED, SOME_HOLDING_MOVE_HASH, SOME_HOLDING_MOVE_NETWORK_FEE));
     }
 

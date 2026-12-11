@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 public record HoldingMove(
   String reference,
+  int attempt,
   CryptoAmount amount,
   CryptoAmount withheld,
   TransferState state,
@@ -17,6 +18,9 @@ public record HoldingMove(
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(withheld, "withheld");
     Objects.requireNonNull(state, "state");
+    if (attempt < 1) {
+      throw new IllegalArgumentException("A move's attempt is 1 or more, got " + attempt);
+    }
     if (amount.value().signum() <= 0) {
       throw new IllegalArgumentException("A move has a positive amount, got " + amount);
     }
@@ -30,11 +34,15 @@ public record HoldingMove(
   }
 
   public static HoldingMove requested(String reference, CryptoAmount amount, CryptoAmount withheld) {
-    return new HoldingMove(reference, amount, withheld, TransferState.REQUESTED, null, null);
+    return requested(reference, 1, amount, withheld);
+  }
+
+  public static HoldingMove requested(String reference, int attempt, CryptoAmount amount, CryptoAmount withheld) {
+    return new HoldingMove(reference, attempt, amount, withheld, TransferState.REQUESTED, null, null);
   }
 
   public HoldingMove settled(TransferResult result) {
     var settled = result.outcome() == TransferOutcome.COMPLETED ? TransferState.COMPLETED : TransferState.FAILED;
-    return new HoldingMove(reference, amount, withheld, settled, result.transactionHash(), result.networkFee());
+    return new HoldingMove(reference, attempt, amount, withheld, settled, result.transactionHash(), result.networkFee());
   }
 }

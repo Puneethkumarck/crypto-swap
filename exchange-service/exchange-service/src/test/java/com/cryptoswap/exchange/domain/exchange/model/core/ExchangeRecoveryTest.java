@@ -536,7 +536,7 @@ class ExchangeRecoveryTest {
       // given
       var swept = new CryptoAmount(new BigDecimal("1.123456789012"), Asset.ETH);
       var exchange = orderFailedExchange().toBuilder()
-        .sweep(new SweepTransfer("sweep", swept, "0xabc", TransferState.COMPLETED, "0xhash",
+        .sweep(new SweepTransfer("sweep", 1, swept, "0xabc", TransferState.COMPLETED, "0xhash",
           new CryptoAmount(new BigDecimal("0.0001"), Asset.ETH)))
         .build();
 
@@ -552,7 +552,7 @@ class ExchangeRecoveryTest {
       // given
       var swept = new CryptoAmount(new BigDecimal("1.123456789012"), Asset.ETH);
       var failed = orderFailedExchange().toBuilder()
-        .sweep(new SweepTransfer("sweep", swept, "0xabc", TransferState.COMPLETED, "0xhash",
+        .sweep(new SweepTransfer("sweep", 1, swept, "0xabc", TransferState.COMPLETED, "0xhash",
           new CryptoAmount(new BigDecimal("0.0001"), Asset.ETH)))
         .build();
       var ordered = ordered(failed, SOME_RETURN_ORDER);

@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 public record HoldingMoveJson(
   String reference,
+  @Nullable Integer attempt,
   String amount,
   String withheld,
   Asset asset,

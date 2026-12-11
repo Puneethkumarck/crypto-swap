@@ -24,7 +24,7 @@ class SweepTransferTest {
     var actual = SweepTransfer.requested(SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS);
 
     // then
-    assertThat(actual).isEqualTo(new SweepTransfer(SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
+    assertThat(actual).isEqualTo(new SweepTransfer(SOME_SWEEP_REFERENCE, 1, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
       TransferState.REQUESTED, null, null));
   }
 
@@ -37,7 +37,7 @@ class SweepTransferTest {
     var actual = requested.settled(COMPLETED_SWEEP);
 
     // then
-    assertThat(actual).isEqualTo(new SweepTransfer(SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
+    assertThat(actual).isEqualTo(new SweepTransfer(SOME_SWEEP_REFERENCE, 1, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
       TransferState.COMPLETED, SOME_SWEEP_HASH, SOME_SWEEP_FEE));
   }
 
@@ -51,7 +51,7 @@ class SweepTransferTest {
     var actual = requested.settled(failed);
 
     // then
-    assertThat(actual).isEqualTo(new SweepTransfer(SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
+    assertThat(actual).isEqualTo(new SweepTransfer(SOME_SWEEP_REFERENCE, 1, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
       TransferState.FAILED, SOME_SWEEP_HASH, SOME_SWEEP_FEE));
   }
 
@@ -70,9 +70,31 @@ class SweepTransferTest {
   @Test
   void shouldRefuseACompletedSweepWithoutAHash() {
     // when / then
-    assertThatThrownBy(() -> new SweepTransfer(SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
+    assertThatThrownBy(() -> new SweepTransfer(SOME_SWEEP_REFERENCE, 1, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS,
       TransferState.COMPLETED, null, null))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A completed sweep has a transaction hash");
+  }
+
+  @Test
+  void shouldRefuseAnAttemptBelowOne() {
+    // when / then
+    assertThatThrownBy(() -> SweepTransfer.requested(SOME_SWEEP_REFERENCE, 0, SOME_SWEPT_AMOUNT,
+      SOME_FUNDING_ADDRESS))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A sweep's attempt is 1 or more, got 0");
+  }
+
+  @Test
+  void shouldKeepItsAttemptWhenSettled() {
+    // given
+    var second = SweepTransfer.requested(SOME_SWEEP_REFERENCE + ":2", 2, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS);
+
+    // when
+    var actual = second.settled(COMPLETED_SWEEP);
+
+    // then
+    assertThat(actual).isEqualTo(new SweepTransfer(SOME_SWEEP_REFERENCE + ":2", 2, SOME_SWEPT_AMOUNT,
+      SOME_FUNDING_ADDRESS, TransferState.COMPLETED, SOME_SWEEP_HASH, SOME_SWEEP_FEE));
   }
 }

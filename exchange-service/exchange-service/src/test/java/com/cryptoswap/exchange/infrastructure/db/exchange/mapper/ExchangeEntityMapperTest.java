@@ -1,5 +1,15 @@
 package com.cryptoswap.exchange.infrastructure.db.exchange.mapper;
 
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMove;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
+import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
+import com.cryptoswap.exchange.infrastructure.db.exchange.HoldingMoveJson;
+
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
@@ -222,7 +232,7 @@ class ExchangeEntityMapperTest {
   @Test
   void shouldStoreTheSweepAsOneJsonValueWithItsAmountsAsText() {
     // given
-    var expected = new SweepJson(SOME_SWEEP_REFERENCE, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
+    var expected = new SweepJson(SOME_SWEEP_REFERENCE, 1, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
       TransferState.COMPLETED, SOME_SWEEP_HASH, "0.0001", Asset.BTC);
 
     // when
@@ -320,7 +330,7 @@ class ExchangeEntityMapperTest {
   @Test
   void shouldStoreTheCompletedRefundWithItsAmountsAsText() {
     // given
-    var expected = new RefundJson(SOME_REFUND_REFERENCE, "0.4999", "0.0001", Asset.BTC, SOME_REFUND_ADDRESS,
+    var expected = new RefundJson(SOME_REFUND_REFERENCE, 1, "0.4999", "0.0001", Asset.BTC, SOME_REFUND_ADDRESS,
       TransferState.COMPLETED, SOME_REFUND_HASH, "0.00009", Asset.BTC);
 
     // when
@@ -392,7 +402,7 @@ class ExchangeEntityMapperTest {
   @Test
   void shouldStoreNoFeeWhenNoneWasReported() {
     // given
-    var expected = new SweepJson(SOME_SWEEP_REFERENCE, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
+    var expected = new SweepJson(SOME_SWEEP_REFERENCE, 1, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
       TransferState.REQUESTED, null, null, null);
 
     // when
@@ -427,5 +437,61 @@ class ExchangeEntityMapperTest {
 
     // then
     assertThat(actual).isNotNull().extracting(UUID::version).isEqualTo(7);
+  }
+
+  @Test
+  void shouldReadASweepStoredWithoutAnAttemptAsTheFirst() {
+    // given
+    var json = new SweepJson(SOME_SWEEP_REFERENCE, null, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
+      TransferState.REQUESTED, null, null, null);
+
+    // when
+    var actual = mapper.toSweep(json);
+
+    // then
+    assertThat(actual).isEqualTo(SweepTransfer.requested(SOME_SWEEP_REFERENCE, SOME_SWEPT_AMOUNT,
+      SOME_FUNDING_ADDRESS));
+  }
+
+  @Test
+  void shouldReadARefundStoredWithoutAnAttemptAsTheFirst() {
+    // given
+    var json = new RefundJson(SOME_REFUND_REFERENCE, null, "0.4999", "0.0001", Asset.BTC, SOME_REFUND_ADDRESS,
+      TransferState.REQUESTED, null, null, null);
+
+    // when
+    var actual = mapper.toRefund(json);
+
+    // then
+    assertThat(actual).isEqualTo(RefundTransfer.requested(SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+      SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS));
+  }
+
+  @Test
+  void shouldReadAMoveStoredWithoutAnAttemptAsTheFirst() {
+    // given
+    var json = new HoldingMoveJson(SOME_HOLDING_MOVE_REFERENCE, null, "0.4999", "0.0001", Asset.BTC,
+      TransferState.REQUESTED, null, null, null);
+
+    // when
+    var actual = mapper.toHoldingMove(json);
+
+    // then
+    assertThat(actual).isEqualTo(HoldingMove.requested(SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT,
+      SOME_REFUND_FEE_ESTIMATE));
+  }
+
+  @Test
+  void shouldStoreTheAttemptOfANumberedSweep() {
+    // given
+    var sweep = SweepTransfer.requested(SOME_SWEEP_REFERENCE + ":2", 2, SOME_SWEPT_AMOUNT, SOME_FUNDING_ADDRESS);
+    var expected = new SweepJson(SOME_SWEEP_REFERENCE + ":2", 2, "0.5", Asset.BTC, SOME_FUNDING_ADDRESS,
+      TransferState.REQUESTED, null, null, null);
+
+    // when
+    var actual = mapper.toJson(sweep);
+
+    // then
+    assertThat(actual).isEqualTo(expected);
   }
 }

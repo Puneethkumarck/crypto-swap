@@ -135,7 +135,7 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var fee = sweep.networkFee();
-    return new SweepJson(sweep.reference(), sweep.amount().toPlainString(), sweep.amount().asset(),
+    return new SweepJson(sweep.reference(), sweep.attempt(), sweep.amount().toPlainString(), sweep.amount().asset(),
       sweep.destinationAddress(), sweep.state(), sweep.transactionHash(), fee == null ? null : fee.toPlainString(),
       fee == null ? null : fee.asset());
   }
@@ -147,8 +147,12 @@ public interface ExchangeEntityMapper {
     var feeValue = json.networkFee();
     var feeAsset = json.networkFeeAsset();
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
-    return new SweepTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    return new SweepTransfer(json.reference(), attemptOf(json.attempt()), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.destinationAddress(), json.state(), json.transactionHash(), fee);
+  }
+
+  private static int attemptOf(@Nullable Integer attempt) {
+    return attempt == null ? 1 : attempt;
   }
 
   default @Nullable PayoutJson toJson(@Nullable PayoutTransfer payout) {
@@ -165,8 +169,7 @@ public interface ExchangeEntityMapper {
     if (json == null) {
       return null;
     }
-    var attempt = json.attempt();
-    return new PayoutTransfer(json.reference(), attempt == null ? 1 : attempt,
+    return new PayoutTransfer(json.reference(), attemptOf(json.attempt()),
       new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       json.recipientAddress(), json.state(), json.venueWithdrawalReference(), json.transactionHash(),
       amountOf(json.networkFee(), json.asset()), amountOf(json.paidOut(), json.asset()), json.failureReason());
@@ -221,7 +224,7 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var fee = refund.networkFee();
-    return new RefundJson(refund.reference(), refund.amount().toPlainString(), refund.withheld().toPlainString(),
+    return new RefundJson(refund.reference(), refund.attempt(), refund.amount().toPlainString(), refund.withheld().toPlainString(),
       refund.amount().asset(), refund.destinationAddress(), refund.state(), refund.transactionHash(),
       fee == null ? null : fee.toPlainString(), fee == null ? null : fee.asset());
   }
@@ -233,7 +236,7 @@ public interface ExchangeEntityMapper {
     var feeValue = json.networkFee();
     var feeAsset = json.networkFeeAsset();
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
-    return new RefundTransfer(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    return new RefundTransfer(json.reference(), attemptOf(json.attempt()), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.destinationAddress(), json.state(),
       json.transactionHash(), fee);
   }
@@ -243,7 +246,7 @@ public interface ExchangeEntityMapper {
       return null;
     }
     var fee = move.networkFee();
-    return new HoldingMoveJson(move.reference(), move.amount().toPlainString(), move.withheld().toPlainString(),
+    return new HoldingMoveJson(move.reference(), move.attempt(), move.amount().toPlainString(), move.withheld().toPlainString(),
       move.amount().asset(), move.state(), move.transactionHash(), fee == null ? null : fee.toPlainString(),
       fee == null ? null : fee.asset());
   }
@@ -255,7 +258,7 @@ public interface ExchangeEntityMapper {
     var feeValue = json.networkFee();
     var feeAsset = json.networkFeeAsset();
     var fee = feeValue == null || feeAsset == null ? null : new CryptoAmount(new BigDecimal(feeValue), feeAsset);
-    return new HoldingMove(json.reference(), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
+    return new HoldingMove(json.reference(), attemptOf(json.attempt()), new CryptoAmount(new BigDecimal(json.amount()), json.asset()),
       new CryptoAmount(new BigDecimal(json.withheld()), json.asset()), json.state(), json.transactionHash(), fee);
   }
 

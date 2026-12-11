@@ -26,7 +26,7 @@ class RefundTransferTest {
       SOME_REFUND_ADDRESS);
 
     // then
-    assertThat(actual).isEqualTo(new RefundTransfer(SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+    assertThat(actual).isEqualTo(new RefundTransfer(SOME_REFUND_REFERENCE, 1, SOME_REFUNDED_AMOUNT,
       SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.REQUESTED, null, null));
   }
 
@@ -40,7 +40,7 @@ class RefundTransferTest {
     var actual = requested.settled(COMPLETED_REFUND);
 
     // then
-    assertThat(actual).isEqualTo(new RefundTransfer(SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+    assertThat(actual).isEqualTo(new RefundTransfer(SOME_REFUND_REFERENCE, 1, SOME_REFUNDED_AMOUNT,
       SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.COMPLETED, SOME_REFUND_HASH,
       SOME_REFUND_NETWORK_FEE));
   }
@@ -55,7 +55,7 @@ class RefundTransferTest {
     var actual = requested.settled(new TransferResult(TransferOutcome.FAILED, null, null));
 
     // then
-    assertThat(actual).isEqualTo(new RefundTransfer(SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+    assertThat(actual).isEqualTo(new RefundTransfer(SOME_REFUND_REFERENCE, 1, SOME_REFUNDED_AMOUNT,
       SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.FAILED, null, null));
   }
 
@@ -87,9 +87,18 @@ class RefundTransferTest {
   @Test
   void shouldRefuseACompletedRefundWithoutAHash() {
     // when / then
-    assertThatThrownBy(() -> new RefundTransfer(SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT,
+    assertThatThrownBy(() -> new RefundTransfer(SOME_REFUND_REFERENCE, 1, SOME_REFUNDED_AMOUNT,
       SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.COMPLETED, null, null))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("A completed refund has a transaction hash");
+  }
+
+  @Test
+  void shouldRefuseAnAttemptBelowOne() {
+    // when / then
+    assertThatThrownBy(() -> RefundTransfer.requested(SOME_REFUND_REFERENCE, 0, SOME_REFUNDED_AMOUNT,
+      SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A refund's attempt is 1 or more, got 0");
   }
 }
