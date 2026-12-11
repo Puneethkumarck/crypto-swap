@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange;
 
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
+import static com.cryptoswap.custody.api.model.CustodyApiFixtures.failed;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.failedStatusChanged;
@@ -32,6 +33,7 @@ import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
 import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
+import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.api.model.ApiError;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
@@ -208,6 +210,35 @@ class HoldingWalletBusinessTest extends BusinessTest {
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundedStatusChanged(created.exchangeId(), Instant.EPOCH));
+  }
+
+  @Test
+  void shouldRefundFromTheDepositAddressAnAddressReleasedAfterAFailedMove() throws Exception {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    givenEveryCheckPasses();
+    var created = refundPending();
+    transferTopic.await(keyedBy(created), 1, TIMERS);
+    var held = exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
+      REFUND_ADDRESS_REQUEST);
+    otherServices.send(context.transferResults(), created.exchangeId().toString(), objectMapper.writeValueAsString(
+      failed(holdingMoveRequest(created.exchangeId(), AssetCode.BTC, "0.4999"), "400 InsufficientBalance")));
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(exchangeServiceClient.exchange(created.exchangeId())
+      .delayed()).isTrue());
+
+    // when
+    var released = decide(created, "business-held-release-failed-move", HeldRefundAddressOutcome.RELEASE,
+      SOME_REFUND_ADDRESS);
+
+    // then
+    assertThat(held.refund()).extracting(RefundResponse::state).isEqualTo(RefundState.ADDRESS_HELD);
+    assertThat(released.statusCode()).as(released.body()).isEqualTo(200);
+    var refund = objectMapper.readValue(transferTopic.await(keyedBy(created), 2, PATIENCE).getLast().value(),
+      RequestTransferCommand.class);
+    assertThat(refund).extracting(RequestTransferCommand::purpose, RequestTransferCommand::destinationAddress)
+      .containsExactly(TransferPurpose.REFUND, SOME_REFUND_ADDRESS);
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()).refund()).extracting(RefundResponse::state)
+      .isNotEqualTo(RefundState.ADDRESS_HELD);
   }
 
   @Test

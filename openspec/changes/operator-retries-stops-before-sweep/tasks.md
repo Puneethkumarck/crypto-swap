@@ -92,5 +92,5 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
 
 ## 5. Business tests and docs
 
-- [ ] 5.1 Add the three business tests of the `exchange-operator-recovery` delta to `RecoveryBusinessTest`, with helpers in `common/`, and check the stubs before creation (#40's learning). Run with `--tests` for that class.
-- [ ] 5.2 Update `harness.md`'s exchange-service row: the stops before the sweep that wait, `REFUND`, and the numbered deposit, sweep, move, refund and refund Posting references. Grep `docs/` and `learnings.md` for "goes no further" and `#167`. Verify by reading the diff, then run `make fast`.
+- [x] 5.1 Add the three business tests of the `exchange-operator-recovery` delta to `RecoveryBusinessTest`, with helpers in `common/`, and check the stubs before creation (#40's learning). Run with `--tests` for that class.
+- [x] 5.2 Update `harness.md`'s exchange-service row: the stops before the sweep that wait, `REFUND`, and the numbered deposit, sweep, move, refund and refund Posting references. Grep `docs/` and `learnings.md` for "goes no further" and `#167`. Verify by reading the diff, then run `make fast`.
