@@ -8,6 +8,8 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.searchViewRowOf;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
@@ -58,6 +60,30 @@ class ExchangeEntityMapperTest {
   void shouldReadBackTheExchangeItWrote() {
     // given
     var exchange = createdExchange();
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldReadBackAPostedExtraDepositWithItsSteps() {
+    // given
+    var exchange = withPostedExtraDeposit(createdExchange());
+
+    // when
+    var actual = mapper.toDomain(mapper.toEntity(exchange));
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(exchange);
+  }
+
+  @Test
+  void shouldReadBackAConfirmingExtraDepositAsStillOpen() {
+    // given
+    var exchange = withConfirmingExtraDeposit(createdExchange());
 
     // when
     var actual = mapper.toDomain(mapper.toEntity(exchange));

@@ -3,9 +3,13 @@ package com.cryptoswap.exchange;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.completed;
 import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.CREATE_EXCHANGE_REQUEST;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
+import static com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper.depositOf;
+import static com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper.referenceOf;
 import static com.cryptoswap.exchange.test.fixtures.CreationLimitFixtures.uniqueClientIp;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.completedWithdrawal;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -13,22 +17,20 @@ import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
 import com.cryptoswap.custody.api.model.DepositDroppedNotification;
-import com.cryptoswap.custody.api.model.DepositNotification;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
-import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.ExchangeTopics;
 import com.cryptoswap.exchange.api.model.ExtraDepositReturnRequest;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.VerifyingReason;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
+import com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
-import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
-import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import io.temporal.client.WorkflowClient;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -61,6 +63,7 @@ class ExtraDepositBusinessTest extends BusinessTest {
   private static final Duration LATE_DEPOSIT_WINDOW = Duration.ofSeconds(3);
   private static final Duration COOLDOWN = Duration.ofSeconds(15);
   private static final String RETURN_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7";
+  private static final String BTC_RETURN_ADDRESS = "bc1qextra0business0test0return0z7y6x5w4v3";
   private static final String REASON = "Guest asked for it back";
 
   private final ObjectMapper objectMapper;
@@ -69,10 +72,10 @@ class ExtraDepositBusinessTest extends BusinessTest {
   private final HttpClient http = HttpClient.newHttpClient();
 
   private KafkaTestProducer otherServices;
-  private KafkaTestTopic postingRequests;
-  private KafkaTestTopic transferRequests;
   private KafkaTestTopic releaseTopic;
+  private KafkaTestTopic statusTopic;
   private ExchangeBusinessTestHelper helper;
+  private ExtraDepositBusinessTestHelper extra;
 
   @Autowired
   ExtraDepositBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
@@ -86,18 +89,18 @@ class ExtraDepositBusinessTest extends BusinessTest {
   @BeforeEach
   void openTopics() {
     otherServices = new KafkaTestProducer(context.kafkaBrokers());
-    postingRequests = new KafkaTestTopic(context.kafkaBrokers(), context.postingRequests());
-    transferRequests = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.TRANSFER_REQUESTS);
     releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
+    statusTopic = new KafkaTestTopic(context.kafkaBrokers(), ExchangeTopics.STATUS_NOTIFICATIONS);
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
+    extra = new ExtraDepositBusinessTestHelper(context, objectMapper, helper);
   }
 
   @AfterEach
   void closeTopics() {
+    extra.close();
+    statusTopic.close();
     releaseTopic.close();
-    transferRequests.close();
-    postingRequests.close();
     otherServices.close();
   }
 
@@ -108,9 +111,8 @@ class ExtraDepositBusinessTest extends BusinessTest {
     givenEveryCheckPasses();
     var created = expired();
     var transferId = "transfer-extra-" + UUID.randomUUID();
-    var prefix = created.exchangeId() + ":X" + ExtraDeposit.referenceHashOf(transferId);
-    helper.publishDeposit(ethDeposit(created, transferId, 30));
-    helper.publishPosted(postingRequest(created, prefix + ":DEPOSIT:1"));
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
     await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()),
       read -> read.status() == ExchangeStatus.VERIFYING && read.ownStatus() == ExchangeStatus.EXPIRED
         && read.verifyingReason() == VerifyingReason.IRREGULAR_DEPOSIT);
@@ -122,9 +124,9 @@ class ExtraDepositBusinessTest extends BusinessTest {
 
     // when
     orderReturn(created);
-    var request = transferRequest(created, prefix + ":RETURN:1");
+    var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
     helper.publishTransferResult(completed(request, "0xreturn", new BigDecimal("0.0004"), AssetCode.ETH));
-    helper.publishPosted(postingRequest(created, prefix + ":RETURNED:1"));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
 
     // then
     assertThat(request.amount()).isEqualByComparingTo("0.199");
@@ -141,8 +143,7 @@ class ExtraDepositBusinessTest extends BusinessTest {
     givenEveryCheckPasses();
     var created = expired();
     var transferId = "transfer-extra-dropped-" + UUID.randomUUID();
-    var prefix = created.exchangeId() + ":X" + ExtraDeposit.referenceHashOf(transferId);
-    helper.publishDeposit(ethDeposit(created, transferId, 0));
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 0));
     await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()).status(),
       status -> status == ExchangeStatus.VERIFYING);
 
@@ -154,8 +155,40 @@ class ExtraDepositBusinessTest extends BusinessTest {
     // then
     await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()).status(),
       status -> status == ExchangeStatus.EXPIRED);
-    assertThat(postingRequests.readFor(record -> record.value().contains(prefix), Duration.ofSeconds(3)))
-      .isEmpty();
+    assertThat(extra.postingsNamed(created, referenceOf(created, transferId, ""), Duration.ofSeconds(3))).isEmpty();
+  }
+
+  @Test
+  void shouldHoldAFinishedExchangeInVerifyingForASecondDepositAndPublishFinishedOnceItIsReturned()
+    throws Exception {
+    // given
+    givenEveryCheckPasses();
+    givenTheVenueGivesItsFundingAddress();
+    var created = extra.payoutRequested();
+    var transferId = "transfer-extra-same-" + UUID.randomUUID();
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.BTC, "0.01", 30));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1")));
+
+    // when
+    helper.publishWithdrawalResult(completedWithdrawal(created.exchangeId(), "8.07470021", "0.0004"));
+    helper.publishPosted(extra.posting(created, payoutPostingReference(created.exchangeId())));
+
+    // then
+    await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()),
+      read -> read.status() == ExchangeStatus.VERIFYING && read.ownStatus() == ExchangeStatus.FINISHED);
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, BTC_RETURN_ADDRESS, true, null,
+      null));
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    orderReturn(created, BTC_RETURN_ADDRESS);
+    var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
+    helper.publishTransferResult(completed(request, "0xreturnbtc", new BigDecimal("0.00005"), AssetCode.BTC));
+    helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
+    await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()).status(),
+      status -> status == ExchangeStatus.FINISHED);
+    assertThat(request.amount()).isEqualByComparingTo("0.0099");
+    assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), Duration.ofSeconds(3))))
+      .filteredOn(change -> change.status() == ExchangeStatus.FINISHED)
+      .hasSize(1);
   }
 
   private ExchangeResponse expired() {
@@ -166,37 +199,22 @@ class ExtraDepositBusinessTest extends BusinessTest {
     return created;
   }
 
-  private static DepositNotification ethDeposit(ExchangeResponse created, String transferId, int confirmations) {
-    return new DepositNotification(created.exchangeId(), created.depositAddress(), transferId, "0xextra",
-      confirmations, AssetCode.ETH, new BigDecimal("0.2"), Instant.now());
-  }
-
-  private PostingRequestedEvent postingRequest(ExchangeResponse created, String reference) {
-    var records = postingRequests.await(record -> keyedBy(created).test(record)
-      && reference.equals(objectMapper.readValue(record.value(), PostingRequestedEvent.class).reference()), 1,
-      PATIENCE);
-    return objectMapper.readValue(records.getFirst().value(), PostingRequestedEvent.class);
-  }
-
-  private RequestTransferCommand transferRequest(ExchangeResponse created, String reference) {
-    var records = transferRequests.await(record -> keyedBy(created).test(record)
-      && reference.equals(objectMapper.readValue(record.value(), RequestTransferCommand.class)
-        .idempotencyReference()),
-      1, PATIENCE);
-    return objectMapper.readValue(records.getFirst().value(), RequestTransferCommand.class);
-  }
-
   private void orderReturn(ExchangeResponse created) throws IOException, InterruptedException {
+    orderReturn(created, RETURN_ADDRESS);
+  }
+
+  private void orderReturn(ExchangeResponse created, String destination) throws IOException,
+    InterruptedException {
     var depositId = ops(created).extraDeposits().getFirst().extraDepositId();
     var path = OpsRoutes.RETURN_EXTRA_DEPOSIT.replace("{exchangeId}", created.exchangeId().toString())
       .replace("{depositId}", depositId.toString());
     var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
       .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
-      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "business-extra-return-" + depositId)
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, depositId.toString())
       .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
       .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
       .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
-        new ExtraDepositReturnRequest(RETURN_ADDRESS, REASON))))
+        new ExtraDepositReturnRequest(destination, REASON))))
       .build(), HttpResponse.BodyHandlers.ofString());
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
   }
