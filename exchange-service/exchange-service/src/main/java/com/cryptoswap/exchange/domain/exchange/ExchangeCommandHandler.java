@@ -478,6 +478,11 @@ public class ExchangeCommandHandler {
         exchange.getCurrentState());
       return Optional.of(sweepWait(exchange));
     }
+    if (exchange.getCurrentState() == Exchange.Stage.SWEEP_FAILED) {
+      log.error("Sweep could not be requested again, the Exchange waits for an operator exchangeId={} cause={}",
+        exchangeId, cause);
+      return Optional.empty();
+    }
     if (!sweepWasDue(exchange)) {
       log.info("Unrequested sweep changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
@@ -1132,6 +1137,7 @@ public class ExchangeCommandHandler {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
+    requireCoinsAtTheirSource(exchange);
     if (!exchange.canRefund(feeEstimate)) {
       var change = exchange.stopRefundUnavailable(reason, clock);
       exchanges.save(change.exchange());
@@ -1159,6 +1165,7 @@ public class ExchangeCommandHandler {
       log.info("Refund Address on file since it was read, the refund is tried again exchangeId={}", exchangeId);
       throw ConcurrentChangeException.ofRefundAddressArrived(exchangeId);
     }
+    requireCoinsAtTheirSource(exchange);
     var change = exchange.stopWithoutRefundAddress(reason, clock);
     exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
@@ -1248,6 +1255,11 @@ public class ExchangeCommandHandler {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
+    if (exchange.getCurrentState() == Exchange.Stage.REFUND_FAILED) {
+      log.error("Refund could not be requested again, the Exchange waits for an operator exchangeId={} cause={}",
+        exchangeId, cause);
+      return Optional.empty();
+    }
     if (!refundWasDue(exchange)) {
       log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
@@ -1263,7 +1275,21 @@ public class ExchangeCommandHandler {
 
   private static boolean refundWasDue(Exchange exchange) {
     return screenedOrReleased(exchange) || exchange.getCurrentState() == Exchange.Stage.DEPOSIT_REFUSED
-      || refundAddressGivenInRefundPending(exchange) || guestDidNotApproveFreshEstimate(exchange);
+      || refundAddressGivenInRefundPending(exchange) || guestDidNotApproveFreshEstimate(exchange)
+      || exchange.awaitsRefundOrder()
+      || (exchange.getCurrentState() == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.refundAddress() != null);
+  }
+
+  private static void requireCoinsAtTheirSource(Exchange exchange) {
+    var sweep = exchange.sweep();
+    var move = exchange.holdingMove();
+    var sweepUnderWay = sweep != null && sweep.state() != TransferState.FAILED;
+    var moveUnderWay = move != null && move.state() == TransferState.REQUESTED;
+    if (sweepUnderWay || moveUnderWay) {
+      log.info("Sweep or move under way, the refund waits for its result exchangeId={} stage={}",
+        exchange.publicId(), exchange.getCurrentState());
+      throw ConcurrentChangeException.ofCoinsLeavingTheDepositAddress(exchange.publicId());
+    }
   }
 
   private static boolean refundAddressGivenInRefundPending(Exchange exchange) {

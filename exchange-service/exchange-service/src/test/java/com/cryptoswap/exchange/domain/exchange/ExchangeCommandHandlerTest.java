@@ -45,6 +45,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posti
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSIT_ADDRESS;
@@ -109,6 +110,7 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.holdingMoveFailedWithAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
@@ -121,10 +123,12 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnSettl
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returningExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.sweepPostingRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.sweepRefusedWithoutRefundAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
@@ -4637,6 +4641,132 @@ class ExchangeCommandHandlerTest {
       assertThat(actual).isEqualTo(Recovery.restarted());
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStayInTheSweepsStopWhenARestartedSweepCannotBeRequestedAgain(CapturedOutput output) {
+      // given
+      var restarted = retried(sweepUnrequestedExchange());
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).sweepUnrequested(SOME_EXCHANGE_ID, "limits unread");
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Sweep could not be requested again, the Exchange waits for an operator exchangeId="
+          + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStayInTheRefundsStopWhenARestartedRefundCannotBeRequestedAgain(CapturedOutput output) {
+      // given
+      var restarted = retried(refundUnrequestedExchange());
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, "fee unread");
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).shouldHaveNoMoreInteractions();
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund could not be requested again, the Exchange waits for an operator exchangeId="
+          + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldStopTheOrderedRefundWhenItCannotBeRequestedAndCarryOutTheOrder() {
+      // given
+      var ordered = ordered(sweepRefusedExchange(), SOME_REFUND_ORDER);
+      var failed = ordered.failRefundRequest(RefundReason.EXCHANGE_FAILED, SOME_SWEEP_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(failed)).willReturn(failed);
+
+      // when
+      handlerAt(SOME_SWEEP_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, RefundReason.EXCHANGE_FAILED, "fee unread");
+
+      // then
+      then(exchanges).should().save(failed);
+      assertThat(failed.recoveries().getLast().isCarriedOut()).isTrue();
+    }
+
+    @Test
+    void shouldStopARefundForAnAddressAfterAFailedMoveWhenItCannotBeRequested() {
+      // given
+      var failedMove = holdingMoveFailedWithAddressExchange();
+      var failed = failedMove.failRefundRequest(SOME_REFUND_REASON, SOME_HOLDING_MOVE_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(failedMove));
+      given(exchanges.save(failed)).willReturn(failed);
+
+      // when
+      handlerAt(SOME_HOLDING_MOVE_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, "fee unread");
+
+      // then
+      then(exchanges).should().save(failed);
+    }
+
+    @Test
+    void shouldRefundTheDepositFromTheDepositAddressAfterAFailedMove() {
+      // given
+      var failedMove = holdingMoveFailedWithAddressExchange();
+      var refunding = new ExchangeStateUpdater().apply(failedMove, failedMove.refundSteps(SOME_REFUND_REASON,
+        SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(failedMove));
+      given(exchanges.save(refunding)).willReturn(refunding);
+
+      // when
+      var actual = handlerAt(SOME_HOLDING_MOVE_CLOCK).requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON,
+        SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).contains(new ResultWait(SOME_REFUND_REFERENCE, SOME_REFUND_TIMEOUT));
+      then(eventPublisher).should().publish(new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE,
+        SOME_REFUNDED_AMOUNT, OTHER_REFUND_ADDRESS, false));
+    }
+
+    static Stream<Arguments> coinsUnderWay() {
+      return Stream.of(
+        Arguments.of("the sweep has no result", (Supplier<Exchange>) () -> sweepTimedOutExchange()),
+        Arguments.of("the sweep completed", (Supplier<Exchange>) () -> sweptExchange()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("coinsUnderWay")
+    void shouldRefuseARefundFromTheDepositAddressWhileItsCoinsAreUnderWay(String name, Supplier<Exchange> exchange) {
+      // given
+      var underWay = exchange.get();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(underWay));
+
+      // when / then
+      assertThatThrownBy(() -> handlerAt(SOME_HOLDING_MOVE_CLOCK).requestRefund(SOME_EXCHANGE_ID,
+        RefundReason.EXCHANGE_FAILED, SOME_REFUND_FEE_ESTIMATE))
+        .isInstanceOf(ConcurrentChangeException.class);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWaitForAnAddressForAnOrderedRefundWithNoneOnFileAndCarryOutTheOrder() {
+      // given
+      var ordered = ordered(sweepRefusedWithoutRefundAddressExchange(), SOME_REFUND_ORDER);
+      var change = ordered.stopWithoutRefundAddress(RefundReason.EXCHANGE_FAILED, SOME_SWEEP_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).stopWithoutRefundAddress(SOME_EXCHANGE_ID,
+        RefundReason.EXCHANGE_FAILED);
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).should().save(change.exchange());
+      then(eventPublisher).should().publish(change.event());
     }
 
     @Test

@@ -48,7 +48,7 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
   - `recoveryCarriedOut` answers `REFUND` and `RESTART` from the last carried-out order.
 
   Verify in `ExchangeCommandHandlerTest.RecoveryTests`: each new case, and a `shouldWriteNothing…` test for a second run.
-- [ ] 3.2 Widen the guards (D4):
+- [x] 3.2 Widen the guards (D4):
   - `sweepWasDue`, with `SWEEP_FAILED` and no sweep kept there at ERROR on a second failure;
   - `refundWasDue`;
   - `SweepRequester`;

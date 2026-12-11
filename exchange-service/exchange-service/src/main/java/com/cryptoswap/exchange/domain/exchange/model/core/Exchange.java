@@ -249,6 +249,7 @@ public record Exchange(
     .withTransition(Stage.REFUND_FAILED, Stage.REFUND_TRIGGERED, StateMachine.noAction())
     .withTransition(Stage.REFUND_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_FAILED, Stage.HOLDING_REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_UNAVAILABLE, StateMachine.noAction())
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_TRIGGERED, StateMachine.noAction())
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())

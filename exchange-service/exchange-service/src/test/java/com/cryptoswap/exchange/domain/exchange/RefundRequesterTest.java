@@ -2,6 +2,8 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaimedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_REFUND_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
@@ -11,6 +13,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddress
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -19,6 +22,7 @@ import static org.mockito.BDDMockito.then;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -53,6 +57,22 @@ class RefundRequesterTest {
 
     // when
     var actual = requester.requestRefund(SOME_EXCHANGE_ID, SOME_REFUND_REASON);
+
+    // then
+    assertThat(actual).isEqualTo(REFUND_WAIT);
+  }
+
+  @Test
+  void shouldRequestARefundOrderedFromCustodyAfterAFailedSweep() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered(sweepRefusedExchange(),
+      SOME_REFUND_ORDER)));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_REFUND_FEE_ESTIMATE);
+    given(commandHandler.requestRefund(SOME_EXCHANGE_ID, RefundReason.EXCHANGE_FAILED, SOME_REFUND_FEE_ESTIMATE))
+      .willReturn(REFUND_WAIT);
+
+    // when
+    var actual = requester.requestRefund(SOME_EXCHANGE_ID, RefundReason.EXCHANGE_FAILED);
 
     // then
     assertThat(actual).isEqualTo(REFUND_WAIT);
