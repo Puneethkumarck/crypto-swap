@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change cooldown-deposit-refund-pending. Update Purpose after archive.
+A cooldown deposit with no Refund Address on file waits in Refund Pending for one, is moved to the holding wallet after the holding-move delay so its Deposit Address can be released, and is refunded from there once an operator releases the address the Guest gives (#170).
 
 ## Requirements
 
