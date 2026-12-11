@@ -341,9 +341,6 @@ public record ExtraDeposit(
       .map(CooldownReviewAction::reportMadeAt).filter(Objects::nonNull).findFirst();
   }
 
-  // The screening whose hold or refusal put the record under review: a retried screening's late answer may hold it
-  // under an earlier number than the latest asked. A record held before #169 kept no reference; its latest asked is
-  // the best answer it has.
   public Optional<String> heldScreeningReference() {
     if (timesEntered(Status.SCREENING_HELD) == 0) {
       return Optional.empty();
