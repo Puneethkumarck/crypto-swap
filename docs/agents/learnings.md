@@ -444,3 +444,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A business test that acts right after a Posting result waits for the Workflow's next effect first
 
 #135, 2026-12-11. After `helper.publishPosted(...)` the Workflow is still applying the result, so a Guest call at once can hit the same Exchange row and answer 409 `CSW-EXC-0022` (a concurrent change). Wait for the Workflow's next visible effect (here the address release on `CustodyTopics.DEPOSIT_ADDRESS_RELEASES`) before the next call.
+
+### A check against configuration two services share must use the value fixed when the thing was first seen
+
+#176, 2026-12-11. custody-service's first return check compared a deposit's confirmations with `DEPOSIT_CONFIRMATIONS_*` as configured now, while exchange-service fixes the count when it first sees the deposit. Raising the variable would have made custody-service refuse, for good, a return exchange-service rightly asked for: BitGo's webhooks report only up to the counts registered. When a guard in one service re-checks a value another service decided, keep the value in force at first sight on the record (nullable for older rows, which fall back to the configured value).
