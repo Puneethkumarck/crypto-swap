@@ -684,6 +684,30 @@ class ExchangeTest {
         Exchange.Stage.VENUE_RETURN_POSTING_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_FAILED,
         Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
+        Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.SWEEP_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.AWAITING_APPROVAL),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.HOLDING_MOVE_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_POSTING_FAILED, Exchange.Stage.REFUND_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.SWEEP_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -761,6 +785,17 @@ class ExchangeTest {
         Exchange.Stage.HOLDING_POSTING_TRIGGERED),
         new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
           SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_POSTING_FAILED,
+        Exchange.Stage.DEPOSIT_POSTING_TRIGGERED),
+        new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC)));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
+        Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
+        new DepositScreeningRequested(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, SOME_DEPOSIT_ADDRESS,
+          SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC)));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.REFUND_POSTING_FAILED,
+        Exchange.Stage.REFUND_POSTING_TRIGGERED),
+        new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC),
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_NETWORK_FEE));
       expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_FAILED,
         Exchange.Stage.VENUE_CREDIT_TRIGGERED),
         new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, Asset.BTC, SOME_SWEEP_HASH));
@@ -1106,11 +1141,11 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldFailThePostingWithinConfirmingWhenRefused() {
+    void shouldFailThePostingWithinConfirmingAndRecordTheRefusedReferenceWhenRefused() {
       // given
       var posting = postingExchange();
-      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.DEPOSIT_POSTING_FAILED),
-        null));
+      var expected = List.of(new ExchangeChangeResult(withStages(posting.toBuilder()
+        .refusedPostings(List.of(SOME_POSTING_REFERENCE)).build(), Exchange.Stage.DEPOSIT_POSTING_FAILED), null));
 
       // when
       var actual = posted(posting, PostingOutcome.REFUSED);
@@ -1134,9 +1169,38 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldTakeNoStepForARefusalAfterTheTimeout() {
+    void shouldRecordALateRefusalWithNoStageChange() {
+      // given
+      var timedOut = postingFailedExchange();
+      var expected = List.of(new ExchangeChangeResult(timedOut.toBuilder()
+        .refusedPostings(List.of(SOME_POSTING_REFERENCE)).build(), null));
+
       // when
-      var actual = postingFailedExchange().postingSteps(PostingOutcome.REFUSED, SOME_POSTING_CLOCK);
+      var actual = posted(timedOut, PostingOutcome.REFUSED);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldPostUnderTheSecondReferenceOnceTheFirstWasRefused() {
+      // given
+      var refused = posted(postingExchange(), PostingOutcome.REFUSED).getLast().exchange();
+
+      // when
+      var actual = refused.depositPostingReference();
+
+      // then
+      assertThat(actual).isEqualTo(SOME_POSTING_REFERENCE + ":2");
+    }
+
+    @Test
+    void shouldIgnoreARefusalOfAnOlderReference() {
+      // given
+      var refused = posted(postingExchange(), PostingOutcome.REFUSED).getLast().exchange();
+
+      // when
+      var actual = refused.postingSteps(SOME_POSTING_REFERENCE, PostingOutcome.REFUSED, SOME_POSTING_CLOCK);
 
       // then
       assertThat(actual).isEmpty();
@@ -1516,6 +1580,15 @@ class ExchangeTest {
       // then
       assertThat(actual).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
     }
+
+    @Test
+    void shouldRefundAFailedExchangeFromCustodyFromTheStageOfAnOutsideLimitsRefund() {
+      // when
+      var actual = RefundReason.EXCHANGE_FAILED.refundStage();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
+    }
   }
 
   @Nested
@@ -1859,7 +1932,7 @@ class ExchangeTest {
     private static Exchange settled(Exchange exchange, TransferState state, @Nullable String hash,
       @Nullable CryptoAmount fee) {
       var sweep = Objects.requireNonNull(exchange.sweep());
-      return exchange.toBuilder().sweep(new SweepTransfer(sweep.reference(), sweep.amount(),
+      return exchange.toBuilder().sweep(new SweepTransfer(sweep.reference(), 1, sweep.amount(),
         sweep.destinationAddress(), state, hash, fee)).build();
     }
 
@@ -2984,7 +3057,7 @@ class ExchangeTest {
 
       // then
       assertThat(actual.getCurrentState()).isEqualTo(Exchange.Stage.HOLDING_MOVE_COMPLETED);
-      assertThat(actual.holdingMove()).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT,
+      assertThat(actual.holdingMove()).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, 1, SOME_MOVED_AMOUNT,
         SOME_REFUND_FEE_ESTIMATE, TransferState.COMPLETED, SOME_HOLDING_MOVE_HASH, SOME_HOLDING_MOVE_NETWORK_FEE));
     }
 
@@ -3150,6 +3223,31 @@ class ExchangeTest {
     }
 
     @Test
+    void shouldRefundTheAmountReceivedFromTheDepositAddressAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(failed, failed.refundSteps(SOME_REFUND_REASON,
+        SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK));
+
+      // then
+      var refunding = actual.getLast().exchange();
+      assertThat(refunding.getCurrentState()).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
+      assertThat(actual.getLast().event()).isEqualTo(new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE,
+        SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS, false));
+    }
+
+    @Test
+    void shouldStillRefundFromTheHoldingWalletAfterACompletedMove() {
+      // when
+      var actual = holdingClaimedExchange().refundStage();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Stage.HOLDING_REFUND_TRIGGERED);
+    }
+
+    @Test
     void shouldNotRefundAnAmountMovedNoLargerThanTheFee() {
       // when
       var actual = holdingClaimedExchange().canRefund(SOME_MOVED_AMOUNT);
@@ -3247,15 +3345,50 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldNotLetAnOperatorSetAnAddressWhileAFailedMoveWaitsForAnOperator() {
+    void shouldLetAnOperatorSetAnAddressWhileAFailedMoveWaitsForAnOperator() {
       // given
-      var failedMoves = List.of(holdingMoveTimedOutExchange(), holdingMoveUnrequestedExchange());
+      var failedMoves = List.of(holdingMoveTimedOutExchange(), holdingMoveUnrequestedExchange(),
+        holdingMoveRefusedExchange());
 
       // when
       var actual = failedMoves.stream().map(Exchange::refundAddressSettable).toList();
 
       // then
-      assertThat(actual).containsExactly(false, false);
+      assertThat(actual).containsExactly(true, true, true);
+    }
+
+    @Test
+    void shouldTellTheWorkflowOfAnOperatorsAddressAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange();
+
+      // when
+      var actual = failed.setRefundAddress(SOME_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual.event()).isEqualTo(new RefundAddressGiven(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldNotLetAnOperatorReplaceAnAddressOnFileAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+
+      // when
+      var actual = failed.refundAddressSettable();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldStillRefuseAGuestsAddressAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange();
+
+      // when / then
+      assertThatThrownBy(() -> failed.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
+        .isInstanceOf(RefundAddressNotWantedException.class);
     }
 
     @ParameterizedTest
@@ -3587,13 +3720,32 @@ class ExchangeTest {
     }
 
     @Test
-    void shouldRefuseADecisionWhileAFailedMoveWaitsForAnOperator() {
+    void shouldReleaseAnAddressHeldWhileAFailedMoveWaitsForAnOperatorAndTellTheWorkflow() {
       // given
-      var held = holdingMoveTimedOutExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS).build();
+      var held = holdingMoveTimedOutExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build();
 
-      // when / then
-      assertThatThrownBy(() -> held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE))
-        .isInstanceOf(HeldRefundAddressNotOpenException.class);
+      // when
+      var actual = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(held.toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+        .heldRefundAddress(null).heldRefundAddressOrders(List.of(SOME_HELD_ADDRESS_RELEASE)).build(),
+        new RefundAddressGiven(SOME_EXCHANGE_ID)));
+    }
+
+    @Test
+    void shouldDropAnAddressRefusedWhileAFailedMoveWaitsForAnOperator() {
+      // given
+      var held = holdingMoveRefusedExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build();
+
+      // when
+      var actual = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_REFUSAL);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(held.toBuilder().heldRefundAddress(null)
+        .refundAddressKey(null).heldRefundAddressOrders(List.of(SOME_HELD_ADDRESS_REFUSAL)).build(), null));
     }
 
     @Test

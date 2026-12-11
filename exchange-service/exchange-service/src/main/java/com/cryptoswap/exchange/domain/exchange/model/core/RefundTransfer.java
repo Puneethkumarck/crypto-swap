@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 public record RefundTransfer(
   String reference,
+  int attempt,
   CryptoAmount amount,
   CryptoAmount withheld,
   String destinationAddress,
@@ -19,6 +20,9 @@ public record RefundTransfer(
     Objects.requireNonNull(withheld, "withheld");
     Objects.requireNonNull(destinationAddress, "destinationAddress");
     Objects.requireNonNull(state, "state");
+    if (attempt < 1) {
+      throw new IllegalArgumentException("A refund's attempt is 1 or more, got " + attempt);
+    }
     if (amount.value().signum() <= 0) {
       throw new IllegalArgumentException("A refund has a positive amount, got " + amount);
     }
@@ -33,12 +37,19 @@ public record RefundTransfer(
 
   public static RefundTransfer requested(String reference, CryptoAmount amount, CryptoAmount withheld,
     String destinationAddress) {
-    return new RefundTransfer(reference, amount, withheld, destinationAddress, TransferState.REQUESTED, null, null);
+    return requested(reference, 1, amount, withheld, destinationAddress);
+  }
+
+  public static RefundTransfer requested(String reference, int attempt, CryptoAmount amount, CryptoAmount withheld,
+    String destinationAddress) {
+    return new RefundTransfer(reference, attempt, amount, withheld, destinationAddress, TransferState.REQUESTED, null,
+      null);
   }
 
   public RefundTransfer settled(TransferResult result) {
     var settled = result.outcome() == TransferOutcome.COMPLETED ? TransferState.COMPLETED : TransferState.FAILED;
-    return new RefundTransfer(reference, amount, withheld, destinationAddress, settled, result.transactionHash(),
+    return new RefundTransfer(reference, attempt, amount, withheld, destinationAddress, settled,
+      result.transactionHash(),
       result.networkFee());
   }
 }

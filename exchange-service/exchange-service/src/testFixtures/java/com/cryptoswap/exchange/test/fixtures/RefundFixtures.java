@@ -213,6 +213,12 @@ public final class RefundFixtures {
       PostingOutcome.POSTED, SOME_REFUND_CLOCK)).getLast().exchange();
   }
 
+  public static Exchange refundPostingRefusedExchange() {
+    var posting = refundPostingExchange();
+    return new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.REFUSED,
+      SOME_REFUND_CLOCK)).getLast().exchange();
+  }
+
   public static Exchange refundPostingFailedExchange() {
     return refundPostingExchange().failRefundPosting(SOME_REFUND_CLOCK).exchange();
   }

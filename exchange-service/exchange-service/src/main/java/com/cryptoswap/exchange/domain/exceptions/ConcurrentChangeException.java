@@ -24,6 +24,13 @@ public class ConcurrentChangeException extends RuntimeException implements Retry
       "The Exchange %s got a Refund Address at the same moment; send the change again".formatted(exchangeId), null);
   }
 
+  public static ConcurrentChangeException ofCoinsLeavingTheDepositAddress(UUID exchangeId) {
+    return new ConcurrentChangeException(
+      "The Exchange %s has a sweep or a move under way from its Deposit Address; wait for its result".formatted(
+        exchangeId),
+      null);
+  }
+
   public static ConcurrentChangeException ofActionLinkReissue(String idempotencyKey, Throwable cause) {
     return new ConcurrentChangeException(
       "A link was reissued with the Idempotency-Key %s at the same moment; send the change again".formatted(

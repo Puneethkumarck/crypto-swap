@@ -19,8 +19,8 @@ class PostingActivitiesImpl implements PostingActivities {
   }
 
   @Override
-  public void applyPosting(UUID exchangeId, PostingOutcome outcome) {
-    commandHandler.applyPosting(exchangeId, outcome);
+  public void applyPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
+    commandHandler.applyPosting(exchangeId, reference, outcome);
   }
 
   @Override

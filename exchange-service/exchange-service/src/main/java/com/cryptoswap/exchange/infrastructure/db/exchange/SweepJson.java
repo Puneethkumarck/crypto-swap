@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 public record SweepJson(
   String reference,
+  @Nullable Integer attempt,
   String amount,
   Asset asset,
   String destinationAddress,

@@ -5,10 +5,13 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.refundOrder;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retryOrder;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnOrder;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueOrderFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniquePostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueSweepPostingRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueSweepRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.uniqueSweepingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -101,6 +104,52 @@ class RecoveryOrderControllerIntegrationTest extends RestControllerAbstractTest 
       .isEqualTo(failed.orderRecovery(returnOrder("recovery-return"), Clock.systemUTC()).exchange());
     assertThat(actionsOn(failed)).extracting(OperatorActionResponse::action)
       .containsExactly(OperatorActionType.RETURN_FROM_VENUE);
+  }
+
+  @Test
+  void shouldRecordARefundFromCustodyAsItsOwnActionAfterAFailedSweep() throws Exception {
+    // given
+    var failed = exchanges.save(uniqueSweepRefusedExchange());
+
+    // when
+    var result = order(failed.publicId(), "recovery-refund", RecoveryAction.REFUND);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(exchanges.findByPublicId(failed.publicId())).get().usingRecursiveComparison()
+      .ignoringFields("version", "recoveries.orderedAt")
+      .isEqualTo(failed.orderRecovery(refundOrder("recovery-refund"), Clock.systemUTC()).exchange());
+    assertThat(actionsOn(failed)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.REFUND_FROM_CUSTODY);
+    assertThat(recoverySignals(failed)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRefuseARefundFromCustodyBeforeTheDepositIsPosted() throws Exception {
+    // given
+    var refused = exchanges.save(uniquePostingRefusedExchange());
+
+    // when
+    var result = order(refused.publicId(), "recovery-refund-early", RecoveryAction.REFUND);
+
+    // then
+    assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.RECOVERY_NOT_OFFERED,
+      "Exchange %s is offered no REFUND in DEPOSIT_POSTING_FAILED".formatted(refused.publicId()));
+    assertUnchanged(refused);
+  }
+
+  @Test
+  void shouldRecordARetryOfARefusedDepositPosting() throws Exception {
+    // given
+    var refused = exchanges.save(uniquePostingRefusedExchange());
+
+    // when
+    var result = order(refused.publicId(), "recovery-retry-deposit", RecoveryAction.RETRY);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(actionsOn(refused)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.RETRY_STEP);
   }
 
   @Test

@@ -20,6 +20,14 @@ public record Recovery(RecoveryKind kind, @Nullable ResultWait resultWait, int n
     return new Recovery(RecoveryKind.RETURN, null, 0);
   }
 
+  public static Recovery refunding() {
+    return new Recovery(RecoveryKind.REFUND, null, 0);
+  }
+
+  public static Recovery restarted() {
+    return new Recovery(RecoveryKind.RESTART, null, 0);
+  }
+
   public static Recovery none() {
     return new Recovery(RecoveryKind.NONE, null, 0);
   }

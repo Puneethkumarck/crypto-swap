@@ -32,6 +32,7 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_REASON;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_REFUND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
@@ -46,6 +47,7 @@ import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewOrder;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -342,6 +344,25 @@ class ExchangeOperatorCommandHandlerTest {
       // then
       then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
         OperatorActionType.RETURN_FROM_VENUE, new OperatorActionSubject(SubjectType.EXCHANGE,
+          SOME_EXCHANGE_ID.toString()),
+        SOME_RECOVERY_REASON, SOME_RECOVERY_KEY, SOME_ACTION_CLOCK), "id",
+        "publicId"));
+    }
+
+    @Test
+    void shouldRecordARefundFromCustody() {
+      // given
+      var stopped = sweepRefusedExchange();
+      var ordered = stopped.orderRecovery(SOME_REFUND_ORDER, SOME_ACTION_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(stopped));
+      given(exchanges.save(ordered)).willReturn(ordered);
+
+      // when
+      handler.orderRecovery(SOME_EXCHANGE_ID, SOME_REFUND_ORDER, ALICE_USER);
+
+      // then
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
+        OperatorActionType.REFUND_FROM_CUSTODY, new OperatorActionSubject(SubjectType.EXCHANGE,
           SOME_EXCHANGE_ID.toString()),
         SOME_RECOVERY_REASON, SOME_RECOVERY_KEY, SOME_ACTION_CLOCK), "id",
         "publicId"));

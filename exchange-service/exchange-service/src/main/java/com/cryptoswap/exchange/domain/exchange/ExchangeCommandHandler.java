@@ -367,13 +367,13 @@ public class ExchangeCommandHandler {
       eventPublisher.publish(change.event());
       logStageChanges(exchange, List.of(change));
     }
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED), postingTimeout.duration());
+    return new ResultWait(exchange.depositPostingReference(), postingTimeout.duration());
   }
 
   @Transactional
-  public void applyPosting(UUID exchangeId, PostingOutcome outcome) {
+  public void applyPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.postingSteps(outcome, clock));
+    var changes = stateUpdater.apply(exchange, exchange.postingSteps(reference, outcome, clock));
     if (changes.isEmpty()) {
       log.info("Deposit Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
         exchange.getCurrentState());
@@ -384,7 +384,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (outcome == PostingOutcome.REFUSED) {
       log.error("Deposit Posting refused, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED));
+        reference);
       return;
     }
     log.info("Deposit Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
@@ -403,7 +403,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Deposit Posting timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.DEPOSIT_POSTING_TRIGGERED));
+      exchange.depositPostingReference());
   }
 
   @Transactional
@@ -453,7 +453,7 @@ public class ExchangeCommandHandler {
   }
 
   public ResultWait sweepWait(Exchange exchange) {
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED), sweepTimeout.duration());
+    return new ResultWait(exchange.sweepReference(), sweepTimeout.duration());
   }
 
   @Transactional
@@ -477,6 +477,12 @@ public class ExchangeCommandHandler {
       log.info("Sweep already requested, its result is awaited exchangeId={} stage={}", exchangeId,
         exchange.getCurrentState());
       return Optional.of(sweepWait(exchange));
+    }
+    if (exchange.getCurrentState() == Exchange.Stage.SWEEP_FAILED) {
+      endFailedRestart(exchange);
+      log.error("Sweep could not be requested again, the Exchange waits for an operator exchangeId={} cause={}",
+        exchangeId, cause);
+      return Optional.empty();
     }
     if (!sweepWasDue(exchange)) {
       log.info("Unrequested sweep changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
@@ -514,7 +520,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (result.outcome() == TransferOutcome.FAILED) {
       log.error("Sweep failed, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED));
+        exchange.sweepReference());
       return;
     }
     log.info("Sweep result applied exchangeId={} outcome={} transactionHash={}", exchangeId, result.outcome(),
@@ -533,7 +539,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Sweep timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.SWEEP_TRIGGERED));
+      exchange.sweepReference());
   }
 
   @Transactional
@@ -895,6 +901,11 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED));
   }
 
+  @Transactional(readOnly = true)
+  public Optional<Exchange.Stage> stopOf(UUID exchangeId) {
+    return find(exchangeId).retryStop();
+  }
+
   @Transactional
   public Recovery carryOutRecovery(UUID exchangeId, Exchange.Stage stop) {
     var exchange = find(exchangeId);
@@ -906,10 +917,19 @@ public class ExchangeCommandHandler {
       log.info("Return from the Venue ordered exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Recovery.returning();
     }
+    if (open.action() == RecoveryAction.REFUND) {
+      log.info("Refund from custody ordered exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return Recovery.refunding();
+    }
+    var restarts = exchange.restartsOnRetry();
     var changes = stateUpdater.apply(exchange, exchange.retrySteps(margin, clock));
     var saved = exchanges.save(changes.getLast().exchange());
     changes.forEach(change -> eventPublisher.publish(change.event()));
     logStageChanges(exchange, changes);
+    if (restarts) {
+      log.info("Step restarted from its start exchangeId={} stage={}", exchangeId, saved.getCurrentState());
+      return Recovery.restarted();
+    }
     if (saved.getCurrentState() == exchange.getCurrentState()) {
       log.error("Retry changes nothing, the Exchange waits for an operator exchangeId={} stage={}", exchangeId,
         saved.getCurrentState());
@@ -923,6 +943,13 @@ public class ExchangeCommandHandler {
 
   private Recovery recoveryCarriedOut(Exchange exchange, Exchange.Stage stop) {
     var last = exchange.recoveries().isEmpty() ? null : exchange.recoveries().getLast();
+    if (last != null && last.isCarriedOut() && last.stage() == stop && exchange.getCurrentState() == stop
+      && exchange.restartsOnRetry() && last.action() == RecoveryAction.RETRY
+      && !last.orderedAt().isBefore(exchange.stageHistory().getLast().changedAt().toInstant())) {
+      log.info("Recovery order already carried out exchangeId={} action={} stage={}", exchange.publicId(),
+        last.action(), exchange.getCurrentState());
+      return Recovery.restarted();
+    }
     if (last == null || !last.isCarriedOut() || last.stage() != stop || exchange.getCurrentState() == stop) {
       log.info("No recovery order to carry out exchangeId={} stage={}", exchange.publicId(),
         exchange.getCurrentState());
@@ -930,11 +957,26 @@ public class ExchangeCommandHandler {
     }
     log.info("Recovery order already carried out exchangeId={} action={} stage={}", exchange.publicId(),
       last.action(), exchange.getCurrentState());
-    return last.action() == RecoveryAction.RETURN ? Recovery.returning() : retried(exchange, stop);
+    return switch (last.action()) {
+      case RETURN -> Recovery.returning();
+      case REFUND -> Recovery.refunding();
+      case RETRY -> stop == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.holdingMove() == null
+        ? Recovery.restarted()
+        : retried(exchange, stop);
+    };
   }
 
   private Recovery retried(Exchange exchange, Exchange.Stage stop) {
     return switch (stop) {
+      case DEPOSIT_POSTING_FAILED -> Recovery.retried(new ResultWait(exchange.depositPostingReference(),
+        postingTimeout.duration()), 0);
+      case DEPOSIT_SCREENING_FAILED -> Recovery.retried(new ResultWait(
+        exchange.referenceOf(Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED), screeningTimeout.duration()), 0);
+      case SWEEP_FAILED -> Recovery.retried(sweepWait(exchange), 0);
+      case HOLDING_MOVE_FAILED -> Recovery.retried(holdingMoveWait(exchange), 0);
+      case REFUND_FAILED -> Recovery.retried(new ResultWait(exchange.refundReference(), refundTimeout.duration()), 0);
+      case REFUND_POSTING_FAILED -> Recovery.retried(new ResultWait(exchange.refundPostingReference(),
+        postingTimeout.duration()), 0);
       case VENUE_CREDIT_FAILED -> Recovery.retried(new ResultWait(
         exchange.referenceOf(Exchange.Stage.VENUE_CREDIT_TRIGGERED), venueCreditTimeout.duration()), 0);
       case SWEEP_POSTING_FAILED -> Recovery.retried(new ResultWait(exchange.sweepPostingReference(),
@@ -1087,7 +1129,7 @@ public class ExchangeCommandHandler {
     if (!refundTransferRequested(exchange)) {
       return Optional.empty();
     }
-    return Optional.of(new ResultWait(exchange.referenceOf(exchange.refundStage()), refundTimeout.duration()));
+    return Optional.of(new ResultWait(exchange.refundReference(), refundTimeout.duration()));
   }
 
   private static boolean refundTransferRequested(Exchange exchange) {
@@ -1101,6 +1143,7 @@ public class ExchangeCommandHandler {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
+    requireCoinsAtTheirSource(exchange);
     if (!exchange.canRefund(feeEstimate)) {
       var change = exchange.stopRefundUnavailable(reason, clock);
       exchanges.save(change.exchange());
@@ -1128,6 +1171,7 @@ public class ExchangeCommandHandler {
       log.info("Refund Address on file since it was read, the refund is tried again exchangeId={}", exchangeId);
       throw ConcurrentChangeException.ofRefundAddressArrived(exchangeId);
     }
+    requireCoinsAtTheirSource(exchange);
     var change = exchange.stopWithoutRefundAddress(reason, clock);
     exchanges.save(change.exchange());
     eventPublisher.publish(change.event());
@@ -1217,6 +1261,12 @@ public class ExchangeCommandHandler {
       log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return refundWait(exchange);
     }
+    if (exchange.getCurrentState() == Exchange.Stage.REFUND_FAILED) {
+      endFailedRestart(exchange);
+      log.error("Refund could not be requested again, the Exchange waits for an operator exchangeId={} cause={}",
+        exchangeId, cause);
+      return Optional.empty();
+    }
     if (!refundWasDue(exchange)) {
       log.info("Unrequested refund changes nothing exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
       return Optional.empty();
@@ -1230,9 +1280,32 @@ public class ExchangeCommandHandler {
     return Optional.empty();
   }
 
+  private void endFailedRestart(Exchange exchange) {
+    if (exchange.restartRunning()) {
+      var change = exchange.restartFailed(clock);
+      exchanges.save(change.exchange());
+      logStageChanges(exchange, List.of(change));
+    }
+  }
+
   private static boolean refundWasDue(Exchange exchange) {
     return screenedOrReleased(exchange) || exchange.getCurrentState() == Exchange.Stage.DEPOSIT_REFUSED
-      || refundAddressGivenInRefundPending(exchange) || guestDidNotApproveFreshEstimate(exchange);
+      || refundAddressGivenInRefundPending(exchange) || guestDidNotApproveFreshEstimate(exchange)
+      || exchange.awaitsRefundOrder()
+      || (exchange.getCurrentState() == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.refundAddress() != null)
+      || (exchange.getCurrentState() == Exchange.Stage.SWEEP_FAILED && exchange.restartRunning());
+  }
+
+  private static void requireCoinsAtTheirSource(Exchange exchange) {
+    var sweep = exchange.sweep();
+    var move = exchange.holdingMove();
+    var sweepUnderWay = sweep != null && sweep.state() != TransferState.FAILED;
+    var moveUnderWay = move != null && move.state() == TransferState.REQUESTED;
+    if (sweepUnderWay || moveUnderWay) {
+      log.info("Sweep or move under way, the refund waits for its result exchangeId={} stage={}",
+        exchange.publicId(), exchange.getCurrentState());
+      throw ConcurrentChangeException.ofCoinsLeavingTheDepositAddress(exchange.publicId());
+    }
   }
 
   private static boolean refundAddressGivenInRefundPending(Exchange exchange) {
@@ -1266,7 +1339,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (result.outcome() == TransferOutcome.FAILED) {
       log.error("Refund failed, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(exchange.refundStage()));
+        exchange.refundReference());
       return;
     }
     log.info("Refund result applied exchangeId={} outcome={} transactionHash={}", exchangeId, result.outcome(),
@@ -1285,7 +1358,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Refund timed out, the Exchange waits for an operator exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(exchange.refundStage()));
+      exchange.refundReference());
   }
 
   private static boolean awaitsRefundResult(Exchange exchange) {
@@ -1303,13 +1376,13 @@ public class ExchangeCommandHandler {
       eventPublisher.publish(change.event());
       logStageChanges(exchange, List.of(change));
     }
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED), postingTimeout.duration());
+    return new ResultWait(exchange.refundPostingReference(), postingTimeout.duration());
   }
 
   @Transactional
-  public void applyRefundPosting(UUID exchangeId, PostingOutcome outcome) {
+  public void applyRefundPosting(UUID exchangeId, String reference, PostingOutcome outcome) {
     var exchange = find(exchangeId);
-    var changes = stateUpdater.apply(exchange, exchange.refundPostingSteps(outcome, clock));
+    var changes = stateUpdater.apply(exchange, exchange.refundPostingSteps(reference, outcome, clock));
     if (changes.isEmpty()) {
       log.info("Refund Posting result changes nothing exchangeId={} outcome={} stage={}", exchangeId, outcome,
         exchange.getCurrentState());
@@ -1320,7 +1393,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (outcome == PostingOutcome.REFUSED) {
       log.error("Refund Posting refused, an operator must record it exchangeId={} reference={}", exchangeId,
-        exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
+        reference);
       return;
     }
     log.info("Refund Posting result applied exchangeId={} outcome={}", exchangeId, outcome);
@@ -1339,7 +1412,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Refund Posting timed out, an operator must record it exchangeId={} reference={}", exchangeId,
-      exchange.referenceOf(Exchange.Stage.REFUND_POSTING_TRIGGERED));
+      exchange.refundPostingReference());
   }
 
   public HoldingMoveStart holdingMoveStart(Exchange exchange) {
@@ -1425,7 +1498,7 @@ public class ExchangeCommandHandler {
     logStageChanges(exchange, changes);
     if (result.outcome() == TransferOutcome.FAILED) {
       log.error("Move to the holding wallet failed, the Exchange waits for an operator exchangeId={} reference={}",
-        exchangeId, exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED));
+        exchangeId, exchange.holdingMoveReference());
       return false;
     }
     log.info("Move result applied exchangeId={} outcome={} transactionHash={}", exchangeId, result.outcome(),
@@ -1445,7 +1518,7 @@ public class ExchangeCommandHandler {
     eventPublisher.publish(change.event());
     logStageChanges(exchange, List.of(change));
     log.error("Move to the holding wallet timed out, the Exchange waits for an operator exchangeId={} reference={}",
-      exchangeId, exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED));
+      exchangeId, exchange.holdingMoveReference());
   }
 
   @Transactional
@@ -1499,7 +1572,7 @@ public class ExchangeCommandHandler {
   }
 
   private ResultWait holdingMoveWait(Exchange exchange) {
-    return new ResultWait(exchange.referenceOf(Exchange.Stage.HOLDING_MOVE_TRIGGERED), refundTimeout.duration());
+    return new ResultWait(exchange.holdingMoveReference(), refundTimeout.duration());
   }
 
   @Transactional

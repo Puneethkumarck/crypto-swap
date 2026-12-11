@@ -1,11 +1,16 @@
 package com.cryptoswap.exchange.test.fixtures;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posted;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.uniquePostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueScreenedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.FAILED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEPT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
@@ -38,6 +43,8 @@ public final class RecoveryFixtures {
   public static final String SOME_HELD_REFUND_ADDRESS = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
   public static final RecoveryOrder SOME_RETRY_ORDER = new RecoveryOrder(SOME_RECOVERY_KEY, RecoveryAction.RETRY,
     SOME_RECOVERY_REASON);
+  public static final RecoveryOrder SOME_REFUND_ORDER = new RecoveryOrder(SOME_RECOVERY_KEY, RecoveryAction.REFUND,
+    SOME_RECOVERY_REASON);
   public static final RecoveryOrder SOME_RETURN_ORDER = new RecoveryOrder(SOME_RECOVERY_KEY, RecoveryAction.RETURN,
     SOME_RECOVERY_REASON);
 
@@ -52,6 +59,18 @@ public final class RecoveryFixtures {
 
   public static RecoveryOrder retryOrder(String key) {
     return new RecoveryOrder(key, RecoveryAction.RETRY, SOME_RECOVERY_REASON);
+  }
+
+  public static RecoveryOrder refundOrder(String key) {
+    return new RecoveryOrder(key, RecoveryAction.REFUND, SOME_RECOVERY_REASON);
+  }
+
+  public static Exchange uniqueSweepRefusedExchange() {
+    return swept(uniqueSweepingExchange(), FAILED_SWEEP).getLast().exchange();
+  }
+
+  public static Exchange uniquePostingRefusedExchange() {
+    return posted(uniquePostingExchange(), PostingOutcome.REFUSED).getLast().exchange();
   }
 
   public static RecoveryOrder returnOrder(String key) {
@@ -80,6 +99,15 @@ public final class RecoveryFixtures {
     var posting = sweepPostingExchange();
     return new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.REFUSED,
       SOME_SWEEP_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange sweepRefusedWithoutRefundAddressExchange() {
+    return swept(sweepEntered(screenedExchangeWithoutRefundAddress()).getLast().exchange(), FAILED_SWEEP).getLast()
+      .exchange();
+  }
+
+  public static Exchange holdingMoveFailedWithAddressExchange() {
+    return holdingMoveRefusedExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
   }
 
   public static Exchange orderFailedExchange() {

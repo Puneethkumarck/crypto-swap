@@ -180,6 +180,15 @@ public record Exchange(
     .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_FAILED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_POSTING_FAILED, Stage.DEPOSIT_POSTING_TRIGGERED, Exchange::postingRequested)
+    .withTransition(Stage.DEPOSIT_SCREENING_FAILED, Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange::screeningRequested)
+    .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_FAILED, Stage.AWAITING_APPROVAL, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
     .withTransition(Stage.SWEEP_COMPLETED, Stage.VENUE_CREDIT_TRIGGERED, Exchange::venueCreditRequested)
     .withTransition(Stage.VENUE_CREDIT_TRIGGERED, Stage.VENUE_CREDIT_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.VENUE_CREDIT_TRIGGERED, Stage.VENUE_CREDIT_FAILED, StateMachine.noAction())
@@ -236,11 +245,25 @@ public record Exchange(
     .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_FAILED, StateMachine.noAction())
     .withTransition(Stage.REFUND_POSTING_FAILED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_POSTING_FAILED, Stage.REFUND_POSTING_TRIGGERED, Exchange::refundPostingRequested)
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_FAILED, Stage.HOLDING_REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_UNAVAILABLE, StateMachine.noAction())
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_FAILED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_FAILED, StateMachine.noAction())
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_TRIGGERED, StateMachine.noAction())
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.HOLDING_MOVE_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_ADDRESS_MISSING, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
     .withTransition(Stage.HOLDING_MOVE_COMPLETED, Stage.HOLDING_POSTING_TRIGGERED, Exchange::holdingPostingRequested)
     .withTransition(Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_FAILED, StateMachine.noAction())
@@ -281,8 +304,11 @@ public record Exchange(
   static final Set<Stage> LATE_CLAIM_STAGES = Set.of(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED,
     Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_COMPLETED, Stage.HOLDING_POSTING_FAILED);
 
-  static final Set<Stage> RETRY_STAGES = Set.of(Stage.VENUE_CREDIT_FAILED, Stage.SWEEP_POSTING_FAILED,
-    Stage.VENUE_ORDER_FAILED, Stage.VENUE_ORDER_POSTING_FAILED, Stage.PAYOUT_FAILED, Stage.VENUE_RETURN_FAILED);
+  private static final Set<Stage> RESTARTING_STOPS = Set.of(Stage.SWEEP_FAILED, Stage.REFUND_FAILED);
+  static final Set<Stage> RETRY_STAGES = Set.of(Stage.DEPOSIT_POSTING_FAILED, Stage.DEPOSIT_SCREENING_FAILED,
+    Stage.SWEEP_FAILED, Stage.HOLDING_MOVE_FAILED, Stage.REFUND_FAILED, Stage.REFUND_POSTING_FAILED,
+    Stage.VENUE_CREDIT_FAILED, Stage.SWEEP_POSTING_FAILED, Stage.VENUE_ORDER_FAILED, Stage.VENUE_ORDER_POSTING_FAILED,
+    Stage.PAYOUT_FAILED, Stage.VENUE_RETURN_FAILED);
 
   public Exchange {
     Objects.requireNonNull(id, "id");
@@ -827,13 +853,25 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> postingSteps(PostingOutcome outcome, Clock clock) {
+    return postingSteps(depositPostingReference(), outcome, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> postingSteps(String reference, PostingOutcome outcome,
+    Clock clock) {
     if (outcome == PostingOutcome.POSTED && awaitsPosting()) {
       return List.of(exchange -> exchange.changeStage(Stage.DEPOSIT_POSTING_COMPLETED, clock.instant()));
     }
-    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.DEPOSIT_POSTING_TRIGGERED) {
-      return List.of(exchange -> exchange.failPosting(clock));
+    if (outcome == PostingOutcome.REFUSED && awaitsPosting() && refusesCurrent(reference,
+      depositPostingReference())) {
+      return getCurrentState() == Stage.DEPOSIT_POSTING_TRIGGERED
+        ? List.of(exchange -> exchange.refusePosting(reference).exchange().failPosting(clock))
+        : List.of(exchange -> exchange.refusePosting(reference));
     }
     return List.of();
+  }
+
+  public String depositPostingReference() {
+    return attemptReference(referenceOf(Stage.DEPOSIT_POSTING_TRIGGERED));
   }
 
   public ExchangeChangeResult failPosting(Clock clock) {
@@ -1272,15 +1310,28 @@ public record Exchange(
   }
 
   public CryptoAmount refundableAmount() {
-    return holdingMove == null ? amountReceived() : holdingMove.amount();
+    return movedToHolding() ? Objects.requireNonNull(holdingMove).amount() : amountReceived();
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> refundSteps(RefundReason reason,
     @Nullable CryptoAmount feeEstimate, Clock clock) {
-    return List.of(exchange -> {
+    var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
+    steps.add(exchange -> {
       var withReason = exchange.withRefundReason(reason);
       return withReason.changeStage(withReason.refundStage(), clock.instant());
-    }, exchange -> exchange.recordRefund(feeEstimate));
+    });
+    steps.add(exchange -> exchange.recordRefund(feeEstimate));
+    if (awaitsRefundOrder()) {
+      steps.add(exchange -> exchange.carryOutRecovery(clock));
+    }
+    return List.copyOf(steps);
+  }
+
+  private ExchangeChangeResult carryingOutARefundOrder(ExchangeChangeResult change, Clock clock) {
+    if (!awaitsRefundOrder()) {
+      return change;
+    }
+    return new ExchangeChangeResult(change.exchange().carryOutRecovery(clock).exchange(), change.event());
   }
 
   public ExchangeChangeResult recordRefund(@Nullable CryptoAmount feeEstimate) {
@@ -1293,15 +1344,17 @@ public record Exchange(
     var reference = referenceOf(refundStage());
     var recorded = toBuilder().refund(RefundTransfer.requested(reference, sent, withheld, destination)).build();
     return new ExchangeChangeResult(recorded,
-      new RefundRequested(publicId, reference, sent, destination, holdingMove != null));
+      new RefundRequested(publicId, reference, sent, destination, movedToHolding()));
   }
 
   public ExchangeChangeResult stopRefundUnavailable(RefundReason reason, Clock clock) {
-    return withRefundReason(reason).changeStage(Stage.REFUND_UNAVAILABLE, clock.instant());
+    return carryingOutARefundOrder(withRefundReason(reason).changeStage(Stage.REFUND_UNAVAILABLE, clock.instant()),
+      clock);
   }
 
   public ExchangeChangeResult stopWithoutRefundAddress(RefundReason reason, Clock clock) {
-    return withRefundReason(reason).changeStage(Stage.REFUND_ADDRESS_MISSING, clock.instant());
+    return carryingOutARefundOrder(withRefundReason(reason).changeStage(Stage.REFUND_ADDRESS_MISSING,
+      clock.instant()), clock);
   }
 
   public boolean awaitsRefundAddress() {
@@ -1312,7 +1365,8 @@ public record Exchange(
   public boolean ownStageHoldsRefundAddress() {
     var stage = getCurrentState();
     return heldRefundAddress != null
-      && (LATE_CLAIM_STAGES.contains(stage) || stage == Stage.VENUE_RETURN_ADDRESS_MISSING);
+      && (LATE_CLAIM_STAGES.contains(stage) || stage == Stage.VENUE_RETURN_ADDRESS_MISSING
+        || stage == Stage.HOLDING_MOVE_FAILED);
   }
 
   public boolean ownStageAwaitsRefundAddress() {
@@ -1325,11 +1379,20 @@ public record Exchange(
   }
 
   public boolean holdsALateRefundAddress() {
-    return heldRefundAddress != null && lateClaim();
+    return heldRefundAddress != null && (lateClaim() || getCurrentState() == Stage.HOLDING_MOVE_FAILED);
   }
 
   public boolean isRefundDecided() {
-    return refundReason != null && !refundStillToRequestForGivenAddress();
+    return refundReason != null && !refundStillToRequest();
+  }
+
+  private boolean refundStillToRequest() {
+    return switch (getCurrentState()) {
+      case REFUND_FAILED -> refund == null;
+      case HOLDING_MOVE_FAILED -> refundAddress != null
+        && (holdingMove == null || holdingMove.state() != TransferState.REQUESTED);
+      default -> refundStillToRequestForGivenAddress();
+    };
   }
 
   private boolean refundStillToRequestForGivenAddress() {
@@ -1366,8 +1429,7 @@ public record Exchange(
   public boolean refundAddressSettable() {
     return (refundNotYetRequested()
       && somethingWillBeRefunded()
-      && !refundUnderWayForAddressOnFile()
-      && !failedMoveWaitsForOperator())
+      && !refundUnderWayForAddressOnFile())
       || anExtraDepositCanBeToldOfARefundAddress();
   }
 
@@ -1386,10 +1448,6 @@ public record Exchange(
 
   private boolean refundUnderWayForAddressOnFile() {
     return refundAddress != null && getCurrentState().status() == Status.REFUND_PENDING;
-  }
-
-  private boolean failedMoveWaitsForOperator() {
-    return getCurrentState() == Stage.HOLDING_MOVE_FAILED;
   }
 
   public boolean refundAddressSetWith(RefundAddressOrder order) {
@@ -1414,7 +1472,8 @@ public record Exchange(
     orders.add(order);
     var tellsTheWorkflow = ownStageAwaitsRefundAddress()
       || (heldRefundAddress != null && LATE_CLAIM_STAGES.contains(getCurrentState()))
-      || getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING;
+      || getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING
+      || getCurrentState() == Stage.HOLDING_MOVE_FAILED;
     var updated = toBuilder().refundAddress(order.refundAddress()).refundAddressKey(null).refundAddressOrders(orders)
       .heldRefundAddress(null).build();
     return new ExchangeChangeResult(updated, tellsTheWorkflow ? new RefundAddressGiven(publicId) : null);
@@ -1443,14 +1502,16 @@ public record Exchange(
     var decided = toBuilder().heldRefundAddressOrders(orders).build();
     return switch (order.outcome()) {
       case RELEASE -> new ExchangeChangeResult(decided.releaseHeldRefundAddress().exchange(),
-        LATE_CLAIM_STAGES.contains(getCurrentState()) ? new RefundAddressGiven(publicId) : null);
+        LATE_CLAIM_STAGES.contains(getCurrentState()) || getCurrentState() == Stage.HOLDING_MOVE_FAILED
+          ? new RefundAddressGiven(publicId)
+          : null);
       case REFUSE -> new ExchangeChangeResult(
         decided.toBuilder().heldRefundAddress(null).refundAddressKey(null).build(), null);
     };
   }
 
   public ExchangeChangeResult failRefundRequest(RefundReason reason, Clock clock) {
-    return withRefundReason(reason).changeStage(Stage.REFUND_FAILED, clock.instant());
+    return carryingOutARefundOrder(withRefundReason(reason).changeStage(Stage.REFUND_FAILED, clock.instant()), clock);
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> refundResultSteps(TransferResult result, Clock clock) {
@@ -1489,13 +1550,25 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> refundPostingSteps(PostingOutcome outcome, Clock clock) {
+    return refundPostingSteps(refundPostingReference(), outcome, clock);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> refundPostingSteps(String reference, PostingOutcome outcome,
+    Clock clock) {
     if (outcome == PostingOutcome.POSTED && awaitsRefundPosting()) {
       return List.of(exchange -> exchange.changeStage(Stage.REFUND_POSTING_COMPLETED, clock.instant()));
     }
-    if (outcome == PostingOutcome.REFUSED && getCurrentState() == Stage.REFUND_POSTING_TRIGGERED) {
-      return List.of(exchange -> exchange.failRefundPosting(clock));
+    if (outcome == PostingOutcome.REFUSED && awaitsRefundPosting() && refusesCurrent(reference,
+      refundPostingReference())) {
+      return getCurrentState() == Stage.REFUND_POSTING_TRIGGERED
+        ? List.of(exchange -> exchange.refusePosting(reference).exchange().failRefundPosting(clock))
+        : List.of(exchange -> exchange.refusePosting(reference));
     }
     return List.of();
+  }
+
+  public String refundPostingReference() {
+    return attemptReference(referenceOf(Stage.REFUND_POSTING_TRIGGERED));
   }
 
   public ExchangeChangeResult failRefundPosting(Clock clock) {
@@ -1599,7 +1672,32 @@ public record Exchange(
     if (refundReason == null) {
       throw new IllegalStateException("Exchange %s has no refund due".formatted(publicId));
     }
-    return holdingMove == null ? refundReason.refundStage() : Stage.HOLDING_REFUND_TRIGGERED;
+    return movedToHolding() ? Stage.HOLDING_REFUND_TRIGGERED : refundReason.refundStage();
+  }
+
+  public String sweepReference() {
+    return sweep != null ? sweep.reference() : referenceOf(Stage.SWEEP_TRIGGERED);
+  }
+
+  public String holdingMoveReference() {
+    return holdingMove != null ? holdingMove.reference() : referenceOf(Stage.HOLDING_MOVE_TRIGGERED);
+  }
+
+  public String refundReference() {
+    return refund != null ? refund.reference() : referenceOf(refundStage());
+  }
+
+  public boolean restartsOnRetry() {
+    return switch (getCurrentState()) {
+      case SWEEP_FAILED -> sweep == null;
+      case HOLDING_MOVE_FAILED -> holdingMove == null;
+      case REFUND_FAILED -> refund == null;
+      default -> false;
+    };
+  }
+
+  public boolean movedToHolding() {
+    return holdingMove != null && holdingMove.state() == TransferState.COMPLETED;
   }
 
   public boolean hasDrifted(CryptoAmount freshReceive, ApprovalThreshold threshold) {
@@ -1701,8 +1799,29 @@ public record Exchange(
       : null;
   }
 
+  public Optional<Stage> retryStop() {
+    return RETRY_STAGES.contains(getCurrentState()) ? Optional.of(getCurrentState()) : Optional.empty();
+  }
+
   public boolean retryOffered() {
-    return openRecovery() == null && RETRY_STAGES.contains(getCurrentState());
+    return openRecovery() == null && !restartRunning() && RETRY_STAGES.contains(getCurrentState());
+  }
+
+  public boolean restartRunning() {
+    if (recoveries.isEmpty() || !RESTARTING_STOPS.contains(getCurrentState())) {
+      return false;
+    }
+    var last = recoveries.getLast();
+    var enteredAt = stageHistory.getLast().changedAt().toInstant();
+    return last.isCarriedOut() && last.action() == RecoveryAction.RETRY && last.stage() == getCurrentState()
+      && !last.orderedAt().isBefore(enteredAt);
+  }
+
+  public ExchangeChangeResult restartFailed(Clock clock) {
+    if (!RESTARTING_STOPS.contains(getCurrentState())) {
+      throw new IllegalStateException("Exchange %s restarts no step in %s".formatted(publicId, getCurrentState()));
+    }
+    return changeStage(getCurrentState(), clock.instant());
   }
 
   public boolean returnOffered() {
@@ -1717,9 +1836,18 @@ public record Exchange(
     };
   }
 
+  public boolean refundOffered() {
+    return openRecovery() == null && !restartRunning() && getCurrentState() == Stage.SWEEP_FAILED
+      && (sweep == null || sweep.state() == TransferState.FAILED);
+  }
+
   public ExchangeChangeResult orderRecovery(RecoveryOrder order, Clock clock) {
     Objects.requireNonNull(order, "order");
-    var offered = order.action() == RecoveryAction.RETRY ? retryOffered() : returnOffered();
+    var offered = switch (order.action()) {
+      case RETRY -> retryOffered();
+      case RETURN -> returnOffered();
+      case REFUND -> refundOffered();
+    };
     if (!offered) {
       throw RecoveryNotOfferedException.of(publicId, order.action(), getCurrentState());
     }
@@ -1738,12 +1866,26 @@ public record Exchange(
     return open != null && open.action() == RecoveryAction.RETURN;
   }
 
+  public boolean awaitsRefundOrder() {
+    var open = openRecovery();
+    return open != null && open.action() == RecoveryAction.REFUND;
+  }
+
   public List<Function<Exchange, ExchangeChangeResult>> retrySteps(Margin margin, Clock clock) {
     if (!awaitsRetry()) {
       return List.of();
     }
     var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
     switch (getCurrentState()) {
+      case DEPOSIT_POSTING_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.DEPOSIT_POSTING_TRIGGERED,
+        clock.instant()));
+      case DEPOSIT_SCREENING_FAILED -> steps.add(exchange -> exchange.changeStage(
+        Stage.DEPOSIT_SCREENING_TRIGGERED, clock.instant()));
+      case SWEEP_FAILED -> steps.addAll(sweepRetrySteps(clock));
+      case HOLDING_MOVE_FAILED -> steps.addAll(holdingMoveRetrySteps(clock));
+      case REFUND_FAILED -> steps.addAll(refundRetrySteps(clock));
+      case REFUND_POSTING_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.REFUND_POSTING_TRIGGERED,
+        clock.instant()));
       case VENUE_CREDIT_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.VENUE_CREDIT_TRIGGERED,
         clock.instant()));
       case SWEEP_POSTING_FAILED -> steps.add(exchange -> exchange.changeStage(Stage.SWEEP_POSTING_TRIGGERED,
@@ -1790,6 +1932,47 @@ public record Exchange(
     return List.of(exchange -> exchange.changeStage(Stage.PAYOUT_TRIGGERED, clock.instant()),
       exchange -> new ExchangeChangeResult(exchange.toBuilder().payout(again).build(),
         new PayoutRequested(publicId, reference, amount, recipientAddress)));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> sweepRetrySteps(Clock clock) {
+    if (sweep == null) {
+      return List.of();
+    }
+    var again = sweep.state() == TransferState.REQUESTED
+      ? sweep
+      : SweepTransfer.requested(referenceOf(Stage.SWEEP_TRIGGERED) + ":" + (sweep.attempt() + 1),
+        sweep.attempt() + 1, sweep.amount(), sweep.destinationAddress());
+    return List.of(exchange -> exchange.changeStage(Stage.SWEEP_TRIGGERED, clock.instant()),
+      exchange -> new ExchangeChangeResult(exchange.toBuilder().sweep(again).build(),
+        new SweepRequested(publicId, again.reference(), again.amount(), again.destinationAddress())));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> holdingMoveRetrySteps(Clock clock) {
+    if (holdingMove == null) {
+      return List.of(exchange -> exchange.changeStage(Stage.REFUND_ADDRESS_MISSING, clock.instant()));
+    }
+    var again = holdingMove.state() == TransferState.REQUESTED
+      ? holdingMove
+      : HoldingMove.requested(referenceOf(Stage.HOLDING_MOVE_TRIGGERED) + ":" + (holdingMove.attempt() + 1),
+        holdingMove.attempt() + 1, holdingMove.amount(), holdingMove.withheld());
+    return List.of(exchange -> exchange.changeStage(Stage.HOLDING_MOVE_TRIGGERED, clock.instant()),
+      exchange -> new ExchangeChangeResult(exchange.toBuilder().holdingMove(again).build(),
+        new HoldingMoveRequested(publicId, again.reference(), again.amount())));
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> refundRetrySteps(Clock clock) {
+    if (refund == null) {
+      return List.of();
+    }
+    var stage = refundStage();
+    var again = refund.state() == TransferState.REQUESTED
+      ? refund
+      : RefundTransfer.requested(referenceOf(stage) + ":" + (refund.attempt() + 1), refund.attempt() + 1,
+        refund.amount(), refund.withheld(), refund.destinationAddress());
+    return List.of(exchange -> exchange.changeStage(stage, clock.instant()),
+      exchange -> new ExchangeChangeResult(exchange.toBuilder().refund(again).build(),
+        new RefundRequested(publicId, again.reference(), again.amount(), again.destinationAddress(),
+          movedToHolding())));
   }
 
   private List<Function<Exchange, ExchangeChangeResult>> venueReturnRetrySteps(Clock clock) {
@@ -1940,7 +2123,7 @@ public record Exchange(
       transfers.add(ExchangeTransfer.of(holdingMove));
     }
     if (refund != null) {
-      transfers.add(ExchangeTransfer.of(refund, holdingMove != null));
+      transfers.add(ExchangeTransfer.of(refund, movedToHolding()));
     }
     return List.copyOf(transfers);
   }
@@ -2071,7 +2254,7 @@ public record Exchange(
 
   private static StateChangedEvent postingRequested(Exchange changed) {
     var deposit = changed.confirmedDeposit();
-    return new DepositPostingRequested(changed.publicId(), changed.referenceOf(Stage.DEPOSIT_POSTING_TRIGGERED),
+    return new DepositPostingRequested(changed.publicId(), changed.depositPostingReference(),
       deposit.amount());
   }
 
@@ -2127,9 +2310,9 @@ public record Exchange(
 
   private static StateChangedEvent refundPostingRequested(Exchange changed) {
     var refund = changed.completedRefund();
-    return new RefundPostingRequested(changed.publicId(), changed.referenceOf(Stage.REFUND_POSTING_TRIGGERED),
+    return new RefundPostingRequested(changed.publicId(), changed.refundPostingReference(),
       changed.refundableAmount(), refund.amount(), refund.withheld(), refund.networkFee(),
-      changed.holdingMove() != null);
+      changed.movedToHolding());
   }
 
   private static StateChangedEvent holdingPostingRequested(Exchange changed) {

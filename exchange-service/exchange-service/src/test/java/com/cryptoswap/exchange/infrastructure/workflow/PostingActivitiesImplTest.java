@@ -41,10 +41,10 @@ class PostingActivitiesImplTest {
   @Test
   void shouldApplyTheResult() {
     // when
-    activities.applyPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+    activities.applyPosting(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.REFUSED);
 
     // then
-    then(commandHandler).should().applyPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+    then(commandHandler).should().applyPosting(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, PostingOutcome.REFUSED);
   }
 
   @Test

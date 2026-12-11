@@ -27,7 +27,7 @@ class HoldingMoveTest {
     var actual = REQUESTED.settled(COMPLETED_HOLDING_MOVE);
 
     // then
-    assertThat(actual).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT,
+    assertThat(actual).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, 1, SOME_MOVED_AMOUNT,
       SOME_REFUND_FEE_ESTIMATE, TransferState.COMPLETED, SOME_HOLDING_MOVE_HASH, SOME_HOLDING_MOVE_NETWORK_FEE));
   }
 
@@ -37,7 +37,7 @@ class HoldingMoveTest {
     var actual = REQUESTED.settled(FAILED_HOLDING_MOVE);
 
     // then
-    assertThat(actual).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT,
+    assertThat(actual).isEqualTo(new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, 1, SOME_MOVED_AMOUNT,
       SOME_REFUND_FEE_ESTIMATE, TransferState.FAILED, null, null));
   }
 
@@ -64,7 +64,7 @@ class HoldingMoveTest {
   @Test
   void shouldRefuseACompletedMoveWithNoHash() {
     // when / then
-    assertThatThrownBy(() -> new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, SOME_MOVED_AMOUNT,
+    assertThatThrownBy(() -> new HoldingMove(SOME_HOLDING_MOVE_REFERENCE, 1, SOME_MOVED_AMOUNT,
       SOME_REFUND_FEE_ESTIMATE, TransferState.COMPLETED, null, null))
       .isInstanceOf(IllegalArgumentException.class);
   }
@@ -84,5 +84,14 @@ class HoldingMoveTest {
     assertThat(HoldingMoveStart.requested(wait).resultWait()).isEqualTo(wait);
     assertThatThrownBy(() -> new HoldingMoveStart(HoldingMoveStart.Kind.ADDRESS_ON_FILE, wait))
       .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void shouldRefuseAnAttemptBelowOne() {
+    // when / then
+    assertThatThrownBy(() -> HoldingMove.requested(SOME_HOLDING_MOVE_REFERENCE, 0, SOME_MOVED_AMOUNT,
+      SOME_REFUND_FEE_ESTIMATE))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A move's attempt is 1 or more, got 0");
   }
 }

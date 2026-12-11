@@ -215,6 +215,7 @@ public class ExchangeOperatorCommandHandler {
     return switch (action) {
       case RETRY -> OperatorActionType.RETRY_STEP;
       case RETURN -> OperatorActionType.RETURN_FROM_VENUE;
+      case REFUND -> OperatorActionType.REFUND_FROM_CUSTODY;
     };
   }
 

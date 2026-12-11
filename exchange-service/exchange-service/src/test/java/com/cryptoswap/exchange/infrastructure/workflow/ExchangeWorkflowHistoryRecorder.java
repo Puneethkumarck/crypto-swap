@@ -3,7 +3,15 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.depositSignal;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_HASH;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveReference;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_NETWORK_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundReference;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
@@ -26,10 +34,12 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
@@ -103,6 +113,9 @@ class ExchangeWorkflowHistoryRecorder {
   private CooldownActivities cooldown;
   private RecoveryActivities recovery;
   private ReturnActivities returns;
+  private RefundPostingActivities refundPosting;
+  private HoldingActivities holding;
+  private HoldingPostingActivities holdingPosting;
 
   @BeforeEach
   void startEnvironment() {
@@ -123,6 +136,9 @@ class ExchangeWorkflowHistoryRecorder {
     venueOrders = mock(VenueOrderActivities.class, withSettings().withoutAnnotations());
     refunds = mock(RefundActivities.class, withSettings().withoutAnnotations());
     approvals = mock(ApprovalActivities.class, withSettings().withoutAnnotations());
+    refundPosting = mock(RefundPostingActivities.class, withSettings().withoutAnnotations());
+    holding = mock(HoldingActivities.class, withSettings().withoutAnnotations());
+    holdingPosting = mock(HoldingPostingActivities.class, withSettings().withoutAnnotations());
     given(activities.recordDeposit(EXCHANGE_ID, depositSignal(2))).willReturn(DepositProgress.CONFIRMED);
     given(posting.requestPosting(EXCHANGE_ID)).willReturn(new ResultWait(POSTING_REFERENCE, POSTING_TIMEOUT));
     given(screening.requestScreening(EXCHANGE_ID)).willReturn(new ResultWait(SCREENING_REFERENCE,
@@ -137,11 +153,9 @@ class ExchangeWorkflowHistoryRecorder {
     worker.registerWorkflowImplementationTypes(ExchangeWorkflowImpl.class);
     worker.registerActivitiesImplementations(activities, posting, screening, sweep, venueCredit, sweepPosting,
       venueOrders, venueOrderPosting, payouts,
-      mock(PayoutPostingActivities.class, withSettings().withoutAnnotations()), refunds,
-      mock(RefundPostingActivities.class, withSettings().withoutAnnotations()),
+      mock(PayoutPostingActivities.class, withSettings().withoutAnnotations()), refunds, refundPosting,
       approvals, cooldown,
-      mock(HoldingActivities.class, withSettings().withoutAnnotations()),
-      mock(HoldingPostingActivities.class, withSettings().withoutAnnotations()), recovery, returns);
+      holding, holdingPosting, recovery, returns);
     environment.start();
     client = environment.getWorkflowClient();
   }
@@ -184,6 +198,169 @@ class ExchangeWorkflowHistoryRecorder {
 
     // when
     var history = write("sweep-posting-refused-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordADepositPostingRefusedThenRetried() throws IOException {
+    // given
+    var secondAttempt = POSTING_REFERENCE + ":2";
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.DEPOSIT_POSTING_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(secondAttempt, POSTING_TIMEOUT), 0));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.REFUSED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(recovery).shouldHaveNoInteractions());
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().depositPosted(new PostingSignal(secondAttempt, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(screening).should().requestScreening(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("deposit-posting-refused-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordASweepFailedThenRefunded() throws IOException {
+    // given
+    var refund = refundReference(EXCHANGE_ID);
+    var refundPostingReference = refundPostingReference(EXCHANGE_ID);
+    var sweepFailed = new TransferSignal(SWEEP_REFERENCE, TransferOutcome.FAILED, null, null, null);
+    var refunded = new TransferSignal(refund, TransferOutcome.COMPLETED, SOME_REFUND_HASH,
+      SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.SWEEP_FAILED)).willReturn(Recovery.refunding());
+    given(refunds.requestRefund(EXCHANGE_ID, RefundReason.EXCHANGE_FAILED)).willReturn(new ResultWait(refund,
+      Duration.ofHours(2)));
+    given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(refundPostingReference,
+      POSTING_TIMEOUT));
+    given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> Instant.ofEpochMilli(
+      environment.currentTimeMillis()).plus(Duration.ofDays(7)));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(sweepFailed);
+    await().atMost(PATIENCE).untilAsserted(() -> then(sweep).should().applySweep(EXCHANGE_ID, sweepFailed));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().transferSettled(refunded);
+    workflow().depositPosted(new PostingSignal(refundPostingReference, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("sweep-failed-then-refunded.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAScreeningTimedOutThenRetried() throws IOException {
+    // given
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.DEPOSIT_SCREENING_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(SCREENING_REFERENCE, Duration.ofMinutes(30)), 0));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(screening).should().requestScreening(EXCHANGE_ID));
+    environment.sleep(Duration.ofMinutes(31));
+    await().atMost(PATIENCE).untilAsserted(() -> then(screening).should().screeningTimedOut(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    await().atMost(PATIENCE).untilAsserted(() -> then(recovery).should().carryOut(EXCHANGE_ID,
+      Exchange.Stage.DEPOSIT_SCREENING_FAILED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.HOLD));
+    await().atMost(PATIENCE).untilAsserted(() -> then(screening).should().applyScreening(EXCHANGE_ID,
+      ScreeningDecision.HOLD));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("screening-timed-out-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordARefundFailedThenRetriedAndItsPostingRefused() throws IOException {
+    // given
+    var refund = refundReference(EXCHANGE_ID);
+    var secondAttempt = refund + ":2";
+    var refundPostingReference = refundPostingReference(EXCHANGE_ID);
+    var notRefunded = new TransferSignal(refund, TransferOutcome.FAILED, null, null, null);
+    var refunded = new TransferSignal(secondAttempt, TransferOutcome.COMPLETED, SOME_REFUND_HASH,
+      SOME_REFUND_NETWORK_FEE.value(), SOME_REFUND_NETWORK_FEE.asset());
+    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
+    given(refunds.requestRefund(EXCHANGE_ID, RefundReason.AMOUNT_OUTSIDE_LIMITS)).willReturn(new ResultWait(refund,
+      Duration.ofHours(2)));
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.REFUND_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(secondAttempt, Duration.ofHours(2)), 0));
+    given(refundPosting.requestRefundPosting(EXCHANGE_ID)).willReturn(new ResultWait(refundPostingReference,
+      POSTING_TIMEOUT));
+    given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(Duration.ofDays(7)));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    workflow().transferSettled(notRefunded);
+    await().atMost(PATIENCE).untilAsserted(() -> then(refunds).should().applyRefund(EXCHANGE_ID, notRefunded));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().transferSettled(refunded);
+    workflow().depositPosted(new PostingSignal(refundPostingReference, PostingOutcome.REFUSED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("refund-failed-then-retried-and-posting-refused.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAHoldingMoveFailedThenRetried() throws IOException {
+    // given
+    var move = holdingMoveReference(EXCHANGE_ID);
+    var secondMove = move + ":2";
+    var notMoved = new TransferSignal(move, TransferOutcome.FAILED, null, null, null);
+    var moved = new TransferSignal(secondMove, TransferOutcome.COMPLETED, SOME_HOLDING_MOVE_HASH,
+      SOME_HOLDING_MOVE_NETWORK_FEE.value(), SOME_HOLDING_MOVE_NETWORK_FEE.asset());
+    given(sweep.checkAmountReceived(EXCHANGE_ID)).willReturn(AmountCheckResult.of(AmountCheck.OUTSIDE_LIMITS));
+    given(refunds.holdingMoveDueAt(EXCHANGE_ID)).willAnswer(invocation -> now().plus(HOLDING_MOVE_DELAY));
+    given(holding.requestMove(EXCHANGE_ID)).willReturn(HoldingMoveStart.requested(new ResultWait(move,
+      Duration.ofHours(2))));
+    given(holding.applyMove(EXCHANGE_ID, moved)).willReturn(true);
+    given(holdingPosting.requestHoldingPosting(EXCHANGE_ID)).willReturn(new ResultWait(
+      holdingPostingReference(EXCHANGE_ID), POSTING_TIMEOUT));
+    given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.HOLDING_MOVE_FAILED)).willReturn(Recovery.retried(
+      new ResultWait(secondMove, Duration.ofHours(2)), 0));
+    given(cooldown.startCooldown(EXCHANGE_ID)).willAnswer(invocation -> now().plus(Duration.ofDays(7)));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    workflow().depositPosted(new PostingSignal(POSTING_REFERENCE, PostingOutcome.POSTED));
+    workflow().depositScreened(new ScreeningSignal(SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(refunds).should().holdingMoveDueAt(EXCHANGE_ID));
+    environment.sleep(HOLDING_MOVE_DELAY.plusSeconds(1));
+    await().atMost(PATIENCE).untilAsserted(() -> then(holding).should().requestMove(EXCHANGE_ID));
+    workflow().transferSettled(notMoved);
+    await().atMost(PATIENCE).untilAsserted(() -> then(holding).should().applyMove(EXCHANGE_ID, notMoved));
+    awaitTheWorkflowAtRest();
+    workflow().recoveryOrdered();
+    workflow().transferSettled(moved);
+    workflow().depositPosted(new PostingSignal(holdingPostingReference(EXCHANGE_ID), PostingOutcome.POSTED));
+    await().atMost(PATIENCE).untilAsserted(() -> then(cooldown).should().startCooldown(EXCHANGE_ID));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("holding-move-failed-then-retried.json");
 
     // then
     assertThat(history).isNotEmptyFile();

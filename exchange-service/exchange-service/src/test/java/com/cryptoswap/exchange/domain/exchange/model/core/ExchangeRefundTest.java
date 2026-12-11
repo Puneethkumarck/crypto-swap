@@ -22,6 +22,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
@@ -342,7 +343,7 @@ class ExchangeRefundTest {
         case DEPOSIT_SCREENING_COMPLETED -> screenedExchange();
         case REFUND_TRIGGERED -> refundingExchange();
         case REFUND_UNAVAILABLE -> refundUnavailableExchange();
-        case REFUND_FAILED -> refundUnrequestedExchange();
+        case REFUND_FAILED -> refundRefusedExchange();
         case REFUND_COMPLETED -> refundedExchange();
         default -> throw new IllegalArgumentException("No fixture for " + stage);
       };
@@ -442,11 +443,11 @@ class ExchangeRefundTest {
     }
 
     @Test
-    void shouldFailThePostingWithinRefundedWhenRefused() {
+    void shouldFailThePostingWithinRefundedAndRecordTheRefusedReferenceWhenRefused() {
       // given
       var posting = refundPostingExchange();
-      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.REFUND_POSTING_FAILED),
-        null));
+      var expected = List.of(new ExchangeChangeResult(withStages(posting.toBuilder()
+        .refusedPostings(List.of(SOME_REFUND_POSTING_REFERENCE)).build(), Exchange.Stage.REFUND_POSTING_FAILED), null));
 
       // when
       var actual = new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.REFUSED,
@@ -454,6 +455,50 @@ class ExchangeRefundTest {
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldRecordALateRefusalWithNoStageChange() {
+      // given
+      var timedOut = refundPostingExchange().failRefundPosting(SOME_REFUND_CLOCK).exchange();
+      var expected = List.of(new ExchangeChangeResult(timedOut.toBuilder()
+        .refusedPostings(List.of(SOME_REFUND_POSTING_REFERENCE)).build(), null));
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(timedOut, timedOut.refundPostingSteps(PostingOutcome.REFUSED,
+        SOME_REFUND_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldPostUnderTheSecondReferenceOnceTheFirstWasRefused() {
+      // given
+      var posting = refundPostingExchange();
+      var refused = new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.REFUSED,
+        SOME_REFUND_CLOCK)).getLast().exchange();
+
+      // when
+      var actual = refused.refundPostingReference();
+
+      // then
+      assertThat(actual).isEqualTo(SOME_REFUND_POSTING_REFERENCE + ":2");
+    }
+
+    @Test
+    void shouldIgnoreARefusalOfAnOlderReference() {
+      // given
+      var posting = refundPostingExchange();
+      var refused = new ExchangeStateUpdater().apply(posting, posting.refundPostingSteps(PostingOutcome.REFUSED,
+        SOME_REFUND_CLOCK)).getLast().exchange();
+
+      // when
+      var actual = refused.refundPostingSteps(SOME_REFUND_POSTING_REFERENCE, PostingOutcome.REFUSED,
+        SOME_REFUND_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_TIMEOUT;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -41,10 +42,11 @@ class RefundPostingActivitiesImplTest {
   @Test
   void shouldApplyTheResult() {
     // when
-    activities.applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+    activities.applyRefundPosting(SOME_EXCHANGE_ID, refundPostingReference(SOME_EXCHANGE_ID), PostingOutcome.REFUSED);
 
     // then
-    then(commandHandler).should().applyRefundPosting(SOME_EXCHANGE_ID, PostingOutcome.REFUSED);
+    then(commandHandler).should().applyRefundPosting(SOME_EXCHANGE_ID, refundPostingReference(SOME_EXCHANGE_ID),
+      PostingOutcome.REFUSED);
   }
 
   @Test

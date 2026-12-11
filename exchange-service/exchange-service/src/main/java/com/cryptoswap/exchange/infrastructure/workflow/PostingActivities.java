@@ -13,7 +13,7 @@ public interface PostingActivities {
   ResultWait requestPosting(UUID exchangeId);
 
   @ActivityMethod
-  void applyPosting(UUID exchangeId, PostingOutcome outcome);
+  void applyPosting(UUID exchangeId, String reference, PostingOutcome outcome);
 
   @ActivityMethod
   void postingTimedOut(UUID exchangeId);

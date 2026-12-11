@@ -10,6 +10,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,5 +41,17 @@ class RecoveryActivitiesImplTest {
 
     // then
     assertThat(actual).isEqualTo(retried);
+  }
+
+  @Test
+  void shouldAnswerTheStopTheExchangeWaitsIn() {
+    // given
+    given(commandHandler.stopOf(SOME_EXCHANGE_ID)).willReturn(Optional.of(Exchange.Stage.REFUND_FAILED));
+
+    // when
+    var actual = activities.stopOf(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(Exchange.Stage.REFUND_FAILED);
   }
 }

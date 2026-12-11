@@ -92,6 +92,23 @@ class HeldRefundAddressControllerIntegrationTest extends RestControllerAbstractT
   }
 
   @Test
+  void shouldReleaseAnAddressHeldAfterAFailedMoveAndTellTheWorkflow() throws Exception {
+    // given
+    var held = exchanges.save(uniqueHoldingMoveFailedWithHeldAddressExchange());
+
+    // when
+    var result = decide(held.publicId(), "held-release-failed-move", HeldRefundAddressOutcome.RELEASE,
+      SOME_REFUND_ADDRESS);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(exchanges.findByPublicId(held.publicId())).get().usingRecursiveComparison().ignoringFields("version")
+      .isEqualTo(held.decideHeldRefundAddress(order("held-release-failed-move", HeldRefundAddressOutcome.RELEASE,
+        SOME_REFUND_ADDRESS)).exchange());
+    assertThat(refundAddressSignals(held)).isEqualTo(1);
+  }
+
+  @Test
   void shouldAnswerTheReleasedAddressAsTheRefundAddress() throws Exception {
     // given
     var held = exchanges.save(uniqueHoldingHeldExchange());
@@ -246,8 +263,7 @@ class HeldRefundAddressControllerIntegrationTest extends RestControllerAbstractT
   static Stream<Supplier<Exchange>> exchangesHoldingNoLateAddress() {
     return Stream.of(() -> uniqueRefundAddressMissingExchange(), () -> uniqueHoldingPostedExchange(),
       () -> uniqueReturnAddressMissingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY)
-        .exchange(),
-      () -> uniqueHoldingMoveFailedWithHeldAddressExchange());
+        .exchange());
   }
 
   @Test

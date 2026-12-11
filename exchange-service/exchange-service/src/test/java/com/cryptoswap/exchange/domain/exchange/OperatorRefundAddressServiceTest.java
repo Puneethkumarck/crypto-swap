@@ -114,15 +114,19 @@ class OperatorRefundAddressServiceTest {
   }
 
   @Test
-  void shouldRefuseAnAddressWhileAFailedMoveWaitsForAnOperator() {
+  void shouldSetAnAddressWhileAFailedMoveWaitsForAnOperator() {
     // given
-    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingMoveTimedOutExchange()));
+    var stopped = holdingMoveTimedOutExchange();
+    var set = stopped.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(stopped));
+    given(addressValidator.validate(Asset.BTC, OTHER_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(commandHandler.setRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER)).willReturn(set);
 
-    // when / then
-    assertThatThrownBy(() -> service.set(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER))
-      .isInstanceOf(RefundAddressNotSettableException.class);
-    then(addressValidator).shouldHaveNoInteractions();
-    then(commandHandler).shouldHaveNoInteractions();
+    // when
+    var actual = service.set(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS_ORDER, ALICE_USER);
+
+    // then
+    assertThat(actual).isEqualTo(set);
   }
 
   @Test

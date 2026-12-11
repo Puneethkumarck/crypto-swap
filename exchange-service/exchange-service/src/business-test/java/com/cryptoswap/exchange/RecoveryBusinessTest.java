@@ -10,6 +10,7 @@ import static com.cryptoswap.exchange.api.model.GuestExchangeFixtures.sendingExc
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.PATIENCE;
 import static com.cryptoswap.exchange.common.ExchangeBusinessTestHelper.keyedBy;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
@@ -27,6 +28,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.cryptoswap.compliance.api.model.Decision;
+import com.cryptoswap.custody.api.model.AssetCode;
+import com.cryptoswap.custody.api.model.NetworkFeeResponse;
+import com.cryptoswap.custody.api.model.RequestTransferCommand;
+import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.api.model.CreateExchangeRequest;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
@@ -144,6 +149,51 @@ class RecoveryBusinessTest extends BusinessTest {
     orderTopic.await(keyedBy(created), 1, PATIENCE);
     helper.awaitAnswer(exchangingExchangeResponse(created.exchangeId(), created.depositDeadline(),
       SOME_TRANSACTION_HASH, false));
+  }
+
+  @Test
+  void shouldPostTheDepositUnderTheSecondReferenceOnceAnOperatorRetriesARefusal() throws Exception {
+    // given
+    var created = helper.createdWithRunningWorkflow();
+    helper.publishDeposit(created, 2);
+    postingTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishRefused(created);
+    awaitDelayed(created);
+
+    // when
+    var actual = order(created, "business-retry-deposit-posting", RecoveryAction.RETRY);
+
+    // then
+    assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    helper.publishPosted(postingWith(created, postingReference(created.exchangeId()) + ":2"));
+    assertThat(screeningTopic.await(keyedBy(created), 1, PATIENCE)).hasSize(1);
+  }
+
+  @Test
+  void shouldRefundTheDepositFromCustodyOnceAnOperatorOrdersARefundAfterAFailedSweep() throws Exception {
+    // given
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
+    var created = helper.createdWithRunningWorkflow();
+    helper.publishDeposit(created, 2);
+    postingTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishPosted(created);
+    screeningTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishDecision(created, Decision.PROCEED);
+    transferTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishSweepFailed(created);
+    awaitDelayed(created);
+
+    // when
+    var actual = order(created, "business-refund-from-custody", RecoveryAction.REFUND);
+
+    // then
+    assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    var refund = objectMapper.readValue(transferTopic.await(keyedBy(created), 2, PATIENCE).getLast().value(),
+      RequestTransferCommand.class);
+    assertThat(refund).extracting(RequestTransferCommand::purpose, RequestTransferCommand::destinationAddress)
+      .containsExactly(TransferPurpose.REFUND, SOME_REFUND_ADDRESS);
+    assertThat(actionsOn(created)).extracting(action -> action.get("action").asString())
+      .containsExactly(OperatorActionType.REFUND_FROM_CUSTODY.name());
   }
 
   @Test
@@ -278,6 +328,11 @@ class RecoveryBusinessTest extends BusinessTest {
     helper.publishPosted(postingWith(created, venueOrderPostingReference(created.exchangeId(), 1)));
     withdrawTopic.await(keyedBy(created), 1, PATIENCE);
     return created;
+  }
+
+  private void awaitDelayed(ExchangeResponse created) {
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(exchangeServiceClient.exchange(created.exchangeId())
+      .delayed()).isTrue());
   }
 
   private HttpResponse<String> order(ExchangeResponse created, String key, RecoveryAction action)

@@ -7,6 +7,7 @@ import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueCoole
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
@@ -206,7 +207,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     commandHandler.create(created);
     commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
     commandHandler.requestPosting(created.exchangeId());
-    commandHandler.applyPosting(created.exchangeId(), PostingOutcome.POSTED);
+    commandHandler.applyPosting(created.exchangeId(), postingReference(created.exchangeId()), PostingOutcome.POSTED);
     var key = created.exchangeId().toString();
     var depositAddress = queryHandler.get(created.exchangeId()).depositAddress();
 
@@ -457,7 +458,7 @@ class ExchangeOutboxHandlerIntegrationTest extends FullContextIntegrationTest {
     commandHandler.create(created);
     commandHandler.recordDeposit(created.exchangeId(), seenDeposit(2));
     commandHandler.requestPosting(created.exchangeId());
-    commandHandler.applyPosting(created.exchangeId(), PostingOutcome.POSTED);
+    commandHandler.applyPosting(created.exchangeId(), postingReference(created.exchangeId()), PostingOutcome.POSTED);
     commandHandler.requestScreening(created.exchangeId());
     commandHandler.applyScreening(created.exchangeId(), ScreeningDecision.PROCEED);
     return created.exchangeId();

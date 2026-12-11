@@ -375,7 +375,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### A Workflow that now waits for a signal hangs every test that waited for its result
 
-#38, 2026-12-08. Making a step wait on an operator's signal with no timeout (`DEPOSIT_HELD` waits for `reviewDecided`) keeps the Workflow running, so existing tests that called `getResult` after reaching that step, in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`, wait until they time out. Grep the Workflow tests for the Stage or Activity that now waits and have them await that Activity call (`awaitTheHold`) or the Stage instead of the result.
+#38, 2026-12-08. Making a step wait on an operator's signal with no timeout (`DEPOSIT_HELD` waits for `reviewDecided`) keeps the Workflow running, so existing tests that called `getResult` after reaching that step, in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`, wait until they time out. Grep the Workflow tests for the Stage or Activity that now waits and have them await that Activity call (`awaitTheHold`) or the Stage instead of the result. Business tests are hit too: one that asserts `WORKFLOW_EXECUTION_STATUS_COMPLETED` after reaching the stop fails only in the gate's `businessTest` (#167, `ExchangeSweepBusinessTest`), so grep `src/business-test` for that status as well and have it await the Guest's read and assert `RUNNING`.
 
 ### `QrScanner.test.tsx` can fail once under `make fast` and pass alone
 
@@ -476,3 +476,15 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A wait on the Deposit Address cooldown's end must handle a cooldown held by an extra deposit
 
 #170, 2026-12-11. When the cooldown ends while an extra deposit keeps the address, `releaseAddress` holds the address for that deposit (`DepositAddressCooldown.heldBy`), and a later `cooldownRestartedBy` moves `endsAt` but keeps `heldBy`. The first version of `Exchange.wakeUpOf` set a release timer only for a cooldown that was not held, so after the move to the holding wallet the address was never released. The first fix then set a timer even when another deposit kept the address. `releaseAddressAfterCooldown` changes nothing in that case, and with `endsAt` already past the Workflow woke again at once, in a loop. Wait for the cooldown's end only when no deposit keeps the address and the cooldown is not held, or is held by this deposit. A business test that asserts every outcome its scenario names (here, the release published once) is what found the first bug.
+
+### Record a new Workflow history with `--tests`, or every existing scenario fails
+
+#167, 2026-12-11. `ExchangeWorkflowHistoryRecorder.write` opens its file with `CREATE_NEW`, so a plain `./gradlew :exchange-service:exchange-service:recordWorkflowHistories` fails every scenario whose history is already committed. Name the new scenarios: `recordWorkflowHistories --tests '*ExchangeWorkflowHistoryRecorder.shouldRecord<Scenario>'`. Then run `ExchangeWorkflowReplayTest`, and prove the new history covers the step by adding a deliberate break there (an extra Activity call) and seeing that history fail.
+
+### A retry that restarts a step without a Stage change leaves the stop open to a second order
+
+#167, 2026-12-11. A `RETRY` of a sweep or refund that was never requested is carried out with no Stage change, so while the restarted step runs, the Stage still offers orders. A second order is then recorded and audited, and goes stale unseen once the step moves on. `Exchange.restartRunning()` closes the offers. A restart that fails again re-enters its Stage (`restartFailed`, a self-transition), so the next order is offered and a redelivered `recoveryOrdered` signal answers `NONE`. Any new "retry with no Stage change" needs the same pair.
+
+### A business test that reaches a refund stubs custody-service's network fee first
+
+#167, 2026-12-11. `RecoveryBusinessTest` stubs no network fee, so the fee read answers 404, which is a refusal, not retried. The refund then stops in `REFUND_FAILED`, the only sign is an ERROR line in the test output, and the test fails on a transfer that never comes. Call `custodyService.stubNetworkFee(...)` in the test's given, as `HoldingWalletBusinessTest` does.
