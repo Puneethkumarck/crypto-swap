@@ -6,6 +6,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static lombok.AccessLevel.PRIVATE;
 
@@ -17,6 +18,8 @@ import com.cryptoswap.exchange.domain.exchange.model.compliance.ScreeningResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -67,6 +70,24 @@ public final class ExtraDepositFixtures {
     var reference = triggered.requireExtraDeposit(transferId).awaitedReference().orElseThrow();
     return updater.apply(triggered, triggered.extraDepositPostedSteps(transferId, reference,
       PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange withFeeRefusedExtraDeposit(Exchange exchange) {
+    var updater = new ExchangeStateUpdater();
+    var posted = withPostedExtraDeposit(exchange);
+    var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+    var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.RETURN,
+      "fee-refused-first-return", SOME_REFUND_ADDRESS, "Guest asked", "alice", cryptoAmount("0.002", Asset.ETH),
+      SOME_DEPOSIT_CLOCK.instant(), false)).exchange();
+    var triggered = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+    var send = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    var failed = updater.apply(triggered, triggered.extraDepositTransferSteps(EXTRA_TRANSFER_ID, send,
+      new TransferResult(TransferOutcome.FAILED, null, cryptoAmount("0.0007", Asset.ETH)), SOME_DEPOSIT_CLOCK))
+      .getLast().exchange();
+    var fee = failed.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return updater.apply(failed, failed.extraDepositPostedSteps(EXTRA_TRANSFER_ID, fee, PostingOutcome.REFUSED,
+      SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
   }
 
   public static Exchange withConfirmingExtraDeposit(Exchange exchange) {

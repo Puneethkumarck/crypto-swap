@@ -46,11 +46,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class ExtraDepositTest {
 
@@ -617,17 +619,21 @@ class ExtraDepositTest {
       assertThat(feePosted.isReturnable()).isTrue();
     }
 
-    @Test
-    void shouldRefuseAReturnOrACloseWhileTheFeePostingIsRefused() {
+    static Stream<ExtraDepositOrder> ordersRefusedWhileTheFeePostingIsRefused() {
+      return Stream.of(new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, "fee-refused-return", SOME_REFUND_ADDRESS,
+        "Again", OPERATOR, ETH_FEE, SOME_DEPOSIT_TIME, false), closeOrder());
+    }
+
+    @ParameterizedTest
+    @MethodSource("ordersRefusedWhileTheFeePostingIsRefused")
+    void shouldRefuseAReturnOrACloseWhileTheFeePostingIsRefused(ExtraDepositOrder order) {
       // given
       var refused = feeRefused();
 
-      var again = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, "fee-refused-return", SOME_REFUND_ADDRESS,
-        "Again", OPERATOR, ETH_FEE, SOME_DEPOSIT_TIME, false);
-
       // when / then
-      assertThatThrownBy(() -> refused.ordered(again)).isInstanceOf(ExtraDepositNotActionableException.class);
-      assertThatThrownBy(() -> refused.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> refused.ordered(order)).isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+        .hasMessage("Extra deposit %s takes no %s order in status RETURN_FEE_POSTING_FAILED"
+          .formatted(refused.publicId(), order.kind()));
     }
 
     @Test
@@ -642,7 +648,19 @@ class ExtraDepositTest {
       assertThat(dropped.getCurrentState()).isEqualTo(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED);
       assertThat(dropped.isReportedDropped()).isTrue();
       assertThat(dropped.offersRetry()).isTrue();
-      assertThat(dropped.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).isEmpty();
+    }
+
+    @Test
+    void shouldRequestNoReversalWhileTheFeePostingIsRefused() {
+      // given
+      var refused = feeRefused();
+      var dropped = last(refused, refused.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = dropped.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
     }
 
     @Test

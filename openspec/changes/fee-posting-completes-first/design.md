@@ -46,5 +46,6 @@ Both sets contain `RETURN_FEE_POSTING_FAILED`.
 
 ## Risks / Trade-offs
 
-- **[A record already in `RETURN_FEE_POSTING_FAILED` with a pending return or close order]** → Not reachable for a close or return accepted after this change. An extra-deposit order accepted before the deploy is carried out by `carryOut` only from a posted state. Otherwise it stays pending and is marked carried out with no change, as `carryOut` does today for a state it does not accept. Once the fee is retried and the record reaches `RETURN_FEE_POSTING_COMPLETED`, the pending order is carried out.
+- **[A record already in `RETURN_FEE_POSTING_FAILED` with a pending return or close order]** → Not reachable for a close or return accepted after this change. An extra-deposit order accepted before the deploy and still pending is marked carried out by `carryOut` with no change of state, and so is dropped: its operator action stays recorded, and the operator orders it again once the retried fee is posted. No environment is deployed (README), so no such record exists.
+- **[A deposit dropped before the deploy]** → An unassigned deposit dropped in `RETURN_FAILED` or `RETURN_FEE_POSTING_COMPLETED` under the old rules recorded the drop with no reversal, and nothing requests it later. No environment is deployed (README), so no such record exists and no backfill is added.
 - **[Rollback]** The previous image cannot read a `FEE` retry row. Before a rollback, check that `exchange_unassigned_deposit_posting_retry` has no row with `posting = 'FEE'`.

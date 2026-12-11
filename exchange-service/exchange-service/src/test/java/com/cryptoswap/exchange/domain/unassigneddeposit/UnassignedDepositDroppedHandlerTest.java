@@ -13,6 +13,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dr
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFailed;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingFailed;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -101,7 +102,29 @@ class UnassignedDepositDroppedHandlerTest {
 
   static Stream<UnassignedDeposit> depositsADropDoesNotReverse() {
     return Stream.of(depositPostingTriggered().depositPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
-      .unassignedDeposit(), returnFeePostingFailed());
+      .unassignedDeposit());
+  }
+
+  static Stream<UnassignedDeposit> depositsReversedOnceTheirReturnOrFeeSettles() {
+    return Stream.of(returnTriggered(), returnFeePostingFailed());
+  }
+
+  @ParameterizedTest
+  @MethodSource("depositsReversedOnceTheirReturnOrFeeSettles")
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldRecordADropWhileAReturnOrFeePostingIsUnderWay(UnassignedDeposit deposit, CapturedOutput output) {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(DROPPED);
+
+    // then
+    then(deposits).should().save(deposit.droppedAfterConfirmations(SOME_DEPOSIT_CLOCK).unassignedDeposit());
+    then(publisher).shouldHaveNoInteractions();
+    assertThat(output.getAll()).containsPattern("INFO .*Unassigned deposit dropped while its return or fee Posting "
+      + "is under way, it is reversed once that settles publicId=" + deposit.publicId() + " transferId="
+      + deposit.transferId() + " status=" + deposit.getCurrentState());
   }
 
   static Stream<UnassignedDeposit> depositsADropReverses() {

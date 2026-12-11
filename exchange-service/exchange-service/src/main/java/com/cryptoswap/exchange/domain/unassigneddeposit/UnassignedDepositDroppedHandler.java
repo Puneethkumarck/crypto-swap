@@ -60,6 +60,9 @@ public class UnassignedDepositDroppedHandler implements EventHandler<UnassignedD
       case DEPOSIT_POSTING_TRIGGERED, RETURN_FEE_POSTING_TRIGGERED ->
         log.info("Unassigned deposit dropped while its Posting is in flight, it is "
           + "reversed once posted publicId={} transferId={}", deposit.publicId(), deposit.transferId());
+      case RETURN_TRIGGERED, RETURN_FEE_POSTING_FAILED -> log.info("Unassigned deposit dropped while its return or "
+        + "fee Posting is under way, it is reversed once that settles publicId={} transferId={} status={}",
+        deposit.publicId(), deposit.transferId(), deposit.getCurrentState());
       default -> log.error("Unassigned deposit dropped after its confirmations, it cannot be returned and waits for an "
         + "operator publicId={} transferId={} status={}", deposit.publicId(), deposit.transferId(),
         deposit.getCurrentState());
