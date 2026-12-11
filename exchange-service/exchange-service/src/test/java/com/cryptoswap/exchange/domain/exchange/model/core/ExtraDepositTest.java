@@ -61,7 +61,9 @@ class ExtraDepositTest {
   }
 
   private static ExtraDeposit confirming() {
-    return ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
+    return ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, wrongAssetSeen(0),
+      ExtraDeposit.Kind.IRREGULAR,
+      REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
   }
 
@@ -171,7 +173,8 @@ class ExtraDepositTest {
       var small = new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH, eth("0.001"), 0);
 
       // when
-      var actual = ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, small, REQUIRED_CONFIRMATIONS,
+      var actual = ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, small, ExtraDeposit.Kind.IRREGULAR,
+        REQUIRED_CONFIRMATIONS,
         EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
 
       // then
@@ -472,7 +475,8 @@ class ExtraDepositTest {
     void shouldReturnAStablecoinWhole() {
       // given
       var seen = new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH, cryptoAmount("150", Asset.USDT), 12);
-      var deposit = ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, seen, REQUIRED_CONFIRMATIONS,
+      var deposit = ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, seen, ExtraDeposit.Kind.IRREGULAR,
+        REQUIRED_CONFIRMATIONS,
         EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
       var triggered = last(deposit, deposit.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
       var postedUsdt = last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED,
@@ -956,8 +960,47 @@ class ExtraDepositTest {
       assertThat(again.deposit().delayed()).isFalse();
       assertThat(again.event()).isEqualTo(new DepositScreeningRequested(SOME_EXCHANGE_ID, PREFIX + ":SCREENING:2",
         SOME_DEPOSIT_ADDRESS, EXTRA_TRANSACTION_HASH, cryptoAmount("0.3", Asset.BTC)));
-      assertThat(again.deposit().screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.PROCEED,
-        SOME_DEPOSIT_CLOCK)).isEmpty();
+    }
+
+    @Test
+    void shouldStillApplyAnEarlierRequestsLateDecisionAfterARetry() {
+      // given
+      var delayed = screening(cryptoAmount("0.3", Asset.BTC)).timedOut(PREFIX + ":SCREENING:1").deposit();
+      var ordered = delayed.ordered(retryOrder());
+      var again = last(ordered, ordered.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = last(again, again.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
+    }
+
+    @Test
+    void shouldApplyALateDecisionToADelayedScreening() {
+      // given
+      var delayed = screening(cryptoAmount("0.3", Asset.BTC)).timedOut(PREFIX + ":SCREENING:1").deposit();
+
+      // when
+      var actual = last(delayed, delayed.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.PROCEED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual.getCurrentState()).isEqualTo(ExtraDeposit.Status.SCREENING_COMPLETED);
+      assertThat(actual.delayed()).isFalse();
+    }
+
+    @Test
+    void shouldRefuseAReturnWhileHeldByScreening() {
+      // given
+      var asked = screening(cryptoAmount("0.3", Asset.BTC));
+      var held = last(asked, asked.screenedSteps(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD,
+        SOME_DEPOSIT_CLOCK));
+
+      // when / then
+      assertThatThrownBy(() -> held.ordered(returnOrder(null))).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> held.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
     }
 
     @Test
@@ -1023,6 +1066,8 @@ class ExtraDepositTest {
       assertThat(withStatus(posted(cryptoAmount("0.3", Asset.BTC)), ExtraDeposit.Status.CLOSED)
         .restartsTheCooldown()).isTrue();
       assertThat(withStatus(ExtraDepositTest.posted(), ExtraDeposit.Status.CLOSED).restartsTheCooldown()).isFalse();
+      assertThat(withStatus(posted(cryptoAmount("0.0001", Asset.BTC)), ExtraDeposit.Status.CLOSED)
+        .restartsTheCooldown()).isFalse();
     }
   }
 }

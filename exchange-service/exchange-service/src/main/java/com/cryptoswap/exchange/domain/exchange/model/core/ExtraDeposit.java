@@ -202,11 +202,6 @@ public record ExtraDeposit(
     }
   }
 
-  public static ExtraDeposit firstSeen(UUID exchangeId, String depositAddress, SeenDeposit seen,
-    RequiredConfirmations required, ExtraDepositMinimums minimums, Clock clock) {
-    return firstSeen(exchangeId, depositAddress, seen, Kind.IRREGULAR, required, minimums, clock);
-  }
-
   public static ExtraDeposit firstSeen(UUID exchangeId, String depositAddress, SeenDeposit seen, Kind kind,
     RequiredConfirmations required, ExtraDepositMinimums minimums, Clock clock) {
     return ExtraDeposit.builder()
@@ -301,7 +296,7 @@ public record ExtraDeposit(
   }
 
   public boolean restartsTheCooldown() {
-    return kind == Kind.COOLDOWN && isSettled() && getCurrentState() != Status.DROPPED;
+    return kind == Kind.COOLDOWN && !belowMinimum && isSettled() && getCurrentState() != Status.DROPPED;
   }
 
   public boolean needsRefundFee() {
@@ -447,7 +442,7 @@ public record ExtraDeposit(
 
   public List<Function<ExtraDeposit, ExtraDepositChange>> screenedSteps(String reference, ScreeningDecision decision,
     Clock clock) {
-    if (getCurrentState() != Status.SCREENING_TRIGGERED || !referenceOf(Step.SCREENING).equals(reference)) {
+    if (getCurrentState() != Status.SCREENING_TRIGGERED || !isScreeningReference(reference)) {
       return List.of();
     }
     var next = decision == ScreeningDecision.HOLD ? Status.SCREENING_HELD : Status.SCREENING_COMPLETED;
@@ -458,6 +453,16 @@ public record ExtraDeposit(
     };
     return List.of(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
       reason, clock));
+  }
+
+  private boolean isScreeningReference(String reference) {
+    var asked = timesEntered(Status.SCREENING_TRIGGERED);
+    for (var number = 1; number <= asked; number++) {
+      if (referenceOf(Step.SCREENING, number).equals(reference)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private ExtraDepositChange retried(UserDetails operator, String reason, Clock clock) {

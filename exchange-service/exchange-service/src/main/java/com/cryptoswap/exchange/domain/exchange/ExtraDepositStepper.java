@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
@@ -32,8 +33,8 @@ public class ExtraDepositStepper {
   private RefundFeeQuote quoteOf(UUID exchangeId, String transferId, Asset asset) {
     try {
       return RefundFeeQuote.of(refundFees.refundFeeOf(asset));
-    } catch (DependencyRefusedException e) {
-      log.warn("No usable network-fee estimate for the cooldown deposit's refund exchangeId={} transferId={}",
+    } catch (DependencyRefusedException | DependencyUnavailableException e) {
+      log.warn("No network-fee estimate for the cooldown deposit's refund exchangeId={} transferId={}",
         exchangeId, transferId, e);
       return RefundFeeQuote.REFUSED;
     }

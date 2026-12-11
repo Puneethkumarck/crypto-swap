@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -65,7 +66,11 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
 
   private boolean hasResult(ResultWait awaited) {
     return postingResults.containsKey(awaited.reference()) || transferResults.containsKey(awaited.reference())
-      || screeningResults.containsKey(awaited.reference());
+      || screeningResults.keySet().stream().anyMatch(reference -> sameStep(reference, awaited.reference()));
+  }
+
+  private static boolean sameStep(String reference, String awaited) {
+    return reference.substring(0, reference.lastIndexOf(':')).equals(awaited.substring(0, awaited.lastIndexOf(':')));
   }
 
   private void apply(UUID exchangeId, String transferId, ResultWait awaited) {
@@ -77,9 +82,10 @@ public class ExtraDepositWorkflowImpl implements ExtraDepositWorkflow {
     if (transferred != null) {
       activities.applyTransfer(exchangeId, transferId, transferred);
     }
-    var screened = screeningResults.remove(awaited.reference());
-    if (screened != null) {
-      activities.applyScreening(exchangeId, transferId, screened);
+    var screened = screeningResults.keySet().stream().filter(reference -> sameStep(reference, awaited.reference()))
+      .toList();
+    for (var reference : screened) {
+      activities.applyScreening(exchangeId, transferId, Objects.requireNonNull(screeningResults.remove(reference)));
     }
   }
 

@@ -12,8 +12,12 @@ When the cooldown's durable timer fires, no other transfer keeps the address and
 - **THEN** no release request is published and the Workflow is still running
 
 #### Scenario: Release asked for before the end
-- **WHEN** the Activity that releases the address runs for an Exchange whose cooldown has not ended
+- **WHEN** the Activity that releases the address runs for an Exchange whose cooldown has not ended, and a settled cooldown deposit moved its end
 - **THEN** the Exchange is unchanged, nothing is published, an INFO line says the end has not come, and the Activity completes
+
+#### Scenario: Worker clock behind the timer
+- **WHEN** the Activity that releases the address runs before the cooldown's end, and no cooldown deposit moved the end
+- **THEN** the Activity fails without changing the Exchange, and its retry releases the address once the end has come
 
 #### Scenario: End moved by a cooldown deposit
 - **WHEN** the Activity that releases the address runs for an Exchange whose cooldown end a settled cooldown deposit moved later

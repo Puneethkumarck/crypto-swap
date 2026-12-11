@@ -56,6 +56,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.sameAssetSeen;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
@@ -243,6 +244,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
@@ -3921,14 +3923,15 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
-    void shouldWriteNothingForAReleaseBeforeTheCooldownEnds() {
+    void shouldFailAndWriteNothingForAReleaseBeforeTheCooldownEnds() {
       // given
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(finishedCoolingExchange()));
+      var cooldownHandler = handlerAt(SOME_COOLDOWN_START_CLOCK);
 
-      // when
-      handlerAt(SOME_COOLDOWN_START_CLOCK).releaseAddress(SOME_EXCHANGE_ID);
-
-      // then
+      // when / then
+      assertThatThrownBy(() -> cooldownHandler.releaseAddress(SOME_EXCHANGE_ID))
+        .isInstanceOf(ExchangeStateMachineException.class)
+        .hasMessage("Exchange " + SOME_EXCHANGE_ID + " cannot release its Deposit Address in PAYOUT_POSTING_COMPLETED");
       then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
@@ -4715,6 +4718,25 @@ class ExchangeCommandHandlerTest {
       assertThat(expected.requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
         .isEqualTo(ExtraDeposit.Status.SCREENING_HELD);
       then(exchanges).should().save(expected);
+    }
+
+    @Test
+    void shouldRequestTheRefundOnceWhenTheNextStepRunsTwice() {
+      // given
+      var screened = withScreenedCooldownDeposit(finishedCoolingExchange());
+      var fee = RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE);
+      var refunding = new ExchangeStateUpdater().apply(screened, screened.extraDepositDueSteps(EXTRA_TRANSFER_ID,
+        fee, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened), Optional.of(refunding));
+      given(exchanges.save(refunding)).willReturn(refunding);
+
+      // when
+      handlerAt(SOME_COOLDOWN_START_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, fee);
+      handlerAt(SOME_COOLDOWN_START_CLOCK).nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, fee);
+
+      // then
+      then(exchanges).should().save(refunding);
+      then(eventPublisher).should().publish(any(ExtraDepositReturnRequested.class));
     }
 
     @Test

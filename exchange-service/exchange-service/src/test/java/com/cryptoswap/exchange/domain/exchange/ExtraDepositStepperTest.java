@@ -12,6 +12,7 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import java.util.Optional;
@@ -57,6 +58,21 @@ class ExtraDepositStepperTest {
       .willReturn(Optional.of(withScreenedCooldownDeposit(finishedCoolingExchange())));
     given(refundFees.refundFeeOf(Asset.BTC)).willThrow(DependencyRefusedException.unusableAnswer("custody-service",
       "no fee", null));
+
+    // when
+    stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+    // then
+    then(commandHandler).should().nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID, RefundFeeQuote.REFUSED);
+  }
+
+  @Test
+  void shouldAnswerAnUnavailableFeeReadAsRefusedSoAnOperatorCanAct() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+      .willReturn(Optional.of(withScreenedCooldownDeposit(finishedCoolingExchange())));
+    given(refundFees.refundFeeOf(Asset.BTC)).willThrow(DependencyUnavailableException.of("custody-service", 503,
+      new IllegalStateException("down")));
 
     // when
     stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);

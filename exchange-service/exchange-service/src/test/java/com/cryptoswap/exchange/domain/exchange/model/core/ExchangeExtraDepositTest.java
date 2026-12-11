@@ -37,6 +37,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleas
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
 import java.time.Clock;
 import java.time.Duration;
@@ -545,6 +546,22 @@ class ExchangeExtraDepositTest {
       assertThat(actual.event()).isNull();
       assertThat(Objects.requireNonNull(actual.exchange().depositAddressCooldown()).heldBy())
         .isEqualTo("transfer-still-open");
+      var held = actual.exchange();
+      var depositId = held.requireExtraDeposit("transfer-still-open").publicId();
+      var confirmed = last(held, held.depositSteps(new SeenDeposit("transfer-still-open", EXTRA_TRANSACTION_HASH,
+        cryptoAmount("0.5", Asset.ETH), 12), REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS,
+        Clock.fixed(end,
+          ZoneOffset.UTC)));
+      var triggered = last(confirmed, confirmed.extraDepositDueSteps("transfer-still-open", RefundFeeQuote.NOT_READ,
+        SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
+      var posted = last(triggered, triggered.extraDepositPostedSteps("transfer-still-open",
+        triggered.requireExtraDeposit("transfer-still-open").awaitedReference().orElseThrow(),
+        PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
+      var ordered = posted.orderExtraDeposit(depositId, closeOrder()).exchange();
+      var closed = run(ordered, ordered.extraDepositDueSteps("transfer-still-open", RefundFeeQuote.NOT_READ,
+        SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
+      assertThat(closed.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .contains(new DepositAddressReleaseRequested(SOME_EXCHANGE_ID));
     }
 
     @Test
@@ -569,10 +586,16 @@ class ExchangeExtraDepositTest {
       var dropped = last(screened, screened.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_COOLDOWN_START_CLOCK));
 
       // when
-      var actual = due(dropped, RefundFeeQuote.NOT_READ, SOME_COOLDOWN_START_CLOCK);
+      var actual = run(dropped, dropped.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+        SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_START_CLOCK));
 
       // then
-      assertThat(record(actual).getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      var prefix = SOME_EXCHANGE_ID + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID);
+      assertThat(record(actual.getLast().exchange()).getCurrentState())
+        .isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .anyMatch(event -> event instanceof ExtraDepositPostingRequested posting
+          && posting.reference().equals(prefix + ":DROPPED:1"));
     }
 
     @Test

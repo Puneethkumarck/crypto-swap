@@ -37,7 +37,8 @@ public final class ExtraDepositFixtures {
   }
 
   public static ExtraDeposit firstSeenBy(Exchange exchange, SeenDeposit seen) {
-    return ExtraDeposit.firstSeen(exchange.publicId(), exchange.depositAddress(), seen, REQUIRED_CONFIRMATIONS,
+    return ExtraDeposit.firstSeen(exchange.publicId(), exchange.depositAddress(), seen, ExtraDeposit.Kind.IRREGULAR,
+      REQUIRED_CONFIRMATIONS,
       EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
   }
 

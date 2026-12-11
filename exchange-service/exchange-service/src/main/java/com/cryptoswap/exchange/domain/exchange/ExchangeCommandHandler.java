@@ -1495,7 +1495,7 @@ public class ExchangeCommandHandler {
         recorded.heldBy());
       return;
     }
-    if (recorded != null && clock.instant().isBefore(recorded.endsAt())) {
+    if (recorded != null && clock.instant().isBefore(recorded.endsAt()) && exchange.cooldownEndMovedByADeposit()) {
       log.info("Deposit Address cooldown not ended; a cooldown deposit's Workflow releases the address "
         + "exchangeId={} endsAt={}", exchangeId, recorded.endsAt());
       return;

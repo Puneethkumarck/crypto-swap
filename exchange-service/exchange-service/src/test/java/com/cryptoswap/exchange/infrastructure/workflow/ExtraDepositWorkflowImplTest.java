@@ -87,6 +87,22 @@ class ExtraDepositWorkflowImplTest {
   }
 
   @Test
+  void shouldApplyAnEarlierScreeningRequestsDecisionWhileAwaitingTheRetry() {
+    // given
+    var retried = ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":SCREENING:2", Duration.ofMinutes(30)));
+    var late = new ScreeningSignal(PREFIX + ":SCREENING:1", ScreeningDecision.HOLD);
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(retried, ExtraDepositStep.SETTLED);
+    signalWithStart();
+
+    // when
+    stub().screeningResult(late);
+
+    // then
+    awaitClosed();
+    then(activities).should().applyScreening(EXCHANGE_ID, TRANSFER_ID, late);
+  }
+
+  @Test
   void shouldReleaseTheAddressOnlyOnceTheRestartedCooldownEnds() {
     // given
     var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));

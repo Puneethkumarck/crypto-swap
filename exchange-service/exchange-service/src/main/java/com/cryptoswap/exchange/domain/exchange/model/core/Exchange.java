@@ -575,6 +575,10 @@ public record Exchange(
     return (int) extraDeposits.stream().filter(ExtraDeposit::countsAsOpen).count();
   }
 
+  public boolean cooldownEndMovedByADeposit() {
+    return extraDeposits.stream().anyMatch(ExtraDeposit::restartsTheCooldown);
+  }
+
   public Optional<ExtraDeposit> firstExtraDepositKeepingTheAddress() {
     return extraDeposits.stream().filter(ExtraDeposit::keepsTheAddress).findFirst();
   }

@@ -27,4 +27,4 @@ ADR-0024 makes every request the Exchange Workflow sends another service a wait 
 
 An extra deposit (#39) refines this: a Deposit Address held at the cooldown's end for an open extra deposit is released by that deposit's Workflow when the last record closes, under the same conditions and through the same command, once.
 
-A cooldown deposit (#168) refines it once more: settling one moves the cooldown's end to the settlement time plus the cooldown, and that deposit's Workflow releases the address at the new end, through the same command, once, unless the end has moved again or a record still keeps the address. The Exchange's Workflow, reaching the old end, records nothing.
+A cooldown deposit (#168) refines it once more: settling one moves the cooldown's end to the settlement time plus the cooldown, and that deposit's Workflow releases the address at the new end, through the same command, once, unless the end has moved again or a record still keeps the address. The Exchange's Workflow, reaching the old end, records nothing; a release that runs before an end no deposit moved still fails and is retried, as before.

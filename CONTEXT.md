@@ -29,7 +29,7 @@ What the Guest sees of an Exchange's progress: Waiting, Confirming, Exchanging, 
 _Avoid_: State (for the Guest-facing value)
 
 **Extra deposit**:
-A deposit to an Exchange's Deposit Address that the Exchange did not take as its own: another Asset than the one sent, or a second transfer while the Exchange is in progress. It gets its own record and Workflow, is posted to `OWED_TO_GUESTS`, and is returned or closed by an operator.
+A deposit to an Exchange's Deposit Address that the Exchange did not take as its own: another Asset than the one sent, or a second transfer. It gets its own record and Workflow and is posted to `OWED_TO_GUESTS`; one received while the Exchange is in progress, or in another Asset, is returned or closed by an operator, and a **Cooldown deposit** is refunded.
 _Avoid_: Irregular deposit (for the record), overpayment
 
 **Cooldown deposit**:
