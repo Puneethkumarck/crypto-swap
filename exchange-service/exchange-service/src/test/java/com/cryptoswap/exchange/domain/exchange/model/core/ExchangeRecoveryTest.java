@@ -76,6 +76,7 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingFa
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FAILED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
@@ -186,6 +187,24 @@ class ExchangeRecoveryTest {
 
       // then
       assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNameTheStopItWaitsIn() {
+      // when
+      var actual = refundUnrequestedExchange().retryStop();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Stage.REFUND_FAILED);
+    }
+
+    @Test
+    void shouldNameNoStopWhileRunning() {
+      // when
+      var actual = sweepingExchange().retryStop();
+
+      // then
+      assertThat(actual).isNull();
     }
 
     static Stream<Arguments> refundStops() {

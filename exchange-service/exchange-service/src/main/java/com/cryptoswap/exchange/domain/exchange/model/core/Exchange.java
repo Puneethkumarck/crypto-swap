@@ -1794,6 +1794,10 @@ public record Exchange(
       : null;
   }
 
+  public @Nullable Stage retryStop() {
+    return RETRY_STAGES.contains(getCurrentState()) ? getCurrentState() : null;
+  }
+
   public boolean retryOffered() {
     return openRecovery() == null && RETRY_STAGES.contains(getCurrentState());
   }

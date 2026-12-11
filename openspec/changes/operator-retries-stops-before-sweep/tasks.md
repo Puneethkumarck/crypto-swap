@@ -55,11 +55,11 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
   - `requestRefund` and `stopWithoutRefundAddress`, which re-check in the transaction that no sweep or move is `REQUESTED` or `COMPLETED` before a refund from the Deposit Address (`ConcurrentChangeException`).
 
   Verify in `ExchangeCommandHandlerTest`, entering each `*Unrequested` method from the new Stages (#32's learning), and in `SweepRequesterTest` and `RefundRequesterTest`.
-- [ ] 3.3 `ExchangeOperatorCommandHandler` records `REFUND_FROM_CUSTODY` for a `REFUND` order. `OperatorActionType.REFUND_FROM_CUSTODY` is added in the domain and in `exchange-service-api`, and the API's recovery action gains `REFUND`, mapped in `OpsExchangeMapper`. `decideHeldRefundAddress` and `setRefundAddress` work in `HOLDING_MOVE_FAILED`. Verify:
+- [x] 3.3 `ExchangeOperatorCommandHandler` records `REFUND_FROM_CUSTODY` for a `REFUND` order. `OperatorActionType.REFUND_FROM_CUSTODY` is added in the domain and in `exchange-service-api`, and the API's recovery action gains `REFUND`, mapped in `OpsExchangeMapper`. `decideHeldRefundAddress` and `setRefundAddress` work in `HOLDING_MOVE_FAILED`. Verify:
   - `ExchangeOperatorCommandHandlerTest`;
   - `RecoveryOrderControllerIntegrationTest`, for `REFUND` answering 200 in `SWEEP_FAILED` and 409 in `DEPOSIT_POSTING_FAILED`;
   - the held-address controller integration test, for a release in `HOLDING_MOVE_FAILED`.
-- [ ] 3.4 Add `RecoveryActivities.stopOf(exchangeId)`, which answers the current Stage when it is in `RETRY_STAGES` and `null` otherwise. Verify: `RecoveryActivitiesImplTest`.
+- [x] 3.4 Add `RecoveryActivities.stopOf(exchangeId)`, which answers the current Stage when it is in `RETRY_STAGES` and `null` otherwise. Verify: `RecoveryActivitiesImplTest`.
 
 ## 4. Workflow
 

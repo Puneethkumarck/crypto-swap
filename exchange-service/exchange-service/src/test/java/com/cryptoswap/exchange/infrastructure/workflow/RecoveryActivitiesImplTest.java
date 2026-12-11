@@ -41,4 +41,16 @@ class RecoveryActivitiesImplTest {
     // then
     assertThat(actual).isEqualTo(retried);
   }
+
+  @Test
+  void shouldAnswerTheStopTheExchangeWaitsIn() {
+    // given
+    given(commandHandler.stopOf(SOME_EXCHANGE_ID)).willReturn(Exchange.Stage.REFUND_FAILED);
+
+    // when
+    var actual = activities.stopOf(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(Exchange.Stage.REFUND_FAILED);
+  }
 }

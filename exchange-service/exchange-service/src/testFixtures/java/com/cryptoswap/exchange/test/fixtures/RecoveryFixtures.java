@@ -1,5 +1,7 @@
 package com.cryptoswap.exchange.test.fixtures;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.posted;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.uniquePostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
@@ -57,6 +59,18 @@ public final class RecoveryFixtures {
 
   public static RecoveryOrder retryOrder(String key) {
     return new RecoveryOrder(key, RecoveryAction.RETRY, SOME_RECOVERY_REASON);
+  }
+
+  public static RecoveryOrder refundOrder(String key) {
+    return new RecoveryOrder(key, RecoveryAction.REFUND, SOME_RECOVERY_REASON);
+  }
+
+  public static Exchange uniqueSweepRefusedExchange() {
+    return swept(uniqueSweepingExchange(), FAILED_SWEEP).getLast().exchange();
+  }
+
+  public static Exchange uniquePostingRefusedExchange() {
+    return posted(uniquePostingExchange(), PostingOutcome.REFUSED).getLast().exchange();
   }
 
   public static RecoveryOrder returnOrder(String key) {

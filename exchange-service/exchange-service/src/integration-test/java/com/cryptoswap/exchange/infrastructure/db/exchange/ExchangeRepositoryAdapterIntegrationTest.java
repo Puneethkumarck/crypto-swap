@@ -61,6 +61,7 @@ import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefused
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweptExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SECOND_ORDER;
@@ -85,7 +86,6 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
-import com.cryptoswap.exchange.domain.exchange.model.core.SweepTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.query.ListExchangesQuery;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.fixtures.TransferHashProvider;
@@ -188,10 +188,7 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     @Test
     void shouldReadBackANumberedSweep() {
       // given
-      var swept = sweptExchange();
-      var sweep = Objects.requireNonNull(swept.sweep());
-      var numbered = swept.toBuilder().sweep(new SweepTransfer(sweep.reference() + ":2", 2, sweep.amount(),
-        sweep.destinationAddress(), sweep.state(), sweep.transactionHash(), sweep.networkFee())).build();
+      var numbered = retried(sweepRefusedExchange());
       exchanges.save(numbered);
 
       // when

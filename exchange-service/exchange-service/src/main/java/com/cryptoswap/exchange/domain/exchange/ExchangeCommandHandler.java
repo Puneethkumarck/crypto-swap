@@ -900,6 +900,11 @@ public class ExchangeCommandHandler {
       exchange.referenceOf(Exchange.Stage.PAYOUT_POSTING_TRIGGERED));
   }
 
+  @Transactional(readOnly = true)
+  public Exchange.@Nullable Stage stopOf(UUID exchangeId) {
+    return find(exchangeId).retryStop();
+  }
+
   @Transactional
   public Recovery carryOutRecovery(UUID exchangeId, Exchange.Stage stop) {
     var exchange = find(exchangeId);
