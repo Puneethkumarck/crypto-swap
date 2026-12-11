@@ -9,7 +9,7 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
   - `ExchangeEntityMapperTest`, with a row that has no `attempt`;
   - `ExchangeRepositoryAdapterIntegrationTest` round-trips an attempt of 2.
 - [x] 1.2 The deposit Posting and the refund Posting read their current reference through `attemptReference`. `postingSteps` and `refundPostingSteps` record a `REFUSED` for the current reference in `_TRIGGERED` (with the move to `_FAILED`) and in `_FAILED` (no Stage change). The handlers' request methods answer the current reference. Verify in `ExchangeTest`: the `:2` reference, a late refusal in `_FAILED` recorded, and a refusal for an older reference ignored.
-- [ ] 1.3 Add the state machine transitions of D4. Add `movedToHolding()` and use it in `refundStage()`, `refundableAmount()` and `recordRefund`'s from-holding flag (D6). Verify in `ExchangeTest`:
+- [x] 1.3 Add the state machine transitions of D4. Add `movedToHolding()` and use it in `refundStage()`, `refundableAmount()` and `recordRefund`'s from-holding flag (D6). Verify in `ExchangeTest`:
   - each new transition;
   - a refund recorded after a failed move is a `REFUND` from the Deposit Address for the amount received;
   - after a completed move it is still `HOLDING_REFUND_TRIGGERED`.

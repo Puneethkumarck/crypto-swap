@@ -684,6 +684,26 @@ class ExchangeTest {
         Exchange.Stage.VENUE_RETURN_POSTING_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_FAILED,
         Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
+        Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.SWEEP_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.AWAITING_APPROVAL),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.HOLDING_MOVE_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_POSTING_FAILED, Exchange.Stage.REFUND_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_REFUND_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -761,6 +781,17 @@ class ExchangeTest {
         Exchange.Stage.HOLDING_POSTING_TRIGGERED),
         new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
           SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_POSTING_FAILED,
+        Exchange.Stage.DEPOSIT_POSTING_TRIGGERED),
+        new DepositPostingRequested(SOME_EXCHANGE_ID, SOME_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC)));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_FAILED,
+        Exchange.Stage.DEPOSIT_SCREENING_TRIGGERED),
+        new DepositScreeningRequested(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, SOME_DEPOSIT_ADDRESS,
+          SOME_TRANSACTION_HASH, cryptoAmount("0.5", Asset.BTC)));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.REFUND_POSTING_FAILED,
+        Exchange.Stage.REFUND_POSTING_TRIGGERED),
+        new RefundPostingRequested(SOME_EXCHANGE_ID, SOME_REFUND_POSTING_REFERENCE, cryptoAmount("0.5", Asset.BTC),
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_NETWORK_FEE));
       expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_FAILED,
         Exchange.Stage.VENUE_CREDIT_TRIGGERED),
         new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, Asset.BTC, SOME_SWEEP_HASH));
@@ -3176,6 +3207,31 @@ class ExchangeTest {
       assertThat(actual.stream().map(ExchangeChangeResult::event).toList()).containsExactly(null,
         new RefundRequested(SOME_EXCHANGE_ID, SOME_HOLDING_REFUND_REFERENCE, SOME_HOLDING_REFUNDED_AMOUNT,
           SOME_REFUND_ADDRESS, true));
+    }
+
+    @Test
+    void shouldRefundTheAmountReceivedFromTheDepositAddressAfterAFailedMove() {
+      // given
+      var failed = holdingMoveRefusedExchange().toBuilder().refundAddress(SOME_REFUND_ADDRESS).build();
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(failed, failed.refundSteps(SOME_REFUND_REASON,
+        SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK));
+
+      // then
+      var refunding = actual.getLast().exchange();
+      assertThat(refunding.getCurrentState()).isEqualTo(Exchange.Stage.REFUND_TRIGGERED);
+      assertThat(actual.getLast().event()).isEqualTo(new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE,
+        SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS, false));
+    }
+
+    @Test
+    void shouldStillRefundFromTheHoldingWalletAfterACompletedMove() {
+      // when
+      var actual = holdingClaimedExchange().refundStage();
+
+      // then
+      assertThat(actual).isEqualTo(Exchange.Stage.HOLDING_REFUND_TRIGGERED);
     }
 
     @Test

@@ -180,6 +180,15 @@ public record Exchange(
     .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_TRIGGERED, Stage.SWEEP_FAILED, StateMachine.noAction())
     .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.DEPOSIT_POSTING_FAILED, Stage.DEPOSIT_POSTING_TRIGGERED, Exchange::postingRequested)
+    .withTransition(Stage.DEPOSIT_SCREENING_FAILED, Stage.DEPOSIT_SCREENING_TRIGGERED, Exchange::screeningRequested)
+    .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_FAILED, Stage.AWAITING_APPROVAL, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
+    .withTransition(Stage.SWEEP_FAILED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
     .withTransition(Stage.SWEEP_COMPLETED, Stage.VENUE_CREDIT_TRIGGERED, Exchange::venueCreditRequested)
     .withTransition(Stage.VENUE_CREDIT_TRIGGERED, Stage.VENUE_CREDIT_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.VENUE_CREDIT_TRIGGERED, Stage.VENUE_CREDIT_FAILED, StateMachine.noAction())
@@ -236,11 +245,21 @@ public record Exchange(
     .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.REFUND_POSTING_TRIGGERED, Stage.REFUND_POSTING_FAILED, StateMachine.noAction())
     .withTransition(Stage.REFUND_POSTING_FAILED, Stage.REFUND_POSTING_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_POSTING_FAILED, Stage.REFUND_POSTING_TRIGGERED, Exchange::refundPostingRequested)
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.REFUND_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_FAILED, Stage.HOLDING_REFUND_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_TRIGGERED, StateMachine.noAction())
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.HOLDING_MOVE_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_ADDRESS_MISSING, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.HOLDING_MOVE_FAILED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
     .withTransition(Stage.HOLDING_MOVE_COMPLETED, Stage.HOLDING_POSTING_TRIGGERED, Exchange::holdingPostingRequested)
     .withTransition(Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_COMPLETED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_FAILED, StateMachine.noAction())
@@ -1284,7 +1303,7 @@ public record Exchange(
   }
 
   public CryptoAmount refundableAmount() {
-    return holdingMove == null ? amountReceived() : holdingMove.amount();
+    return movedToHolding() ? Objects.requireNonNull(holdingMove).amount() : amountReceived();
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> refundSteps(RefundReason reason,
@@ -1305,7 +1324,7 @@ public record Exchange(
     var reference = referenceOf(refundStage());
     var recorded = toBuilder().refund(RefundTransfer.requested(reference, sent, withheld, destination)).build();
     return new ExchangeChangeResult(recorded,
-      new RefundRequested(publicId, reference, sent, destination, holdingMove != null));
+      new RefundRequested(publicId, reference, sent, destination, movedToHolding()));
   }
 
   public ExchangeChangeResult stopRefundUnavailable(RefundReason reason, Clock clock) {
@@ -1623,7 +1642,11 @@ public record Exchange(
     if (refundReason == null) {
       throw new IllegalStateException("Exchange %s has no refund due".formatted(publicId));
     }
-    return holdingMove == null ? refundReason.refundStage() : Stage.HOLDING_REFUND_TRIGGERED;
+    return movedToHolding() ? Stage.HOLDING_REFUND_TRIGGERED : refundReason.refundStage();
+  }
+
+  public boolean movedToHolding() {
+    return holdingMove != null && holdingMove.state() == TransferState.COMPLETED;
   }
 
   public boolean hasDrifted(CryptoAmount freshReceive, ApprovalThreshold threshold) {
@@ -1964,7 +1987,7 @@ public record Exchange(
       transfers.add(ExchangeTransfer.of(holdingMove));
     }
     if (refund != null) {
-      transfers.add(ExchangeTransfer.of(refund, holdingMove != null));
+      transfers.add(ExchangeTransfer.of(refund, movedToHolding()));
     }
     return List.copyOf(transfers);
   }
@@ -2153,7 +2176,7 @@ public record Exchange(
     var refund = changed.completedRefund();
     return new RefundPostingRequested(changed.publicId(), changed.refundPostingReference(),
       changed.refundableAmount(), refund.amount(), refund.withheld(), refund.networkFee(),
-      changed.holdingMove() != null);
+      changed.movedToHolding());
   }
 
   private static StateChangedEvent holdingPostingRequested(Exchange changed) {
