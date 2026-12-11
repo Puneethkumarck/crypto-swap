@@ -2,8 +2,10 @@ package com.cryptoswap.exchange.infrastructure.stream;
 
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
@@ -34,6 +36,7 @@ class ExchangeOutboxHandler {
 
   private final TemporalWorkflowStarter workflowStarter;
   private final ExchangeWorkflowSignals workflowSignals;
+  private final ExtraDepositWorkflowSignals extraDepositSignals;
   private final StreamBridge streamBridge;
   private final EventRouting routing;
   private final JsonMapper jsonMapper;
@@ -55,6 +58,10 @@ class ExchangeOutboxHandler {
     }
     if (payload instanceof ReviewSignalEntry decided) {
       workflowSignals.reviewDecided(decided.exchangeId());
+      return;
+    }
+    if (payload instanceof ExtraDepositSignalEntry changed) {
+      extraDepositSignals.changed(changed.exchangeId(), changed.transferId());
       return;
     }
     if (payload instanceof RecoverySignalEntry ordered) {

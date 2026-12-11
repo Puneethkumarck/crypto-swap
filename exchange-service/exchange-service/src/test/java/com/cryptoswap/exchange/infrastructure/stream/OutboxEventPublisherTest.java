@@ -13,6 +13,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_DEPOSI
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_NETWORK_FEE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_POSTING_REFERENCE;
@@ -80,6 +81,9 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingReques
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeCreated;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
@@ -102,6 +106,7 @@ import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedD
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
@@ -217,6 +222,44 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(MAPPER.toPostingRequest(event), UNASSIGNED_ADDRESS);
+  }
+
+  @Test
+  void shouldScheduleASignalToTheExtraDepositsWorkflowKeyedByTheExchange() {
+    // when
+    publisher.publish(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
+
+    // then
+    then(outbox).should().schedule(new ExtraDepositSignalEntry(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForAnExtraDepositsPostingKeyedByTheExchange() {
+    // given
+    var event = new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, "ref", "Extra deposit received", List.of(
+      new com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry(
+        com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount.CUSTODY,
+        com.cryptoswap.exchange.domain.exchange.model.ledger.EntrySide.DEBIT, cryptoAmount("1", Asset.ETH))));
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toPostingRequest(event), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskCustodyServiceForAnExtraDepositsReturnKeyedByTheExchange() {
+    // given
+    var event = new ExtraDepositReturnRequested(SOME_EXCHANGE_ID, "ref", EXTRA_TRANSFER_ID, SOME_DEPOSIT_ADDRESS,
+      SOME_REFUND_ADDRESS, cryptoAmount("1", Asset.ETH));
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toTransferRequest(event), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

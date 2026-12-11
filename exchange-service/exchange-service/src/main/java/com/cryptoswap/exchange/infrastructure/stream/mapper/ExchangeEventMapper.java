@@ -12,6 +12,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleas
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingMoveRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.HoldingPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequested;
@@ -229,6 +231,24 @@ public interface ExchangeEventMapper {
 
   default RequestTransferCommand toTransferRequest(UnassignedDepositReturnRequested event) {
     return new RequestTransferCommand(event.reference(), TransferPurpose.RETURN_DEPOSIT, null,
+      toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), event.transferId(),
+      event.depositAddress());
+  }
+
+  default PostingRequestedEvent toPostingRequest(ExtraDepositPostingRequested event) {
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(event.description())
+      .entries(event.entries().stream()
+        .map(entry -> entry(Account.valueOf(entry.account().name()), Side.valueOf(entry.side().name()),
+          entry.amount()))
+        .toList())
+      .build();
+  }
+
+  default RequestTransferCommand toTransferRequest(ExtraDepositReturnRequested event) {
+    return new RequestTransferCommand(event.reference(), TransferPurpose.RETURN_DEPOSIT, event.publicId(),
       toAssetCode(event.amount().asset()), event.amount().value(), event.destinationAddress(), event.transferId(),
       event.depositAddress());
   }
