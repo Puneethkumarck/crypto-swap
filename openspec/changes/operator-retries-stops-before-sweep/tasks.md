@@ -88,7 +88,7 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
   - an address while the move timed out, followed by a late completed move, refunded from the holding wallet;
   - a refused address, then a retry.
 - [x] 4.5 Make the Workflow tests that called `getResult` past one of these stops await the stop instead (#38's learning), in `ExchangeWorkflowImplTest` and `ExchangeWorkflowExpiryRaceTest`. Remove every `TODO(#167)`. Verify: `grep -rn "TODO(#167)" exchange-service` prints nothing, and both classes pass.
-- [ ] 4.6 Record the histories (D9). Run `ExchangeWorkflowReplayTest`, delete and re-record each history that fails, and add the `deposit-posting-refused-then-retried` and `sweep-failed-then-refunded` recorder scenarios. Verify: the replay test passes, and fails with a deliberate break at the deposit Posting's retry, which is then reverted.
+- [x] 4.6 Record the histories (D9). Run `ExchangeWorkflowReplayTest`, delete and re-record each history that fails, and add the `deposit-posting-refused-then-retried` and `sweep-failed-then-refunded` recorder scenarios. Verify: the replay test passes, and fails with a deliberate break at the deposit Posting's retry, which is then reverted.
 
 ## 5. Business tests and docs
 
