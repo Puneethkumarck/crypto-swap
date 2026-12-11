@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.controller.ops;
 
 import com.cryptoswap.exchange.api.model.ActionLinkReissueResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
@@ -132,6 +133,15 @@ class OpsExchangeController {
     @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody RecoveryOrderRequest request) {
     var exchange = operatorCommandHandler.orderRecovery(exchangeId, mapper.toRecoveryOrder(idempotencyKey, request),
       opsMapper.toUserDetails(operator));
+    return mapper.toResponse(exchange);
+  }
+
+  @Secured(Roles.OPERATOR)
+  @PostMapping(path = OpsRoutes.EXCHANGE_HELD_REFUND_ADDRESS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  OpsExchangeResponse decideHeldRefundAddress(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
+    @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody HeldRefundAddressDecisionRequest request) {
+    var exchange = operatorCommandHandler.decideHeldRefundAddress(exchangeId,
+      mapper.toHeldRefundAddressOrder(idempotencyKey, request), opsMapper.toUserDetails(operator));
     return mapper.toResponse(exchange);
   }
 

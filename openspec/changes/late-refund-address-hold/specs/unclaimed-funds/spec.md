@@ -104,8 +104,8 @@ A business test SHALL drive an Exchange with no Refund Address to Refund Pending
 - **THEN** the decision is rolled back: the address stays held and nothing is published
 
 ### Requirement: Business tests release and refuse a late Refund Address
-The business tests SHALL post both decisions through `exchange-service-client`, and compare an error answer's status and `ApiError` whole.
+The business tests SHALL post both decisions to the Ops Console route with an operator's key, as the other operator business tests do (the Ops Console routes have no `-client` methods), and compare an error answer's status and `ApiError` whole.
 
-#### Scenario: Release and refusal through the client
+#### Scenario: Release and refusal through the Ops Console route
 - **WHEN** the holding-wallet business tests release one late address and refuse another
 - **THEN** both decisions answer 200, and a release of an address no longer held answers 409 with `CSW-EXC-0039`

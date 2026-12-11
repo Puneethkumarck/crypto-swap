@@ -12,6 +12,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositAddressCooldown;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMove;
 import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.OperatorRecovery;
@@ -29,6 +31,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.DepositAddressCooldown
 import com.cryptoswap.exchange.infrastructure.db.exchange.DepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeEntity;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ExchangeSearchViewEntity;
+import com.cryptoswap.exchange.infrastructure.db.exchange.HeldRefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.HoldingMoveJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.OperatorRecoveryJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
@@ -305,6 +308,25 @@ public interface ExchangeEntityMapper {
       ? List.of()
       : json.stream()
         .map(order -> new RefundAddressOrder(order.idempotencyKey(), order.refundAddress(), order.reason()))
+        .toList();
+  }
+
+  default @Nullable List<HeldRefundAddressOrderJson> toHeldRefundAddressOrderJson(
+    List<HeldRefundAddressOrder> orders) {
+    return orders.isEmpty()
+      ? null
+      : orders.stream()
+        .map(order -> new HeldRefundAddressOrderJson(order.idempotencyKey(), order.outcome().name(),
+          order.refundAddress(), order.reason()))
+        .toList();
+  }
+
+  default List<HeldRefundAddressOrder> toHeldRefundAddressOrders(@Nullable List<HeldRefundAddressOrderJson> json) {
+    return json == null
+      ? List.of()
+      : json.stream()
+        .map(order -> new HeldRefundAddressOrder(order.idempotencyKey(),
+          HeldRefundAddressOutcome.valueOf(order.outcome()), order.refundAddress(), order.reason()))
         .toList();
   }
 

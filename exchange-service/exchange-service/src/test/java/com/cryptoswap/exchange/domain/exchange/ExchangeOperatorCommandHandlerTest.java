@@ -3,6 +3,14 @@ package com.cryptoswap.exchange.domain.exchange;
 import static com.cryptoswap.exchange.test.TestUtils.argThatIsEqualIgnoringTimestampsAnd;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.OTHER_HELD_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REFUSAL;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaimedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OperatorActionFixtures.SOME_ACTION_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_USER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_KEY;
@@ -28,6 +36,7 @@ import static org.mockito.BDDMockito.then;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.HeldRefundAddressNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
@@ -356,6 +365,139 @@ class ExchangeOperatorCommandHandlerTest {
 
       // when / then
       assertThatThrownBy(() -> handler.orderRecovery(SOME_EXCHANGE_ID, SOME_RETRY_ORDER, ALICE_USER))
+        .isInstanceOf(ExchangeNotFoundException.class);
+    }
+  }
+
+  @Nested
+  class HeldRefundAddressTests {
+
+    @Test
+    void shouldReleaseTheAddressTellTheWorkflowAndRecordTheActionWithTheKey() {
+      // given
+      var held = holdingHeldExchange();
+      var released = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+      given(exchanges.save(released)).willReturn(released);
+
+      // when
+      handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE, ALICE_USER);
+
+      // then
+      InOrder inOrder = Mockito.inOrder(exchanges, publisher, actions);
+      then(exchanges).should(inOrder).save(released);
+      then(publisher).should(inOrder).publish(new RefundAddressGiven(SOME_EXCHANGE_ID));
+      then(actions).should(inOrder).save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
+        OperatorActionType.RELEASE_HELD_REFUND_ADDRESS, new OperatorActionSubject(SubjectType.EXCHANGE,
+          SOME_EXCHANGE_ID.toString()),
+        SOME_HELD_ADDRESS_REASON, SOME_HELD_ADDRESS_KEY, SOME_ACTION_CLOCK),
+        "id", "publicId"));
+    }
+
+    @Test
+    void shouldAnswerTheExchangeWithTheReleasedAddress() {
+      // given
+      var held = holdingHeldExchange();
+      var released = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+      given(exchanges.save(released)).willReturn(released);
+
+      // when
+      var actual = handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE, ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(released);
+    }
+
+    @Test
+    void shouldRefuseTheAddressPublishNothingAndRecordTheAction() {
+      // given
+      var held = holdingHeldExchange();
+      var refused = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_REFUSAL).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+      given(exchanges.save(refused)).willReturn(refused);
+
+      // when
+      handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_REFUSAL, ALICE_USER);
+
+      // then
+      then(publisher).shouldHaveNoInteractions();
+      then(actions).should().save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
+        OperatorActionType.REFUSE_HELD_REFUND_ADDRESS, new OperatorActionSubject(SubjectType.EXCHANGE,
+          SOME_EXCHANGE_ID.toString()),
+        SOME_HELD_ADDRESS_REFUSAL.reason(), OTHER_HELD_ADDRESS_KEY,
+        SOME_ACTION_CLOCK), "id", "publicId"));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheSameDecisionIsMadeAgain() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingClaimedExchange()));
+
+      // when
+      handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE, ALICE_USER);
+
+      // then
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(actions).shouldHaveNoInteractions();
+      then(publisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerAReplayWithTheExchangeAsItIs() {
+      // given
+      var claimed = holdingClaimedExchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(claimed));
+
+      // when
+      var actual = handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE, ALICE_USER);
+
+      // then
+      assertThat(actual).isEqualTo(claimed);
+    }
+
+    @Test
+    void shouldRefuseADecisionWithNoAddressHeld() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(holdingPostedExchange()));
+
+      // when / then
+      assertThatThrownBy(() -> handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE,
+        ALICE_USER))
+        .isInstanceOf(HeldRefundAddressNotOpenException.class);
+      then(actions).shouldHaveNoInteractions();
+      then(publisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldLetAFailedActionRecordThroughSoTheDecisionRollsBack() {
+      // given
+      var held = holdingHeldExchange();
+      var released = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(held));
+      given(exchanges.save(released)).willReturn(released);
+      given(actions.save(argThatIsEqualIgnoringTimestampsAnd(OperatorAction.keyed(ALICE_USER,
+        OperatorActionType.RELEASE_HELD_REFUND_ADDRESS, new OperatorActionSubject(SubjectType.EXCHANGE,
+          SOME_EXCHANGE_ID.toString()),
+        SOME_HELD_ADDRESS_REASON, SOME_HELD_ADDRESS_KEY, SOME_ACTION_CLOCK),
+        "id", "publicId")))
+        .willThrow(new IllegalStateException("db down"));
+
+      // when / then
+      assertThatThrownBy(() -> handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE,
+        ALICE_USER))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("db down");
+    }
+
+    @Test
+    void shouldRefuseADecisionOnAnExchangeNoOneHas() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.empty());
+
+      // when / then
+      assertThatThrownBy(() -> handler.decideHeldRefundAddress(SOME_EXCHANGE_ID, SOME_HELD_ADDRESS_RELEASE,
+        ALICE_USER))
         .isInstanceOf(ExchangeNotFoundException.class);
     }
   }

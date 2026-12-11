@@ -16,6 +16,7 @@ import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException
 import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
 import com.cryptoswap.exchange.domain.exceptions.EmailUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.HeldRefundAddressNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InternalException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
@@ -192,6 +193,12 @@ class GlobalExceptionHandler {
     var message = String.valueOf(exception.getMessage());
     log.info("Refused a request code={} reason={}", ErrorCodes.ACTION_SECRET_REFUSED, message);
     return answer(HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED, message);
+  }
+
+  @ExceptionHandler(HeldRefundAddressNotOpenException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleHeldRefundAddressNotOpen(HeldRefundAddressNotOpenException exception) {
+    return conflict(ErrorCodes.HELD_REFUND_ADDRESS_NOT_OPEN, exception);
   }
 
   @ExceptionHandler(RefundAddressNotWantedException.class)

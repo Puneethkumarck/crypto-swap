@@ -33,6 +33,11 @@ public class IdempotencyException extends RuntimeException {
       "The Idempotency-Key %s was already used for a different review decision".formatted(key));
   }
 
+  public static IdempotencyException heldRefundAddressKeyReused(String key) {
+    return new IdempotencyException(
+      "The Idempotency-Key %s was already used for a different decision on a held Refund Address".formatted(key));
+  }
+
   public static IdempotencyException recoveryKeyReused(String key) {
     return new IdempotencyException(
       "The Idempotency-Key %s was already used for a different recovery order".formatted(key));

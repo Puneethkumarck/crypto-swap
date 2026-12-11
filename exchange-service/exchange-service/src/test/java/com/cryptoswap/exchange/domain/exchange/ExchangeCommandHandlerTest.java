@@ -56,6 +56,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_POSTING_REFERENCE;
@@ -2758,6 +2759,39 @@ class ExchangeCommandHandlerTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldHoldAnAddressGivenAfterTheMoveForAnOperator(CapturedOutput output) {
+      // given
+      var posted = holdingPostedExchange();
+      var held = posted.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+      given(exchanges.save(held)).willReturn(held);
+
+      // when
+      handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(output.getAll()).containsPattern("ERROR .*Refund Address held after the move to the holding wallet, "
+        + "the Exchange waits for an operator exchangeId=" + SOME_EXCHANGE_ID + " stage=HOLDING_POSTING_COMPLETED");
+    }
+
+    @Test
+    void shouldPublishNothingForAnAddressHeldAfterTheMove() {
+      // given
+      var posted = holdingPostedExchange();
+      var held = posted.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
+      given(exchanges.save(held)).willReturn(held);
+
+      // when
+      handler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      then(eventPublisher).should().publish(null);
+      then(eventPublisher).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
     void shouldAnswerTheExchangeWithTheRefundAddressGiven() {
       // given
       var pending = refundAddressMissingExchange();
@@ -4257,7 +4291,8 @@ class ExchangeCommandHandlerTest {
       var posted = stage == Exchange.Stage.HOLDING_POSTING_COMPLETED
         ? holdingPostedExchange()
         : holdingPostingFailedExchange();
-      var claimed = posted.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var claimed = posted.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange()
+        .decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
       var change = claimed.failRefundRequest(SOME_REFUND_REASON, SOME_HOLDING_MOVE_CLOCK);
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(claimed));
 

@@ -12,6 +12,9 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_RECIPIENT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.COMPLETED_HOLDING_MOVE_RESPONSE;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.COMPLETED_SWEEP_RESPONSE;
@@ -53,6 +56,7 @@ import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
 import com.cryptoswap.exchange.api.model.EntrySide;
 import com.cryptoswap.exchange.api.model.ExchangeStage;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
+import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.exchange.api.model.LedgerAccount;
@@ -72,6 +76,7 @@ import com.cryptoswap.exchange.api.model.SetRefundAddressRequest;
 import com.cryptoswap.exchange.api.model.Side;
 import com.cryptoswap.exchange.api.model.StageHistoryResponse;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentLink;
 import com.cryptoswap.exchange.domain.exchange.model.core.KycDocumentOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryOrder;
@@ -146,7 +151,7 @@ class OpsExchangeMapperTest {
     assertThat(actual).isEqualTo(new OpsExchangeResponse(SOME_EXCHANGE_ID, ExchangeStatus.CONFIRMING,
       ExchangeStage.DEPOSIT_CONFIRMED, Side.SEND, HALF_A_BITCOIN,
       new CryptoAmountResponse(exchange.receiveAmount().toPlainString(), Asset.ETH), SOME_DEPOSIT_ADDRESS,
-      SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, SOME_DEPOSIT_DEADLINE, SOME_CREATION_TIME, false,
+      SOME_RECIPIENT_ADDRESS, SOME_REFUND_ADDRESS, null, SOME_DEPOSIT_DEADLINE, SOME_CREATION_TIME, false,
       new OpsDepositResponse(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, HALF_A_BITCOIN, 2, 2), List.of(), List.of(),
       List.of(new StageHistoryResponse(ExchangeStage.AWAITING_DEPOSIT, SOME_CREATION_TIME, "system", null),
         new StageHistoryResponse(ExchangeStage.DEPOSIT_CONFIRMING, SOME_DEPOSIT_TIME, "system", null),
@@ -259,6 +264,35 @@ class OpsExchangeMapperTest {
 
     // then
     assertThat(actual).isEqualTo(reviewOrder(outcome));
+  }
+
+  @ParameterizedTest
+  @EnumSource(com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome.class)
+  void shouldMapADecisionOnAHeldAddressToItsOrder(
+    com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome outcome) {
+    // given
+    var request = new HeldRefundAddressDecisionRequest(
+      com.cryptoswap.exchange.api.model.HeldRefundAddressOutcome.valueOf(outcome.name()), SOME_REFUND_ADDRESS,
+      SOME_HELD_ADDRESS_REASON);
+
+    // when
+    var actual = mapper.toHeldRefundAddressOrder(SOME_HELD_ADDRESS_KEY, request);
+
+    // then
+    assertThat(actual).isEqualTo(new HeldRefundAddressOrder(SOME_HELD_ADDRESS_KEY, outcome, SOME_REFUND_ADDRESS,
+      SOME_HELD_ADDRESS_REASON));
+  }
+
+  @Test
+  void shouldShowAHeldRefundAddress() {
+    // given
+    var held = holdingHeldExchange();
+
+    // when
+    var actual = mapper.toResponse(held);
+
+    // then
+    assertThat(actual).isEqualTo(exchangeResponseOf(held));
   }
 
   @ParameterizedTest

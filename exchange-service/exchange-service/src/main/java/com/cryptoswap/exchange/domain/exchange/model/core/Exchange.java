@@ -9,6 +9,7 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ApprovalNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.HeldRefundAddressNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
@@ -91,6 +92,7 @@ public record Exchange(
   List<OperatorRecovery> recoveries,
   @Nullable VenueReturnTransfer venueReturn,
   @Nullable String heldRefundAddress,
+  List<HeldRefundAddressOrder> heldRefundAddressOrders,
   @Nullable IpKey creationIpKey,
   Instant createdAt,
   List<StageHistory> stageHistory) implements StateProvider<Exchange.Stage> {
@@ -273,6 +275,9 @@ public record Exchange(
     .build();
 
   static final int VENUE_WITHDRAWAL_DECIMALS = 8;
+  static final Set<Stage> LATE_CLAIM_STAGES = Set.of(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED,
+    Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_COMPLETED, Stage.HOLDING_POSTING_FAILED);
+
   static final Set<Stage> RETRY_STAGES = Set.of(Stage.VENUE_CREDIT_FAILED, Stage.SWEEP_POSTING_FAILED,
     Stage.VENUE_ORDER_FAILED, Stage.VENUE_ORDER_POSTING_FAILED, Stage.PAYOUT_FAILED, Stage.VENUE_RETURN_FAILED);
 
@@ -294,6 +299,8 @@ public record Exchange(
     refundAddressOrders = List.copyOf(Objects.requireNonNull(refundAddressOrders, "refundAddressOrders"));
     refusedPostings = List.copyOf(Objects.requireNonNull(refusedPostings, "refusedPostings"));
     recoveries = List.copyOf(Objects.requireNonNull(recoveries, "recoveries"));
+    heldRefundAddressOrders = List.copyOf(Objects.requireNonNull(heldRefundAddressOrders,
+      "heldRefundAddressOrders"));
     stageHistory = List.copyOf(Objects.requireNonNull(stageHistory, "stageHistory"));
     if (stageHistory.isEmpty()) {
       throw new IllegalArgumentException("An Exchange has at least one Stage");
@@ -334,6 +341,7 @@ public record Exchange(
       .recoveries(List.of())
       .venueReturn(null)
       .heldRefundAddress(null)
+      .heldRefundAddressOrders(List.of())
       .creationIpKey(created.creationIpKey())
       .createdAt(now)
       .stageHistory(List.of(StageHistory.newStage(Stage.AWAITING_DEPOSIT, now)))
@@ -950,11 +958,15 @@ public record Exchange(
 
   public boolean awaitsRefundAddress() {
     return refundAddress == null && switch (getCurrentState()) {
-      case REFUND_ADDRESS_MISSING, HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_POSTING_TRIGGERED,
-        HOLDING_POSTING_COMPLETED, HOLDING_POSTING_FAILED -> true;
-      case VENUE_RETURN_ADDRESS_MISSING -> heldRefundAddress == null;
+      case REFUND_ADDRESS_MISSING -> true;
+      case HOLDING_MOVE_TRIGGERED, HOLDING_MOVE_COMPLETED, HOLDING_POSTING_TRIGGERED, HOLDING_POSTING_COMPLETED,
+        HOLDING_POSTING_FAILED, VENUE_RETURN_ADDRESS_MISSING -> heldRefundAddress == null;
       default -> false;
     };
+  }
+
+  public boolean holdsALateRefundAddress() {
+    return heldRefundAddress != null && LATE_CLAIM_STAGES.contains(getCurrentState());
   }
 
   public boolean isRefundDecided() {
@@ -985,7 +997,7 @@ public record Exchange(
     if (!awaitsRefundAddress()) {
       throw RefundAddressNotWantedException.of(publicId);
     }
-    if (getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING) {
+    if (getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING || LATE_CLAIM_STAGES.contains(getCurrentState())) {
       return new ExchangeChangeResult(toBuilder().heldRefundAddress(address).refundAddressKey(key).build(), null);
     }
     return new ExchangeChangeResult(toBuilder().refundAddress(address).refundAddressKey(key).build(),
@@ -1040,10 +1052,40 @@ public record Exchange(
     }
     var orders = new ArrayList<>(refundAddressOrders);
     orders.add(order);
-    var tellsTheWorkflow = awaitsRefundAddress() || getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING;
+    var tellsTheWorkflow = awaitsRefundAddress() || holdsALateRefundAddress()
+      || getCurrentState() == Stage.VENUE_RETURN_ADDRESS_MISSING;
     var updated = toBuilder().refundAddress(order.refundAddress()).refundAddressKey(null).refundAddressOrders(orders)
       .heldRefundAddress(null).build();
     return new ExchangeChangeResult(updated, tellsTheWorkflow ? new RefundAddressGiven(publicId) : null);
+  }
+
+  public boolean heldRefundAddressDecidedWith(HeldRefundAddressOrder order) {
+    var earlier = heldRefundAddressOrders.stream()
+      .filter(decided -> decided.idempotencyKey().equals(order.idempotencyKey()))
+      .findFirst();
+    if (earlier.isEmpty()) {
+      return false;
+    }
+    if (!earlier.get().equals(order)) {
+      throw IdempotencyException.heldRefundAddressKeyReused(order.idempotencyKey());
+    }
+    return true;
+  }
+
+  public ExchangeChangeResult decideHeldRefundAddress(HeldRefundAddressOrder order) {
+    Objects.requireNonNull(order, "order");
+    if (!holdsALateRefundAddress() || !order.refundAddress().equals(heldRefundAddress)) {
+      throw HeldRefundAddressNotOpenException.of(publicId);
+    }
+    var orders = new ArrayList<>(heldRefundAddressOrders);
+    orders.add(order);
+    var decided = toBuilder().heldRefundAddressOrders(orders).build();
+    return switch (order.outcome()) {
+      case RELEASE -> new ExchangeChangeResult(decided.releaseHeldRefundAddress().exchange(),
+        new RefundAddressGiven(publicId));
+      case REFUSE -> new ExchangeChangeResult(
+        decided.toBuilder().heldRefundAddress(null).refundAddressKey(null).build(), null);
+    };
   }
 
   public ExchangeChangeResult failRefundRequest(RefundReason reason, Clock clock) {
