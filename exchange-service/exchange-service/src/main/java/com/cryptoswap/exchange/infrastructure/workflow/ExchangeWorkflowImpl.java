@@ -47,6 +47,8 @@ import org.jspecify.annotations.Nullable;
 
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
+  static final String EXTRA_DEPOSIT_REPORTS = "extra-deposit-reports";
+  static final int RECORDS_LATER_DEPOSITS = 1;
   private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
     .setStartToCloseTimeout(Duration.ofSeconds(30))
     .setRetryOptions(RetryOptions.newBuilder()
@@ -159,8 +161,14 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       }
     }
     var depositTransferId = Objects.requireNonNull(applied, "the confirmed deposit").transferId();
-    keepOtherTransfersSeen(depositTransferId);
-    Async.procedure(() -> followReportsOnceTheDepositWaitEnded(exchangeId, depositTransferId));
+    var recordsLaterDeposits = Workflow.getVersion(EXTRA_DEPOSIT_REPORTS, Workflow.DEFAULT_VERSION,
+      RECORDS_LATER_DEPOSITS) == RECORDS_LATER_DEPOSITS;
+    if (recordsLaterDeposits) {
+      Async.procedure(() -> recordReportsOnceTheDepositIsConfirmed(exchangeId, depositTransferId));
+    } else {
+      keepOtherTransfersSeen(depositTransferId);
+      Async.procedure(() -> followReportsOnceTheDepositWaitEnded(exchangeId, depositTransferId));
+    }
     if (post(exchangeId) == PostingOutcome.REFUSED) {
       // TODO(#167): wait for the operator's retry of a refused Posting.
       return;
@@ -497,6 +505,25 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         case DepositSignal deposit -> {
           var transferId = deposit.transferId();
           if (keepsTheAddress(transferId, depositTransferId)) {
+            transfersKeepingTheAddress.add(transferId);
+          }
+        }
+      }
+    }
+  }
+
+  private void recordReportsOnceTheDepositIsConfirmed(UUID exchangeId, String depositTransferId) {
+    while (true) {
+      Workflow.await(() -> !reports.isEmpty());
+      switch (reports.removeFirst()) {
+        case DepositDroppedSignal drop -> {
+          transfersKeepingTheAddress.remove(drop.transferId());
+          applyDrop(exchangeId, drop, DepositProgress.CONFIRMED);
+        }
+        case DepositSignal deposit -> {
+          var transferId = deposit.transferId();
+          if (keepsTheAddress(transferId, depositTransferId)
+            && activities.recordLaterDeposit(exchangeId, deposit).keepsTheAddress()) {
             transfersKeepingTheAddress.add(transferId);
           }
         }

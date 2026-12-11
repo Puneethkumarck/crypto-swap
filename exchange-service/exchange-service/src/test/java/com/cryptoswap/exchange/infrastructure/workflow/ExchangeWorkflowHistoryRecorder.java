@@ -26,6 +26,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ApprovalAnswer;
 import com.cryptoswap.exchange.domain.exchange.model.core.ConversionStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
@@ -183,6 +184,26 @@ class ExchangeWorkflowHistoryRecorder {
 
     // when
     var history = write("sweep-posting-refused-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAReportAfterTheConfirmation() throws IOException {
+    // given
+    var later = new DepositSignal("0b2e1c4d6f8a4e39b7d0c1e2f3a4b5c6", "0xlater", new BigDecimal("1.25"), Asset.ETH, 0);
+    given(activities.recordLaterDeposit(EXCHANGE_ID, later)).willReturn(new LaterDeposit(false));
+    start();
+    workflow().depositSeen(MAPPER.toSignal(seenDeposit(2)));
+    await().atMost(PATIENCE).untilAsserted(() -> then(activities).should().recordDeposit(EXCHANGE_ID,
+      depositSignal(2)));
+    workflow().depositSeen(later);
+    await().atMost(PATIENCE).untilAsserted(() -> then(activities).should().recordLaterDeposit(EXCHANGE_ID, later));
+    awaitTheWorkflowAtRest();
+
+    // when
+    var history = write("report-after-confirmation.json");
 
     // then
     assertThat(history).isNotEmptyFile();

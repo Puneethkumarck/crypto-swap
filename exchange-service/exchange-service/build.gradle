@@ -174,17 +174,17 @@ tasks.named('test') {
   systemProperty 'junit.jupiter.execution.timeout.mode', 'disabled_on_debug'
 }
 
-// Records the Exchange Workflow histories ExchangeWorkflowReplayTest replays (ADR-0030). Neither
+// Records the Workflow histories ExchangeWorkflowReplayTest and ExtraDepositWorkflowReplayTest replay (ADR-0030). Neither
 // `fast` nor `check` runs it; the recorder skips itself without the system property, and refuses
 // to overwrite a history: delete one first to record it again, which ADR-0030 allows only before
 // the first environment that keeps Exchanges across a deploy.
 tasks.register('recordWorkflowHistories', Test) {
   group = 'verification'
-  description = 'Records the Exchange Workflow histories into src/test/resources/workflow-histories.'
+  description = 'Records the Workflow histories into src/test/resources.'
   testClassesDirs = sourceSets.test.output.classesDirs
   classpath = sourceSets.test.runtimeClasspath
   filter {
-    includeTestsMatching '*ExchangeWorkflowHistoryRecorder'
+    includeTestsMatching '*WorkflowHistoryRecorder'
   }
   systemProperty 'workflowHistories.record', 'true'
   systemProperty 'workflowHistories.directory',

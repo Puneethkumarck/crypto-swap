@@ -11,6 +11,7 @@ import static org.mockito.BDDMockito.given;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +45,19 @@ class DepositActivitiesImplTest {
 
     // then
     assertThat(actual).isEqualTo(DepositProgress.CONFIRMED);
+  }
+
+  @Test
+  void shouldRecordALaterDepositAndSayWhetherItKeepsTheAddress() {
+    // given
+    given(commandHandler.recordLaterDeposit(SOME_EXCHANGE_ID, seenDeposit(2))).willReturn(new LaterDeposit(true));
+    var signal = new DepositSignal(SOME_TRANSFER_ID, SOME_TRANSACTION_HASH, new BigDecimal("0.5"), Asset.BTC, 2);
+
+    // when
+    var actual = activities.recordLaterDeposit(SOME_EXCHANGE_ID, signal);
+
+    // then
+    assertThat(actual).isEqualTo(new LaterDeposit(true));
   }
 
   @Test

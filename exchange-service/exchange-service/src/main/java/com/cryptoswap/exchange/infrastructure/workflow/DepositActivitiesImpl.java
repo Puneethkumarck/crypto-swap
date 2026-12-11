@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.infrastructure.workflow;
 
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.infrastructure.workflow.mapper.DepositSignalMapper;
 import lombok.RequiredArgsConstructor;
 import java.time.Instant;
@@ -18,6 +19,11 @@ class DepositActivitiesImpl implements DepositActivities {
   @Override
   public DepositProgress recordDeposit(UUID exchangeId, DepositSignal deposit) {
     return commandHandler.recordDeposit(exchangeId, mapper.toSeenDeposit(deposit));
+  }
+
+  @Override
+  public LaterDeposit recordLaterDeposit(UUID exchangeId, DepositSignal deposit) {
+    return commandHandler.recordLaterDeposit(exchangeId, mapper.toSeenDeposit(deposit));
   }
 
   @Override

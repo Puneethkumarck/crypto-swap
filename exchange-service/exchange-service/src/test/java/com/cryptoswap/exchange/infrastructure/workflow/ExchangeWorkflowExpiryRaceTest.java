@@ -31,6 +31,7 @@ import com.cryptoswap.exchange.domain.exchange.StatusFilter;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummaryPage;
 import com.cryptoswap.exchange.domain.exchange.model.core.DepositProgress;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.LaterDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
@@ -209,6 +210,11 @@ class ExchangeWorkflowExpiryRaceTest {
     @Override
     public DepositProgress recordDeposit(UUID exchangeId, DepositSignal deposit) {
       return activities.recordDeposit(exchangeId, deposit);
+    }
+
+    @Override
+    public LaterDeposit recordLaterDeposit(UUID exchangeId, DepositSignal deposit) {
+      return activities.recordLaterDeposit(exchangeId, deposit);
     }
 
     @Override
