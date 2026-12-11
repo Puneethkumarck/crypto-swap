@@ -11,6 +11,7 @@ import static lombok.AccessLevel.PRIVATE;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -21,6 +22,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferResult;
 import lombok.NoArgsConstructor;
 import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 
 @NoArgsConstructor(access = PRIVATE)
 public final class ExtraDepositFixtures {
@@ -85,6 +87,20 @@ public final class ExtraDepositFixtures {
       cooldownScreeningReference(screening), ScreeningDecision.PROCEED, SOME_COOLDOWN_START_CLOCK)).getLast()
       .exchange();
   }
+
+  public static Exchange withHeldCooldownDeposit(Exchange cooling, ScreeningDecision decision) {
+    var screening = withScreeningCooldownDeposit(cooling);
+    return new ExchangeStateUpdater().apply(screening, screening.extraDepositScreenedSteps(EXTRA_TRANSFER_ID,
+      cooldownScreeningReference(screening), decision, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+  }
+
+  public static CooldownReviewAction cooldownReview(CooldownReviewAction.Kind kind, String idempotencyKey,
+    String screeningReference, boolean rescreened, Clock clock) {
+    return new CooldownReviewAction(kind, idempotencyKey, SOME_COOLDOWN_REVIEW_REASON, "ops-alice",
+      screeningReference, rescreened, null, clock.instant().truncatedTo(ChronoUnit.MICROS));
+  }
+
+  public static final String SOME_COOLDOWN_REVIEW_REASON = "Checked by compliance";
 
   public static Exchange withRefundedCooldownDeposit(Exchange cooling, Clock clock) {
     var updater = new ExchangeStateUpdater();

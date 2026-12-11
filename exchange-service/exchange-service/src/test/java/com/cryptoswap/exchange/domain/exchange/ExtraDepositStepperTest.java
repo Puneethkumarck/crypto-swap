@@ -1,9 +1,13 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.SOME_COOLDOWN_REFUND_FEE;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownReview;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.cooldownScreeningReference;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withHeldCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreenedCooldownDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withScreeningCooldownDeposit;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,8 +17,10 @@ import static org.mockito.BDDMockito.then;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositStep;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +46,27 @@ class ExtraDepositStepperTest {
     // given
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
       .willReturn(Optional.of(withScreenedCooldownDeposit(finishedCoolingExchange())));
+    given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
+    given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
+      RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE))).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+
+    // when
+    var actual = stepper.next(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID);
+
+    // then
+    assertThat(actual).isEqualTo(ExtraDepositStep.WAITING_FOR_A_CHANGE);
+  }
+
+  @Test
+  void shouldReadTheFeeBeforeRefundingAHeldDepositAfterReview() {
+    // given
+    var held = withHeldCooldownDeposit(finishedCoolingExchange(), ScreeningDecision.HOLD);
+    var decided = new ExchangeStateUpdater().apply(held, held.reviewCooldownDepositSteps(EXTRA_TRANSFER_ID,
+      cooldownReview(CooldownReviewAction.Kind.REFUND, "8a4f3b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c",
+        cooldownScreeningReference(held), false, SOME_COOLDOWN_START_CLOCK),
+      SOME_COOLDOWN_START_CLOCK))
+      .getLast().exchange();
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(decided));
     given(refundFees.refundFeeOf(Asset.BTC)).willReturn(SOME_COOLDOWN_REFUND_FEE);
     given(commandHandler.nextExtraDepositStep(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID,
       RefundFeeQuote.of(SOME_COOLDOWN_REFUND_FEE))).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE);
