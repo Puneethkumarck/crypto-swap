@@ -250,6 +250,9 @@ public record Exchange(
     .withTransition(Stage.REFUND_FAILED, Stage.UNAPPROVED_REFUND_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_FAILED, Stage.HOLDING_REFUND_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_FAILED, Stage.REFUND_UNAVAILABLE, StateMachine.noAction())
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_ADDRESS_MISSING, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_FAILED, Stage.REFUND_FAILED, StateMachine.noAction())
+    .withTransition(Stage.SWEEP_FAILED, Stage.SWEEP_FAILED, StateMachine.noAction())
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_TRIGGERED, StateMachine.noAction())
     .withTransition(Stage.REFUND_ADDRESS_MISSING, Stage.HOLDING_MOVE_FAILED, StateMachine.noAction())
     .withTransition(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED, StateMachine.noAction())
@@ -301,6 +304,7 @@ public record Exchange(
   static final Set<Stage> LATE_CLAIM_STAGES = Set.of(Stage.HOLDING_MOVE_TRIGGERED, Stage.HOLDING_MOVE_COMPLETED,
     Stage.HOLDING_POSTING_TRIGGERED, Stage.HOLDING_POSTING_COMPLETED, Stage.HOLDING_POSTING_FAILED);
 
+  private static final Set<Stage> RESTARTING_STOPS = Set.of(Stage.SWEEP_FAILED, Stage.REFUND_FAILED);
   static final Set<Stage> RETRY_STAGES = Set.of(Stage.DEPOSIT_POSTING_FAILED, Stage.DEPOSIT_SCREENING_FAILED,
     Stage.SWEEP_FAILED, Stage.HOLDING_MOVE_FAILED, Stage.REFUND_FAILED, Stage.REFUND_POSTING_FAILED,
     Stage.VENUE_CREDIT_FAILED, Stage.SWEEP_POSTING_FAILED, Stage.VENUE_ORDER_FAILED, Stage.VENUE_ORDER_POSTING_FAILED,
@@ -1361,7 +1365,8 @@ public record Exchange(
   public boolean ownStageHoldsRefundAddress() {
     var stage = getCurrentState();
     return heldRefundAddress != null
-      && (LATE_CLAIM_STAGES.contains(stage) || stage == Stage.VENUE_RETURN_ADDRESS_MISSING);
+      && (LATE_CLAIM_STAGES.contains(stage) || stage == Stage.VENUE_RETURN_ADDRESS_MISSING
+        || stage == Stage.HOLDING_MOVE_FAILED);
   }
 
   public boolean ownStageAwaitsRefundAddress() {
@@ -1794,12 +1799,29 @@ public record Exchange(
       : null;
   }
 
-  public @Nullable Stage retryStop() {
-    return RETRY_STAGES.contains(getCurrentState()) ? getCurrentState() : null;
+  public Optional<Stage> retryStop() {
+    return RETRY_STAGES.contains(getCurrentState()) ? Optional.of(getCurrentState()) : Optional.empty();
   }
 
   public boolean retryOffered() {
-    return openRecovery() == null && RETRY_STAGES.contains(getCurrentState());
+    return openRecovery() == null && !restartRunning() && RETRY_STAGES.contains(getCurrentState());
+  }
+
+  public boolean restartRunning() {
+    if (recoveries.isEmpty() || !RESTARTING_STOPS.contains(getCurrentState())) {
+      return false;
+    }
+    var last = recoveries.getLast();
+    var enteredAt = stageHistory.getLast().changedAt().toInstant();
+    return last.isCarriedOut() && last.action() == RecoveryAction.RETRY && last.stage() == getCurrentState()
+      && !last.orderedAt().isBefore(enteredAt);
+  }
+
+  public ExchangeChangeResult restartFailed(Clock clock) {
+    if (!RESTARTING_STOPS.contains(getCurrentState())) {
+      throw new IllegalStateException("Exchange %s restarts no step in %s".formatted(publicId, getCurrentState()));
+    }
+    return changeStage(getCurrentState(), clock.instant());
   }
 
   public boolean returnOffered() {
@@ -1815,7 +1837,7 @@ public record Exchange(
   }
 
   public boolean refundOffered() {
-    return openRecovery() == null && getCurrentState() == Stage.SWEEP_FAILED
+    return openRecovery() == null && !restartRunning() && getCurrentState() == Stage.SWEEP_FAILED
       && (sweep == null || sweep.state() == TransferState.FAILED);
   }
 

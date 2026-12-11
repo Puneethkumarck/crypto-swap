@@ -697,7 +697,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       } else {
         var handled = addressesHandled;
         Workflow.await(() -> hasNewRecoveryOrder() || refundAddresses > handled);
-        if (refundAddresses > handled) {
+        if (!hasNewRecoveryOrder()) {
           addressesHandled = refundAddresses;
           return sendRefund(exchangeId, reason);
         }

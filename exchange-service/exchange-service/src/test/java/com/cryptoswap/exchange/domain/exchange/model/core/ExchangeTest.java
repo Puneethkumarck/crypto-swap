@@ -705,6 +705,9 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_REFUND_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.SWEEP_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 

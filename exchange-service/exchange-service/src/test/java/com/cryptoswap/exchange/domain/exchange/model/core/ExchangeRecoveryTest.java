@@ -50,6 +50,7 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturn
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
@@ -195,7 +196,7 @@ class ExchangeRecoveryTest {
       var actual = refundUnrequestedExchange().retryStop();
 
       // then
-      assertThat(actual).isEqualTo(Exchange.Stage.REFUND_FAILED);
+      assertThat(actual).contains(Exchange.Stage.REFUND_FAILED);
     }
 
     @Test
@@ -204,7 +205,7 @@ class ExchangeRecoveryTest {
       var actual = sweepingExchange().retryStop();
 
       // then
-      assertThat(actual).isNull();
+      assertThat(actual).isEmpty();
     }
 
     static Stream<Arguments> refundStops() {
@@ -872,6 +873,83 @@ class ExchangeRecoveryTest {
       assertThat(actual).isEmpty();
     }
 
+  }
+
+  @Nested
+  class WhenARestartRuns {
+
+    private static final Clock LATER = Clock.offset(SOME_SWEEP_CLOCK, Duration.ofMinutes(1));
+
+    @Test
+    void shouldOfferNoOrderWhileARestartedSweepRuns() {
+      // given
+      var restarted = retried(sweepUnrequestedExchange());
+
+      // when
+      var offers = List.of(restarted.retryOffered(), restarted.refundOffered());
+
+      // then
+      assertThat(offers).containsExactly(false, false);
+    }
+
+    @Test
+    void shouldOfferOrdersAgainOnceTheRestartedSweepFailedAgain() {
+      // given
+      var restarted = retried(sweepUnrequestedExchange());
+
+      // when
+      var actual = restarted.restartFailed(LATER);
+
+      // then
+      assertThat(actual.exchange().getCurrentState()).isEqualTo(Exchange.Stage.SWEEP_FAILED);
+      assertThat(List.of(actual.exchange().retryOffered(), actual.exchange().refundOffered()))
+        .containsExactly(true, true);
+      assertThat(actual.event()).isNull();
+    }
+
+    @Test
+    void shouldOfferARetryAgainOnceTheRestartedRefundFailedAgain() {
+      // given
+      var restarted = retried(refundUnrequestedExchange());
+      var running = restarted.retryOffered();
+
+      // when
+      var actual = restarted.restartFailed(LATER);
+
+      // then
+      assertThat(List.of(running, actual.exchange().retryOffered())).containsExactly(false, true);
+      assertThat(actual.exchange().getCurrentState()).isEqualTo(Exchange.Stage.REFUND_FAILED);
+    }
+
+    @Test
+    void shouldRefuseToMarkAFailedRestartOutsideTheStopsThatRestart() {
+      // when / then
+      assertThatThrownBy(() -> refundPostingRefusedExchange().restartFailed(LATER))
+        .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void shouldWaitForAnAddressWhenARestartedRefundHasNoneOnFile() {
+      // given
+      var failed = screenedExchangeWithoutRefundAddress().failRefundRequest(SOME_REFUND_REASON, SOME_REFUND_CLOCK)
+        .exchange();
+
+      // when
+      var actual = failed.stopWithoutRefundAddress(SOME_REFUND_REASON, LATER);
+
+      // then
+      assertThat(actual.exchange().getCurrentState()).isEqualTo(Exchange.Stage.REFUND_ADDRESS_MISSING);
+    }
+
+    @Test
+    void shouldShowTheAddressHeldAfterAFailedMove() {
+      // when
+      var actual = holdingMoveRefusedExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS).build()
+        .ownStageHoldsRefundAddress();
+
+      // then
+      assertThat(actual).isTrue();
+    }
   }
 
   @Nested

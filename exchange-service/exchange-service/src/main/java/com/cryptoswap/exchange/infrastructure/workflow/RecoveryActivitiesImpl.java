@@ -21,6 +21,6 @@ class RecoveryActivitiesImpl implements RecoveryActivities {
 
   @Override
   public Exchange.@Nullable Stage stopOf(UUID exchangeId) {
-    return commandHandler.stopOf(exchangeId);
+    return commandHandler.stopOf(exchangeId).orElse(null);
   }
 }

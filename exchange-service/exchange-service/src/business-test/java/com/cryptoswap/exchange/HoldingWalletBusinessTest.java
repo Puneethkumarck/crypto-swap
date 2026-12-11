@@ -225,6 +225,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
       failed(holdingMoveRequest(created.exchangeId(), AssetCode.BTC, "0.4999"), "400 InsufficientBalance")));
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(exchangeServiceClient.exchange(created.exchangeId())
       .delayed()).isTrue());
+    var heldAfterTheFailedMove = exchangeServiceClient.exchange(created.exchangeId()).refund();
 
     // when
     var released = decide(created, "business-held-release-failed-move", HeldRefundAddressOutcome.RELEASE,
@@ -232,6 +233,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
 
     // then
     assertThat(held.refund()).extracting(RefundResponse::state).isEqualTo(RefundState.ADDRESS_HELD);
+    assertThat(heldAfterTheFailedMove).extracting(RefundResponse::state).isEqualTo(RefundState.ADDRESS_HELD);
     assertThat(released.statusCode()).as(released.body()).isEqualTo(200);
     var refund = objectMapper.readValue(transferTopic.await(keyedBy(created), 2, PATIENCE).getLast().value(),
       RequestTransferCommand.class);

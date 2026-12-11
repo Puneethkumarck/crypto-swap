@@ -4648,14 +4648,17 @@ class ExchangeCommandHandlerTest {
     void shouldStayInTheSweepsStopWhenARestartedSweepCannotBeRequestedAgain(CapturedOutput output) {
       // given
       var restarted = retried(sweepUnrequestedExchange());
+      var later = Clock.offset(SOME_SWEEP_CLOCK, Duration.ofMinutes(1));
+      var stopped = restarted.restartFailed(later).exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted));
 
       // when
-      var actual = handlerAt(SOME_SWEEP_CLOCK).sweepUnrequested(SOME_EXCHANGE_ID, "limits unread");
+      var actual = handlerAt(later).sweepUnrequested(SOME_EXCHANGE_ID, "limits unread");
 
       // then
       assertThat(actual).isEmpty();
-      then(exchanges).shouldHaveNoMoreInteractions();
+      then(exchanges).should().save(stopped);
+      assertThat(stopped.retryOffered()).isTrue();
       then(eventPublisher).shouldHaveNoInteractions();
       assertThat(output.getAll()).containsPattern(
         "ERROR .*Sweep could not be requested again, the Exchange waits for an operator exchangeId="
@@ -4667,17 +4670,37 @@ class ExchangeCommandHandlerTest {
     void shouldStayInTheRefundsStopWhenARestartedRefundCannotBeRequestedAgain(CapturedOutput output) {
       // given
       var restarted = retried(refundUnrequestedExchange());
+      var later = Clock.offset(SOME_SWEEP_CLOCK, Duration.ofMinutes(1));
+      var stopped = restarted.restartFailed(later).exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted));
+
+      // when
+      var actual = handlerAt(later).refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, "fee unread");
+
+      // then
+      assertThat(actual).isEmpty();
+      then(exchanges).should().save(stopped);
+      assertThat(stopped.retryOffered()).isTrue();
+      assertThat(output.getAll()).containsPattern(
+        "ERROR .*Refund could not be requested again, the Exchange waits for an operator exchangeId="
+          + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldStopForAnOperatorWhenARestartedCheckRefundsAndTheRefundCannotBeRequested() {
+      // given
+      var restarted = retried(sweepUnrequestedExchange());
+      var failed = restarted.failRefundRequest(SOME_REFUND_REASON, SOME_SWEEP_CLOCK).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted));
+      given(exchanges.save(failed)).willReturn(failed);
 
       // when
       var actual = handlerAt(SOME_SWEEP_CLOCK).refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, "fee unread");
 
       // then
       assertThat(actual).isEmpty();
-      then(exchanges).shouldHaveNoMoreInteractions();
-      assertThat(output.getAll()).containsPattern(
-        "ERROR .*Refund could not be requested again, the Exchange waits for an operator exchangeId="
-          + SOME_EXCHANGE_ID);
+      then(exchanges).should().save(failed);
+      assertThat(failed.getCurrentState()).isEqualTo(Exchange.Stage.REFUND_FAILED);
     }
 
     @Test

@@ -924,6 +924,22 @@ class ExchangeWorkflowImplTest {
       }
 
       @Test
+      void shouldApplyALateDecisionSentBesideAnOrderOnce() {
+        // given
+        given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.DEPOSIT_SCREENING_FAILED)).willReturn(Recovery.retried(
+          new ResultWait(SCREENING_REFERENCE, SCREENING_TIMEOUT), 0));
+        orderRecovery();
+        screened(SCREENING_REFERENCE, ScreeningDecision.HOLD);
+
+        // when
+        awaitTheHold(ScreeningDecision.HOLD);
+
+        // then
+        then(screening).should().applyScreening(EXCHANGE_ID, ScreeningDecision.HOLD);
+        then(screening).should().requestScreening(EXCHANGE_ID);
+      }
+
+      @Test
       void shouldTimeOutAgainWhenARetryIsAnsweredLate() {
         // given
         given(recovery.carryOut(EXCHANGE_ID, Exchange.Stage.DEPOSIT_SCREENING_FAILED)).willReturn(Recovery.retried(

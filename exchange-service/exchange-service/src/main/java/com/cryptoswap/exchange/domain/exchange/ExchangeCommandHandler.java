@@ -479,6 +479,7 @@ public class ExchangeCommandHandler {
       return Optional.of(sweepWait(exchange));
     }
     if (exchange.getCurrentState() == Exchange.Stage.SWEEP_FAILED) {
+      endFailedRestart(exchange);
       log.error("Sweep could not be requested again, the Exchange waits for an operator exchangeId={} cause={}",
         exchangeId, cause);
       return Optional.empty();
@@ -901,7 +902,7 @@ public class ExchangeCommandHandler {
   }
 
   @Transactional(readOnly = true)
-  public Exchange.@Nullable Stage stopOf(UUID exchangeId) {
+  public Optional<Exchange.Stage> stopOf(UUID exchangeId) {
     return find(exchangeId).retryStop();
   }
 
@@ -1261,6 +1262,7 @@ public class ExchangeCommandHandler {
       return refundWait(exchange);
     }
     if (exchange.getCurrentState() == Exchange.Stage.REFUND_FAILED) {
+      endFailedRestart(exchange);
       log.error("Refund could not be requested again, the Exchange waits for an operator exchangeId={} cause={}",
         exchangeId, cause);
       return Optional.empty();
@@ -1278,11 +1280,20 @@ public class ExchangeCommandHandler {
     return Optional.empty();
   }
 
+  private void endFailedRestart(Exchange exchange) {
+    if (exchange.restartRunning()) {
+      var change = exchange.restartFailed(clock);
+      exchanges.save(change.exchange());
+      logStageChanges(exchange, List.of(change));
+    }
+  }
+
   private static boolean refundWasDue(Exchange exchange) {
     return screenedOrReleased(exchange) || exchange.getCurrentState() == Exchange.Stage.DEPOSIT_REFUSED
       || refundAddressGivenInRefundPending(exchange) || guestDidNotApproveFreshEstimate(exchange)
       || exchange.awaitsRefundOrder()
-      || (exchange.getCurrentState() == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.refundAddress() != null);
+      || (exchange.getCurrentState() == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.refundAddress() != null)
+      || (exchange.getCurrentState() == Exchange.Stage.SWEEP_FAILED && exchange.restartRunning());
   }
 
   private static void requireCoinsAtTheirSource(Exchange exchange) {
