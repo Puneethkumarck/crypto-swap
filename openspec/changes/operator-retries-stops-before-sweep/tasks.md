@@ -42,7 +42,7 @@ Each task is test-first: write the failing test, then the code. "Run" means the 
 
 ## 3. Handlers and Activities
 
-- [ ] 3.1 Make these changes to `ExchangeCommandHandler.carryOutRecovery`:
+- [x] 3.1 Make these changes to `ExchangeCommandHandler.carryOutRecovery`:
   - it answers `REFUND` with no write while a `REFUND` order is open, and `RESTART` for D4's "none" rows (moving the move back to `REFUND_ADDRESS_MISSING`);
   - `retried(...)` answers each new stop's `ResultWait`;
   - `recoveryCarriedOut` answers `REFUND` and `RESTART` from the last carried-out order.

@@ -1669,6 +1669,27 @@ public record Exchange(
     return movedToHolding() ? Stage.HOLDING_REFUND_TRIGGERED : refundReason.refundStage();
   }
 
+  public String sweepReference() {
+    return sweep != null ? sweep.reference() : referenceOf(Stage.SWEEP_TRIGGERED);
+  }
+
+  public String holdingMoveReference() {
+    return holdingMove != null ? holdingMove.reference() : referenceOf(Stage.HOLDING_MOVE_TRIGGERED);
+  }
+
+  public String refundReference() {
+    return refund != null ? refund.reference() : referenceOf(refundStage());
+  }
+
+  public boolean restartsOnRetry() {
+    return switch (getCurrentState()) {
+      case SWEEP_FAILED -> sweep == null;
+      case HOLDING_MOVE_FAILED -> holdingMove == null;
+      case REFUND_FAILED -> refund == null;
+      default -> false;
+    };
+  }
+
   public boolean movedToHolding() {
     return holdingMove != null && holdingMove.state() == TransferState.COMPLETED;
   }

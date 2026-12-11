@@ -41,6 +41,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.poste
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
@@ -79,6 +80,7 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaimedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovedExchange;
@@ -102,6 +104,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_RETURN;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_REFUND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
@@ -137,6 +140,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostingRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavailableExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnrequestedExchange;
@@ -172,6 +176,7 @@ import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.creditingExcha
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepEntered;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepUnrequestedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepingExchange;
@@ -265,6 +270,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -4515,6 +4521,140 @@ class ExchangeCommandHandlerTest {
         SOME_POSTING_TIMEOUT), 0));
       then(exchanges).shouldHaveNoMoreInteractions();
       then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    static Stream<Arguments> stopsBeforeTheSweep() {
+      return Stream.of(
+        Arguments.of(Exchange.Stage.DEPOSIT_POSTING_FAILED, (Supplier<Exchange>) () -> postingRefusedExchange(),
+          SOME_SWEEP_CLOCK, new ResultWait(SOME_POSTING_REFERENCE + ":2", SOME_POSTING_TIMEOUT)),
+        Arguments.of(Exchange.Stage.DEPOSIT_SCREENING_FAILED, (Supplier<Exchange>) () -> screeningFailedExchange(),
+          SOME_SWEEP_CLOCK, new ResultWait(SOME_SCREENING_REFERENCE, SOME_SCREENING_TIMEOUT)),
+        Arguments.of(Exchange.Stage.SWEEP_FAILED, (Supplier<Exchange>) () -> sweepRefusedExchange(),
+          SOME_SWEEP_CLOCK, new ResultWait(SOME_SWEEP_REFERENCE + ":2", SOME_SWEEP_TIMEOUT)),
+        Arguments.of(Exchange.Stage.SWEEP_FAILED, (Supplier<Exchange>) () -> sweepTimedOutExchange(),
+          SOME_SWEEP_CLOCK, new ResultWait(SOME_SWEEP_REFERENCE, SOME_SWEEP_TIMEOUT)),
+        Arguments.of(Exchange.Stage.HOLDING_MOVE_FAILED, (Supplier<Exchange>) () -> holdingMoveRefusedExchange(),
+          SOME_HOLDING_MOVE_CLOCK, new ResultWait(SOME_HOLDING_MOVE_REFERENCE + ":2", SOME_REFUND_TIMEOUT)),
+        Arguments.of(Exchange.Stage.REFUND_FAILED, (Supplier<Exchange>) () -> refundRefusedExchange(),
+          SOME_SWEEP_CLOCK, new ResultWait(SOME_REFUND_REFERENCE + ":2", SOME_REFUND_TIMEOUT)),
+        Arguments.of(Exchange.Stage.REFUND_POSTING_FAILED, (Supplier<Exchange>) () -> refundPostingRefusedExchange(),
+          SOME_SWEEP_CLOCK, new ResultWait(SOME_REFUND_POSTING_REFERENCE + ":2", SOME_POSTING_TIMEOUT)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stopsBeforeTheSweep")
+    void shouldRetryAStopBeforeTheSweepAndAnswerItsWait(Exchange.Stage stop, Supplier<Exchange> exchange,
+      Clock clock, ResultWait expected) {
+      // given
+      var ordered = exchange.get().orderRecovery(SOME_RETRY_ORDER, clock).exchange();
+      var retried = new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, clock)).getLast()
+        .exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(retried)).willReturn(retried);
+
+      // when
+      var actual = handlerAt(clock).carryOutRecovery(SOME_EXCHANGE_ID, stop);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(expected, 0));
+      then(exchanges).should().save(retried);
+    }
+
+    @Test
+    void shouldAnswerTheRefundFromCustodyWithNoWrite() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered(sweepRefusedExchange(),
+        SOME_REFUND_ORDER)));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.SWEEP_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.refunding());
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerTheRefundOnceItsOrderWasCarriedOut() {
+      // given
+      var ordered = ordered(sweepRefusedExchange(), SOME_REFUND_ORDER);
+      var refunding = new ExchangeStateUpdater().apply(ordered, ordered.refundSteps(RefundReason.EXCHANGE_FAILED,
+        SOME_REFUND_FEE_ESTIMATE, SOME_SWEEP_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refunding));
+
+      // when
+      var actual = handlerAt(SOME_SWEEP_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.SWEEP_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.refunding());
+      then(exchanges).shouldHaveNoMoreInteractions();
+    }
+
+    static Stream<Arguments> stepsNeverRequested() {
+      return Stream.of(
+        Arguments.of(Exchange.Stage.SWEEP_FAILED, (Supplier<Exchange>) () -> sweepUnrequestedExchange(),
+          SOME_SWEEP_CLOCK),
+        Arguments.of(Exchange.Stage.HOLDING_MOVE_FAILED, (Supplier<Exchange>) () -> holdingMoveUnrequestedExchange(),
+          SOME_HOLDING_MOVE_CLOCK),
+        Arguments.of(Exchange.Stage.REFUND_FAILED, (Supplier<Exchange>) () -> refundUnrequestedExchange(),
+          SOME_SWEEP_CLOCK));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stepsNeverRequested")
+    void shouldCarryOutTheOrderAndRestartAStepNeverRequested(Exchange.Stage stop, Supplier<Exchange> exchange,
+      Clock clock) {
+      // given
+      var ordered = exchange.get().orderRecovery(SOME_RETRY_ORDER, clock).exchange();
+      var restarted = new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, clock)).getLast()
+        .exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(restarted)).willReturn(restarted);
+
+      // when
+      var actual = handlerAt(clock).carryOutRecovery(SOME_EXCHANGE_ID, stop);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.restarted());
+      then(exchanges).should().save(restarted);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stepsNeverRequested")
+    void shouldWriteNothingAndRestartAgainWhenCarriedOutAgain(Exchange.Stage stop, Supplier<Exchange> exchange,
+      Clock clock) {
+      // given
+      var ordered = exchange.get().orderRecovery(SOME_RETRY_ORDER, clock).exchange();
+      var restarted = new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, clock)).getLast()
+        .exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(restarted));
+
+      // when
+      var actual = handlerAt(clock).carryOutRecovery(SOME_EXCHANGE_ID, stop);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.restarted());
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldMoveBackToWaitingForAnAddressWhenTheMoveWasNeverRequested() {
+      // given
+      var ordered = holdingMoveUnrequestedExchange().orderRecovery(SOME_RETRY_ORDER, SOME_HOLDING_MOVE_CLOCK)
+        .exchange();
+      var restarted = new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN,
+        SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(restarted)).willReturn(restarted);
+
+      // when
+      handlerAt(SOME_HOLDING_MOVE_CLOCK).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.HOLDING_MOVE_FAILED);
+
+      // then
+      assertThat(restarted.getCurrentState()).isEqualTo(Exchange.Stage.REFUND_ADDRESS_MISSING);
+      then(exchanges).should().save(restarted);
     }
 
     private ExchangeCommandHandler handlerAt(Clock clock) {
