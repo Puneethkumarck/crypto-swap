@@ -660,9 +660,32 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
         .containsExactly(deposit.key() + ":RETURN_POSTING_TRIGGERED:1:2");
     }
 
+    @Test
+    void shouldRetryARefusedDropPostingAndRecordTheAction() throws Exception {
+      // given
+      var deposit = deposits.save(inStatus(UnassignedDeposit.Status.DROP_POSTING_FAILED));
+
+      // when
+      var result = postRetry(deposit.publicId(), ALICE_KEY, "op-retry-drop", retryBody(RETRY_REASON));
+
+      // then
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(responseReader.read(result, UnassignedDepositResponse.class).status())
+        .isEqualTo(UnassignedDepositStatus.DROP_POSTING_TRIGGERED);
+      assertThat(postingRequests(deposit, 1)).singleElement().usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(new PostingRequestedEvent(null, BTC_DEPOSIT_ADDRESS, deposit.key() + ":DEPOSIT_DROPPED:2",
+          UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+            debit(Account.OWED_TO_UNKNOWN_SENDERS, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"),
+            credit(Account.CUSTODY, com.cryptoswap.ledger.api.model.Asset.BTC, "0.01"))));
+      assertThat(actionsOn(deposit)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
+        .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETRY_UNASSIGNED_POSTING,
+          SubjectType.UNASSIGNED_DEPOSIT, deposit.publicId().toString(), RETRY_REASON, Instant.EPOCH));
+    }
+
     @ParameterizedTest
     @EnumSource(value = UnassignedDeposit.Status.class, mode = EnumSource.Mode.EXCLUDE, names = {
-      "DEPOSIT_POSTING_FAILED", "RETURN_POSTING_FAILED"})
+      "DEPOSIT_POSTING_FAILED", "RETURN_POSTING_FAILED", "DROP_POSTING_FAILED"})
     void shouldRefuseAStatusThatOffersNoRetry(UnassignedDeposit.Status status) throws Exception {
       // given
       var deposit = deposits.save(inStatus(status));

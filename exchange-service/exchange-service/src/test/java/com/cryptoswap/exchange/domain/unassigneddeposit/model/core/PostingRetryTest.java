@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class PostingRetryTest {
@@ -62,12 +63,23 @@ class PostingRetryTest {
     assertThat(actual).isFalse();
   }
 
-  @Test
-  void shouldRefuseADepositRetryNamingAReturnAttempt() {
+  @ParameterizedTest
+  @EnumSource(value = RetriedPosting.class, names = {"DEPOSIT", "DROP"})
+  void shouldRefuseARetryNamingAReturnAttemptOfAPostingThatIsNoReturn(RetriedPosting posting) {
     // when / then
-    assertThatThrownBy(() -> PostingRetry.of(SOME_POSTING_RETRY_ORDER, RetriedPosting.DEPOSIT, 1))
+    assertThatThrownBy(() -> PostingRetry.of(SOME_POSTING_RETRY_ORDER, posting, 1))
       .isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("A retry of the deposit Posting names no return attempt");
+      .hasMessage("Only a retry of a return Posting names a return attempt");
+  }
+
+  @Test
+  void shouldTakeADropRetryWithNoAttempt() {
+    // when
+    var actual = PostingRetry.of(SOME_POSTING_RETRY_ORDER, RetriedPosting.DROP, null);
+
+    // then
+    assertThat(actual.retries(RetriedPosting.DROP, null)).isTrue();
+    assertThat(actual.retries(RetriedPosting.DEPOSIT, null)).isFalse();
   }
 
   @Test
