@@ -32,12 +32,20 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_IDEMPOTENCY_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExchangeBuilder;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payingOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressHeldExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returningExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
@@ -55,6 +63,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.cryptoswap.exchange.api.model.ApprovalAnswer;
 import com.cryptoswap.exchange.api.model.ApprovalDecision;
 import com.cryptoswap.exchange.api.model.CryptoAmountResponse;
+import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.ExchangeStatus;
 import com.cryptoswap.exchange.api.model.FailedReason;
 import com.cryptoswap.exchange.api.model.PairResponse;
@@ -71,6 +80,70 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mapstruct.factory.Mappers;
 
 class GuestMapperTest {
+
+  @Test
+  void shouldMapAReturnInFlightAsRefundingTheSweptAmount() {
+    // when
+    var actual = mapper.toResponse(returningExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.REFUNDING, "0.5", null));
+  }
+
+  @Test
+  void shouldMapACompletedReturnAsRefundedWithWhatTheGuestReceivedAndItsHash() {
+    // when
+    var actual = mapper.toResponse(returnPostedExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.REFUNDED, "0.49998", SOME_RETURN_HASH));
+  }
+
+  @Test
+  void shouldMapAReturnWithNoAddressAsAskingForOne() {
+    // when
+    var actual = mapper.toResponse(returnAddressMissingExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.NO_REFUND_ADDRESS));
+  }
+
+  @Test
+  void shouldMapAnAddressHeldAfterTheMoveAsHeld() {
+    // when
+    var actual = mapper.toResponse(holdingHeldExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.ADDRESS_HELD));
+  }
+
+  @Test
+  void shouldAskForAnAddressAgainOnceAHeldOneIsRefused() {
+    // when
+    var actual = mapper.toResponse(holdingRefusedExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.NO_REFUND_ADDRESS));
+  }
+
+  @Test
+  void shouldMapAHeldAddressAsHeldWithoutAskingForAnother() {
+    // when
+    var actual = mapper.toResponse(returnAddressHeldExchange());
+
+    // then
+    assertThat(actual.refund()).isEqualTo(refundResponse(RefundState.ADDRESS_HELD));
+  }
+
+  @Test
+  void shouldMapAFailedReturnAsAFailedExchangeThatIsDelayed() {
+    // when
+    var actual = mapper.toResponse(returnTimedOutExchange());
+
+    // then
+    assertThat(actual).extracting(ExchangeResponse::status, ExchangeResponse::failedReason,
+      ExchangeResponse::delayed).containsExactly(ExchangeStatus.FAILED, FailedReason.EXCHANGE_FAILED, true);
+  }
 
   private final GuestMapper mapper = Mappers.getMapper(GuestMapper.class);
 

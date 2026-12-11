@@ -23,6 +23,8 @@ import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.ledger.api.model.Account;
@@ -45,6 +47,7 @@ public interface ExchangeEventMapper {
   String SWEEP_TO_VENUE = "Sweep to the Venue";
   String VENUE_ORDER = "Venue Order %d";
   String PAYOUT = "Payout to the Guest";
+  String VENUE_RETURN = "Return from the Venue to the Guest";
   String REFUND = "Refund to the Guest";
   String HOLDING_MOVE = "Move to the holding wallet";
 
@@ -116,6 +119,20 @@ public interface ExchangeEventMapper {
       .build();
   }
 
+  default PostingRequestedEvent toPostingRequest(VenueReturnPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE, event.received());
+    addPair(entries, Account.NETWORK_FEES, Account.VENUE, event.networkFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.NETWORK_FEES, event.networkFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.MARGIN, event.leftover());
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(VENUE_RETURN)
+      .entries(List.copyOf(entries))
+      .build();
+  }
+
   default PostingRequestedEvent toPostingRequest(RefundPostingRequested event) {
     var source = event.fromHoldingWallet() ? Account.HOLDING_WALLET : Account.CUSTODY;
     var entries = new ArrayList<PostingEntry>();
@@ -170,6 +187,11 @@ public interface ExchangeEventMapper {
   default WithdrawCommand toWithdrawCommand(PayoutRequested event) {
     return new WithdrawCommand(event.publicId(), event.reference(), toVenueAsset(event.amount().asset()),
       event.amount().value(), event.recipientAddress());
+  }
+
+  default WithdrawCommand toWithdrawCommand(VenueReturnRequested event) {
+    return new WithdrawCommand(event.publicId(), event.reference(), toVenueAsset(event.amount().asset()),
+      event.amount().value(), event.refundAddress());
   }
 
   default PlaceVenueOrderCommand toPlaceOrderCommand(VenueOrderRequested event) {

@@ -42,4 +42,7 @@ public interface ExchangeWorkflow {
 
   @SignalMethod
   void reviewDecided();
+
+  @SignalMethod
+  void recoveryOrdered();
 }

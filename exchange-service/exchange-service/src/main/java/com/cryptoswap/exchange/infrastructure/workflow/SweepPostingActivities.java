@@ -13,7 +13,7 @@ public interface SweepPostingActivities {
   ResultWait requestSweepPosting(UUID exchangeId);
 
   @ActivityMethod
-  void applySweepPosting(UUID exchangeId, PostingOutcome outcome);
+  void applySweepPosting(UUID exchangeId, String reference, PostingOutcome outcome);
 
   @ActivityMethod
   void sweepPostingTimedOut(UUID exchangeId);

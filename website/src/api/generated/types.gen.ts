@@ -76,7 +76,7 @@ export type ExchangeResponse = {
     depositAddress?: string;
     depositDeadline?: string;
     exchangeId?: string;
-    failedReason?: 'AMOUNT_OUTSIDE_LIMITS' | 'ESTIMATE_DECLINED' | 'APPROVAL_TIMED_OUT' | 'REVIEW_REFUSED';
+    failedReason?: 'AMOUNT_OUTSIDE_LIMITS' | 'ESTIMATE_DECLINED' | 'APPROVAL_TIMED_OUT' | 'REVIEW_REFUSED' | 'EXCHANGE_FAILED';
     payout?: PayoutResponse;
     receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     receiveAmount?: CryptoAmountResponse;
@@ -112,7 +112,7 @@ export type RefundAddressRequest = {
 
 export type RefundResponse = {
     amount?: CryptoAmountResponse;
-    state?: 'REFUNDING' | 'REFUNDED' | 'NOTHING_TO_REFUND' | 'NO_REFUND_ADDRESS';
+    state?: 'REFUNDING' | 'REFUNDED' | 'NOTHING_TO_REFUND' | 'NO_REFUND_ADDRESS' | 'ADDRESS_HELD';
     transactionHash?: string;
 };
 

@@ -4,6 +4,7 @@ import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FEE_PAID;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.RETURN_HASH;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.bothPostingsRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.confirmingDeposit;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.unassignedSeenDeposit;
@@ -63,6 +64,21 @@ class UnassignedDepositRepositoryAdapterIntegrationTest extends FullContextInteg
     assertThat(byPublicId).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(deposit);
     assertThat(byKey).isEqualTo(byPublicId);
     assertThat(locked).isEqualTo(byPublicId);
+  }
+
+  @Test
+  void shouldReadBackTheRetriesOfBothPostingsInOrder() {
+    // given
+    var deposit = bothPostingsRetried();
+    deposits.save(deposit);
+
+    // when
+    var actual = deposits.findByPublicId(deposit.publicId());
+
+    // then
+    assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(deposit);
+    assertThat(actual).get().extracting(UnassignedDeposit::returnPostingReference)
+      .isEqualTo(deposit.key() + ":RETURN_POSTING_TRIGGERED:1:2");
   }
 
   @Test

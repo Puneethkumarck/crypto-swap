@@ -28,12 +28,19 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_LATE_D
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMovedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeCreatedAt;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.summaryOf;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressHeldExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.sweepPostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.OTHER_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
@@ -217,6 +224,59 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
     }
 
     @Test
+    void shouldReadBackTheRecoveryOrdersAndTheReturnFromTheVenue() {
+      // given
+      var returned = returnPostedExchange();
+      exchanges.save(returned);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(returned);
+    }
+
+    @Test
+    void shouldReadBackTheRefusedPostingsAndACarriedOutRecovery() {
+      // given
+      var retried = retried(sweepPostingRefusedExchange());
+      exchanges.save(retried);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(retried);
+    }
+
+    @Test
+    void shouldReadBackAHeldRefundAddress() {
+      // given
+      var held = returnAddressHeldExchange();
+      exchanges.save(held);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(held);
+    }
+
+    @Test
+    void shouldStoreTheReturnAsJsonWithItsAmountsAsText() {
+      // given
+      exchanges.save(returnPostedExchange());
+
+      // when
+      var stored = jdbcTemplate.queryForObject(
+        "select json_unquote(json_extract(venue_return, '$.amountReceived')) from exchange where public_id = ?",
+        String.class, SOME_EXCHANGE_ID.toString());
+
+      // then
+      assertThat(stored).isEqualTo("0.49998");
+    }
+
+    @Test
     void shouldRefuseAChangeToAVersionGoneStale() {
       // given
       exchanges.save(refundAddressMissingExchange());
@@ -347,6 +407,33 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
 
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(posted);
+    }
+
+    @Test
+    void shouldReadBackAHeldAddressAndEveryDecisionOnItInOrder() {
+      // given
+      var decided = holdingRefusedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY)
+        .exchange().decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
+      exchanges.save(decided);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(decided);
+    }
+
+    @Test
+    void shouldReadBackAnAddressHeldAfterTheMove() {
+      // given
+      var held = holdingHeldExchange();
+      exchanges.save(held);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version").isEqualTo(held);
     }
 
     @Test

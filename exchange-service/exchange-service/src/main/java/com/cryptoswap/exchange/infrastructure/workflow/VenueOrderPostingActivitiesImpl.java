@@ -19,8 +19,8 @@ class VenueOrderPostingActivitiesImpl implements VenueOrderPostingActivities {
   }
 
   @Override
-  public void applyVenueOrderPosting(UUID exchangeId, int number, PostingOutcome outcome) {
-    commandHandler.applyVenueOrderPosting(exchangeId, number, outcome);
+  public void applyVenueOrderPosting(UUID exchangeId, int number, String reference, PostingOutcome outcome) {
+    commandHandler.applyVenueOrderPosting(exchangeId, number, reference, outcome);
   }
 
   @Override

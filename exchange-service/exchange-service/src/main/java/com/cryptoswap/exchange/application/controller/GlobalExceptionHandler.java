@@ -16,13 +16,16 @@ import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException
 import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
 import com.cryptoswap.exchange.domain.exceptions.EmailUnavailableException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
+import com.cryptoswap.exchange.domain.exceptions.HeldRefundAddressNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InternalException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAmountException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidClientAddressException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidIdempotencyKeyException;
+import com.cryptoswap.exchange.domain.exceptions.PostingRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.RecoveryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
@@ -192,6 +195,12 @@ class GlobalExceptionHandler {
     return answer(HttpStatus.FORBIDDEN, ErrorCodes.ACTION_SECRET_REFUSED, message);
   }
 
+  @ExceptionHandler(HeldRefundAddressNotOpenException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleHeldRefundAddressNotOpen(HeldRefundAddressNotOpenException exception) {
+    return conflict(ErrorCodes.HELD_REFUND_ADDRESS_NOT_OPEN, exception);
+  }
+
   @ExceptionHandler(RefundAddressNotWantedException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleRefundAddressNotWanted(RefundAddressNotWantedException exception) {
@@ -208,6 +217,18 @@ class GlobalExceptionHandler {
   @ResponseStatus(HttpStatus.CONFLICT)
   ResponseEntity<ApiError> handleReviewNotOpen(ReviewNotOpenException exception) {
     return conflict(ErrorCodes.REVIEW_NOT_OPEN, exception);
+  }
+
+  @ExceptionHandler(RecoveryNotOfferedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handleRecoveryNotOffered(RecoveryNotOfferedException exception) {
+    return conflict(ErrorCodes.RECOVERY_NOT_OFFERED, exception);
+  }
+
+  @ExceptionHandler(PostingRetryNotOfferedException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  ResponseEntity<ApiError> handlePostingRetryNotOffered(PostingRetryNotOfferedException exception) {
+    return conflict(ErrorCodes.POSTING_RETRY_NOT_OFFERED, exception);
   }
 
   @ExceptionHandler(ActionLinkNotWantedException.class)

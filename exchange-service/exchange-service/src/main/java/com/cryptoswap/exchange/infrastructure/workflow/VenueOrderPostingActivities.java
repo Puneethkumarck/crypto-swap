@@ -13,7 +13,7 @@ public interface VenueOrderPostingActivities {
   ResultWait requestVenueOrderPosting(UUID exchangeId, int number);
 
   @ActivityMethod
-  void applyVenueOrderPosting(UUID exchangeId, int number, PostingOutcome outcome);
+  void applyVenueOrderPosting(UUID exchangeId, int number, String reference, PostingOutcome outcome);
 
   @ActivityMethod
   void venueOrderPostingTimedOut(UUID exchangeId, int number);

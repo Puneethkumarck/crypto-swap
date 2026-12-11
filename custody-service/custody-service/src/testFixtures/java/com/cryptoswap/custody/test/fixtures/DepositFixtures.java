@@ -54,7 +54,19 @@ public final class DepositFixtures {
   }
 
   public static Deposit droppedDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId) {
-    return seenDeposit(address, amount, exchangeId, 1).drop(droppedTransfer(), CONFIRM_CLOCK).deposit();
+    return droppedDeposit(address, amount, exchangeId, 1);
+  }
+
+  public static Deposit droppedDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
+    int confirmations) {
+    return seenDeposit(address, amount, exchangeId, confirmations).drop(droppedTransfer(), CONFIRM_CLOCK).deposit();
+  }
+
+  public static Deposit depositRecordedBefore176(String address, CryptoAmount amount, int confirmations) {
+    var seen = seenDeposit(address, amount, null, confirmations);
+    return new Deposit(seen.id(), seen.publicId(), seen.version(), seen.transferId(), seen.address(),
+      seen.exchangeId(), seen.amount(), seen.transactionHash(), seen.confirmations(), null, seen.firstSeenAt(),
+      seen.updatedAt(), seen.statusHistory());
   }
 
   public static Deposit seenDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
@@ -65,6 +77,6 @@ public final class DepositFixtures {
   public static Deposit seenDeposit(String address, CryptoAmount amount, @Nullable UUID exchangeId,
     int confirmations, Clock clock) {
     return Deposit.createNew(deposit(confirmations, credit(address, amount)), credit(address, amount), exchangeId,
-      clock).deposit();
+      WebhookFixtures.TEST_THRESHOLDS.requiredFor(amount.asset()), clock).deposit();
   }
 }

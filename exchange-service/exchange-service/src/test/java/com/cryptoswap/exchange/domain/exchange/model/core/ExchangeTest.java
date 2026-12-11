@@ -37,6 +37,8 @@ import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_REC
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.CREATE_EXCHANGE;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.NEW_EXCHANGE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.OTHER_REFUND_ADDRESS_KEY;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_ACTION_SECRET_HASH;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_CREATION_TIME;
@@ -57,6 +59,10 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExch
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.expiredExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.COMPLETED_HOLDING_MOVE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.FAILED_HOLDING_MOVE;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_KEY;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REASON;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_REFUSAL;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HELD_ADDRESS_RELEASE;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_DELAY;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_HASH;
@@ -69,6 +75,7 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.ethRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaimedExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingHeldExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveUnrequestedExchange;
@@ -78,6 +85,7 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPoste
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.tokenRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAID_OUT;
@@ -96,6 +104,20 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPosting
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_RETURN;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_HELD_REFUND_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressHeldExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.COMPLETED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUNDED_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_ADDRESS_ORDER;
@@ -187,7 +209,9 @@ import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeStateMachineException;
+import com.cryptoswap.exchange.domain.exceptions.HeldRefundAddressNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exceptions.ReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
@@ -208,6 +232,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import java.time.Clock;
@@ -261,6 +286,9 @@ class ExchangeTest {
         .sweep(null)
         .venueOrders(List.of())
         .refundAddressOrders(List.of())
+        .refusedPostings(List.of())
+        .recoveries(List.of())
+        .heldRefundAddressOrders(List.of())
         .creationIpKey(SOME_IP_KEY)
         .createdAt(SOME_CREATION_TIME)
         .stageHistory(List.of(StageHistory.newStage(Exchange.Stage.AWAITING_DEPOSIT, SOME_CREATION_TIME)))
@@ -481,6 +509,13 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.HOLDING_POSTING_COMPLETED, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.HOLDING_POSTING_FAILED, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.HOLDING_REFUND_TRIGGERED, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_COMPLETED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_POSTING_FAILED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.AWAITING_APPROVAL, Exchange.Status.AWAITING_APPROVAL),
         Map.entry(Exchange.Stage.REFUND_COMPLETED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
@@ -620,6 +655,27 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.HOLDING_POSTING_FAILED, Exchange.Stage.REFUND_UNAVAILABLE),
       new StateMachine.Transition<>(Exchange.Stage.HOLDING_REFUND_TRIGGERED, Exchange.Stage.REFUND_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.HOLDING_REFUND_TRIGGERED, Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_FAILED, Exchange.Stage.SWEEP_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
+        Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.PAYOUT_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_RETURN_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING, Exchange.Stage.VENUE_RETURN_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Stage.VENUE_RETURN_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Stage.VENUE_RETURN_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Stage.VENUE_RETURN_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Stage.VENUE_RETURN_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_COMPLETED,
+        Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_POSTING_FAILED,
+        Exchange.Stage.VENUE_RETURN_POSTING_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -697,6 +753,23 @@ class ExchangeTest {
         Exchange.Stage.HOLDING_POSTING_TRIGGERED),
         new HoldingPostingRequested(SOME_EXCHANGE_ID, SOME_HOLDING_POSTING_REFERENCE, SOME_MOVED_AMOUNT,
           SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_NETWORK_FEE));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_CREDIT_FAILED,
+        Exchange.Stage.VENUE_CREDIT_TRIGGERED),
+        new VenueCreditRequested(SOME_EXCHANGE_ID, SOME_VENUE_CREDIT_REFERENCE, Asset.BTC, SOME_SWEEP_HASH));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.SWEEP_POSTING_FAILED,
+        Exchange.Stage.SWEEP_POSTING_TRIGGERED),
+        new SweepPostingRequested(SOME_EXCHANGE_ID, SOME_SWEEP_POSTING_REFERENCE, SOME_SWEPT_AMOUNT, SOME_SWEEP_FEE));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED,
+        Exchange.Stage.VENUE_ORDER_TRIGGERED), firstOrder);
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
+        Exchange.Stage.VENUE_ORDER_POSTING_TRIGGERED),
+        new VenueOrderPostingRequested(SOME_EXCHANGE_ID, FIRST_ORDER_POSTING_REFERENCE, 1, btc("0.3"), eth("4.8"),
+          eth("0.0048"), btc("0.01")));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_COMPLETED,
+        Exchange.Stage.VENUE_RETURN_POSTING_TRIGGERED),
+        new VenueReturnPostingRequested(SOME_EXCHANGE_ID, venueReturnPostingReference(SOME_EXCHANGE_ID),
+          SOME_RETURNED, SOME_RETURN_FEE,
+          SOME_RETURN_LEFTOVER));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -771,6 +844,13 @@ class ExchangeTest {
         case HOLDING_POSTING_COMPLETED -> holdingPostedExchange();
         case HOLDING_POSTING_FAILED -> holdingPostingFailedExchange();
         case HOLDING_REFUND_TRIGGERED -> holdingRefundingExchange();
+        case VENUE_RETURN_ADDRESS_MISSING -> returnAddressMissingExchange();
+        case VENUE_RETURN_TRIGGERED -> returningExchange();
+        case VENUE_RETURN_COMPLETED -> returnSettledExchange(COMPLETED_RETURN);
+        case VENUE_RETURN_FAILED -> returnTimedOutExchange();
+        case VENUE_RETURN_POSTING_TRIGGERED -> returnPostingExchange(COMPLETED_RETURN);
+        case VENUE_RETURN_POSTING_COMPLETED -> returnPostedExchange();
+        case VENUE_RETURN_POSTING_FAILED -> returnPostingFailedExchange();
         case EXPIRED -> expiredExchange();
       };
     }
@@ -1222,7 +1302,8 @@ class ExchangeTest {
         .of(Exchange.Stage.DEPOSIT_POSTING_FAILED, Exchange.Stage.DEPOSIT_SCREENING_FAILED,
           Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
           Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
-          Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_MOVE_FAILED)
+          Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_MOVE_FAILED,
+          Exchange.Stage.VENUE_RETURN_FAILED)
         .contains(stage));
     }
 
@@ -1707,8 +1788,8 @@ class ExchangeTest {
     void shouldFailTheSweepPostingWhenRefused() {
       // given
       var posting = sweepPostingExchange();
-      var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.SWEEP_POSTING_FAILED),
-        null));
+      var expected = List.of(new ExchangeChangeResult(withStages(posting.toBuilder()
+        .refusedPostings(List.of(SOME_SWEEP_POSTING_REFERENCE)).build(), Exchange.Stage.SWEEP_POSTING_FAILED), null));
 
       // when
       var actual = new ExchangeStateUpdater().apply(posting, posting.sweepPostingSteps(PostingOutcome.REFUSED,
@@ -1716,15 +1797,6 @@ class ExchangeTest {
 
       // then
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
-    }
-
-    @Test
-    void shouldTakeNoStepForARefusalAfterTheSweepPostingTimedOut() {
-      // when
-      var actual = sweepPostingFailedExchange().sweepPostingSteps(PostingOutcome.REFUSED, SOME_SWEEP_CLOCK);
-
-      // then
-      assertThat(actual).isEmpty();
     }
 
     @ParameterizedTest
@@ -2428,7 +2500,8 @@ class ExchangeTest {
       void shouldFailTheStepWhenRefused() {
         // given
         var posting = firstOrderPostingExchange();
-        var expected = List.of(new ExchangeChangeResult(withStages(posting, Exchange.Stage.VENUE_ORDER_POSTING_FAILED),
+        var expected = List.of(new ExchangeChangeResult(withStages(posting.toBuilder()
+          .refusedPostings(List.of(FIRST_ORDER_POSTING_REFERENCE)).build(), Exchange.Stage.VENUE_ORDER_POSTING_FAILED),
           null));
 
         // when
@@ -2443,8 +2516,6 @@ class ExchangeTest {
         return Stream.of(
           Arguments.of("recorded again", (Supplier<Exchange>) () -> firstOrderPostedExchange(), 1,
             PostingOutcome.POSTED),
-          Arguments.of("refused once failed", (Supplier<Exchange>) () -> firstOrderPostingFailedExchange(), 1,
-            PostingOutcome.REFUSED),
           Arguments.of("of another order", (Supplier<Exchange>) () -> firstOrderPostingExchange(), 2,
             PostingOutcome.POSTED),
           Arguments.of("of an earlier order", (Supplier<Exchange>) () -> secondOrderingExchange(), 1,
@@ -3068,7 +3139,8 @@ class ExchangeTest {
       // given
       var cooling = holdingPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW,
         SOME_COOLDOWN_START_CLOCK).exchange();
-      var claimed = cooling.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var claimed = cooling.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange()
+        .decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
       var refunding = new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
         SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
       var atTheEnd = Clock.fixed(Objects.requireNonNull(cooling.depositAddressCooldown()).endsAt(), ZoneOffset.UTC);
@@ -3086,7 +3158,8 @@ class ExchangeTest {
       // given
       var cooling = holdingPostedExchange().startCooldown(SOME_ADDRESS_COOLDOWN, SOME_LATE_DEPOSIT_WINDOW,
         SOME_COOLDOWN_START_CLOCK).exchange();
-      var claimed = cooling.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var claimed = cooling.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange()
+        .decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
       var refunding = new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
         SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
 
@@ -3104,7 +3177,8 @@ class ExchangeTest {
         SOME_COOLDOWN_START_CLOCK).exchange();
       var atTheEnd = Clock.fixed(Objects.requireNonNull(cooling.depositAddressCooldown()).endsAt(), ZoneOffset.UTC);
       var released = cooling.releaseAddress(atTheEnd).exchange();
-      var claimed = released.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+      var claimed = released.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange()
+        .decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
       var refunding = new ExchangeStateUpdater().apply(claimed, claimed.refundSteps(SOME_REFUND_REASON,
         SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_REFUND_CLOCK)).getLast().exchange();
       var refunded = new ExchangeStateUpdater().apply(refunding, refunding.refundResultSteps(COMPLETED_REFUND,
@@ -3271,6 +3345,245 @@ class ExchangeTest {
         new ExchangeTransfer(TransferKind.REFUND_FROM_HOLDING, SOME_HOLDING_REFUND_REFERENCE,
           SOME_HOLDING_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS, TransferState.REQUESTED, null,
           null, null, null, null));
+    }
+  }
+
+  @Nested
+  class WhenARefundAddressIsGivenAfterTheMove {
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"HOLDING_MOVE_TRIGGERED", "HOLDING_MOVE_COMPLETED",
+      "HOLDING_POSTING_TRIGGERED", "HOLDING_POSTING_COMPLETED", "HOLDING_POSTING_FAILED"})
+    void shouldHoldAGuestsAddressAndTellTheWorkflowNothing(Exchange.Stage stage) {
+      // given
+      var exchange = TransitionTests.inStage(stage);
+
+      // when
+      var actual = exchange.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(exchange.toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build(), null));
+    }
+
+    @Test
+    void shouldNotHoldAnAddressGivenBeforeTheMove() {
+      // given
+      var exchange = refundAddressMissingExchange();
+
+      // when
+      var actual = exchange.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(exchange.toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build(), new RefundAddressGiven(SOME_EXCHANGE_ID)));
+    }
+
+    @Test
+    void shouldWantNoOtherAddressWhileOneIsHeld() {
+      // when
+      var actual = holdingHeldExchange().awaitsRefundAddress();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldRefuseAnotherAddressWhileOneIsHeld() {
+      // given
+      var held = holdingHeldExchange();
+
+      // when / then
+      assertThatThrownBy(() -> held.giveRefundAddress(OTHER_REFUND_ADDRESS, OTHER_REFUND_ADDRESS_KEY))
+        .isInstanceOf(RefundAddressNotWantedException.class);
+    }
+
+    @Test
+    void shouldKnowTheHeldAddressGivenAgain() {
+      // when
+      var actual = holdingHeldExchange().refundAddressGivenWith(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldSayALateAddressIsHeld() {
+      // when
+      var actual = holdingHeldExchange().holdsALateRefundAddress();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNotTakeAReturnsHeldAddressForALateOne() {
+      // when
+      var actual = returnAddressHeldExchange().holdsALateRefundAddress();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"HOLDING_MOVE_TRIGGERED", "HOLDING_MOVE_COMPLETED",
+      "HOLDING_POSTING_TRIGGERED", "HOLDING_POSTING_COMPLETED", "HOLDING_POSTING_FAILED"})
+    void shouldTellTheWorkflowOfAnOperatorsAddressOverAHeldOne(Exchange.Stage stage) {
+      // given
+      var held = TransitionTests.inStage(stage).giveRefundAddress(OTHER_REFUND_ADDRESS, OTHER_REFUND_ADDRESS_KEY)
+        .exchange();
+
+      // when
+      var actual = held.setRefundAddress(SOME_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(held.toBuilder()
+        .refundAddress(SOME_REFUND_ADDRESS_ORDER.refundAddress()).refundAddressKey(null)
+        .refundAddressOrders(List.of(SOME_REFUND_ADDRESS_ORDER)).heldRefundAddress(null).build(),
+        new RefundAddressGiven(SOME_EXCHANGE_ID)));
+    }
+  }
+
+  @Nested
+  class WhenAHeldRefundAddressIsDecided {
+
+    @Test
+    void shouldMakeAReleasedAddressTheRefundAddressAndTellTheWorkflow() {
+      // given
+      var held = holdingHeldExchange();
+
+      // when
+      var actual = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(held.toBuilder().refundAddress(SOME_REFUND_ADDRESS)
+        .heldRefundAddress(null).heldRefundAddressOrders(List.of(SOME_HELD_ADDRESS_RELEASE)).build(),
+        new RefundAddressGiven(SOME_EXCHANGE_ID)));
+    }
+
+    @Test
+    void shouldDropARefusedAddressAndItsKeyAndTellTheWorkflowNothing() {
+      // given
+      var held = holdingHeldExchange();
+
+      // when
+      var actual = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_REFUSAL);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(held.toBuilder().heldRefundAddress(null)
+        .refundAddressKey(null).heldRefundAddressOrders(List.of(SOME_HELD_ADDRESS_REFUSAL)).build(), null));
+    }
+
+    @Test
+    void shouldWantARefundAddressAgainAfterARefusal() {
+      // when
+      var actual = holdingRefusedExchange().awaitsRefundAddress();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldHoldTheSameAddressAgainAfterARefusal() {
+      // given
+      var refused = holdingRefusedExchange();
+
+      // when
+      var actual = refused.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY);
+
+      // then
+      assertThat(actual).isEqualTo(new ExchangeChangeResult(refused.toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS)
+        .refundAddressKey(SOME_REFUND_ADDRESS_KEY).build(), null));
+    }
+
+    @Test
+    void shouldTellTheWorkflowOfAReleaseWhileTheMoveIsInFlight() {
+      // given
+      var held = holdingMovingExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+
+      // when
+      var actual = held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE);
+
+      // then
+      assertThat(actual.event()).isEqualTo(new RefundAddressGiven(SOME_EXCHANGE_ID));
+    }
+
+    @Test
+    void shouldRefuseADecisionOnAnotherAddress() {
+      // given
+      var held = holdingHeldExchange();
+      var order = new HeldRefundAddressOrder(SOME_HELD_ADDRESS_KEY, HeldRefundAddressOutcome.RELEASE,
+        OTHER_REFUND_ADDRESS, SOME_HELD_ADDRESS_REASON);
+
+      // when / then
+      assertThatThrownBy(() -> held.decideHeldRefundAddress(order))
+        .isInstanceOf(HeldRefundAddressNotOpenException.class)
+        .hasMessage("Exchange %s holds no such Refund Address for an operator's decision", SOME_EXCHANGE_ID);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exchange.Stage.class)
+    void shouldRefuseADecisionWithNoAddressHeld(Exchange.Stage stage) {
+      // given
+      var exchange = TransitionTests.inStage(stage);
+
+      // when / then
+      assertThatThrownBy(() -> exchange.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE))
+        .isInstanceOf(HeldRefundAddressNotOpenException.class);
+    }
+
+    @Test
+    void shouldRefuseADecisionWhileAFailedMoveWaitsForAnOperator() {
+      // given
+      var held = holdingMoveTimedOutExchange().toBuilder().heldRefundAddress(SOME_REFUND_ADDRESS).build();
+
+      // when / then
+      assertThatThrownBy(() -> held.decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE))
+        .isInstanceOf(HeldRefundAddressNotOpenException.class);
+    }
+
+    @Test
+    void shouldLeaveAReturnsHeldAddressToTheReturnOrder() {
+      // given
+      var held = returnAddressHeldExchange();
+      var order = new HeldRefundAddressOrder(SOME_HELD_ADDRESS_KEY, HeldRefundAddressOutcome.RELEASE,
+        SOME_HELD_REFUND_ADDRESS, SOME_HELD_ADDRESS_REASON);
+
+      // when / then
+      assertThatThrownBy(() -> held.decideHeldRefundAddress(order))
+        .isInstanceOf(HeldRefundAddressNotOpenException.class);
+    }
+
+    @Test
+    void shouldKnowADecisionMadeWithTheSameKey() {
+      // when
+      var actual = holdingClaimedExchange().heldRefundAddressDecidedWith(SOME_HELD_ADDRESS_RELEASE);
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldNotTakeANewKeyForAReplay() {
+      // when
+      var actual = holdingClaimedExchange().heldRefundAddressDecidedWith(SOME_HELD_ADDRESS_REFUSAL);
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldRefuseAKeyReusedForAnotherDecision() {
+      // given
+      var claimed = holdingClaimedExchange();
+      var order = new HeldRefundAddressOrder(SOME_HELD_ADDRESS_KEY, HeldRefundAddressOutcome.REFUSE,
+        SOME_REFUND_ADDRESS, SOME_HELD_ADDRESS_REASON);
+
+      // when / then
+      assertThatThrownBy(() -> claimed.heldRefundAddressDecidedWith(order))
+        .isInstanceOf(IdempotencyException.class)
+        .hasMessage("The Idempotency-Key %s was already used for a different decision on a held Refund Address",
+          SOME_HELD_ADDRESS_KEY);
     }
   }
 }

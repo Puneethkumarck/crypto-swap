@@ -7,10 +7,12 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.FE
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.SOME_RETURN_ORDER_AGAIN;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.UNASSIGNED_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingCompleted;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.droppedWhilePostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingRetried;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -118,6 +120,74 @@ class UnassignedDepositPostedHandlerTest {
 
     // then
     then(deposits).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void shouldIgnoreARefusalOfTheEarlierReferenceAfterARetry() {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(depositPostingRetried()));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, DEPOSIT_REFERENCE, PostingOutcome.REFUSED));
+
+    // then
+    then(deposits).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldCompleteARetriedDepositPosting() {
+    // given
+    var deposit = depositPostingRetried();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, DEPOSIT_REFERENCE + ":2", PostingOutcome.POSTED));
+
+    // then
+    then(deposits).should().save(deposit.depositPosted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).unassignedDeposit());
+  }
+
+  @Test
+  void shouldFailARetriedReturnPostingRefusedAgain() {
+    // given
+    var deposit = returnPostingRetried();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, RETURN_REFERENCE + ":2", PostingOutcome.REFUSED));
+
+    // then
+    then(deposits).should().save(deposit.returnPosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit());
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldAlertAnOperatorOfARetriedPostingRefusedAgain(CapturedOutput output) {
+    // given
+    var deposit = depositPostingRetried();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, DEPOSIT_REFERENCE + ":2", PostingOutcome.REFUSED));
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*ledger-service refused an unassigned deposit's Posting, it "
+      + "waits for an operator publicId=" + deposit.publicId() + " reference=" + DEPOSIT_REFERENCE + ":2");
+  }
+
+  @Test
+  void shouldIgnoreARefusalOfTheReturnPostingsEarlierReferenceAfterARetry() {
+    // given
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(returnPostingRetried()));
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, RETURN_REFERENCE, PostingOutcome.REFUSED));
+
+    // then
+    then(deposits).shouldHaveNoMoreInteractions();
+    then(publisher).shouldHaveNoInteractions();
   }
 
   @Test

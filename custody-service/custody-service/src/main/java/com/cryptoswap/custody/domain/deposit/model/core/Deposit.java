@@ -32,6 +32,7 @@ public record Deposit(
   CryptoAmount amount,
   String transactionHash,
   int confirmations,
+  @Nullable Integer requiredConfirmations,
   Instant firstSeenAt,
   Instant updatedAt,
   List<StatusHistory> statusHistory) implements StateProvider<Deposit.Status> {
@@ -84,7 +85,7 @@ public record Deposit(
   }
 
   public static DepositChangeResult createNew(IncomingTransfer transfer, Credit credit, @Nullable UUID exchangeId,
-    Clock clock) {
+    int requiredConfirmations, Clock clock) {
     var now = StoredTime.now(clock);
     var deposit = Deposit.builder()
       .id(UuidCreator.getTimeOrderedEpoch())
@@ -96,6 +97,7 @@ public record Deposit(
       .amount(credit.amount())
       .transactionHash(transfer.transactionHash())
       .confirmations(transfer.confirmations())
+      .requiredConfirmations(requiredConfirmations)
       .firstSeenAt(now)
       .updatedAt(now)
       .statusHistory(List.of(StatusHistory.newStatus(Status.SEEN, clock, null)))
@@ -123,6 +125,10 @@ public record Deposit(
   public DepositChangeResult drop(IncomingTransfer dropped, Clock clock) {
     var changed = toBuilder().updatedAt(StoredTime.now(clock)).build();
     return changed.changeState(Status.DROPPED, clock, dropped.dropReason());
+  }
+
+  public int requiredConfirmationsOr(int configuredNow) {
+    return requiredConfirmations == null ? configuredNow : requiredConfirmations;
   }
 
   public boolean isDropped() {

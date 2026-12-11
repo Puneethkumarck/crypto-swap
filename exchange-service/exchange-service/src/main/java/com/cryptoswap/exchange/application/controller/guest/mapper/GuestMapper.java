@@ -116,8 +116,18 @@ public interface GuestMapper {
     if (exchange.refundReason() == null) {
       return null;
     }
+    if (exchange.heldRefundAddress() != null) {
+      return new RefundResponse(RefundState.ADDRESS_HELD, null, null);
+    }
     if (exchange.awaitsRefundAddress()) {
       return new RefundResponse(RefundState.NO_REFUND_ADDRESS, null, null);
+    }
+    var venueReturn = exchange.venueReturn();
+    if (venueReturn != null) {
+      return venueReturn.state() == TransferState.COMPLETED
+        ? new RefundResponse(RefundState.REFUNDED, toResponse(Objects.requireNonNull(venueReturn.amountReceived())),
+          venueReturn.transactionHash())
+        : new RefundResponse(RefundState.REFUNDING, toResponse(venueReturn.amount()), null);
     }
     var stage = exchange.getCurrentState();
     if (stage == Exchange.Stage.REFUND_UNAVAILABLE) {

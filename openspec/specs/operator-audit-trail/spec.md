@@ -117,3 +117,40 @@ An operator action MAY carry the `Idempotency-Key` of the request that took it. 
 #### Scenario: Same key, another Exchange
 - **WHEN** `LINK_KYC_DOCUMENT` actions under key `kyc-1` are recorded for two Exchanges
 - **THEN** the trail holds one for each
+
+### Requirement: Recovery orders are read under their Exchange
+The actions SHALL include `RETRY_STEP` and `RETURN_FROM_VENUE`, each recorded against subject type `EXCHANGE` and the Exchange ID, with the operator, the reason and the order's `Idempotency-Key`. They SHALL be recorded in the transaction that records the order (ADR-0026). `GET /ops/v1/operator-actions?subjectType=EXCHANGE&subject=<exchangeId>` SHALL read them.
+
+#### Scenario: Retry read back
+- **WHEN** operator `ops-alice` ordered a retry of an Exchange with reason `Ledger fixed`, and an operator reads `subjectType=EXCHANGE&subject=<its Exchange ID>`
+- **THEN** the answer lists one action `RETRY_STEP` by `ops-alice` with that reason
+
+#### Scenario: Return read back
+- **WHEN** an operator ordered a return from the Venue
+- **THEN** the answer lists one action `RETURN_FROM_VENUE`
+
+#### Scenario: Replayed order
+- **WHEN** the same retry order is posted twice under one key
+- **THEN** the trail holds one `RETRY_STEP` action
+
+### Requirement: Posting retries are read under their unassigned deposit
+The actions SHALL include `RETRY_UNASSIGNED_POSTING`, recorded against subject type `UNASSIGNED_DEPOSIT` and the deposit's ID, with the operator, the reason and the retry's `Idempotency-Key`, in the transaction that records the retry (ADR-0026). `GET /ops/v1/operator-actions?subjectType=UNASSIGNED_DEPOSIT&subject=<id>` SHALL read them.
+
+#### Scenario: Retry read back
+- **WHEN** operator `ops-alice` retried an unassigned deposit's Posting with reason `Ledger fixed`, and an operator reads `subjectType=UNASSIGNED_DEPOSIT&subject=<its ID>`
+- **THEN** the answer lists one action `RETRY_UNASSIGNED_POSTING` by `ops-alice` with that reason
+
+#### Scenario: Replayed retry
+- **WHEN** the same retry is posted twice under one key
+- **THEN** the trail holds one `RETRY_UNASSIGNED_POSTING` action
+
+### Requirement: Decisions on a held Refund Address are read under their Exchange
+A release of a held Refund Address SHALL be recorded as action `RELEASE_HELD_REFUND_ADDRESS` and a refusal as `REFUSE_HELD_REFUND_ADDRESS`, each under subject type `EXCHANGE` and the Exchange ID, with the operator, the reason and the request's `Idempotency-Key`, once per key.
+
+#### Scenario: Release read back
+- **WHEN** an operator releases a held Refund Address with reason `Ownership checked` and then reads `GET /ops/v1/operator-actions?subjectType=EXCHANGE&subject={exchangeId}`
+- **THEN** one action `RELEASE_HELD_REFUND_ADDRESS` with that operator and reason is listed
+
+#### Scenario: Refusal read back
+- **WHEN** an operator refuses a held Refund Address and the same request is retried
+- **THEN** one action `REFUSE_HELD_REFUND_ADDRESS` is listed

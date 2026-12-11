@@ -239,7 +239,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #102, 2026-12-02. #102 made an unusable vendor answer 503 instead of 500, but two learnings entries still told agents to expect 500, and a MODIFIED scenario rewritten for the new status dropped a clause of main's (what a redelivered request does), which archiving would have lost; the review round found all three. Before proposing, `grep -n` learnings.md for the old behaviour and fix or delete what it says; when a MODIFIED block rewrites a THEN, carry over each clause of main's version that still holds. #30 amended ADR-0024 to admit two more synchronous reads and reworded ADR-0008 and the port's comment, but `harness.md` still called the funding-address read "the one synchronous call an Activity makes"; after amending an ADR, `grep -rn` the docs and code comments for the exact phrase it retires.
 
-#36, 2026-12-02. The same holds for a call to another crypto-swap service's `-client`: a 200 whose body is not JSON, or one that decodes but lacks a field, is Unavailable (tried three times, then 503), not a sanitised 500; the review round found both in exchange-service's ledger and compliance adapters. A `-client`'s `unreadableAnswer` carries the answer's 2xx status, so a `translate` whose refused branch is "every status below 500" calls it a refusal: refuse only 400 to 499 (`LedgerServicePostingAdapter.translate`). Only an answer about another Exchange stays a 500. Both compliance-service adapters share one classification (`ComplianceServiceFailures.translate`, #115).
+#36, 2026-12-02. The same holds for a call to another crypto-swap service's `-client`: a 200 whose body is not JSON, or one that decodes but lacks a field, is Unavailable (tried three times, then 503), not a sanitised 500; the review round found both in exchange-service's ledger and compliance adapters. A `-client`'s `unreadableAnswer` carries the answer's 2xx status, so a `translate` whose refused branch is "every status below 500" calls it a refusal: refuse only 400 to 499 (`LedgerServicePostingAdapter.translate`). Only an answer about another Exchange stays a 500. Both compliance-service adapters share one classification (`ComplianceServiceFailures.translate`, #115). A requirement in another capability that states the old behaviour needs its own MODIFIED delta too (#135: `exchange-refund` still said the late address is saved).
 
 ### After merging `main`, refresh each MODIFIED block from main's spec before archiving
 
@@ -407,7 +407,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### ledger-service answers a refused reference only once
 
-#121, 2026-12-08. `PostingCommandHandler` publishes no result for a request whose reference it already refused or posted with the same fingerprint, and a refusal (`UNBALANCED`, `AMOUNT_EXCEEDS_ASSET_DECIMALS`) depends only on the entries. A retry of a refused Posting under the same reference waits forever, and under a new one fails again unless the code that builds the entries changed. Before proposing any "retry a Posting" step, read how the retry gets its answer.
+#121, 2026-12-08. `PostingCommandHandler` publishes no result for a request whose reference it already refused or posted with the same fingerprint, and a refusal (`UNBALANCED`, `AMOUNT_EXCEEDS_ASSET_DECIMALS`) depends only on the entries. A retry of a refused Posting under the same reference waits forever, and under a new one fails again unless the code that builds the entries changed. Before proposing any "retry a Posting" step, read how the retry gets its answer. The settled rule (ADR-0024, #40 for an Exchange, #121 for an unassigned deposit): a retry after a refusal rebuilds the Posting and sends it under the next numbered reference, and `awaitedReference()` must name that number so a late result for the earlier reference is ignored.
 
 ### Read the gate file, not the background command's exit code
 
@@ -429,6 +429,22 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 #145, 2026-12-10. A violation that duplicates every record, or copies records onto other topics, fails most business tests at an earlier `await` or in a value matcher (a copied record with null fields throws in `postingOf`), which proves nothing about the wait. Classify each failure by the line it failed at against the line of `settledExchange.await` (the JUnit XML under `build/test-results/businessTest/` holds the stack), then narrow the violation for the rest: a same-topic duplicate, one record type, or an Activity that writes a record 2.5 s later for an `isEmpty` read. Post each run's results on the issue as they come in; a paused session's local notes do not survive.
 
-### The Exchange Workflow has already ended in every Stage left for #40, so a design that signals it there has nothing to signal
+### An order that waits on a Stage must be tied to the Stage entry it answers
 
-#39, 2026-12-10. `ExchangeWorkflowImpl.run` returns after a refused deposit or sweep Posting, a failed or unrequested sweep or payout, an unconverted conversion, an amount check that could not read its limits, and a refund that was not posted. It also returns once the cooldown ends. `TemporalExchangeWorkflowSignals.signal` then logs and drops what it is given (`dropIfClosed`). Before proposing a Workflow step for an Exchange "in progress", tabulate each Stage the issue names against whether `run` is still running there, and hand off when a closed Stage needs the step.
+#40, 2026-12-10. Some Stops repeat (`VENUE_ORDER_FAILED` once per Venue Order). An operator's order matched by Stage alone therefore lapses when a late result moves the Exchange on, then counts as open again at the next identical Stop. It blocks the operator's real order with 409 and can be carried out with nobody asking. `Exchange.openRecovery()` counts an order as open only when it was given after the current Stage was entered. A domain test should walk lapse, move on, and the same Stop again.
+
+### An exchange-service business test stubs the checks before it creates the Exchange
+
+#40, 2026-12-10. `ExchangeBusinessTestHelper.createdWithRunningWorkflow()` calls the quote and validation stubs at creation. When `givenEveryCheckPasses()` runs only afterwards, `POST /v1/guest/exchanges` answers 500 `CSW-EXC-0500` and no other cause is shown. Put the check and Venue stubs in `@BeforeEach`, as `RecoveryBusinessTest` does.
+
+### Edits made by a script skip the format hook: run `make fmt` before the turn ends
+
+#121, 2026-12-11. The hook formats only files changed through the Edit and Write tools, so test files changed with `python3` or `perl -pi` kept new static imports out of order, and the stop hook's `make fast` failed on `spotlessJavaCheck`. Run `make fmt` after a scripted edit, once no other Gradle build is running.
+
+### A business test that acts right after a Posting result waits for the Workflow's next effect first
+
+#135, 2026-12-11. After `helper.publishPosted(...)` the Workflow is still applying the result, so a Guest call at once can hit the same Exchange row and answer 409 `CSW-EXC-0022` (a concurrent change). Wait for the Workflow's next visible effect (here the address release on `CustodyTopics.DEPOSIT_ADDRESS_RELEASES`) before the next call.
+
+### A check against configuration two services share must use the value fixed when the thing was first seen
+
+#176, 2026-12-11. custody-service's first return check compared a deposit's confirmations with `DEPOSIT_CONFIRMATIONS_*` as configured now, while exchange-service fixes the count when it first sees the deposit. Raising the variable would have made custody-service refuse, for good, a return exchange-service rightly asked for: BitGo's webhooks report only up to the counts registered. When a guard in one service re-checks a value another service decided, keep the value in force at first sight on the record (nullable for older rows, which fall back to the configured value).

@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.test.fixtures;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_MOVE_HASH;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_HOLDING_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_HASH;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 
@@ -29,7 +30,8 @@ public class TransferHashProvider implements ArgumentsProvider {
       transfer("refund from the holding wallet", HoldingFixtures::holdingRefundedExchange,
         SOME_HOLDING_REFUND_HASH),
       transfer("move before a refund from the holding wallet", HoldingFixtures::holdingRefundedExchange,
-        SOME_HOLDING_MOVE_HASH))
+        SOME_HOLDING_MOVE_HASH),
+      transfer("return from the Venue", RecoveryFixtures::returnPostedExchange, SOME_RETURN_HASH))
       .flatMap(Function.identity());
   }
 

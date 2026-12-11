@@ -224,7 +224,8 @@ public final class OpsExchangeFixtures {
     return new OpsExchangeResponse(exchange.publicId(), ExchangeStatus.valueOf(exchange.status().name()),
       ExchangeStage.valueOf(exchange.getCurrentState().name()), Side.valueOf(exchange.side().name()),
       amountOf(exchange.sendAmount()), amountOf(exchange.receiveAmount()), exchange.depositAddress(),
-      exchange.recipientAddress(), exchange.refundAddress(), exchange.depositDeadline(), exchange.createdAt(),
+      exchange.recipientAddress(), exchange.refundAddress(), exchange.heldRefundAddress(), exchange.depositDeadline(),
+      exchange.createdAt(),
       exchange.isDelayed(),
       deposit == null
         ? null

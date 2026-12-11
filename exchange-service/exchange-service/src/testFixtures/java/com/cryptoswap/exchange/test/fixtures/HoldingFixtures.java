@@ -22,6 +22,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_N
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_TIME;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screened;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
@@ -41,6 +42,8 @@ import com.cryptoswap.exchange.domain.estimate.model.core.Pair;
 import com.cryptoswap.exchange.domain.estimate.model.core.Side;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.HeldRefundAddressOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.HoldingMoveDelay;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
@@ -61,6 +64,14 @@ import java.util.UUID;
 
 @NoArgsConstructor(access = PRIVATE)
 public final class HoldingFixtures {
+
+  public static final String SOME_HELD_ADDRESS_KEY = "held-1-ownership-checked";
+  public static final String OTHER_HELD_ADDRESS_KEY = "held-2-not-the-guest";
+  public static final String SOME_HELD_ADDRESS_REASON = "Ownership checked";
+  public static final HeldRefundAddressOrder SOME_HELD_ADDRESS_RELEASE = new HeldRefundAddressOrder(
+    SOME_HELD_ADDRESS_KEY, HeldRefundAddressOutcome.RELEASE, SOME_REFUND_ADDRESS, SOME_HELD_ADDRESS_REASON);
+  public static final HeldRefundAddressOrder SOME_HELD_ADDRESS_REFUSAL = new HeldRefundAddressOrder(
+    OTHER_HELD_ADDRESS_KEY, HeldRefundAddressOutcome.REFUSE, SOME_REFUND_ADDRESS, "Not the Guest's deposit");
 
   public static final HoldingMoveDelay SOME_HOLDING_MOVE_DELAY = new HoldingMoveDelay(Duration.ofDays(7));
   public static final Instant SOME_HOLDING_MOVE_TIME = SOME_REFUND_TIME.plus(Duration.ofDays(7));
@@ -167,8 +178,34 @@ public final class HoldingFixtures {
     return holdingPostingExchange().failHoldingPosting(SOME_HOLDING_MOVE_CLOCK).exchange();
   }
 
-  public static Exchange holdingClaimedExchange() {
+  public static Exchange uniqueHoldingPostedExchange() {
+    var moving = uniqueRefundAddressMissingExchange().requestHoldingMove(SOME_REFUND_FEE_ESTIMATE,
+      SOME_HOLDING_MOVE_CLOCK).exchange();
+    var posting = moved(moving, COMPLETED_HOLDING_MOVE).requestHoldingPosting(SOME_HOLDING_MOVE_CLOCK).exchange();
+    return new ExchangeStateUpdater().apply(posting, posting.holdingPostingSteps(PostingOutcome.POSTED,
+      SOME_HOLDING_MOVE_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange uniqueHoldingHeldExchange() {
+    return uniqueHoldingPostedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+  }
+
+  public static Exchange uniqueHoldingMoveFailedWithHeldAddressExchange() {
+    return uniqueRefundAddressMissingExchange().requestHoldingMove(SOME_REFUND_FEE_ESTIMATE, SOME_HOLDING_MOVE_CLOCK)
+      .exchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange()
+      .failHoldingMove(SOME_HOLDING_MOVE_CLOCK).exchange();
+  }
+
+  public static Exchange holdingHeldExchange() {
     return holdingPostedExchange().giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
+  }
+
+  public static Exchange holdingClaimedExchange() {
+    return holdingHeldExchange().decideHeldRefundAddress(SOME_HELD_ADDRESS_RELEASE).exchange();
+  }
+
+  public static Exchange holdingRefusedExchange() {
+    return holdingHeldExchange().decideHeldRefundAddress(SOME_HELD_ADDRESS_REFUSAL).exchange();
   }
 
   public static Exchange holdingRefundingExchange() {

@@ -65,6 +65,9 @@ public class DepositEntity {
   @Column(name = "confirmations", nullable = false)
   private int confirmations;
 
+  @Column(name = "required_confirmations")
+  private @Nullable Integer requiredConfirmations;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 16)
   private Deposit.@Nullable Status status;

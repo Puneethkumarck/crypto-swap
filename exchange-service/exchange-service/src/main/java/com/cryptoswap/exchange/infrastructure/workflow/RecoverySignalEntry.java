@@ -1,0 +1,11 @@
+package com.cryptoswap.exchange.infrastructure.workflow;
+
+import java.util.Objects;
+import java.util.UUID;
+
+public record RecoverySignalEntry(UUID exchangeId) {
+
+  public RecoverySignalEntry {
+    Objects.requireNonNull(exchangeId, "exchangeId");
+  }
+}

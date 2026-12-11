@@ -17,6 +17,7 @@ import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
 import com.cryptoswap.exchange.infrastructure.workflow.ApprovalSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ExchangeWorkflowStart;
+import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
@@ -118,6 +119,16 @@ class ExchangeOutboxHandlerTest {
 
     // then
     then(workflowSignals).should().reviewDecided(SOME_EXCHANGE_ID);
+    then(streamBridge).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldSignalTheWorkflowThatARecoveryIsOrdered() {
+    // when
+    handler.handle(new RecoverySignalEntry(SOME_EXCHANGE_ID), METADATA);
+
+    // then
+    then(workflowSignals).should().recoveryOrdered(SOME_EXCHANGE_ID);
     then(streamBridge).shouldHaveNoInteractions();
   }
 

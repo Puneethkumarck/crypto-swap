@@ -9,6 +9,7 @@ import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
 import com.cryptoswap.exchange.domain.exceptions.DepositNotReturnableException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.PostingRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.UnassignedDepositStateMachineException;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -50,6 +51,7 @@ public record UnassignedDeposit(
   @Nullable Instant droppedAt,
   @Nullable DepositReturn depositReturn,
   List<ReturnOrder> returnOrders,
+  List<PostingRetry> postingRetries,
   List<StatusHistory> statusHistory) implements StateProvider<UnassignedDeposit.Status> {
 
   public static final int KEY_LENGTH = 40;
@@ -74,6 +76,8 @@ public record UnassignedDeposit(
     .withTransition(Status.CONFIRMED, Status.DEPOSIT_POSTING_TRIGGERED, UnassignedDeposit::depositPostingRequest)
     .withTransitionsFrom(Status.DEPOSIT_POSTING_TRIGGERED,
       Set.of(Status.DEPOSIT_POSTING_COMPLETED, Status.DEPOSIT_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.DEPOSIT_POSTING_FAILED, Status.DEPOSIT_POSTING_TRIGGERED,
+      UnassignedDeposit::depositPostingRequest)
     .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.RETURN_TRIGGERED, UnassignedDeposit::returnRequest)
     .withTransition(Status.DEPOSIT_POSTING_COMPLETED, Status.DROP_POSTING_TRIGGERED,
       UnassignedDeposit::dropPostingRequest)
@@ -91,6 +95,8 @@ public record UnassignedDeposit(
     .withTransition(Status.RETURN_COMPLETED, Status.RETURN_POSTING_TRIGGERED, UnassignedDeposit::returnPostingRequest)
     .withTransitionsFrom(Status.RETURN_POSTING_TRIGGERED,
       Set.of(Status.RETURN_POSTING_COMPLETED, Status.RETURN_POSTING_FAILED), StateMachine.noAction())
+    .withTransition(Status.RETURN_POSTING_FAILED, Status.RETURN_POSTING_TRIGGERED,
+      UnassignedDeposit::returnPostingRequest)
     .build();
   // @formatter:on
 
@@ -103,6 +109,7 @@ public record UnassignedDeposit(
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(firstSeenAt, "firstSeenAt");
     returnOrders = List.copyOf(Objects.requireNonNull(returnOrders, "returnOrders"));
+    postingRetries = List.copyOf(Objects.requireNonNull(postingRetries, "postingRetries"));
     statusHistory = List.copyOf(Objects.requireNonNull(statusHistory, "statusHistory"));
     if (statusHistory.isEmpty()) {
       throw new IllegalArgumentException("An unassigned deposit has at least one status");
@@ -128,6 +135,7 @@ public record UnassignedDeposit(
       .droppedAt(null)
       .depositReturn(null)
       .returnOrders(List.of())
+      .postingRetries(List.of())
       .statusHistory(List.of(StatusHistory.newStatus(Status.CONFIRMING, UserDetails.SYSTEM_USER, null, clock)))
       .build();
     return new UnassignedDepositChangeResult(created, null);
@@ -151,7 +159,7 @@ public record UnassignedDeposit(
   }
 
   public String depositPostingReference() {
-    return key() + ":" + Status.DEPOSIT_POSTING_TRIGGERED;
+    return numbered(key() + ":" + Status.DEPOSIT_POSTING_TRIGGERED, RetriedPosting.DEPOSIT, null);
   }
 
   public String returnReference() {
@@ -159,7 +167,13 @@ public record UnassignedDeposit(
   }
 
   public String returnPostingReference() {
-    return key() + ":" + Status.RETURN_POSTING_TRIGGERED + ":" + requireReturn().attempt();
+    var attempt = requireReturn().attempt();
+    return numbered(key() + ":" + Status.RETURN_POSTING_TRIGGERED + ":" + attempt, RetriedPosting.RETURN, attempt);
+  }
+
+  private String numbered(String firstReference, RetriedPosting posting, @Nullable Integer returnAttempt) {
+    var retries = postingRetries.stream().filter(retry -> retry.retries(posting, returnAttempt)).count();
+    return retries == 0 ? firstReference : firstReference + ":" + (retries + 1);
   }
 
   public String dropPostingReference() {
@@ -201,6 +215,33 @@ public record UnassignedDeposit(
       throw IdempotencyException.returnKeyReused(order.idempotencyKey());
     }
     return true;
+  }
+
+  public boolean isReplayOf(PostingRetryOrder order) {
+    var applied = postingRetries.stream()
+      .filter(earlier -> earlier.idempotencyKey().equals(order.idempotencyKey()))
+      .findFirst();
+    if (applied.isEmpty()) {
+      return false;
+    }
+    if (!applied.get().reason().equals(order.reason())) {
+      throw IdempotencyException.postingRetryKeyReused(order.idempotencyKey());
+    }
+    return true;
+  }
+
+  public UnassignedDepositChangeResult postingRetried(PostingRetryOrder order, Clock clock) {
+    var retry = switch (getCurrentState()) {
+      case DEPOSIT_POSTING_FAILED -> PostingRetry.of(order, RetriedPosting.DEPOSIT, null);
+      case RETURN_POSTING_FAILED -> PostingRetry.of(order, RetriedPosting.RETURN, requireReturn().attempt());
+      default -> throw PostingRetryNotOfferedException.of(this);
+    };
+    var retries = new ArrayList<>(postingRetries);
+    retries.add(retry);
+    var next = retry.posting() == RetriedPosting.DEPOSIT
+      ? Status.DEPOSIT_POSTING_TRIGGERED
+      : Status.RETURN_POSTING_TRIGGERED;
+    return toBuilder().postingRetries(retries).build().changeState(next, order.operator(), order.reason(), clock);
   }
 
   public List<Function<UnassignedDeposit, UnassignedDepositChangeResult>> depositSteps(SeenDeposit seen,
