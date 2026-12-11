@@ -468,3 +468,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A new nullable field on a `-api` request breaks every strict WireMock body stub
 
 #169, 2026-12-11. The `-client` serialises a null record component as `"field": null`, and the `-api` modules have no Jackson to leave it out, so a stub matched with `equalToJson` on the old body answers 404 once the field is added. Add the field with `null` to each such stub (`ComplianceServiceClientTest`, the exchange-service `ComplianceReviewStubs`) in the same commit as the field.
+
+### A new exchange-service route must be pinned in `RouteAdmissionIntegrationTest`
+
+#169, 2026-12-11. `RouteAdmissionIntegrationTest.shouldMapOnlyThePinnedGuestAndOpsRoutes` lists every mapped route exactly, so a new controller route fails the gate's `integrationTest` and nothing earlier. Add the route to its list, and run that class with `--tests` alongside the new controller's integration test.
