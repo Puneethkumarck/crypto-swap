@@ -1,4 +1,10 @@
-## ADDED Requirements
+# cooldown-deposit-refund-pending Specification
+
+## Purpose
+
+TBD - created by archiving change cooldown-deposit-refund-pending. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: A cooldown deposit with no Refund Address waits in Refund Pending
 When a screened cooldown deposit is due a refund and the Exchange has no Refund Address on file, its record SHALL move to `REFUND_ADDRESS_MISSING` and wait, with no ERROR line. The record SHALL store when it started to wait (`awaitingAddressSince`) and keep the Deposit Address. From a record's first entry into `REFUND_ADDRESS_MISSING` until it settles (refunded, closed, dropped or nothing to refund), through the holding states below and an address given meanwhile, the Exchange SHALL read Refund Pending on top of its Stage's Status, with `ownStatus` the Stage's own, unless a Verifying overlay applies (extra-deposits). A Status change SHALL be published when the first such record starts and when the last settles, and only then; a Verifying overlay that starts or ends while a record waits SHALL publish the Status that results.

@@ -257,7 +257,7 @@ When the amount received is outside the pair's limits and no Refund Address is o
 - **THEN** the Exchange and the outbox are as after its first run and custody-service is not asked for a fee estimate
 
 ### Requirement: The Guest gives a Refund Address with the action secret
-exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-address`, a public route, with a body of the Refund Address and the action secret and a required `Idempotency-Key` header, a random (version 4) UUID as at creation, since the address starts the refund (Architecture standard, Idempotency keys). It SHALL check, in this order: the action secret against the stored hash; whether this key already gave a Refund Address; that a Refund Address is wanted (Stage `REFUND_ADDRESS_MISSING`, or after the move to the holding wallet `HOLDING_MOVE_TRIGGERED`, `HOLDING_MOVE_COMPLETED` or one of the three `HOLDING_POSTING_*` Stages (unclaimed-funds), none on file and none held); the address for the Asset sent, through custody-service, as at creation. It SHALL then save the address with the key and answer 200 with the Exchange as the guest read does; after the move to the holding wallet the address SHALL instead be held for an operator with the key (unclaimed-funds), the Workflow not told, and the answer SHALL carry refund state `ADDRESS_HELD`. A repeat with the same key and address SHALL answer 200 with the Exchange as it is, ask custody-service nothing and publish nothing; the same key with another address SHALL answer 422 with `CSW-EXC-0018`.
+exchange-service SHALL answer `POST /v1/guest/exchanges/{exchangeId}/refund-address`, a public route, with a body of the Refund Address and the action secret and a required `Idempotency-Key` header, a random (version 4) UUID as at creation, since the address starts the refund (Architecture standard, Idempotency keys). It SHALL check, in this order: the action secret against the stored hash; whether this key already gave a Refund Address; that a Refund Address is wanted (Stage `REFUND_ADDRESS_MISSING`, or after the move to the holding wallet `HOLDING_MOVE_TRIGGERED`, `HOLDING_MOVE_COMPLETED` or one of the three `HOLDING_POSTING_*` Stages (unclaimed-funds), none on file and none held; or, whatever the Stage, while a cooldown deposit of the Exchange waits for a Refund Address and could be told (cooldown-deposit-refund-pending), none on file and none held); the address for the Asset sent, through custody-service, as at creation. It SHALL then save the address with the key and answer 200 with the Exchange as the guest read does; after the move to the holding wallet, or after any move of a deposit of the Exchange (cooldown-deposit-refund-pending), the address SHALL instead be held for an operator with the key (unclaimed-funds), the Workflow not told, and the answer SHALL carry refund state `ADDRESS_HELD`. A repeat with the same key and address SHALL answer 200 with the Exchange as it is, ask custody-service nothing and publish nothing; the same key with another address SHALL answer 422 with `CSW-EXC-0018`.
 
 #### Scenario: Refund Address given
 - **WHEN** a Guest posts a valid BTC address and the Exchange's action secret for a BTC Exchange in Refund Pending
@@ -392,7 +392,7 @@ In `REFUND_ADDRESS_MISSING` the Workflow SHALL wait for the Refund Address signa
 - **THEN** the Exchange keeps its Refund Address and no refund is requested
 
 ### Requirement: An operator's Refund Address is refused once the refund is requested
-The operator's Refund Address SHALL be refused with 409 and error code `CSW-EXC-0033`, calling custody-service for nothing and recording nothing, when a refund transfer is recorded, when the Exchange is in Refund Pending with a Refund Address already given (its refund is being requested), when it is Finished or Expired, or when its deposit is no larger than the network fee (`REFUND_UNAVAILABLE`).
+The operator's Refund Address SHALL be refused with 409 and error code `CSW-EXC-0033`, calling custody-service for nothing and recording nothing, when a refund transfer is recorded, when the Exchange is in Refund Pending with a Refund Address already given (its refund is being requested), when it is Finished or Expired, or when its deposit is no larger than the network fee (`REFUND_UNAVAILABLE`), unless a cooldown deposit of the Exchange waits for a Refund Address and could be told (cooldown-deposit-refund-pending), with none on file.
 
 #### Scenario: Refund already requested
 - **WHEN** an operator sets a Refund Address on an Exchange in `REFUND_TRIGGERED`, `REFUND_COMPLETED`, `UNAPPROVED_REFUND_TRIGGERED` or Refunded
@@ -403,8 +403,12 @@ The operator's Refund Address SHALL be refused with 409 and error code `CSW-EXC-
 - **THEN** the answer is 409 with error code `CSW-EXC-0033` and nothing changes
 
 #### Scenario: Nothing to refund
-- **WHEN** an operator sets a Refund Address on an Exchange that is Finished, Expired, or in `REFUND_UNAVAILABLE`
+- **WHEN** an operator sets a Refund Address on an Exchange that is Finished, Expired, or in `REFUND_UNAVAILABLE`, with no cooldown deposit waiting for one
 - **THEN** the answer is 409 with error code `CSW-EXC-0033` and nothing changes
+
+#### Scenario: Finished Exchange with a deposit waiting
+- **WHEN** an operator sets a Refund Address on a Finished Exchange with a cooldown deposit in `REFUND_ADDRESS_MISSING`
+- **THEN** the answer is 200, the address is on file, and the deposit's return to it is requested
 
 ### Requirement: An Exchange waiting for a Refund Address is refunded to the operator's
 When the operator sets the Refund Address on an Exchange in Refund Pending that waits for one (Stage `REFUND_ADDRESS_MISSING`, or one of the holding Stages in which a Guest's address is wanted (unclaimed-funds), none on file), exchange-service SHALL tell the Workflow through the outbox in the same transaction, as for a Guest's address, and the Workflow SHALL then request the refund to that address, from the holding wallet once the deposit was moved there.
