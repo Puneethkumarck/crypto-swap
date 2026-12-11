@@ -179,7 +179,7 @@ public class ExchangeBusinessTestHelper {
     return sweepRequest(created.exchangeId(), AssetCode.BTC, "0.5", SOME_FUNDING_ADDRESS);
   }
 
-  private void publishTransferResult(TransferSettledEvent result) {
+  public void publishTransferResult(TransferSettledEvent result) {
     otherServices.send(context.transferResults(), String.valueOf(result.exchangeId()),
       objectMapper.writeValueAsString(result));
   }

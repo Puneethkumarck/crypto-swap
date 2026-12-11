@@ -77,6 +77,7 @@ export type ExchangeResponse = {
     depositDeadline?: string;
     exchangeId?: string;
     failedReason?: 'AMOUNT_OUTSIDE_LIMITS' | 'ESTIMATE_DECLINED' | 'APPROVAL_TIMED_OUT' | 'REVIEW_REFUSED' | 'EXCHANGE_FAILED';
+    ownStatus?: 'WAITING' | 'CONFIRMING' | 'EXCHANGING' | 'SENDING' | 'FINISHED' | 'AWAITING_APPROVAL' | 'VERIFYING' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'EXPIRED';
     payout?: PayoutResponse;
     receive?: 'BTC' | 'ETH' | 'USDT' | 'USDC';
     receiveAmount?: CryptoAmountResponse;
@@ -85,7 +86,7 @@ export type ExchangeResponse = {
     sendAmount?: CryptoAmountResponse;
     side?: 'SEND' | 'RECEIVE';
     status?: 'WAITING' | 'CONFIRMING' | 'EXCHANGING' | 'SENDING' | 'FINISHED' | 'AWAITING_APPROVAL' | 'VERIFYING' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'EXPIRED';
-    verifyingReason?: 'DEPOSIT_SCREENING';
+    verifyingReason?: 'DEPOSIT_SCREENING' | 'IRREGULAR_DEPOSIT';
 };
 
 export type LimitsResponse = {

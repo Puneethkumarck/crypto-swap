@@ -79,6 +79,7 @@ public interface GuestMapper {
   @Mapping(target = "receive", source = "pair.receive")
   @Mapping(target = "delayed", expression = "java(exchange.isDelayed())")
   @Mapping(target = "verifyingReason", expression = "java(toResponse(exchange.verifyingReason()))")
+  @Mapping(target = "ownStatus", expression = "java(toResponse(exchange.ownStatus()))")
   @Mapping(target = "payout", expression = "java(toPayoutResponse(exchange.payout()))")
   @Mapping(target = "failedReason", expression = "java(toResponse(exchange.refundReason()))")
   @Mapping(target = "refund", expression = "java(toRefundResponse(exchange))")

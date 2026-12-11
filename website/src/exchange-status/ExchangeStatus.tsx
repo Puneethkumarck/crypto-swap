@@ -187,6 +187,8 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
   }
 
   const { exchange, stale } = view;
+  // Under an open extra deposit the shown Status is Verifying; the panels follow the Stage's own Status.
+  const panel = exchange.ownStatus ?? exchange.status;
   return (
     <div className="exchange-status">
       <dl className="exchange-status__details">
@@ -209,7 +211,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       {exchange.status === "VERIFYING" && (
         <VerifyingNotice exchangeId={exchange.exchangeId} reason={exchange.verifyingReason} />
       )}
-      {exchange.status === "AWAITING_APPROVAL" && exchange.approval && (
+      {panel === "AWAITING_APPROVAL" && exchange.approval && (
         <AwaitingApproval
           exchange={exchange}
           approval={exchange.approval}
@@ -219,9 +221,9 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
         />
       )}
       <EstimateNotice className="exchange-status__note" />
-      {exchange.status === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
-      {exchange.status === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
-      {exchange.status === "REFUND_PENDING" && (
+      {panel === "WAITING" && <DepositInstructions exchange={exchange} assets={assets} />}
+      {panel === "EXPIRED" && <ExpiredNotice exchange={exchange} />}
+      {panel === "REFUND_PENDING" && (
         <RefundPending
           exchange={exchange}
           actionSecret={actionSecret}
@@ -230,9 +232,9 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
           onReadAgain={readAgain}
         />
       )}
-      {(exchange.status === "FAILED" || exchange.status === "REFUNDED") && (
+      {(panel === "FAILED" || panel === "REFUNDED") && (
         <FailedDetails
-          failed={exchange.status === "FAILED"}
+          failed={panel === "FAILED"}
           reason={exchange.failedReason}
           refund={exchange.refund}
           network={assets?.find((asset) => asset.code === exchange.refund?.amount?.asset)?.network}
@@ -247,7 +249,7 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
       {exchange.deposit && (
         <DepositProgress
           deposit={exchange.deposit}
-          confirming={exchange.status === "CONFIRMING"}
+          confirming={panel === "CONFIRMING"}
           network={assets?.find((asset) => asset.code === exchange.deposit?.amount.asset)?.network}
         />
       )}
@@ -270,6 +272,8 @@ export function ExchangeStatus({ exchangeId, pollMs = POLL_MS }: { exchangeId: s
 // screening vendor, result or figure: the Guest is told what to do, not what was found.
 const VERIFYING_REASONS: Record<string, string> = {
   DEPOSIT_SCREENING: "Your deposit is held for a compliance review before anything moves.",
+  IRREGULAR_DEPOSIT:
+    "We received another deposit to this address that this Exchange did not take. Our team is reviewing it and will return it to you.",
 };
 const REVIEW = "Your Exchange is held for a review before anything moves.";
 

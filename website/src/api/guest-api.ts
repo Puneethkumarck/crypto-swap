@@ -77,6 +77,9 @@ export type Exchange = Pair & {
   delayed?: true;
   // Why an Exchange in Verifying is held, kept as exchange-service names it, as the Status is; left out otherwise.
   verifyingReason?: string;
+  // The Stage's own Status, which differs from status while an extra deposit holds the Exchange in Verifying; the
+  // panels follow it. Left out when the answer does not say.
+  ownStatus?: string;
   // Left out until the Venue confirmed the payout.
   payout?: Payout;
   // Why the Exchange is Failed, kept as exchange-service names it; left out otherwise.
@@ -349,6 +352,7 @@ function toExchange(data: ExchangeResponse | undefined): Exchange | undefined {
         ...(deposit ? { deposit } : {}),
         ...(data.delayed === true ? { delayed: true as const } : {}),
         ...(data.verifyingReason ? { verifyingReason: data.verifyingReason } : {}),
+        ...(data.ownStatus ? { ownStatus: data.ownStatus } : {}),
         ...(payout ? { payout } : {}),
         ...(data.failedReason ? { failedReason: data.failedReason } : {}),
         ...(refund ? { refund } : {}),

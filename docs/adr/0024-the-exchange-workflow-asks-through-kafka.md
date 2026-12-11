@@ -31,3 +31,5 @@ ADR-0005 has Temporal drive the Exchange lifecycle but leaves open how an Activi
 - Every result consumer has bounded retries and a dead-letter topic (ADR-0014). Signalling a Workflow that has already finished is not an error; the result is recorded and dropped.
 - Workflow code must be deterministic. Activities, not the Workflow, read the database, publish through the outbox and read time, from the injected `Clock`.
 - **The Deposit Address release asks for no result** (#33): ADR-0029 exempts that one request from the result wait and the triplet, under the conditions it lists.
+
+An extra deposit (#39) refines this the same way: a deposit an Exchange did not take as its own gets a second Workflow type, `ExtraDepositWorkflow`, for its separate lifecycle. It has its own Workflow ID (`extra-deposit-{exchangeId}-{12 hex}`), is started by signal-with-start through the outbox, has its own recorded histories under `ExtraDepositWorkflowReplayTest` from its first commit, and its results reach it by reference (`{exchangeId}:X{10 hex}:{STEP}:{N}`).

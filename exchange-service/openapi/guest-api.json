@@ -215,6 +215,10 @@
             "enum" : [ "AMOUNT_OUTSIDE_LIMITS", "ESTIMATE_DECLINED", "APPROVAL_TIMED_OUT", "REVIEW_REFUSED", "EXCHANGE_FAILED" ],
             "type" : "string"
           },
+          "ownStatus" : {
+            "enum" : [ "WAITING", "CONFIRMING", "EXCHANGING", "SENDING", "FINISHED", "AWAITING_APPROVAL", "VERIFYING", "FAILED", "REFUND_PENDING", "REFUNDED", "EXPIRED" ],
+            "type" : "string"
+          },
           "payout" : {
             "$ref" : "#/components/schemas/PayoutResponse"
           },
@@ -244,7 +248,7 @@
             "type" : "string"
           },
           "verifyingReason" : {
-            "enum" : [ "DEPOSIT_SCREENING" ],
+            "enum" : [ "DEPOSIT_SCREENING", "IRREGULAR_DEPOSIT" ],
             "type" : "string"
           }
         },

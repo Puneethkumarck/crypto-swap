@@ -1089,6 +1089,52 @@ describe("ExchangeStatus", () => {
       expect(container.textContent).not.toMatch(/didit|flagged|score|risk|\d+ (minutes|hours)/i);
     });
 
+    const IRREGULAR_REASON = "We received another deposit to this address that this Exchange did not take.";
+    const overlaid = (body: Record<string, unknown>) => ({
+      ...body,
+      status: "VERIFYING",
+      verifyingReason: "IRREGULAR_DEPOSIT",
+      ownStatus: body.status,
+    });
+
+    it("says another deposit is under review for an irregular deposit", async () => {
+      answers(exchange(overlaid({ status: "CONFIRMING", deposit: depositBody() })));
+
+      open();
+
+      await screen.findByText("Verifying");
+      expect(screen.getByText(IRREGULAR_REASON, { exact: false })).toBeInTheDocument();
+    });
+
+    it("still asks for the answer of an Exchange Awaiting Approval under the overlay", async () => {
+      answers({ status: 200, body: overlaid(awaitingApprovalBody()) });
+      openedAt(`#secret=${SECRET}`);
+
+      open();
+
+      expect(await screen.findByRole("button", { name: "Approve" })).toBeVisible();
+      expect(screen.getByText("Verifying")).toBeInTheDocument();
+      expect(screen.getByText(IRREGULAR_REASON, { exact: false })).toBeInTheDocument();
+    });
+
+    it("still asks for a Refund Address of an Exchange in Refund Pending under the overlay", async () => {
+      answers({ status: 200, body: overlaid(refundPendingBody("NO_REFUND_ADDRESS")) });
+
+      open();
+
+      expect(await screen.findByText("Claim your refund")).toBeVisible();
+      expect(screen.getByText("Verifying")).toBeInTheDocument();
+    });
+
+    it("still shows the deposit instructions of a Waiting Exchange under the overlay", async () => {
+      answers(exchange(overlaid({ status: "WAITING" })));
+
+      open();
+
+      expect(await screen.findByText("Send your deposit")).toBeVisible();
+      expect(screen.getByText("Verifying")).toBeInTheDocument();
+    });
+
     it("shows no review notice and no support link outside Verifying", async () => {
       answers(exchange({ status: "CONFIRMING", deposit: depositBody() }));
 

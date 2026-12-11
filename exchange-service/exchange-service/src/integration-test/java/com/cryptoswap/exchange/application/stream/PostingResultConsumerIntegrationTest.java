@@ -3,19 +3,30 @@ package com.cryptoswap.exchange.application.stream;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.seenDeposit;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.depositReceivedPosting;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingReference;
+import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.uniquePostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.uniqueNewExchange;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.posted;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.refused;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.ExchangeWorkflowSignals;
+import com.cryptoswap.exchange.domain.exchange.ExtraDepositWorkflowSignals;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
@@ -23,6 +34,7 @@ import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.exchange.test.TestcontainersConfiguration;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
+import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.ledger.api.model.RefusalReason;
 import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -48,6 +60,12 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
 
   @MockitoSpyBean
   private ExchangeWorkflowSignals signals;
+
+  @MockitoSpyBean
+  private ExtraDepositWorkflowSignals extraDepositSignals;
+
+  @Autowired
+  private ExchangeRepository exchanges;
 
   private final String kafkaBrokers;
   private final String topic;
@@ -108,6 +126,22 @@ class PostingResultConsumerIntegrationTest extends FullContextIntegrationTest {
     // then
     await().atMost(PATIENCE).untilAsserted(() -> assertThat(queryHandler.get(exchangeId).getCurrentState())
       .isEqualTo(Exchange.Stage.DEPOSIT_POSTING_FAILED));
+  }
+
+  @Test
+  void shouldHandAnExtraDepositsPostingToItsOwnWorkflow() {
+    // given
+    var exchange = exchanges.save(withConfirmingExtraDeposit(uniquePostedExchange()));
+    var reference = exchange.publicId() + ":X" + ExtraDeposit.referenceHashOf(EXTRA_TRANSFER_ID) + ":DEPOSIT:1";
+
+    // when
+    send(posted(new PostingRequestedEvent(exchange.publicId(), exchange.depositAddress(), reference, "extra",
+      List.of())));
+
+    // then
+    then(extraDepositSignals).should(timeout(PATIENCE.toMillis())).postingResult(exchange.publicId(),
+      EXTRA_TRANSFER_ID, reference, PostingOutcome.POSTED);
+    then(signals).should(never()).depositPosted(eq(exchange.publicId()), anyString(), any());
   }
 
   @Test

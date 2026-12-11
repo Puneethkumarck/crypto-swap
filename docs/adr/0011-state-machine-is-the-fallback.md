@@ -7,3 +7,5 @@ Temporal is our first choice for a lifecycle that waits, retries or times out, a
 - A state machine has no retries or durability of its own, so every consumer and irreversible request it relies on must be idempotent. The same holds under Temporal, where an Activity can run more than once: every Activity, consumer, irreversible request and the custody webhook has a test proving that processing it twice changes state once.
 - Domain code and jobs read time only from an injected `Clock`; an architecture rule forbids reading the system clock there. Workflow code takes its time from Temporal.
 - A test proves that every Stage maps to exactly one Status, and that a state machine allows exactly its listed transitions.
+
+An extra deposit (#39) refines this: every Stage still maps to one Status, but the Status shown is Verifying (`verifyingReason` `IRREGULAR_DEPOSIT`) while an extra deposit record counts as open; `ownStatus` keeps the Stage's own Status, which the Workflow, the Notifier and the status page's panels decide from.

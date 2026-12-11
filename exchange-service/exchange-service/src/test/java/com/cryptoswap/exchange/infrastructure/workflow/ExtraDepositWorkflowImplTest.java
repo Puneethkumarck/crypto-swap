@@ -57,7 +57,8 @@ class ExtraDepositWorkflowImplTest {
     activities = mock(ExtraDepositActivities.class, withSettings().withoutAnnotations());
     var worker = environment.newWorker(TASK_QUEUE);
     worker.registerWorkflowImplementationTypes(ExtraDepositWorkflowImpl.class);
-    worker.registerActivitiesImplementations(activities);
+    worker.registerActivitiesImplementations(activities,
+      mock(PostingActivities.class, withSettings().withoutAnnotations()));
     environment.start();
     client = environment.getWorkflowClient();
   }

@@ -7,3 +7,5 @@ ADR-0008 refines this: the Exchange record and the Ledger are in separate servic
 ADR-0010 refines this: the Exchange record is in MySQL, not Postgres. Temporal is a departure from the Architecture Standard, which drives every lifecycle by state machine; ADR-0011 keeps that state machine as the fallback for a lifecycle that does not need Temporal.
 
 ADR-0024 refines this: an Activity reaches another service by publishing a Kafka request event through the outbox, and the result reaches the Workflow as a signal. The Workflow is started through the outbox, and each wait for a result has a timeout after which an operator takes over.
+
+An extra deposit (#39) refines this: a deposit an Exchange did not take as its own gets a second Workflow type, `ExtraDepositWorkflow`, for its separate lifecycle. It has its own Workflow ID (`extra-deposit-{exchangeId}-{12 hex}`), is started by signal-with-start through the outbox, has its own recorded histories under `ExtraDepositWorkflowReplayTest` from its first commit, and its results reach it by reference (`{exchangeId}:X{10 hex}:{STEP}:{N}`).
