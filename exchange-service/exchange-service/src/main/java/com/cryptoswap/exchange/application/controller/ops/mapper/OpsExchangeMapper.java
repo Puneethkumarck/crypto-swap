@@ -11,6 +11,7 @@ import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkRequest;
 import com.cryptoswap.exchange.api.model.KycDocumentLinkResponse;
 import com.cryptoswap.exchange.api.model.OpsComplianceRecordResponse;
+import com.cryptoswap.exchange.api.model.OpsCooldownReviewActionResponse;
 import com.cryptoswap.exchange.api.model.OpsDepositResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsExchangeSummaryResponse;
@@ -31,6 +32,7 @@ import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeSummary;
 import com.cryptoswap.exchange.domain.exchange.model.compliance.ComplianceRecord;
+import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Deposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExchangeTransfer;
@@ -89,7 +91,12 @@ public interface OpsExchangeMapper {
   @Mapping(target = "retryOffered", expression = "java(deposit.offersRetry())")
   @Mapping(target = "open", expression = "java(deposit.countsAsOpen())")
   @Mapping(target = "pendingOrder", expression = "java(deposit.pendingOrder().map(this::toResponse).orElse(null))")
+  @Mapping(target = "underReview", expression = "java(deposit.underReview())")
+  @Mapping(target = "reportDue", expression = "java(deposit.reportDue())")
+  @Mapping(target = "reportMadeAt", expression = "java(deposit.reportMadeAt())")
   OpsExtraDepositResponse toResponse(ExtraDeposit deposit);
+
+  OpsCooldownReviewActionResponse toResponse(CooldownReviewAction action);
 
   OpsExtraDepositOrderResponse toResponse(ExtraDepositOrder order);
 

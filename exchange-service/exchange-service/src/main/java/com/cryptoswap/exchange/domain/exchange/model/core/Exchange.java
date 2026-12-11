@@ -575,6 +575,25 @@ public record Exchange(
     return (int) extraDeposits.stream().filter(ExtraDeposit::countsAsOpen).count();
   }
 
+  public int overlaidExtraDeposits() {
+    return (int) extraDeposits.stream().filter(each -> each.countsAsOpen() || each.underReview()).count();
+  }
+
+  public Optional<ExtraDeposit> cooldownDepositOf(String transferId) {
+    return extraDepositOf(transferId).filter(each -> each.kind() == ExtraDeposit.Kind.COOLDOWN);
+  }
+
+  public boolean usesExtraDepositKey(String idempotencyKey) {
+    return extraDeposits.stream().anyMatch(each -> each.usesKey(idempotencyKey));
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> reviewCooldownDepositSteps(String transferId,
+    CooldownReviewAction action, Clock clock) {
+    var record = cooldownDepositOf(transferId).orElseThrow(() -> new IllegalArgumentException(
+      "Exchange %s has no cooldown deposit of transfer %s".formatted(publicId, transferId)));
+    return onExtraDeposit(transferId, record.reviewedSteps(action, clock), true, null, clock);
+  }
+
   public boolean cooldownEndMovedByADeposit() {
     return extraDeposits.stream().anyMatch(ExtraDeposit::restartsTheCooldown);
   }
@@ -1905,7 +1924,10 @@ public record Exchange(
     if (ownStatus() == Status.VERIFYING) {
       return VerifyingReason.DEPOSIT_SCREENING;
     }
-    return openExtraDeposits() > 0 ? VerifyingReason.IRREGULAR_DEPOSIT : null;
+    if (openExtraDeposits() > 0) {
+      return VerifyingReason.IRREGULAR_DEPOSIT;
+    }
+    return overlaidExtraDeposits() > 0 ? VerifyingReason.DEPOSIT_REVIEW : null;
   }
 
   public static UUID newExchangeId() {
@@ -1913,7 +1935,7 @@ public record Exchange(
   }
 
   public Status status() {
-    return openExtraDeposits() > 0 ? Status.VERIFYING : ownStatus();
+    return overlaidExtraDeposits() > 0 ? Status.VERIFYING : ownStatus();
   }
 
   public Status ownStatus() {

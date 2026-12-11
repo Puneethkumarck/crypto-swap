@@ -103,7 +103,8 @@ class ExchangeOperatorCommandHandlerTest {
 
   @BeforeEach
   void createHandler() {
-    handler = new ExchangeOperatorCommandHandler(exchanges, actions, publisher, SOME_ACTION_CLOCK);
+    handler = new ExchangeOperatorCommandHandler(exchanges, actions, publisher, new ExchangeStateUpdater(),
+      SOME_ACTION_CLOCK);
   }
 
   @Test

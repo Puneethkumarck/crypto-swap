@@ -5,11 +5,15 @@ import static lombok.AccessLevel.PACKAGE;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.common.model.Sha256;
 import com.cryptoswap.exchange.domain.common.model.UserDetails;
+import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
+import com.cryptoswap.exchange.domain.exceptions.CooldownReviewNotOpenException;
 import com.cryptoswap.exchange.domain.exceptions.DepositBelowNetworkFeeException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositRetryNotOfferedException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositStateMachineException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exceptions.ReportNotDueException;
+import com.cryptoswap.exchange.domain.exceptions.RescreenNotOfferedException;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExtraDepositReturnRequested;
@@ -52,7 +56,8 @@ public record ExtraDeposit(
   @Nullable ExtraDepositReturn depositReturn,
   List<ExtraDepositOrder> orders,
   List<ExtraDepositHistory> statusHistory,
-  Kind kind) implements StateProvider<ExtraDeposit.Status> {
+  Kind kind,
+  List<CooldownReviewAction> reviewActions) implements StateProvider<ExtraDeposit.Status> {
 
   public static final int REFERENCE_HASH_LENGTH = 10;
   public static final int WORKFLOW_HASH_LENGTH = 12;
@@ -68,14 +73,14 @@ public record ExtraDeposit(
   private static final String NO_FEE_ESTIMATE = "custody-service gave no usable network-fee estimate";
   private static final String FEE_NOT_BELOW = "The network-fee estimate is at least the deposit";
   private static final String SCREENING_HOLDS = "compliance-service holds the deposit for review";
-  private static final String SCREENING_REFUSES = "compliance-service refused the deposit; it is refunded";
+  private static final String SCREENING_REFUSES = "compliance-service refused the deposit; it is held for review";
 
   public enum Kind {
     IRREGULAR, COOLDOWN
   }
 
   public enum Status {
-    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, CLOSED, SCREENING_TRIGGERED, SCREENING_COMPLETED, SCREENING_HELD, REFUND_ADDRESS_MISSING, REFUND_UNAVAILABLE
+    CONFIRMING, CONFIRMED, DROPPED, DEPOSIT_POSTING_TRIGGERED, DEPOSIT_POSTING_COMPLETED, DEPOSIT_POSTING_FAILED, RETURN_TRIGGERED, RETURN_COMPLETED, RETURN_FAILED, RETURN_POSTING_TRIGGERED, RETURN_POSTING_COMPLETED, RETURN_POSTING_FAILED, RETURN_FEE_POSTING_TRIGGERED, RETURN_FEE_POSTING_COMPLETED, RETURN_FEE_POSTING_FAILED, DROP_POSTING_TRIGGERED, DROP_POSTING_COMPLETED, DROP_POSTING_FAILED, CLOSED, SCREENING_TRIGGERED, SCREENING_COMPLETED, SCREENING_HELD, REFUND_ADDRESS_MISSING, REFUND_UNAVAILABLE, KEPT, REFUND_DECIDED
   }
 
   public enum Step {
@@ -116,6 +121,9 @@ public record ExtraDeposit(
     Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE);
   static final Set<Status> SCREENING = EnumSet.of(Status.SCREENING_TRIGGERED, Status.SCREENING_COMPLETED,
     Status.SCREENING_HELD);
+  static final Set<Status> REVIEWED = EnumSet.of(Status.KEPT, Status.REFUND_DECIDED);
+  static final Set<Status> AWAITING_REVIEW = EnumSet.of(Status.SCREENING_HELD, Status.KEPT);
+  static final Set<Status> REFUND_DUE = EnumSet.of(Status.SCREENING_COMPLETED, Status.REFUND_DECIDED);
   static final Set<Status> REFUSED_POSTINGS = EnumSet.of(Status.DEPOSIT_POSTING_FAILED, Status.RETURN_POSTING_FAILED,
     Status.RETURN_FEE_POSTING_FAILED, Status.DROP_POSTING_FAILED);
 
@@ -144,6 +152,15 @@ public record ExtraDeposit(
       Set.of(Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE), StateMachine.noAction())
     .withTransition(Status.SCREENING_COMPLETED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.SCREENING_HELD, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.SCREENING_HELD, Status.SCREENING_TRIGGERED, ExtraDeposit::screeningRequest)
+    .withTransitionsFrom(Status.SCREENING_HELD, Set.of(Status.KEPT, Status.REFUND_DECIDED), StateMachine.noAction())
+    .withTransition(Status.KEPT, Status.REFUND_DECIDED, StateMachine.noAction())
+    .withTransition(Status.KEPT, Status.SCREENING_TRIGGERED, ExtraDeposit::screeningRequest)
+    .withTransition(Status.KEPT, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.REFUND_DECIDED, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
+    .withTransitionsFrom(Status.REFUND_DECIDED,
+      Set.of(Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE), StateMachine.noAction())
+    .withTransition(Status.REFUND_DECIDED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.REFUND_ADDRESS_MISSING, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
     .withTransition(Status.REFUND_ADDRESS_MISSING, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.REFUND_ADDRESS_MISSING, Status.CLOSED, StateMachine.noAction())
@@ -189,6 +206,7 @@ public record ExtraDeposit(
     Objects.requireNonNull(firstSeenAt, "firstSeenAt");
     Objects.requireNonNull(kind, "kind");
     orders = List.copyOf(Objects.requireNonNull(orders, "orders"));
+    reviewActions = List.copyOf(Objects.requireNonNull(reviewActions, "reviewActions"));
     statusHistory = List.copyOf(Objects.requireNonNull(statusHistory, "statusHistory"));
     if (statusHistory.isEmpty()) {
       throw new IllegalArgumentException("An extra deposit has at least one status");
@@ -220,6 +238,7 @@ public record ExtraDeposit(
       .delayed(false)
       .depositReturn(null)
       .orders(List.of())
+      .reviewActions(List.of())
       .statusHistory(List.of(ExtraDepositHistory.newStatus(Status.CONFIRMING, UserDetails.SYSTEM_USER, null, clock)))
       .build();
   }
@@ -300,8 +319,95 @@ public record ExtraDeposit(
   }
 
   public boolean needsRefundFee() {
-    return kind == Kind.COOLDOWN && getCurrentState() == Status.SCREENING_COMPLETED && !isReportedDropped()
+    return kind == Kind.COOLDOWN && REFUND_DUE.contains(getCurrentState()) && !isReportedDropped()
       && amount.asset().paysItsOwnNetworkFee();
+  }
+
+  public boolean awaitsReview() {
+    return kind == Kind.COOLDOWN && AWAITING_REVIEW.contains(getCurrentState());
+  }
+
+  public boolean underReview() {
+    return kind == Kind.COOLDOWN && timesEntered(Status.SCREENING_HELD) > 0 && !isSettled();
+  }
+
+  public boolean reportDue() {
+    return timesEntered(Status.KEPT) > 0 && reportMadeAt() == null;
+  }
+
+  public @Nullable Instant reportMadeAt() {
+    return reviewActions.stream().filter(action -> action.kind() == CooldownReviewAction.Kind.REPORT)
+      .map(CooldownReviewAction::reportMadeAt).filter(Objects::nonNull).findFirst().orElse(null);
+  }
+
+  public Optional<String> latestScreeningReference() {
+    var asked = timesEntered(Status.SCREENING_TRIGGERED);
+    return asked == 0 ? Optional.empty() : Optional.of(referenceOf(Step.SCREENING, asked));
+  }
+
+  public boolean usesKey(String idempotencyKey) {
+    return hasOrderKeyed(idempotencyKey)
+      || reviewActions.stream().anyMatch(each -> each.idempotencyKey().equals(idempotencyKey));
+  }
+
+  public boolean isReplayOf(CooldownReviewAction action) {
+    var earlier = reviewActions.stream().filter(each -> each.idempotencyKey().equals(action.idempotencyKey()))
+      .findFirst();
+    if (earlier.isEmpty()) {
+      return false;
+    }
+    if (!earlier.get().sameAs(action)) {
+      throw IdempotencyException.extraDepositKeyReused(action.idempotencyKey());
+    }
+    return true;
+  }
+
+  public void requireReviewable(CooldownReviewAction.Kind kind) {
+    var status = getCurrentState();
+    switch (kind) {
+      case REFUND -> {
+        if (!awaitsReview()) {
+          throw CooldownReviewNotOpenException.of(this);
+        }
+      }
+      case KEEP -> {
+        if (this.kind != Kind.COOLDOWN || status != Status.SCREENING_HELD) {
+          throw CooldownReviewNotOpenException.of(this);
+        }
+      }
+      case RESCREEN -> {
+        if (this.kind != Kind.COOLDOWN || status != Status.SCREENING_HELD) {
+          throw RescreenNotOfferedException.of(this);
+        }
+      }
+      case REPORT -> {
+        if (!reportDue()) {
+          throw ReportNotDueException.of(this);
+        }
+      }
+    }
+  }
+
+  public List<Function<ExtraDeposit, ExtraDepositChange>> reviewedSteps(CooldownReviewAction action, Clock clock) {
+    requireReviewable(action.kind());
+    if (action.kind() != CooldownReviewAction.Kind.REPORT
+      && !Objects.equals(action.screeningReference(), latestScreeningReference().orElse(null))) {
+      throw ConcurrentChangeException.ofCooldownDepositScreening(publicId);
+    }
+    if (action.kind() == CooldownReviewAction.Kind.RESCREEN && !action.rescreened()) {
+      throw RescreenNotOfferedException.of(this);
+    }
+    var added = new ArrayList<>(reviewActions);
+    added.add(action);
+    var recorded = toBuilder().reviewActions(added).delayed(false).build();
+    var operator = new UserDetails(action.operator());
+    return List.of(deposit -> switch (action.kind()) {
+      case REFUND -> recorded.changeState(action.rescreened() ? Status.SCREENING_TRIGGERED : Status.REFUND_DECIDED,
+        operator, action.reason(), clock);
+      case KEEP -> recorded.changeState(Status.KEPT, operator, action.reason(), clock);
+      case RESCREEN -> recorded.changeState(Status.SCREENING_TRIGGERED, operator, action.reason(), clock);
+      case REPORT -> new ExtraDepositChange(recorded, null);
+    });
   }
 
   public boolean isReportedDropped() {
@@ -379,14 +485,15 @@ public record ExtraDeposit(
     if (isReportedDropped() && status == Status.DEPOSIT_POSTING_FAILED) {
       return List.of(deposit -> deposit.changeState(Status.DROPPED, UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
-    if (isReportedDropped() && (POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(status) || SCREENING.contains(status))) {
+    if (isReportedDropped() && (POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(status) || SCREENING.contains(status)
+      || REVIEWED.contains(status))) {
       return List.of(deposit -> deposit.carriedOutAll().changeState(Status.DROP_POSTING_TRIGGERED,
         UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
     if (awaitsScreening()) {
       return List.of(deposit -> deposit.changeState(Status.SCREENING_TRIGGERED, UserDetails.SYSTEM_USER, null, clock));
     }
-    if (kind == Kind.COOLDOWN && status == Status.SCREENING_COMPLETED) {
+    if (kind == Kind.COOLDOWN && REFUND_DUE.contains(status)) {
       return List.of(deposit -> deposit.refunded(refundAddress, fee, clock));
     }
     var pending = pendingOrder();
@@ -457,12 +564,25 @@ public record ExtraDeposit(
 
   private boolean isScreeningReference(String reference) {
     var asked = timesEntered(Status.SCREENING_TRIGGERED);
-    for (var number = 1; number <= asked; number++) {
+    for (var number = askedBeforeTheLatestHold() + 1; number <= asked; number++) {
       if (referenceOf(Step.SCREENING, number).equals(reference)) {
         return true;
       }
     }
     return false;
+  }
+
+  private int askedBeforeTheLatestHold() {
+    var asked = 0;
+    var beforeHold = 0;
+    for (var entry : statusHistory) {
+      if (entry.status() == Status.SCREENING_TRIGGERED) {
+        asked++;
+      } else if (entry.status() == Status.SCREENING_HELD) {
+        beforeHold = asked;
+      }
+    }
+    return beforeHold;
   }
 
   private ExtraDepositChange retried(UserDetails operator, String reason, Clock clock) {

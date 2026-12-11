@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.api.model;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 public record OpsComplianceRecordResponse(
   UUID exchangeId,
@@ -31,9 +32,10 @@ public record OpsComplianceRecordResponse(
 
   public record ReviewDecision(
     String idempotencyKey,
-    ReviewOutcome outcome,
+    ComplianceReviewOutcome outcome,
     String operator,
-    Instant decidedAt) {
+    Instant decidedAt,
+    @Nullable String depositReference) {
   }
 
   public record KycDocument(

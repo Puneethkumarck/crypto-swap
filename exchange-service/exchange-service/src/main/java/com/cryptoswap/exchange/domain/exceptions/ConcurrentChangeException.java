@@ -36,4 +36,10 @@ public class ConcurrentChangeException extends RuntimeException implements Retry
       "The creation pause of %s was changed at the same moment; send the change again".formatted(scopeReference),
       cause);
   }
+
+  public static ConcurrentChangeException ofCooldownDepositScreening(UUID depositId) {
+    return new ConcurrentChangeException(
+      "The cooldown deposit %s was screened again at the same moment; send the change again".formatted(depositId),
+      null);
+  }
 }
