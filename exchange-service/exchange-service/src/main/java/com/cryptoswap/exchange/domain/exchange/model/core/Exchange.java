@@ -320,6 +320,10 @@ public record Exchange(
     .withTransition(Stage.REFUND_SCREENING_COMPLETED, Stage.HOLDING_REFUND_TRIGGERED, StateMachine.noAction())
     .withTransition(Stage.REFUND_SCREENING_COMPLETED, Stage.REFUND_UNAVAILABLE, Exchange::statusChanged)
     .withTransition(Stage.REFUND_SCREENING_COMPLETED, Stage.REFUND_FAILED, Exchange::statusChanged)
+    .withTransition(Stage.VENUE_ORDER_FAILED, Stage.REFUND_SCREENING_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.VENUE_RETURN_ADDRESS_MISSING, Stage.REFUND_SCREENING_TRIGGERED, StateMachine.noAction())
+    .withTransition(Stage.VENUE_RETURN_FAILED, Stage.REFUND_SCREENING_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.REFUND_SCREENING_COMPLETED, Stage.VENUE_RETURN_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.AWAITING_DEPOSIT, Stage.EXPIRED, Exchange::statusChanged)
     .withTransition(Stage.EXPIRED, Stage.DEPOSIT_CONFIRMING, Exchange::statusChanged)
     .build();
@@ -1448,7 +1452,10 @@ public record Exchange(
     }
     var steps = new ArrayList<Function<Exchange, ExchangeChangeResult>>();
     steps.add(exchange -> decided.changeStage(Stage.REFUND_SCREENING_COMPLETED, clock.instant()));
-    if (refund != null) {
+    if (returnsFromTheVenue()) {
+      steps.add(exchange -> exchange.changeStage(Stage.VENUE_RETURN_TRIGGERED, clock.instant()));
+      steps.add(venueReturn == null ? Exchange::recordVenueReturn : Exchange::recordResentVenueReturn);
+    } else if (refund != null) {
       steps.add(exchange -> exchange.changeStage(exchange.refundStage(), clock.instant()));
       steps.add(Exchange::recordResentRefund);
     } else if (canRefund(feeEstimate)) {
@@ -1832,12 +1839,21 @@ public record Exchange(
       case SWEEP_FAILED -> sweep == null;
       case HOLDING_MOVE_FAILED -> holdingMove == null;
       case REFUND_FAILED -> refund == null || screensRefundRetry();
+      case VENUE_RETURN_FAILED -> screensVenueReturnRetry();
       default -> false;
     };
   }
 
   public boolean screensRefundRetry() {
     return refundScreening != null && refund != null && refund.state() == TransferState.FAILED;
+  }
+
+  public boolean screensVenueReturnRetry() {
+    return refundScreening != null && venueReturn != null && venueReturn.state() == TransferState.FAILED;
+  }
+
+  public boolean returnsFromTheVenue() {
+    return sweep != null && sweep.state() == TransferState.COMPLETED;
   }
 
   public boolean movedToHolding() {
@@ -2125,6 +2141,9 @@ public record Exchange(
 
   private List<Function<Exchange, ExchangeChangeResult>> venueReturnRetrySteps(Clock clock) {
     var returned = Objects.requireNonNull(venueReturn, "a return to retry");
+    if (screensVenueReturnRetry()) {
+      return nextRefundScreeningSteps(clock);
+    }
     var again = returned.state() == TransferState.REQUESTED
       ? returned
       : VenueReturnTransfer.requested(referenceOf(Stage.VENUE_RETURN_TRIGGERED) + ":" + (returned.attempt() + 1),
@@ -2152,6 +2171,10 @@ public record Exchange(
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> venueReturnSteps(Clock clock) {
+    return venueReturnSteps(clock, false);
+  }
+
+  private List<Function<Exchange, ExchangeChangeResult>> venueReturnSteps(Clock clock, boolean screens) {
     if (!awaitsVenueReturnRequest()) {
       return List.of();
     }
@@ -2162,9 +2185,10 @@ public record Exchange(
     }
     var addressOnFile = refundAddress != null || releases;
     if (addressOnFile) {
+      var first = screens ? Stage.REFUND_SCREENING_TRIGGERED : Stage.VENUE_RETURN_TRIGGERED;
       steps.add(exchange -> exchange.withRefundReason(RefundReason.EXCHANGE_FAILED)
-        .changeStage(Stage.VENUE_RETURN_TRIGGERED, clock.instant()));
-      steps.add(Exchange::recordVenueReturn);
+        .changeStage(first, clock.instant()));
+      steps.add(screens ? Exchange::recordRefundScreening : Exchange::recordVenueReturn);
     } else {
       steps.add(exchange -> exchange.withRefundReason(RefundReason.EXCHANGE_FAILED)
         .changeStage(Stage.VENUE_RETURN_ADDRESS_MISSING, clock.instant()));
@@ -2173,6 +2197,14 @@ public record Exchange(
       steps.add(exchange -> exchange.carryOutRecovery(clock));
     }
     return List.copyOf(steps);
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> venueReturnScreeningSteps(Clock clock) {
+    if (getCurrentState() == Stage.REFUND_SCREENING_FAILED) {
+      return returnsFromTheVenue() && refundAddress != null && refundScreening != null
+        && !refundScreening.address().equals(refundAddress) ? nextRefundScreeningSteps(clock) : List.of();
+    }
+    return venueReturnSteps(clock, true);
   }
 
   public ExchangeChangeResult releaseHeldRefundAddress() {
@@ -2189,6 +2221,19 @@ public record Exchange(
     var reference = referenceOf(Stage.VENUE_RETURN_TRIGGERED);
     var recorded = toBuilder().venueReturn(VenueReturnTransfer.requested(reference, 1, amount, destination)).build();
     return new ExchangeChangeResult(recorded, new VenueReturnRequested(publicId, reference, amount, destination));
+  }
+
+  public ExchangeChangeResult recordResentVenueReturn() {
+    var failed = Objects.requireNonNull(venueReturn, "a return to send again");
+    if (getCurrentState() != Stage.VENUE_RETURN_TRIGGERED || failed.state() != TransferState.FAILED) {
+      throw new IllegalStateException("Exchange %s is not waiting for its return to be sent again"
+        .formatted(publicId));
+    }
+    var destination = Objects.requireNonNull(refundAddress, "A return needs a Refund Address");
+    var again = VenueReturnTransfer.requested(referenceOf(Stage.VENUE_RETURN_TRIGGERED) + ":" + (failed.attempt() + 1),
+      failed.attempt() + 1, failed.amount(), destination);
+    return new ExchangeChangeResult(toBuilder().venueReturn(again).build(),
+      new VenueReturnRequested(publicId, again.reference(), again.amount(), again.refundAddress()));
   }
 
   public CryptoAmount venueReturnAmount() {
