@@ -504,3 +504,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A new Ledger account changes every test that counts accounts times Assets
 
 #186, 2026-12-12. ledger-service's balance report lists every `Account` in every `Asset`, so tests pin the product: `PostingQueryHandlerTest`, `BalanceBusinessTest` and `InternalBalanceControllerIntegrationTest` use `hasSize(4 × accounts)`, and the last also names the last account. Before running `make fast`, grep for `hasSize(` next to `findBalances` or `Account.values()` in ledger-service and update each one.
+
+### An order checked against a record's status must also check what its Workflow has not applied yet
+
+#179, 2026-12-12. A deposit report raises an extra deposit's `confirmations` at once, but the record stays `CONFIRMING` until its Workflow's next `next` Activity runs, so a close admitted on "status is `CONFIRMING`" was accepted for a confirmed deposit and then carried out later against a posted, refund-due record; the code review found it. When an operator order is admitted by status, also refuse on the fields that will move the status at the Workflow's next step (`isConfirmed()`), and decide what a pending order does if that step runs first (#179 lets it lapse in `dueSteps`).
+
+### exchange-service integration tests run on the real clock, the fixtures on fixed dates in December 2026
+
+#179, 2026-12-12. `CooldownFixtures.finishedCoolingExchange()` ends its cooldown at a fixed `SOME_COOLDOWN_END` (2026-12-17), so a controller integration test that needs "the cooldown has ended" passes or fails with the calendar. Use `uniqueCooledExchange()`, whose cooldown started a year before its sweep, for an ended cooldown, and test "not yet ended" in the handler or domain tests with a fixed clock.

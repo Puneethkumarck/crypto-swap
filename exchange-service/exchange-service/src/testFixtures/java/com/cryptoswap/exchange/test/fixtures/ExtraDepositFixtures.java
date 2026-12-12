@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_START_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.EXTRA_DEPOSIT_MINIMUMS;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.REQUIRED_CONFIRMATIONS;
@@ -78,7 +79,7 @@ public final class ExtraDepositFixtures {
     var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
     var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.RETURN,
       "fee-refused-first-return", SOME_REFUND_ADDRESS, "Guest asked", "alice", cryptoAmount("0.002", Asset.ETH),
-      SOME_DEPOSIT_CLOCK.instant(), false)).exchange();
+      SOME_DEPOSIT_CLOCK.instant(), false), SOME_DEPOSIT_CLOCK).exchange();
     var triggered = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
       SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
     var send = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
@@ -95,7 +96,8 @@ public final class ExtraDepositFixtures {
     var posted = withPostedExtraDeposit(exchange);
     var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
     var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
-      "closed-by-hand", null, "Returned by hand", "alice", null, SOME_DEPOSIT_CLOCK.instant(), false)).exchange();
+      "closed-by-hand", null, "Returned by hand", "alice", null, SOME_DEPOSIT_CLOCK.instant(), false),
+      SOME_DEPOSIT_CLOCK).exchange();
     var closed = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
       SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
     return updater.apply(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK)).getLast()
@@ -107,6 +109,37 @@ public final class ExtraDepositFixtures {
     var reference = dropped.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
     return new ExchangeStateUpdater().apply(dropped, dropped.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
       PostingOutcome.REFUSED, SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
+  }
+
+  public static final String CLOSE_WHILE_CONFIRMING_KEY = "close-while-confirming";
+
+  public static ExtraDepositOrder closeWhileConfirmingOrder() {
+    return new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, CLOSE_WHILE_CONFIRMING_KEY, null, "Never confirmed",
+      "alice", null, SOME_COOLDOWN_END_CLOCK.instant(), false);
+  }
+
+  public static Exchange withClosedConfirmingExtraDeposit(Exchange cooling) {
+    var updater = new ExchangeStateUpdater();
+    var opened = updater.apply(cooling, cooling.depositSteps(wrongAssetSeen(0), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_COOLDOWN_START_CLOCK)).getLast().exchange();
+    var depositId = opened.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+    var ordered = opened.orderExtraDeposit(depositId, closeWhileConfirmingOrder(), SOME_COOLDOWN_END_CLOCK)
+      .exchange();
+    return updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
+      SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange withReopenedExtraDeposit(Exchange cooling) {
+    var closed = withClosedConfirmingExtraDeposit(cooling);
+    return new ExchangeStateUpdater().apply(closed, closed.depositSteps(wrongAssetSeen(12), REQUIRED_CONFIRMATIONS,
+      EXTRA_DEPOSIT_MINIMUMS, SOME_COOLDOWN_END_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange withReopenedExtraDepositPosted(Exchange cooling, PostingOutcome outcome) {
+    var reopened = withReopenedExtraDeposit(cooling);
+    var reference = reopened.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
+    return new ExchangeStateUpdater().apply(reopened, reopened.extraDepositPostedSteps(EXTRA_TRANSFER_ID, reference,
+      outcome, SOME_ADDRESS_COOLDOWN, SOME_COOLDOWN_END_CLOCK)).getLast().exchange();
   }
 
   public static Exchange withConfirmingExtraDeposit(Exchange exchange) {

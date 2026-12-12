@@ -140,7 +140,7 @@ public class ExchangeOperatorCommandHandler {
     if (exchange.usesExtraDepositKey(order.idempotencyKey())) {
       throw IdempotencyException.extraDepositKeyReused(order.idempotencyKey());
     }
-    var change = exchange.orderExtraDeposit(depositId, order);
+    var change = exchange.orderExtraDeposit(depositId, order, clock);
     var ordered = change.exchange();
     var carriedOut = stateUpdater.apply(ordered, ordered.closedExtraDepositDueSteps(depositId, clock));
     var saved = exchanges.save(carriedOut.isEmpty() ? ordered : carriedOut.getLast().exchange());

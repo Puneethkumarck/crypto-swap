@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
@@ -87,7 +88,7 @@ class ExtraDepositReturnServiceTest {
     // given
     var posted = withPostedExtraDeposit(createdExchange());
     var depositId = depositIdOf(posted);
-    var ordered = posted.orderExtraDeposit(depositId, returnOrder()).exchange();
+    var ordered = posted.orderExtraDeposit(depositId, returnOrder(), SOME_DEPOSIT_CLOCK).exchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
 
     // when

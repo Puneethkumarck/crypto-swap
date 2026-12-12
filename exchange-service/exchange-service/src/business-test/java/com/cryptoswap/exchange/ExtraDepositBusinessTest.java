@@ -318,6 +318,70 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .hasSize(1);
   }
 
+  @Test
+  void shouldReleaseTheAddressWhenAnOperatorClosesAConfirmingDepositThenPostItOnceItConfirmsLate()
+    throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var transferId = "transfer-extra-late-" + UUID.randomUUID();
+    heldWhileConfirming(created, transferId);
+    close(created);
+    assertThat(releaseTopic.await(keyedBy(created), 1, PATIENCE)).hasSize(1);
+    await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()).status(),
+      status -> status == ExchangeStatus.EXPIRED);
+
+    // when
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 30));
+    var posting = extra.posting(created, referenceOf(created, transferId, "DEPOSIT:1"));
+    helper.publishPosted(posting);
+
+    // then
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DEPOSIT_POSTING_COMPLETED);
+    var record = ops(created).extraDeposits().getFirst();
+    assertThat(List.of(record.closed(), record.open())).isEqualTo(List.of(true, false));
+    assertThat(posting.entries()).usingRecursiveComparison()
+      .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(List.of(debit(Account.CUSTODY, Asset.ETH, "0.2"), credit(Account.OWED_TO_GUESTS, Asset.ETH, "0.2")));
+    assertThat(extra.postingsNamed(created, referenceOf(created, transferId, "DEPOSIT:1"), Duration.ofSeconds(3)))
+      .hasSize(1);
+    assertThat(releaseTopic.readFor(keyedBy(created), Duration.ofSeconds(3))).hasSize(1);
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
+  }
+
+  @Test
+  void shouldRecordTheDropOfADepositAnOperatorClosedWhileConfirmingWithNoPosting() throws Exception {
+    // given
+    givenEveryCheckPasses();
+    var created = expired();
+    var transferId = "transfer-extra-closed-dropped-" + UUID.randomUUID();
+    heldWhileConfirming(created, transferId);
+    close(created);
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.CLOSED);
+
+    // when
+    otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
+      objectMapper.writeValueAsString(new DepositDroppedNotification(created.exchangeId(), created.depositAddress(),
+        transferId, "0xextra", AssetCode.ETH, new BigDecimal("0.2"), Instant.now())));
+
+    // then
+    await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
+      status -> status == ExtraDepositStatus.DROPPED);
+    assertThat(extra.postingsNamed(created, referenceOf(created, transferId, ""), Duration.ofSeconds(3))).isEmpty();
+    assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
+  }
+
+  private void heldWhileConfirming(ExchangeResponse created, String transferId) {
+    helper.publishDeposit(depositOf(created, transferId, AssetCode.ETH, "0.2", 0));
+    await().atMost(PATIENCE).until(() -> exchangeServiceClient.exchange(created.exchangeId()).status(),
+      status -> status == ExchangeStatus.VERIFYING);
+    var pastTheCooldown = created.depositDeadline().plus(LATE_DEPOSIT_WINDOW).plus(COOLDOWN).plusSeconds(3);
+    await().atMost(PATIENCE).until(() -> Instant.now().isAfter(pastTheCooldown));
+    assertThat(releaseTopic.readFor(keyedBy(created), Duration.ofSeconds(3))).isEmpty();
+  }
+
   private ExchangeResponse expired() {
     var created = exchangeServiceClient.createExchange(UUID.randomUUID().toString(), uniqueClientIp(),
       CREATE_EXCHANGE_REQUEST);
