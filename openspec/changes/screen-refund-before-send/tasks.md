@@ -48,13 +48,13 @@
   - the guest read answers `REFUND_PENDING`, with `delayed` set in the stop.
 
   Verify with the controller integration tests.
-- [ ] 7.2 Add `RefundScreeningBusinessTest`:
+- [x] 7.2 Add `RefundScreeningBusinessTest`:
   - a refund screened and sent;
   - a refusal, then an operator's new address screened and sent.
 
   Update the existing business tests that reach a refund to play a proceed. Verify each changed class with `--tests`.
 - [x] 7.3 Add ADR-0024's refinement for the refund screening's numbered references, and update exchange-service's row in `docs/agents/harness.md` (Stages, topics, signal) and `CONTEXT.md` if a term changes. Grep the docs for "the one request whose retry asks under a new reference" and fix it. Verify by reading the diff.
-- [ ] 7.4 Run `make fast` and verify it exits 0.
+- [x] 7.4 Run `make fast` and verify it exits 0.
 
 ## Workflow follow-up
 

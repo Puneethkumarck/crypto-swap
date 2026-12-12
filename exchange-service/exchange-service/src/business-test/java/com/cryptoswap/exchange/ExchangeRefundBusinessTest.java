@@ -184,6 +184,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
         failedStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundedStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
