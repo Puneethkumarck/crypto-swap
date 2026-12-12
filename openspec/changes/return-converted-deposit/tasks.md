@@ -1,6 +1,6 @@
 ## 1. Domain: Stages, offer and the order
 
-- [ ] 1.1 `ExchangeTest`: the twelve new Stages map to Failed and their listed changes are allowed; add them to `Stage`, the Status switch, `isDelayed` and the state machine
+- [x] 1.1 `ExchangeTest`: the twelve new Stages map to Failed and their listed changes are allowed; add them to `Stage`, the Status switch, `isDelayed` and the state machine
 - [ ] 1.2 `ExchangeRecoveryTest`: `RETURN` offered from `PAYOUT_FAILED` after a failed payout and with nothing to pay out, not after a timeout, and not in any new Stage; the order moves to `VENUE_SELL_BACK_TRIGGERED` with Sell-back 1 requested, or to `VENUE_RETURN_ADDRESS_MISSING` with no address; an address there starts the sell-back
 - [ ] 1.3 Guest read and `ExchangeStage` in the ops API for the new Stages: Failed, `EXCHANGE_FAILED`, `REFUNDING` with the swept amount
 

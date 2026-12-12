@@ -2,6 +2,24 @@ package com.cryptoswap.exchange.domain.exchange.model.core;
 
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.awaitingApprovalExchange;
 import static com.cryptoswap.exchange.test.fixtures.ApprovalFixtures.unapprovedRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORTFALL_REASON;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORT_SELL_BACK;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SELL_BACK_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SHORTFALL;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SURPLUS;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellingBackExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallOrigin;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallPendingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_ADDRESS_COOLDOWN;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.SOME_COOLDOWN_END_CLOCK;
@@ -192,6 +210,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_SE
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FIRST_ORDER_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.PART_FILLED_ORDER;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SECOND_ORDER_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.UNFILLED_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
@@ -235,14 +254,19 @@ import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
+import com.cryptoswap.exchange.domain.exchange.model.events.SellBackPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPostingRequested;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
+import com.cryptoswap.exchange.domain.writeoff.model.core.RecordWriteOff;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -535,6 +559,18 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.REFUND_POSTING_TRIGGERED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_COMPLETED, Exchange.Status.REFUNDED),
         Map.entry(Exchange.Stage.REFUND_POSTING_FAILED, Exchange.Status.REFUNDED),
+        Map.entry(Exchange.Stage.VENUE_SELL_BACK_TRIGGERED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_SELL_BACK_COMPLETED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_SELL_BACK_FAILED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_SHORTFALL_COMPLETED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_COMPLETED, Exchange.Status.FAILED),
+        Map.entry(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED, Exchange.Status.FAILED),
         Map.entry(Exchange.Stage.EXPIRED, Exchange.Status.EXPIRED));
 
       // when
@@ -764,6 +800,58 @@ class ExchangeTest {
         Exchange.Stage.REFUND_SCREENING_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_COMPLETED,
         Exchange.Stage.VENUE_RETURN_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_FAILED,
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.PAYOUT_FAILED,
+        Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING,
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_TRIGGERED,
+        Exchange.Stage.VENUE_SELL_BACK_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_TRIGGERED,
+        Exchange.Stage.VENUE_SELL_BACK_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_FAILED,
+        Exchange.Stage.VENUE_SELL_BACK_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_FAILED,
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_COMPLETED,
+        Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_COMPLETED,
+        Exchange.Stage.VENUE_SELL_BACK_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED,
+        Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED,
+        Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED,
+        Exchange.Stage.VENUE_SELL_BACK_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED,
+        Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED,
+        Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_SHORTFALL_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED,
+        Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SHORTFALL_COMPLETED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED,
+        Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED,
+        Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED,
+        Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_COMPLETED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -869,6 +957,24 @@ class ExchangeTest {
         new VenueReturnPostingRequested(SOME_EXCHANGE_ID, venueReturnPostingReference(SOME_EXCHANGE_ID),
           SOME_RETURNED, SOME_RETURN_FEE,
           SOME_RETURN_LEFTOVER));
+      expected.put(new StateMachine.Transition<>(Exchange.Stage.VENUE_SELL_BACK_FAILED,
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED),
+        new VenueOrderRequested(SOME_EXCHANGE_ID, SECOND_ORDER_REFERENCE, SOME_SELL_BACK_AMOUNT, Asset.BTC));
+      var sellBackPosting = new SellBackPostingRequested(SOME_EXCHANGE_ID, SECOND_ORDER_POSTING_REFERENCE, 2,
+        SOME_SELL_BACK_AMOUNT, btc("0.49"), btc("0.0005"), eth("0"), SOME_PAYOUT_VENUE_FEES);
+      List.of(Exchange.Stage.VENUE_SELL_BACK_COMPLETED, Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED).forEach(
+        from -> expected.put(new StateMachine.Transition<>(from, Exchange.Stage.VENUE_SELL_BACK_POSTING_TRIGGERED),
+          sellBackPosting));
+      var shortfall = new WriteOffDue(SOME_EXCHANGE_ID, new RecordWriteOff(shortfallOrigin(SOME_EXCHANGE_ID),
+        SOME_EXCHANGE_ID, null, SOME_SHORTFALL, LedgerAccount.OWED_TO_GUESTS, SHORTFALL_REASON));
+      List.of(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED, Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED).forEach(
+        from -> expected.put(new StateMachine.Transition<>(from, Exchange.Stage.VENUE_RETURN_SHORTFALL_TRIGGERED),
+          shortfall));
+      var surplus = new VenueReturnSurplusPostingRequested(SOME_EXCHANGE_ID,
+        surplusPostingReference(SOME_EXCHANGE_ID), SOME_SURPLUS);
+      List.of(Exchange.Stage.VENUE_SELL_BACK_POSTING_COMPLETED, Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED)
+        .forEach(from -> expected.put(
+          new StateMachine.Transition<>(from, Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_TRIGGERED), surplus));
 
       // when
       var actual = new HashMap<StateMachine.Transition<Exchange.Stage>, @Nullable StateChangedEvent>();
@@ -953,6 +1059,18 @@ class ExchangeTest {
         case REFUND_SCREENING_TRIGGERED -> refundScreeningExchange();
         case REFUND_SCREENING_COMPLETED -> refundScreeningCompletedExchange();
         case REFUND_SCREENING_FAILED -> refundScreeningStoppedExchange();
+        case VENUE_SELL_BACK_TRIGGERED -> sellingBackExchange();
+        case VENUE_SELL_BACK_COMPLETED -> sellBackSettledExchange(SHORT_SELL_BACK);
+        case VENUE_SELL_BACK_FAILED -> sellBackTimedOutExchange();
+        case VENUE_SELL_BACK_POSTING_TRIGGERED -> sellBackPostingExchange(SHORT_SELL_BACK);
+        case VENUE_SELL_BACK_POSTING_COMPLETED -> sellBackPostedExchange(SHORT_SELL_BACK);
+        case VENUE_SELL_BACK_POSTING_FAILED -> sellBackPostingFailedExchange();
+        case VENUE_RETURN_SHORTFALL_TRIGGERED -> shortfallPendingExchange();
+        case VENUE_RETURN_SHORTFALL_COMPLETED -> shortfallSettledExchange(true);
+        case VENUE_RETURN_SHORTFALL_FAILED -> shortfallSettledExchange(false);
+        case VENUE_RETURN_SURPLUS_POSTING_TRIGGERED -> surplusPostingExchange();
+        case VENUE_RETURN_SURPLUS_POSTING_COMPLETED -> surplusPostedExchange();
+        case VENUE_RETURN_SURPLUS_POSTING_FAILED -> surplusPostingFailedExchange();
         case EXPIRED -> expiredExchange();
       };
     }
@@ -1444,7 +1562,9 @@ class ExchangeTest {
           Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
           Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
           Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_MOVE_FAILED,
-          Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Stage.REFUND_SCREENING_FAILED)
+          Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Stage.REFUND_SCREENING_FAILED,
+          Exchange.Stage.VENUE_SELL_BACK_FAILED, Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED,
+          Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED, Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED)
         .contains(stage));
     }
 
