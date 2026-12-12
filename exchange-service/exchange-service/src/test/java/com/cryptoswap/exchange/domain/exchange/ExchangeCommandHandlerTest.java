@@ -113,8 +113,10 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETRY_
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURNED;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_FEE;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_LEFTOVER;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RETURN_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.holdingMoveFailedWithAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.orderFailedWithoutRefundAddressExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.ordered;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retried;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressMissingExchange;
@@ -166,8 +168,14 @@ import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refu
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.retriedAt;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningEntered;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturnFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturnTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedReturningExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
@@ -5922,6 +5930,223 @@ class ExchangeCommandHandlerTest {
 
       // then
       assertThat(actual).isEqualTo(Recovery.restarted());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  @Nested
+  class VenueReturnScreeningTests {
+
+    private static final Clock LATER = Clock.fixed(SOME_REFUND_SCREENING_DECISION_TIME.plusSeconds(60),
+      ZoneOffset.UTC);
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
+        SOME_MARGIN, new ExchangeStateUpdater(), clock);
+    }
+
+    @Test
+    void shouldSaveTheReturnsScreeningAndCarryOutTheReturnOrder() {
+      // given
+      var ordered = returnOrderedExchange();
+      var changes = returnScreeningEntered(ordered);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+      InOrder inOrder = Mockito.inOrder(eventPublisher);
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestVenueReturnScreening(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.screening(new ResultWait(SOME_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT)));
+      then(exchanges).should().save(changes.getLast().exchange());
+      changes.forEach(change -> then(eventPublisher).should(inOrder).publish(change.event()));
+      assertThat(changes.getLast().exchange()).extracting(Exchange::awaitsReturnOrder, Exchange::venueReturn)
+        .containsExactly(false, null);
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnsScreeningWasAlreadyRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnScreeningExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestVenueReturnScreening(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.screening(new ResultWait(SOME_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT)));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerTheReturnsWaitOnceTheScreenedReturnWasRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screenedReturningExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestVenueReturnScreening(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.refundRequested(new ResultWait(
+        venueReturnReference(SOME_EXCHANGE_ID), SOME_PAYOUT_TIMEOUT)));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldWaitForAnAddressWhenNoneIsOnFile(CapturedOutput output) {
+      // given
+      var ordered = ordered(orderFailedWithoutRefundAddressExchange(), SOME_RETURN_ORDER);
+      var changes = returnScreeningEntered(ordered);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestVenueReturnScreening(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.none());
+      assertThat(changes.getLast().exchange().getCurrentState())
+        .isEqualTo(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING);
+      assertThat(output.getAll()).containsPattern("ERROR .*No Refund Address for the return from the Venue");
+    }
+
+    @Test
+    void shouldWriteNothingWhileTheReturnWaitsForAnAddress() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnAddressMissingExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestVenueReturnScreening(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.none());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldScreenTheOperatorsAddressForTheStoppedReturnUnderTheNextNumber() {
+      // given
+      var given = returnScreeningStoppedExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+      var changes = returnScreeningEntered(given);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(given));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestVenueReturnScreening(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.screening(new ResultWait(SECOND_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT)));
+    }
+
+    @Test
+    void shouldSaveTheReturnAndPublishItsWithdrawalOnAProceed() {
+      // given
+      var screening = returnScreeningExchange();
+      var changes = refundScreeningDecided(screening, ScreeningDecision.PROCEED);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+      InOrder inOrder = Mockito.inOrder(eventPublisher);
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED, null);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.refundRequested(new ResultWait(
+        venueReturnReference(SOME_EXCHANGE_ID), SOME_PAYOUT_TIMEOUT)));
+      then(exchanges).should().save(changes.getLast().exchange());
+      changes.forEach(change -> then(eventPublisher).should(inOrder).publish(change.event()));
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheReturnsProceedWasAlreadyApplied() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screenedReturningExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED, null);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.refundRequested(new ResultWait(
+        venueReturnReference(SOME_EXCHANGE_ID), SOME_PAYOUT_TIMEOUT)));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopTheReturnForAnOperatorOnARefusal(CapturedOutput output) {
+      // given
+      var screening = returnScreeningExchange();
+      var change = refundScreeningDecided(screening, ScreeningDecision.REFUSE).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.REFUSE, null);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.stopped());
+      assertThat(change.exchange().venueReturn()).isNull();
+      assertThat(output.getAll()).containsPattern("ERROR .*Refund Address screening stopped the refund, the Exchange "
+        + "waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldRestartAScreenedReturnsRetryWithAScreening() {
+      // given
+      var orderedRetry = screenedReturnFailedExchange().orderRecovery(SOME_RETRY_ORDER, LATER).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(orderedRetry));
+      given(exchanges.save(any(Exchange.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.restarted());
+    }
+
+    @Test
+    void shouldAnswerTheReturnsRestartAgainWithNoWriteOnceTheRetryIsScreened() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+        .willReturn(Optional.of(retriedAt(screenedReturnFailedExchange(), LATER)));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.restarted());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerTheRetryOfATimedOutScreenedReturnAsRetriedUnderTheSameReference() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+        .willReturn(Optional.of(retriedAt(screenedReturnTimedOutExchange(), LATER)));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.VENUE_RETURN_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(venueReturnReference(SOME_EXCHANGE_ID),
+        SOME_PAYOUT_TIMEOUT), 0));
       then(eventPublisher).shouldHaveNoInteractions();
     }
   }

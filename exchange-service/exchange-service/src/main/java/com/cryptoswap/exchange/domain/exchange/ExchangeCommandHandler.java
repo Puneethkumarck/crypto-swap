@@ -51,6 +51,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderCap;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.VenueOrderTimeout;
+import com.cryptoswap.exchange.domain.exchange.model.core.VenueReturnTransfer;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +60,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -68,6 +70,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class ExchangeCommandHandler {
+
+  private static final Set<Exchange.Stage> SCREENING_STAGES = Set.of(Exchange.Stage.REFUND_SCREENING_TRIGGERED,
+    Exchange.Stage.REFUND_SCREENING_COMPLETED, Exchange.Stage.REFUND_SCREENING_FAILED);
 
   private final ExchangeRepository exchanges;
   private final EventPublisher<StateChangedEvent> eventPublisher;
@@ -1012,7 +1017,8 @@ public class ExchangeCommandHandler {
 
   private static boolean restartedOnRetry(Exchange exchange, Exchange.Stage stop) {
     return (stop == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.holdingMove() == null)
-      || (stop == Exchange.Stage.REFUND_FAILED && exchange.screensRefundRetry());
+      || (stop == Exchange.Stage.REFUND_FAILED && exchange.screensRefundRetry())
+      || (stop == Exchange.Stage.VENUE_RETURN_FAILED && exchange.screensVenueReturnRetry());
   }
 
   private Recovery retried(Exchange exchange, Exchange.Stage stop) {
@@ -1240,6 +1246,44 @@ public class ExchangeCommandHandler {
     return RefundScreeningStart.screening(wait);
   }
 
+  @Transactional
+  public RefundScreeningStart requestVenueReturnScreening(UUID exchangeId) {
+    var exchange = find(exchangeId);
+    if (exchange.screensAddressOnFile()) {
+      log.info("Return screening already requested exchangeId={} reference={}", exchangeId,
+        Objects.requireNonNull(exchange.refundScreening()).reference());
+      return RefundScreeningStart.screening(refundScreeningWait(exchange));
+    }
+    var changes = stateUpdater.apply(exchange, exchange.venueReturnScreeningSteps(clock));
+    if (changes.isEmpty()) {
+      var requested = exchange.venueReturn();
+      if (requested != null && !SCREENING_STAGES.contains(exchange.getCurrentState())) {
+        log.info("Return from the Venue already requested exchangeId={} stage={}", exchangeId,
+          exchange.getCurrentState());
+        return RefundScreeningStart.refundRequested(venueReturnWait(requested));
+      }
+      log.info("Return from the Venue waits for an address or an order exchangeId={} stage={}", exchangeId,
+        exchange.getCurrentState());
+      return RefundScreeningStart.none();
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (saved.getCurrentState() != Exchange.Stage.REFUND_SCREENING_TRIGGERED) {
+      log.error("No Refund Address for the return from the Venue, the Exchange waits for an operator exchangeId={}",
+        exchangeId);
+      return RefundScreeningStart.none();
+    }
+    var wait = refundScreeningWait(saved);
+    log.info("Refund Address screening requested before the return exchangeId={} reference={}", exchangeId,
+      wait.reference());
+    return RefundScreeningStart.screening(wait);
+  }
+
+  private ResultWait venueReturnWait(VenueReturnTransfer venueReturn) {
+    return new ResultWait(venueReturn.reference(), payoutTimeout.duration());
+  }
+
   private static RefundScreeningStart startOf(Optional<ResultWait> refundWait) {
     return refundWait.map(RefundScreeningStart::refundRequested).orElseGet(RefundScreeningStart::none);
   }
@@ -1277,6 +1321,10 @@ public class ExchangeCommandHandler {
     var screening = Objects.requireNonNull(exchange.refundScreening(), "a refund screening");
     if (screening.state() == RefundScreeningState.STOPPED) {
       return RefundScreeningEnd.stopped();
+    }
+    if (exchange.returnsFromTheVenue()) {
+      var venueReturn = Objects.requireNonNull(exchange.venueReturn(), "a screened return");
+      return RefundScreeningEnd.refundRequested(venueReturnWait(venueReturn));
     }
     return refundWait(exchange).map(RefundScreeningEnd::refundRequested).orElseGet(RefundScreeningEnd::unavailable);
   }

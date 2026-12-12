@@ -17,6 +17,8 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_H
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.failedWithdrawal;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.addressScreeningRequest;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningReference;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.failedOrderResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.partFilledOrderResult;
@@ -27,6 +29,7 @@ import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.amountOf
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.cryptoswap.compliance.api.model.AddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.NetworkFeeResponse;
@@ -95,6 +98,7 @@ class RecoveryBusinessTest extends BusinessTest {
   private KafkaTestTopic watchTopic;
   private KafkaTestTopic orderTopic;
   private KafkaTestTopic withdrawTopic;
+  private KafkaTestTopic addressScreeningTopic;
   private ExchangeBusinessTestHelper helper;
 
   @Autowired
@@ -115,6 +119,7 @@ class RecoveryBusinessTest extends BusinessTest {
     watchTopic = new KafkaTestTopic(context.kafkaBrokers(), context.watchRequests());
     orderTopic = new KafkaTestTopic(context.kafkaBrokers(), context.orderRequests());
     withdrawTopic = new KafkaTestTopic(context.kafkaBrokers(), context.withdrawRequests());
+    addressScreeningTopic = new KafkaTestTopic(context.kafkaBrokers(), context.addressScreeningRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
     givenEveryCheckPasses();
@@ -123,6 +128,7 @@ class RecoveryBusinessTest extends BusinessTest {
 
   @AfterEach
   void closeTopics() {
+    addressScreeningTopic.close();
     withdrawTopic.close();
     orderTopic.close();
     watchTopic.close();
@@ -233,6 +239,13 @@ class RecoveryBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    assertThat(addressScreeningTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), AddressScreeningRequest.class))
+      .containsExactly(addressScreeningRequest(created.exchangeId(), refundScreeningReference(created.exchangeId(),
+        1), com.cryptoswap.exchange.domain.common.model.Asset.BTC, SOME_REFUND_ADDRESS));
+    var withdrawnBeforeTheDecision = withdrawTopic.readToEnd(keyedBy(created));
+    helper.publishRefundAddressCleared(created);
+    assertThat(withdrawnBeforeTheDecision).isEmpty();
     assertThat(withdrawalsOf(created, 1)).containsExactly(new WithdrawCommand(created.exchangeId(),
       returnReference(created), com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal("0.5"), SOME_REFUND_ADDRESS));
     awaitRefund(created, ExchangeStatus.FAILED, new RefundResponse(RefundState.REFUNDING, btc("0.5"), null));
@@ -264,8 +277,32 @@ class RecoveryBusinessTest extends BusinessTest {
 
     // then
     assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    assertThat(addressScreeningTopic.await(keyedBy(created), 1, PATIENCE))
+      .extracting(record -> objectMapper.readValue(record.value(), AddressScreeningRequest.class))
+      .containsExactly(addressScreeningRequest(created.exchangeId(), refundScreeningReference(created.exchangeId(),
+        1), com.cryptoswap.exchange.domain.common.model.Asset.BTC, SOME_REFUND_ADDRESS));
+    var withdrawnBeforeTheDecision = withdrawTopic.readToEnd(keyedBy(created));
+    helper.publishRefundAddressCleared(created);
+    assertThat(withdrawnBeforeTheDecision).isEmpty();
     assertThat(withdrawalsOf(created, 1)).containsExactly(new WithdrawCommand(created.exchangeId(),
       returnReference(created), com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal("0.5"), SOME_REFUND_ADDRESS));
+  }
+
+  @Test
+  void shouldWithdrawNothingAndWaitForAnOperatorWhenTheReturnsScreeningIsRefused() throws Exception {
+    // given
+    var created = orderFailed(helper.createdWithRunningWorkflow());
+    order(created, "business-return-refused", RecoveryAction.RETURN);
+    addressScreeningTopic.await(keyedBy(created), 1, PATIENCE);
+
+    // when
+    helper.publishRefundAddressDecision(created, 1, Decision.REFUSE);
+
+    // then
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(exchangeServiceClient.exchange(created.exchangeId()))
+      .extracting(ExchangeResponse::status, ExchangeResponse::delayed)
+      .containsExactly(ExchangeStatus.REFUND_PENDING, true));
+    assertThat(withdrawTopic.readToEnd(keyedBy(created))).isEmpty();
   }
 
   @Test

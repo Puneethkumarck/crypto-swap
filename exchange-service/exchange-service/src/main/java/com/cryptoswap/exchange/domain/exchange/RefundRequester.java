@@ -38,7 +38,8 @@ public class RefundRequester {
     var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
     var asset = exchange.pair().send();
     var readsFee = decision == ScreeningDecision.PROCEED && exchange.awaitsRefundScreening(reference)
-      && exchange.refund() == null && asset.paysItsOwnNetworkFee();
+      && exchange.refund() == null && !exchange.returnsFromTheVenue()
+      && asset.paysItsOwnNetworkFee();
     var fee = readsFee ? refundFees.refundFeeOf(asset) : null;
     return commandHandler.applyRefundScreening(exchangeId, reference, decision, fee);
   }

@@ -48,6 +48,20 @@ class RefundScreeningActivitiesImplTest {
   }
 
   @Test
+  void shouldRequestTheReturnsScreeningAndSayWhatTheWorkflowWaitsFor() {
+    // given
+    var start = RefundScreeningStart.screening(new ResultWait(SOME_REFUND_SCREENING_REFERENCE,
+      SOME_REFUND_SCREENING_TIMEOUT));
+    given(commandHandler.requestVenueReturnScreening(SOME_EXCHANGE_ID)).willReturn(start);
+
+    // when
+    var actual = activities.requestVenueReturnScreening(SOME_EXCHANGE_ID);
+
+    // then
+    assertThat(actual).isEqualTo(start);
+  }
+
+  @Test
   void shouldApplyTheDecisionThroughTheRequesterWhichReadsTheFee() {
     // given
     var end = RefundScreeningEnd.refundRequested(new ResultWait(SOME_REFUND_REFERENCE, SOME_REFUND_TIMEOUT));

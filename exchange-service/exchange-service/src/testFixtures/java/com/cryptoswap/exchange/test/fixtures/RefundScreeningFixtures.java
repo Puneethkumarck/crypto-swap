@@ -2,6 +2,9 @@ package com.cryptoswap.exchange.test.fixtures;
 
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.SOME_MARGIN;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.FAILED_RETURN;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnAddressHeldExchange;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.returnOrderedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.FAILED_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_FEE_ESTIMATE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REASON;
@@ -112,5 +115,39 @@ public final class RefundScreeningFixtures {
     var ordered = exchange.orderRecovery(new RecoveryOrder("retry-" + exchange.stageHistory().size(),
       RecoveryAction.RETRY, "Screened again"), clock).exchange();
     return new ExchangeStateUpdater().apply(ordered, ordered.retrySteps(SOME_MARGIN, clock)).getLast().exchange();
+  }
+
+  public static List<ExchangeChangeResult> returnScreeningEntered(Exchange exchange) {
+    return new ExchangeStateUpdater().apply(exchange, exchange.venueReturnScreeningSteps(
+      SOME_REFUND_SCREENING_CLOCK));
+  }
+
+  public static Exchange returnScreeningExchange() {
+    return returnScreeningEntered(returnOrderedExchange()).getLast().exchange();
+  }
+
+  public static Exchange heldAddressReturnScreeningExchange() {
+    var held = returnAddressHeldExchange();
+    var ordered = held.orderRecovery(new RecoveryOrder("return-held", RecoveryAction.RETURN, "Return it"),
+      SOME_REFUND_SCREENING_CLOCK).exchange();
+    return returnScreeningEntered(ordered).getLast().exchange();
+  }
+
+  public static Exchange returnScreeningStoppedExchange() {
+    return refundScreeningDecided(returnScreeningExchange(), ScreeningDecision.REFUSE).getLast().exchange();
+  }
+
+  public static Exchange screenedReturningExchange() {
+    return refundScreeningDecided(returnScreeningExchange(), ScreeningDecision.PROCEED).getLast().exchange();
+  }
+
+  public static Exchange screenedReturnFailedExchange() {
+    var returning = screenedReturningExchange();
+    return new ExchangeStateUpdater().apply(returning, returning.venueReturnResultSteps(FAILED_RETURN,
+      SOME_REFUND_SCREENING_DECISION_CLOCK)).getLast().exchange();
+  }
+
+  public static Exchange screenedReturnTimedOutExchange() {
+    return screenedReturningExchange().failVenueReturn(SOME_REFUND_SCREENING_DECISION_CLOCK).exchange();
   }
 }
