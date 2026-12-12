@@ -27,8 +27,8 @@
 
 ## 4. The command handler and Activities
 
-- [ ] 4.1 Add `ExchangeCommandHandler.requestRefundScreening`, `applyRefundScreening` and `refundScreeningTimedOut`, and widen `refundWasDue`, `carryOutRecovery`, `recoveryCarriedOut` and `retried` for the screening Stages and the failed-refund retry. Verify in `ExchangeCommandHandlerTest` with a `RefundScreeningTests` nested group. Each new method gets a `shouldWriteNothing…` run-twice test, plus tests for `refundUnrequested` from the screening Stages.
-- [ ] 4.2 Add `RefundScreeningActivities` (`namePrefix`) and its implementation, which reads the fee estimate outside the transaction for a proceed only. Add the `RefundScreeningStart` and `RefundScreeningEnd` results. Verify with `RefundScreeningActivitiesImplTest`.
+- [x] 4.1 Add `ExchangeCommandHandler.requestRefundScreening`, `applyRefundScreening` and `refundScreeningTimedOut`, and widen `refundWasDue`, `carryOutRecovery`, `recoveryCarriedOut` and `retried` for the screening Stages and the failed-refund retry. Verify in `ExchangeCommandHandlerTest` with a `RefundScreeningTests` nested group. Each new method gets a `shouldWriteNothing…` run-twice test, plus tests for `refundUnrequested` from the screening Stages.
+- [x] 4.2 Add `RefundScreeningActivities` (`namePrefix`) and its implementation, which reads the fee estimate outside the transaction for a proceed only. Add the `RefundScreeningStart` and `RefundScreeningEnd` results. Verify with `RefundScreeningActivitiesImplTest`.
 
 ## 5. The decision reaches the Workflow
 

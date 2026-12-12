@@ -2,7 +2,9 @@ package com.cryptoswap.exchange.domain.exchange;
 
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningEnd;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Optional;
@@ -30,5 +32,14 @@ public class RefundRequester {
     var asset = exchange.pair().send();
     var fee = asset.paysItsOwnNetworkFee() ? refundFees.refundFeeOf(asset) : null;
     return commandHandler.requestRefund(exchangeId, reason, fee);
+  }
+
+  public RefundScreeningEnd applyRefundScreening(UUID exchangeId, String reference, ScreeningDecision decision) {
+    var exchange = exchanges.findByPublicId(exchangeId).orElseThrow(() -> ExchangeNotFoundException.of(exchangeId));
+    var asset = exchange.pair().send();
+    var readsFee = decision == ScreeningDecision.PROCEED && exchange.awaitsRefundScreening(reference)
+      && exchange.refund() == null && asset.paysItsOwnNetworkFee();
+    var fee = readsFee ? refundFees.refundFeeOf(asset) : null;
+    return commandHandler.applyRefundScreening(exchangeId, reference, decision, fee);
   }
 }

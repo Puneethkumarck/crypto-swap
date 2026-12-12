@@ -32,6 +32,9 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningEnd;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningStart;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningState;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.RequiredConfirmations;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
@@ -1003,10 +1006,13 @@ public class ExchangeCommandHandler {
     return switch (last.action()) {
       case RETURN -> Recovery.returning();
       case REFUND -> Recovery.refunding();
-      case RETRY -> stop == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.holdingMove() == null
-        ? Recovery.restarted()
-        : retried(exchange, stop);
+      case RETRY -> restartedOnRetry(exchange, stop) ? Recovery.restarted() : retried(exchange, stop);
     };
+  }
+
+  private static boolean restartedOnRetry(Exchange exchange, Exchange.Stage stop) {
+    return (stop == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.holdingMove() == null)
+      || (stop == Exchange.Stage.REFUND_FAILED && exchange.refundScreening() != null);
   }
 
   private Recovery retried(Exchange exchange, Exchange.Stage stop) {
@@ -1018,6 +1024,7 @@ public class ExchangeCommandHandler {
       case SWEEP_FAILED -> Recovery.retried(sweepWait(exchange), 0);
       case HOLDING_MOVE_FAILED -> Recovery.retried(holdingMoveWait(exchange), 0);
       case REFUND_FAILED -> Recovery.retried(new ResultWait(exchange.refundReference(), refundTimeout.duration()), 0);
+      case REFUND_SCREENING_FAILED -> Recovery.retried(refundScreeningWait(exchange), 0);
       case REFUND_POSTING_FAILED -> Recovery.retried(new ResultWait(exchange.refundPostingReference(),
         postingTimeout.duration()), 0);
       case VENUE_CREDIT_FAILED -> Recovery.retried(new ResultWait(
@@ -1203,6 +1210,93 @@ public class ExchangeCommandHandler {
     return refundWait(saved);
   }
 
+  public ResultWait refundScreeningWait(Exchange exchange) {
+    var screening = Objects.requireNonNull(exchange.refundScreening(), "a refund screening");
+    return new ResultWait(screening.reference(), screeningTimeout.duration());
+  }
+
+  @Transactional
+  public RefundScreeningStart requestRefundScreening(UUID exchangeId, RefundReason reason) {
+    var exchange = find(exchangeId);
+    if (exchange.screensAddressOnFile()) {
+      log.info("Refund screening already requested exchangeId={} reference={}", exchangeId,
+        Objects.requireNonNull(exchange.refundScreening()).reference());
+      return RefundScreeningStart.screening(refundScreeningWait(exchange));
+    }
+    if (exchange.isRefundDecided()) {
+      log.info("Refund already decided exchangeId={} stage={}", exchangeId, exchange.getCurrentState());
+      return startOf(refundWait(exchange));
+    }
+    if (exchange.refundAddress() == null) {
+      return startOf(stopWithoutRefundAddress(exchangeId, reason));
+    }
+    requireCoinsAtTheirSource(exchange);
+    var changes = stateUpdater.apply(exchange, exchange.refundScreeningSteps(reason, clock));
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    var wait = refundScreeningWait(saved);
+    log.info("Refund Address screening requested exchangeId={} reference={}", exchangeId, wait.reference());
+    return RefundScreeningStart.screening(wait);
+  }
+
+  private static RefundScreeningStart startOf(Optional<ResultWait> refundWait) {
+    return refundWait.map(RefundScreeningStart::refundRequested).orElseGet(RefundScreeningStart::none);
+  }
+
+  @Transactional
+  public RefundScreeningEnd applyRefundScreening(UUID exchangeId, String reference, ScreeningDecision decision,
+    @Nullable CryptoAmount feeEstimate) {
+    var exchange = find(exchangeId);
+    if (exchange.refundScreeningDecided(reference)) {
+      log.info("Refund screening decision already applied exchangeId={} reference={} stage={}", exchangeId,
+        reference, exchange.getCurrentState());
+      return endOf(exchange);
+    }
+    var changes = stateUpdater.apply(exchange, exchange.refundScreeningDecisionSteps(reference, decision,
+      feeEstimate, clock));
+    if (changes.isEmpty()) {
+      log.info("Refund screening decision changes nothing exchangeId={} reference={} decision={} stage={}",
+        exchangeId, reference, decision, exchange.getCurrentState());
+      return RefundScreeningEnd.ignored();
+    }
+    var saved = exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    if (decision != ScreeningDecision.PROCEED) {
+      log.error("Refund Address screening stopped the refund, the Exchange waits for an operator exchangeId={} "
+        + "reference={} decision={}", exchangeId, reference, decision);
+    } else {
+      log.info("Refund Address screening proceeds exchangeId={} reference={} stage={}", exchangeId, reference,
+        saved.getCurrentState());
+    }
+    return endOf(saved);
+  }
+
+  private RefundScreeningEnd endOf(Exchange exchange) {
+    var screening = Objects.requireNonNull(exchange.refundScreening(), "a refund screening");
+    if (screening.state() == RefundScreeningState.STOPPED) {
+      return RefundScreeningEnd.stopped();
+    }
+    return refundWait(exchange).map(RefundScreeningEnd::refundRequested).orElseGet(RefundScreeningEnd::unavailable);
+  }
+
+  @Transactional
+  public void refundScreeningTimedOut(UUID exchangeId, String reference) {
+    var exchange = find(exchangeId);
+    var changes = stateUpdater.apply(exchange, exchange.refundScreeningTimeoutSteps(reference, clock));
+    if (changes.isEmpty()) {
+      log.info("Refund screening timeout changes nothing exchangeId={} reference={} stage={}", exchangeId, reference,
+        exchange.getCurrentState());
+      return;
+    }
+    exchanges.save(changes.getLast().exchange());
+    changes.forEach(change -> eventPublisher.publish(change.event()));
+    logStageChanges(exchange, changes);
+    log.error("Refund Address screening timed out, the Exchange waits for an operator exchangeId={} reference={}",
+      exchangeId, reference);
+  }
+
   @Transactional
   public Optional<ResultWait> stopWithoutRefundAddress(UUID exchangeId, RefundReason reason) {
     var exchange = find(exchangeId);
@@ -1336,7 +1430,9 @@ public class ExchangeCommandHandler {
       || refundAddressGivenInRefundPending(exchange) || guestDidNotApproveFreshEstimate(exchange)
       || exchange.awaitsRefundOrder()
       || (exchange.getCurrentState() == Exchange.Stage.HOLDING_MOVE_FAILED && exchange.refundAddress() != null)
-      || (exchange.getCurrentState() == Exchange.Stage.SWEEP_FAILED && exchange.restartRunning());
+      || (exchange.getCurrentState() == Exchange.Stage.SWEEP_FAILED && exchange.restartRunning())
+      || exchange.getCurrentState() == Exchange.Stage.REFUND_SCREENING_TRIGGERED
+      || exchange.getCurrentState() == Exchange.Stage.REFUND_SCREENING_FAILED;
   }
 
   private static void requireCoinsAtTheirSource(Exchange exchange) {

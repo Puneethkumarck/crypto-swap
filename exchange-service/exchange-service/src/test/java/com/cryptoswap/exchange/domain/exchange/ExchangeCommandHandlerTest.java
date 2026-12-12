@@ -155,6 +155,19 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SECOND_REFUND_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_DECISION_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_DECISION_TIME;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningDecided;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningEntered;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningStoppedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.retriedAt;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
@@ -247,6 +260,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundFeeQuote;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningEnd;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTimeout;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
@@ -5571,5 +5586,333 @@ class ExchangeCommandHandlerTest {
       then(eventPublisher).shouldHaveNoInteractions();
       assertThat(output).contains("Deposit Address already kept for an open extra deposit");
     }
+  }
+
+  @Nested
+  class RefundScreeningTests {
+
+    private static final Clock LATER = Clock.fixed(SOME_REFUND_SCREENING_DECISION_TIME.plusSeconds(60),
+      ZoneOffset.UTC);
+
+    private ExchangeCommandHandler handlerAt(Clock clock) {
+      return new ExchangeCommandHandler(exchanges, eventPublisher, SOME_DEPOSIT_WINDOW, SOME_LATE_DEPOSIT_WINDOW,
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, new PostingTimeout(SOME_POSTING_TIMEOUT),
+        new ScreeningTimeout(SOME_SCREENING_TIMEOUT),
+        new SweepTimeout(SOME_SWEEP_TIMEOUT),
+        new VenueCreditTimeout(SOME_VENUE_CREDIT_TIMEOUT), new VenueOrderTimeout(SOME_VENUE_ORDER_TIMEOUT),
+        SOME_VENUE_ORDER_CAP, new PayoutTimeout(SOME_PAYOUT_TIMEOUT), new RefundTimeout(SOME_REFUND_TIMEOUT),
+        SOME_APPROVAL_TIMEOUT, SOME_ADDRESS_COOLDOWN, SOME_HOLDING_MOVE_DELAY,
+        SOME_MARGIN, new ExchangeStateUpdater(), clock);
+    }
+
+    @Test
+    void shouldSaveTheScreeningAndPublishItsRequestInOrder() {
+      // given
+      var screened = screenedExchange();
+      var changes = refundScreeningEntered(screened);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+      InOrder inOrder = Mockito.inOrder(eventPublisher);
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_REASON);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.screening(new ResultWait(SOME_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT)));
+      then(exchanges).should().save(changes.getLast().exchange());
+      then(eventPublisher).should(inOrder).publish(changes.getFirst().event());
+      then(eventPublisher).should(inOrder).publish(changes.getLast().event());
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheScreeningOfTheAddressOnFileWasAlreadyRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundScreeningExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_REASON);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.screening(new ResultWait(SOME_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT)));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldAnswerTheRefundsWaitOnceTheScreenedRefundWasRequested() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screenedRefundingExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_REASON);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.refundRequested(new ResultWait(SOME_REFUND_REFERENCE,
+        SOME_REFUND_TIMEOUT)));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWaitForARefundAddressWithNoneOnFile() {
+      // given
+      var screened = screenedExchangeWithoutRefundAddress();
+      var change = screened.stopWithoutRefundAddress(SOME_REFUND_REASON, SOME_REFUND_SCREENING_CLOCK);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screened));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_REASON);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.none());
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @Test
+    void shouldScreenTheOperatorsAddressUnderTheNextNumber() {
+      // given
+      var given = refundScreeningStoppedExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+      var changes = refundScreeningEntered(given);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(given));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_CLOCK).requestRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_REASON);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningStart.screening(new ResultWait(SECOND_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT)));
+      then(eventPublisher).should().publish(changes.getLast().event());
+    }
+
+    @Test
+    void shouldSaveTheRefundAndPublishItsRequestOnAProceed() {
+      // given
+      var screening = refundScreeningExchange();
+      var changes = refundScreeningDecided(screening, ScreeningDecision.PROCEED);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+      InOrder inOrder = Mockito.inOrder(eventPublisher);
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.refundRequested(new ResultWait(SOME_REFUND_REFERENCE,
+        SOME_REFUND_TIMEOUT)));
+      then(exchanges).should().save(changes.getLast().exchange());
+      changes.forEach(change -> then(eventPublisher).should(inOrder).publish(change.event()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopForAnOperatorOnAnyOtherDecision(ScreeningDecision decision, CapturedOutput output) {
+      // given
+      var screening = refundScreeningExchange();
+      var change = refundScreeningDecided(screening, decision).getLast();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, decision, null);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.stopped());
+      then(exchanges).should().save(change.exchange());
+      assertThat(output.getAll()).containsPattern("ERROR .*Refund Address screening stopped the refund, the Exchange "
+        + "waits for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldAnswerUnavailableWhenTheFeeLeavesNothingToSend() {
+      // given
+      var screening = refundScreeningExchange();
+      var fee = cryptoAmount("0.6", Asset.BTC);
+      var changes = new ExchangeStateUpdater().apply(screening, screening.refundScreeningDecisionSteps(
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED, fee, SOME_REFUND_SCREENING_DECISION_CLOCK));
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      given(exchanges.save(changes.getLast().exchange())).willReturn(changes.getLast().exchange());
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED, fee);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.unavailable());
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheProceedWasAlreadyApplied() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screenedRefundingExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.refundRequested(new ResultWait(SOME_REFUND_REFERENCE,
+        SOME_REFUND_TIMEOUT)));
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheRefusalWasAlreadyApplied() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundScreeningStoppedExchange()));
+
+      // when
+      var actual = handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).applyRefundScreening(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.REFUSE, null);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.stopped());
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldIgnoreAProceedForAnEarlierReference() {
+      // given
+      var second = refundScreeningEntered(refundScreeningStoppedExchange().setRefundAddress(
+        SOME_REFUND_ADDRESS_ORDER).exchange()).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(second));
+
+      // when
+      var actual = handlerAt(LATER).applyRefundScreening(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE,
+        ScreeningDecision.PROCEED, SOME_REFUND_FEE_ESTIMATE);
+
+      // then
+      assertThat(actual).isEqualTo(RefundScreeningEnd.ignored());
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldStopForAnOperatorWhenTheScreeningTimesOut(CapturedOutput output) {
+      // given
+      var screening = refundScreeningExchange();
+      var timedOut = new ExchangeStateUpdater().apply(screening, screening.refundScreeningTimeoutSteps(
+        SOME_REFUND_SCREENING_REFERENCE, SOME_REFUND_SCREENING_DECISION_CLOCK)).getLast().exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      given(exchanges.save(timedOut)).willReturn(timedOut);
+
+      // when
+      handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).refundScreeningTimedOut(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE);
+
+      // then
+      then(exchanges).should().save(timedOut);
+      assertThat(output.getAll()).containsPattern("ERROR .*Refund Address screening timed out, the Exchange waits "
+        + "for an operator exchangeId=" + SOME_EXCHANGE_ID);
+    }
+
+    @Test
+    void shouldWriteNothingWhenTheScreeningTimeoutWasAlreadyRecorded() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundScreeningTimedOutExchange()));
+
+      // when
+      handlerAt(SOME_REFUND_SCREENING_DECISION_CLOCK).refundScreeningTimedOut(SOME_EXCHANGE_ID,
+        SOME_REFUND_SCREENING_REFERENCE);
+
+      // then
+      then(exchanges).should().findByPublicId(SOME_EXCHANGE_ID);
+      then(exchanges).shouldHaveNoMoreInteractions();
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.cryptoswap.exchange.domain.exchange.ExchangeCommandHandlerTest#screeningStages")
+    void shouldStopInRefundFailedWhenTheRefundCannotBeRequestedFromAScreeningStage(Exchange screening) {
+      // given
+      var change = screening.failRefundRequest(SOME_REFUND_REASON, LATER);
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(screening));
+      given(exchanges.save(change.exchange())).willReturn(change.exchange());
+
+      // when
+      handlerAt(LATER).refundUnrequested(SOME_EXCHANGE_ID, SOME_REFUND_REASON, "fee estimate refused");
+
+      // then
+      then(exchanges).should().save(change.exchange());
+    }
+
+    @Test
+    void shouldRetryTheStoppedScreeningUnderTheNextNumber() {
+      // given
+      var orderedRetry = refundScreeningStoppedExchange().orderRecovery(SOME_RETRY_ORDER, LATER).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(orderedRetry));
+      given(exchanges.save(any(Exchange.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.REFUND_SCREENING_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(SECOND_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT), 0));
+    }
+
+    @Test
+    void shouldAnswerTheRetriedScreeningAgainWithNoWrite() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+        .willReturn(Optional.of(retriedAt(refundScreeningStoppedExchange(), LATER)));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.REFUND_SCREENING_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.retried(new ResultWait(SECOND_REFUND_SCREENING_REFERENCE,
+        SOME_SCREENING_TIMEOUT), 0));
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void shouldRestartAScreenedRefundsRetryWithAScreening() {
+      // given
+      var orderedRetry = screenedRefundFailedExchange().orderRecovery(SOME_RETRY_ORDER, LATER).exchange();
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(orderedRetry));
+      given(exchanges.save(any(Exchange.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.REFUND_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.restarted());
+    }
+
+    @Test
+    void shouldAnswerTheRestartAgainWithNoWriteOnceTheRetryIsScreened() {
+      // given
+      given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+        .willReturn(Optional.of(retriedAt(screenedRefundFailedExchange(), LATER)));
+
+      // when
+      var actual = handlerAt(LATER).carryOutRecovery(SOME_EXCHANGE_ID, Exchange.Stage.REFUND_FAILED);
+
+      // then
+      assertThat(actual).isEqualTo(Recovery.restarted());
+      then(eventPublisher).shouldHaveNoInteractions();
+    }
+  }
+
+  static Stream<Exchange> screeningStages() {
+    return Stream.of(refundScreeningExchange(), refundScreeningStoppedExchange());
   }
 }
