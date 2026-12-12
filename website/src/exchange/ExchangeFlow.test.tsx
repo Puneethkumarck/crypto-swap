@@ -21,6 +21,7 @@ import {
   NOT_ACCEPTED,
   NOT_CONFIRMED,
   NOT_KEPT,
+  REFUND_SCREENING_REFUSED,
   SAVE_THE_LINK,
   SCREENING_REFUSED,
   UNAVAILABLE,
@@ -305,6 +306,13 @@ describe("ExchangeFlow", () => {
       await refusedWith(apiError(400, "CSW-EXC-0017", "The Recipient Address cannot be used"));
 
       expect(describedText(field("Recipient Address"))).toContain(SCREENING_REFUSED);
+      expectEntriesKept();
+    });
+
+    it("says a Refund Address refused by screening cannot be used", async () => {
+      await refusedWith(apiError(400, "CSW-EXC-0048", "The Refund Address cannot be used"));
+
+      expect(describedText(field("Refund Address (optional)"))).toContain(REFUND_SCREENING_REFUSED);
       expectEntriesKept();
     });
 

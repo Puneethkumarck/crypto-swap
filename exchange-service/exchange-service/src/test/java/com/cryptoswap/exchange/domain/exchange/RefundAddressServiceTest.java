@@ -17,6 +17,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddress
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -27,12 +28,18 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressRefusedException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences.RefundAddressSource;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -40,11 +47,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class RefundAddressServiceTest {
 
   private static final String WRONG_SECRET = "x".repeat(43);
+  private static final String GUEST_REFERENCE = ScreeningReferences.refundAddress(SOME_EXCHANGE_ID,
+    RefundAddressSource.GUEST, SOME_REFUND_ADDRESS_KEY.value().toString());
 
   @Mock
   private ExchangeRepository exchanges;
   @Mock
   private AddressValidator addressValidator;
+  @Mock
+  private AddressScreening addressScreening;
   @Mock
   private ExchangeCommandHandler commandHandler;
   @Mock
@@ -55,7 +66,7 @@ class RefundAddressServiceTest {
   @BeforeEach
   void createService() {
     service = new RefundAddressService(exchanges, new ActionCredentials(tokens, SOME_ACTION_TOKEN_LIFETIME, SOME_CLOCK),
-      addressValidator, commandHandler);
+      addressValidator, addressScreening, commandHandler);
   }
 
   @Test
@@ -64,6 +75,8 @@ class RefundAddressServiceTest {
     var given = refundAddressGivenExchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
     given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(addressScreening.screen(GUEST_REFERENCE, SOME_EXCHANGE_ID, Asset.BTC, SOME_REFUND_ADDRESS))
+      .willReturn(ScreeningDecision.PROCEED);
     given(commandHandler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
       .willReturn(given);
 
@@ -83,6 +96,8 @@ class RefundAddressServiceTest {
     given(tokens.hashesIssuedAfter(missing.id(), SOME_CLOCK.instant().minus(SOME_ACTION_TOKEN_LIFETIME.duration())))
       .willReturn(List.of(OTHER_ACTION_TOKEN.hash(), SOME_ACTION_TOKEN.hash()));
     given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(addressScreening.screen(GUEST_REFERENCE, SOME_EXCHANGE_ID, Asset.BTC, SOME_REFUND_ADDRESS))
+      .willReturn(ScreeningDecision.PROCEED);
     given(commandHandler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
       .willReturn(given);
 
@@ -166,6 +181,8 @@ class RefundAddressServiceTest {
     var given = posted.giveRefundAddress(SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY).exchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
     given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(addressScreening.screen(GUEST_REFERENCE, SOME_EXCHANGE_ID, Asset.BTC, SOME_REFUND_ADDRESS))
+      .willReturn(ScreeningDecision.PROCEED);
     given(commandHandler.giveRefundAddress(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_REFUND_ADDRESS_KEY))
       .willReturn(given);
 
@@ -215,6 +232,37 @@ class RefundAddressServiceTest {
       .hasMessage("The Refund Address is not a valid BTC address: it does not have the format of an address on the "
         + "Bitcoin network");
     then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+  void shouldRefuseAnAddressScreeningDoesNotClearAndRecordNothing(ScreeningDecision decision) {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressMissingExchange()));
+    given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+    given(addressScreening.screen(GUEST_REFERENCE, SOME_EXCHANGE_ID, Asset.BTC, SOME_REFUND_ADDRESS))
+      .willReturn(decision);
+
+    // when
+    var thrown = catchThrowable(
+      () -> service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET, SOME_REFUND_ADDRESS_KEY));
+
+    // then
+    assertThat(thrown).isInstanceOf(RefundAddressRefusedException.class)
+      .hasMessage("The Refund Address cannot be used for an Exchange; give another address or contact support");
+    then(commandHandler).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldNotScreenARetryWithTheSameKeyAndAddress() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(refundAddressGivenExchange()));
+
+    // when
+    service.give(SOME_EXCHANGE_ID, SOME_REFUND_ADDRESS, SOME_ACTION_SECRET, SOME_REFUND_ADDRESS_KEY);
+
+    // then
+    then(addressScreening).shouldHaveNoInteractions();
   }
 
   @Test

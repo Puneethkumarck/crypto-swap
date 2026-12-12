@@ -17,7 +17,8 @@ public record OpsComplianceRecordResponse(
     String address,
     ScreeningResult result,
     ScreeningDecision decision,
-    Instant screenedAt) {
+    Instant screenedAt,
+    @Nullable String reference) {
   }
 
   public record DepositScreening(

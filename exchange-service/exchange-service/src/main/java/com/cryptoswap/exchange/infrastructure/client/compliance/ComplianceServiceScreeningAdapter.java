@@ -9,7 +9,7 @@ import com.cryptoswap.compliance.client.ComplianceServiceException;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
-import com.cryptoswap.exchange.domain.exchange.RecipientScreening;
+import com.cryptoswap.exchange.domain.exchange.AddressScreening;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import lombok.RequiredArgsConstructor;
 import java.util.UUID;
@@ -18,17 +18,17 @@ import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
-class ComplianceServiceScreeningAdapter implements RecipientScreening {
+class ComplianceServiceScreeningAdapter implements AddressScreening {
 
   private final ComplianceServiceClient complianceServiceClient;
 
   @Override
   @Retryable(includes = DependencyUnavailableException.class, maxRetries = 2, delay = 200, multiplier = 2, maxDelay = 2000, jitter = 100)
-  public ScreeningDecision screen(UUID exchangeId, Asset asset, String recipientAddress) {
+  public ScreeningDecision screen(String reference, UUID exchangeId, Asset asset, String address) {
     ScreeningDecisionResponse answer;
     try {
       answer = complianceServiceClient.screenRecipientAddress(new RecipientAddressScreeningRequest(exchangeId,
-        assetOf(asset), recipientAddress));
+        assetOf(asset), address, reference));
     } catch (ComplianceServiceException e) {
       throw ComplianceServiceFailures.translate(e);
     }

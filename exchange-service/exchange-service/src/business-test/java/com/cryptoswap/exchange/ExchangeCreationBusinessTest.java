@@ -12,6 +12,7 @@ import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALID
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.VALIDATE_REFUND;
 import static com.cryptoswap.exchange.test.fixtures.CustodyServiceFixtures.valid;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.BTC_ETH_QUOTE;
+import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_REFUND_ADDRESS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.awaitility.Awaitility.await;
@@ -63,6 +64,8 @@ class ExchangeCreationBusinessTest extends BusinessTest {
   @BeforeEach
   void newKey() {
     key = UUID.randomUUID().toString();
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC,
+      SOME_REFUND_ADDRESS, Decision.PROCEED);
   }
 
   @Test

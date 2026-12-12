@@ -8,22 +8,22 @@
 
 ## 2. exchange-service: the port and creation
 
-- [ ] 2.1 Rename the `RecipientScreening` port to `AddressScreening.screen(reference, exchangeId, asset, address)`; the adapter sends the reference; static reference builders on `Exchange` (`recipientScreeningReference`, `refundScreeningReference(source, key)`); adapter integration test and reference unit tests first
-- [ ] 2.2 `RefundAddressRefusedException.byScreening()` answered 400 `CSW-EXC-0048` (`REFUND_ADDRESS_REFUSED`) by `GlobalExceptionHandler`
-- [ ] 2.3 `ExchangeCreationService` screens a Refund Address on the send Asset before the Recipient Address, both before the Deposit Address; unit tests first (refused, held, none given, references)
+- [x] 2.1 Rename the `RecipientScreening` port to `AddressScreening.screen(reference, exchangeId, asset, address)`; the adapter sends the reference; reference builders in `ScreeningReferences`; adapter integration test and reference unit tests first
+- [x] 2.2 `RefundAddressRefusedException.byScreening()` answered 400 `CSW-EXC-0048` (`REFUND_ADDRESS_REFUSED`) by `GlobalExceptionHandler`
+- [x] 2.3 `ExchangeCreationService` screens a Refund Address on the send Asset before the Recipient Address, both before the Deposit Address; unit tests first (refused, held, none given, references)
 
 ## 3. exchange-service: the Guest, the operator and the release
 
-- [ ] 3.1 `RefundAddressService.give` screens after validation, under the `G` reference; unit tests first (refused, hold, proceed, replay not screened)
-- [ ] 3.2 `OperatorRefundAddressService.set` screens after validation, under the `O` reference; unit tests first
-- [ ] 3.3 New `HeldRefundAddressService.decide`: replay returned, `RELEASE` screened under the `R` reference on the address the order names, `REFUSE` not screened, then the command handler (which already refuses an order naming another address); the controller calls the service; unit tests first
-- [ ] 3.4 The compliance record's address screening carries its reference into `ComplianceRecord` and `OpsComplianceRecordResponse`; mapper tests first
-- [ ] 3.5 Integration tests: the Guest, operator, release and creation routes answer 400 `CSW-EXC-0048` with nothing recorded when the compliance stub refuses; every existing integration and business test that creates with, gives, sets or releases a Refund Address has the compliance stub answer proceed for it
+- [x] 3.1 `RefundAddressService.give` screens after validation, under the `G` reference; unit tests first (refused, hold, proceed, replay not screened)
+- [x] 3.2 `OperatorRefundAddressService.set` screens after validation, under the `O` reference; unit tests first
+- [x] 3.3 New `HeldRefundAddressService.decide`: replay returned, `RELEASE` screened under the `R` reference on the address the order names, `REFUSE` not screened, then the command handler (which already refuses an order naming another address); the controller calls the service; unit tests first
+- [x] 3.4 The compliance record's address screening carries its reference into `ComplianceRecord` and `OpsComplianceRecordResponse`; mapper tests first
+- [x] 3.5 Integration tests: the Guest, operator, release and creation routes answer 400 `CSW-EXC-0048` with nothing recorded when the compliance stub refuses; every existing integration and business test that creates with, gives, sets or releases a Refund Address has the compliance stub answer proceed for it
 
 ## 4. website
 
-- [ ] 4.1 `ExchangeFlow` shows `CSW-EXC-0048` beside the Refund Address field with the screening message; `ExchangeStatus` shows its message beside the field; tests first
+- [x] 4.1 `ExchangeFlow` shows `CSW-EXC-0048` beside the Refund Address field with the screening message; `ExchangeStatus` shows its message beside the field; tests first
 
 ## 5. Docs
 
-- [ ] 5.1 `docs/agents/harness.md` service rows: compliance-service keys address screenings by reference; exchange-service screens the Refund Address on its four paths (#183)
+- [x] 5.1 `docs/agents/harness.md` service rows: compliance-service keys address screenings by reference; exchange-service screens the Refund Address on its four paths (#183)

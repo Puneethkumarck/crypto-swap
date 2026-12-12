@@ -17,6 +17,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createExcha
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.createdExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.inOrder;
@@ -34,6 +35,7 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyOpenExchangesException;
 import com.cryptoswap.exchange.domain.exchange.model.CreationOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
@@ -41,6 +43,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.Channel;
 import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -71,7 +74,7 @@ class ExchangeCreationServiceTest {
   @Mock
   private AddressValidator addressValidator;
   @Mock
-  private RecipientScreening recipientScreening;
+  private AddressScreening addressScreening;
   @Mock
   private DepositAddressProvider depositAddresses;
   @Mock
@@ -126,13 +129,16 @@ class ExchangeCreationServiceTest {
       service.create(CREATE_EXCHANGE, SOME_CLIENT_ADDRESS);
 
       // then
-      var order = inOrder(creationRequests, estimator, addressValidator, recipientScreening, depositAddresses,
+      var order = inOrder(creationRequests, estimator, addressValidator, addressScreening, depositAddresses,
         commandHandler);
       then(creationRequests).should(order).bind(argThatIsEqualIgnoringTimestampsAnd(CANDIDATE, "exchangeId"));
       then(estimator).should(order).estimate(BTC_ETH, CREATE_EXCHANGE.entered());
       then(addressValidator).should(order).validate(Asset.ETH, SOME_RECIPIENT_ADDRESS);
       then(addressValidator).should(order).validate(Asset.BTC, SOME_REFUND_ADDRESS);
-      then(recipientScreening).should(order).screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+      then(addressScreening).should(order).screen(ScreeningReferences.refundAddressAtCreation(SOME_EXCHANGE_ID),
+        SOME_EXCHANGE_ID, Asset.BTC, SOME_REFUND_ADDRESS);
+      then(addressScreening).should(order).screen(ScreeningReferences.recipientAddress(SOME_EXCHANGE_ID),
+        SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
       then(depositAddresses).should(order).assign(SOME_EXCHANGE_ID, Asset.BTC);
       then(commandHandler).should(order).create(NEW_EXCHANGE);
     }
@@ -162,7 +168,7 @@ class ExchangeCreationServiceTest {
         .isInstanceOf(InvalidAddressException.class)
         .hasMessage("The Recipient Address is not a valid ETH address: it does not have the format of an "
           + "address on the Ethereum network");
-      then(recipientScreening).shouldHaveNoInteractions();
+      then(addressScreening).shouldHaveNoInteractions();
       then(depositAddresses).shouldHaveNoInteractions();
       then(commandHandler).shouldHaveNoInteractions();
     }
@@ -180,8 +186,31 @@ class ExchangeCreationServiceTest {
         .isInstanceOf(InvalidAddressException.class)
         .hasMessage("The Refund Address is not a valid BTC address: it fails the Bitcoin network's check, which "
           + "is often a typing mistake");
-      then(recipientScreening).shouldHaveNoInteractions();
+      then(addressScreening).shouldHaveNoInteractions();
       then(depositAddresses).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+    void shouldRefuseARefundAddressScreeningDoesNotLetProceedBeforeScreeningTheRecipient(
+      ScreeningDecision decision) {
+      // given
+      given(estimator.estimate(BTC_ETH, CREATE_EXCHANGE.entered())).willReturn(BTC_ETH_SEND_ESTIMATE);
+      given(addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS)).willReturn(AddressVerdict.VALID);
+      given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
+      given(addressScreening.screen(ScreeningReferences.refundAddressAtCreation(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID,
+        Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(decision);
+
+      // when
+      var thrown = catchThrowable(() -> service.create(CREATE_EXCHANGE, SOME_CLIENT_ADDRESS));
+
+      // then
+      assertThat(thrown).isInstanceOf(RefundAddressRefusedException.class)
+        .hasMessage("The Refund Address cannot be used for an Exchange; give another address or contact support");
+      then(addressScreening).should(never()).screen(ScreeningReferences.recipientAddress(SOME_EXCHANGE_ID),
+        SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+      then(depositAddresses).shouldHaveNoInteractions();
+      then(commandHandler).shouldHaveNoInteractions();
     }
 
     @ParameterizedTest
@@ -191,7 +220,11 @@ class ExchangeCreationServiceTest {
       given(estimator.estimate(BTC_ETH, CREATE_EXCHANGE.entered())).willReturn(BTC_ETH_SEND_ESTIMATE);
       given(addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS)).willReturn(AddressVerdict.VALID);
       given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
-      given(recipientScreening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS)).willReturn(decision);
+      given(addressScreening.screen(ScreeningReferences.refundAddressAtCreation(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID,
+        Asset.BTC,
+        SOME_REFUND_ADDRESS)).willReturn(ScreeningDecision.PROCEED);
+      given(addressScreening.screen(ScreeningReferences.recipientAddress(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID, Asset.ETH,
+        SOME_RECIPIENT_ADDRESS)).willReturn(decision);
 
       // when / then
       assertThatThrownBy(() -> service.create(CREATE_EXCHANGE, SOME_CLIENT_ADDRESS))
@@ -226,7 +259,7 @@ class ExchangeCreationServiceTest {
         .hasMessage("Creation of new Exchanges is paused for BTC to ETH; try again later");
       then(estimator).shouldHaveNoInteractions();
       then(addressValidator).shouldHaveNoInteractions();
-      then(recipientScreening).shouldHaveNoInteractions();
+      then(addressScreening).shouldHaveNoInteractions();
       then(depositAddresses).shouldHaveNoInteractions();
       then(commandHandler).shouldHaveNoInteractions();
     }
@@ -284,7 +317,7 @@ class ExchangeCreationServiceTest {
       assertThatThrownBy(() -> service.create(CREATE_EXCHANGE, SOME_CLIENT_ADDRESS)).isSameAs(refusal);
       then(estimator).shouldHaveNoInteractions();
       then(addressValidator).shouldHaveNoInteractions();
-      then(recipientScreening).shouldHaveNoInteractions();
+      then(addressScreening).shouldHaveNoInteractions();
       then(depositAddresses).shouldHaveNoInteractions();
       then(commandHandler).shouldHaveNoInteractions();
     }
@@ -297,7 +330,11 @@ class ExchangeCreationServiceTest {
       given(estimator.estimate(BTC_ETH, CREATE_EXCHANGE.entered())).willReturn(BTC_ETH_SEND_ESTIMATE);
       given(addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS)).willReturn(AddressVerdict.VALID);
       given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
-      given(recipientScreening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      given(addressScreening.screen(ScreeningReferences.refundAddressAtCreation(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID,
+        Asset.BTC,
+        SOME_REFUND_ADDRESS)).willReturn(ScreeningDecision.PROCEED);
+      given(addressScreening.screen(ScreeningReferences.recipientAddress(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID, Asset.ETH,
+        SOME_RECIPIENT_ADDRESS))
         .willReturn(ScreeningDecision.PROCEED);
       given(depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC)).willThrow(poolEmpty);
 
@@ -342,7 +379,11 @@ class ExchangeCreationServiceTest {
       given(estimator.estimate(BTC_ETH, CREATE_EXCHANGE.entered())).willReturn(BTC_ETH_SEND_ESTIMATE);
       given(addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS)).willReturn(AddressVerdict.VALID);
       given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
-      given(recipientScreening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      given(addressScreening.screen(ScreeningReferences.refundAddressAtCreation(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID,
+        Asset.BTC,
+        SOME_REFUND_ADDRESS)).willReturn(ScreeningDecision.PROCEED);
+      given(addressScreening.screen(ScreeningReferences.recipientAddress(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID, Asset.ETH,
+        SOME_RECIPIENT_ADDRESS))
         .willReturn(ScreeningDecision.PROCEED);
       given(depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC)).willReturn(SOME_DEPOSIT_ADDRESS);
     }
@@ -368,7 +409,7 @@ class ExchangeCreationServiceTest {
       then(creationLimiter).shouldHaveNoInteractions();
       then(estimator).shouldHaveNoInteractions();
       then(addressValidator).shouldHaveNoInteractions();
-      then(recipientScreening).shouldHaveNoInteractions();
+      then(addressScreening).shouldHaveNoInteractions();
       then(depositAddresses).shouldHaveNoInteractions();
       then(commandHandler).shouldHaveNoInteractions();
     }
@@ -384,7 +425,10 @@ class ExchangeCreationServiceTest {
       given(estimator.estimate(BTC_ETH, CREATE_EXCHANGE.entered())).willReturn(BTC_ETH_SEND_ESTIMATE);
       given(addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS)).willReturn(AddressVerdict.VALID);
       given(addressValidator.validate(Asset.BTC, SOME_REFUND_ADDRESS)).willReturn(AddressVerdict.VALID);
-      given(recipientScreening.screen(earlierId, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      given(addressScreening.screen(ScreeningReferences.refundAddressAtCreation(earlierId), earlierId, Asset.BTC,
+        SOME_REFUND_ADDRESS)).willReturn(ScreeningDecision.PROCEED);
+      given(addressScreening.screen(ScreeningReferences.recipientAddress(earlierId), earlierId, Asset.ETH,
+        SOME_RECIPIENT_ADDRESS))
         .willReturn(ScreeningDecision.PROCEED);
       given(depositAddresses.assign(earlierId, Asset.BTC)).willReturn(SOME_DEPOSIT_ADDRESS);
       var created = new NewExchange(earlierId, CREATE_EXCHANGE, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS,
@@ -428,7 +472,8 @@ class ExchangeCreationServiceTest {
       given(creationLimiter.admit(SOME_CLIENT_ADDRESS)).willReturn(SOME_IP_KEY);
       given(estimator.estimate(BTC_ETH, request.entered())).willReturn(BTC_ETH_SEND_ESTIMATE);
       given(addressValidator.validate(Asset.ETH, SOME_RECIPIENT_ADDRESS)).willReturn(AddressVerdict.VALID);
-      given(recipientScreening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+      given(addressScreening.screen(ScreeningReferences.recipientAddress(SOME_EXCHANGE_ID), SOME_EXCHANGE_ID, Asset.ETH,
+        SOME_RECIPIENT_ADDRESS))
         .willReturn(ScreeningDecision.PROCEED);
       given(depositAddresses.assign(SOME_EXCHANGE_ID, Asset.BTC)).willReturn(SOME_DEPOSIT_ADDRESS);
       var created = new NewExchange(SOME_EXCHANGE_ID, request, BTC_ETH_SEND_ESTIMATE, SOME_DEPOSIT_ADDRESS,
@@ -440,6 +485,8 @@ class ExchangeCreationServiceTest {
 
       // then
       then(addressValidator).should(never()).validate(Asset.BTC, SOME_REFUND_ADDRESS);
+      then(addressScreening).should(never()).screen(ScreeningReferences.refundAddressAtCreation(SOME_EXCHANGE_ID),
+        SOME_EXCHANGE_ID, Asset.BTC, SOME_REFUND_ADDRESS);
     }
   }
 }

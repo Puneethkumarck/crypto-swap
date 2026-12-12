@@ -30,6 +30,8 @@ export const NOT_CONFIRMED =
 export const UNAVAILABLE = "The Exchange could not be created right now. Try again in a moment.";
 export const SCREENING_REFUSED =
   "This Recipient Address cannot receive an Exchange. Use another address of your own, or contact support.";
+export const REFUND_SCREENING_REFUSED =
+  "This Refund Address cannot be used for an Exchange. Use another address of your own, or contact support.";
 export const NOT_ACCEPTED = "This was not accepted. Check it and try again.";
 export const COULD_NOT_CREATE =
   "The Exchange could not be created. Check your entries and try again, or contact support.";
@@ -300,6 +302,8 @@ function errorsFor(failure: Extract<Failure, { kind: "refused" }>): CreationErro
       return { fields: { refundAddress: { message: failure.message, causes: true } } };
     case "CSW-EXC-0017":
       return { fields: { recipientAddress: { message: SCREENING_REFUSED } } };
+    case "CSW-EXC-0048":
+      return { fields: { refundAddress: { message: REFUND_SCREENING_REFUSED } } };
   }
   const formRefusal = FORM_REFUSALS[failure.code];
   if (formRefusal !== undefined) {

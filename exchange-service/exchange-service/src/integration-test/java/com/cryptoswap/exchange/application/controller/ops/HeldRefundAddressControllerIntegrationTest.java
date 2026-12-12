@@ -16,6 +16,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.uniqueRefundA
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.exchange.api.model.ExchangeResponse;
 import com.cryptoswap.exchange.api.model.GuestRoutes;
 import com.cryptoswap.exchange.api.model.HeldRefundAddressDecisionRequest;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -73,6 +75,33 @@ class HeldRefundAddressControllerIntegrationTest extends RestControllerAbstractT
   @AfterEach
   void clearActions() {
     jdbcTemplate.update("delete from exchange_operator_action");
+  }
+
+  @BeforeEach
+  void clearTheHeldAddress() {
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC, SOME_REFUND_ADDRESS,
+      Decision.PROCEED);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = Decision.class, names = {"HOLD", "REFUSE"})
+  void shouldKeepTheAddressHeldWhenScreeningDoesNotClearIt(Decision decision) throws Exception {
+    // given
+    var held = exchanges.save(uniqueHoldingHeldExchange());
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC, SOME_REFUND_ADDRESS,
+      decision);
+
+    // when
+    var result = decide(held.publicId(), "held-release-screened", HeldRefundAddressOutcome.RELEASE,
+      SOME_REFUND_ADDRESS);
+
+    // then
+    assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.REFUND_ADDRESS_REFUSED,
+      "The Refund Address cannot be used for an Exchange; give another address or contact support");
+    assertThat(exchanges.findByPublicId(held.publicId())).get().usingRecursiveComparison().ignoringFields("version")
+      .isEqualTo(held);
+    assertThat(refundAddressSignals(held)).isZero();
+    assertThat(jdbcTemplate.queryForObject("select count(*) from exchange_operator_action", Integer.class)).isZero();
   }
 
   @Test

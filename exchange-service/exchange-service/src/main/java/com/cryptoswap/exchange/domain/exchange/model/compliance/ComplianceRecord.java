@@ -27,7 +27,7 @@ public record ComplianceRecord(
   }
 
   public record RecipientAddressScreening(Asset asset, String address,
-    ScreeningResult result, ScreeningDecision decision, Instant screenedAt) {
+    ScreeningResult result, ScreeningDecision decision, Instant screenedAt, @Nullable String reference) {
 
     public RecipientAddressScreening {
       Objects.requireNonNull(asset, "asset");

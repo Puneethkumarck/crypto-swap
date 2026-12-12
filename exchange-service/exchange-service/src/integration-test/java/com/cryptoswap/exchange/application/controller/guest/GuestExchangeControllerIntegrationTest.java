@@ -115,6 +115,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -149,6 +150,8 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
   void newKey() {
     key = UUID.randomUUID().toString();
     clientIp = uniqueClientIp();
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC,
+      SOME_REFUND_ADDRESS, Decision.PROCEED);
   }
 
   @Nested
@@ -333,6 +336,27 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.RECIPIENT_ADDRESS_REFUSED,
         "The Recipient Address cannot be used for an Exchange; give another address or contact support");
+      assertNothingTakenOrRecorded();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HOLD", "REFUSE"})
+    void shouldRefuseARefundAddressScreeningDoesNotLetThrough(Decision decision) throws Exception {
+      // given
+      venueService.stubQuote(BTC_ETH_QUOTE);
+      custodyService.stubValidation(valid(VALIDATE_RECIPIENT));
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.ETH,
+        SOME_RECIPIENT_ADDRESS, Decision.PROCEED);
+      complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC,
+        SOME_REFUND_ADDRESS, decision);
+
+      // when
+      var result = create(key, CREATE_EXCHANGE_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.REFUND_ADDRESS_REFUSED,
+        "The Refund Address cannot be used for an Exchange; give another address or contact support");
       assertNothingTakenOrRecorded();
     }
 
@@ -1424,6 +1448,41 @@ class GuestExchangeControllerIntegrationTest extends RestControllerAbstractTest 
       // then
       assertApiError(result, HttpStatus.NOT_FOUND, ErrorCodes.EXCHANGE_NOT_FOUND,
         "No Exchange has the Exchange ID %s".formatted(unknown));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Decision.class, names = {"HOLD", "REFUSE"})
+    void shouldRefuseAnAddressScreeningDoesNotClearAndRecordNothing(Decision decision) throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC,
+        SOME_REFUND_ADDRESS, decision);
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.REFUND_ADDRESS_REFUSED,
+        "The Refund Address cannot be used for an Exchange; give another address or contact support");
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(pending);
+    }
+
+    @Test
+    void shouldAnswerUnavailableAndRecordNothingWhenComplianceServiceFails() throws Exception {
+      // given
+      var pending = savedRefundPendingExchange();
+      custodyService.stubValidation(valid(VALIDATE_REFUND));
+      complianceService.stubScreeningFailureForAnyExchange(503);
+
+      // when
+      var result = giveRefundAddress(pending.publicId(), key, REFUND_ADDRESS_REQUEST);
+
+      // then
+      assertApiError(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE, "Service Unavailable");
+      assertThat(exchanges.findByPublicId(pending.publicId())).get().usingRecursiveComparison()
+        .ignoringFields("version").isEqualTo(pending);
     }
 
     @Test

@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -57,6 +58,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -195,6 +197,22 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
       assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_REFUND_ADDRESS,
         "The Refund Address is not a valid BTC address: it does not have the format of an address on the Bitcoin "
           + "network");
+      assertUnchanged(pending);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Decision.class, names = {"HOLD", "REFUSE"})
+    void shouldRefuseAnAddressScreeningDoesNotClearAndRecordNothing(Decision decision) throws Exception {
+      // given
+      var pending = exchanges.save(uniqueRefundAddressMissingExchange());
+      validAddress(decision);
+
+      // when
+      var result = setRefundAddress(pending.publicId(), "op-refund-screened", OTHER_REFUND_ADDRESS);
+
+      // then
+      assertApiError(result, HttpStatus.BAD_REQUEST, ErrorCodes.REFUND_ADDRESS_REFUSED,
+        "The Refund Address cannot be used for an Exchange; give another address or contact support");
       assertUnchanged(pending);
     }
 
@@ -450,8 +468,14 @@ class OperatorRefundAddressControllerIntegrationTest extends RestControllerAbstr
   }
 
   private void validAddress() {
+    validAddress(Decision.PROCEED);
+  }
+
+  private void validAddress(Decision screening) {
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, OTHER_REFUND_ADDRESS, true, null,
       null));
+    complianceService.stubScreeningForAnyExchange(com.cryptoswap.compliance.api.model.Asset.BTC,
+      OTHER_REFUND_ADDRESS, screening);
   }
 
   private MvcResult setRefundAddress(UUID exchangeId, String key, String address) throws Exception {

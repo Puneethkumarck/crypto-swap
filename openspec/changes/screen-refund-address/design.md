@@ -39,7 +39,7 @@
    
    Rows from before have no reference and never answer a reference lookup. A creation replayed across the deploy screens its Recipient Address again, which is harmless. The column is nullable for those rows only; every new row has a reference, and the domain record requires it.
 
-3. **References.** Each is derived from the request, so a replay repeats it and a new request does not. Building them belongs to the domain `Exchange`, as static functions:
+3. **References.** Each is derived from the request, so a replay repeats it and a new request does not. They are built by the domain class `ScreeningReferences`:
    - Recipient Address at creation: `<exchangeId>:RECIPIENT_ADDRESS`. A creation replay keeps its Exchange ID, so this matches today's behaviour.
    - Refund Address at creation: `<exchangeId>:REFUND_ADDRESS:CREATION`.
    - From the Guest: `<exchangeId>:REFUND_ADDRESS:G<h>`.
@@ -51,7 +51,7 @@
    - creation: after the Refund Address validation and before the Recipient screening, so both screenings come before `depositAddresses.assign`
    - `RefundAddressService.give`: after the replay check and validation
    - `OperatorRefundAddressService.set`: after the replay check and validation
-   - release: a new `HeldRefundAddressService.decide` takes over the controller's call. It returns a replayed order as it is, screens only a `RELEASE`, on the send Asset, of the address the order names, and then calls the command handler. A `REFUSE` is not screened. The order names the held address, and `Exchange.decideHeldRefundAddress` already refuses an order whose address is no longer the held one (409 `CSW-EXC-0039`), so the address released is always the address screened.
+   - release: a new `HeldRefundAddressService.decide` takes over the controller's call. It returns a replayed order as it is, screens only a `RELEASE`, on the send Asset, of the address the order names, and then calls the command handler. A `REFUSE` is not screened. The order names the held address, and the service checks `Exchange.requireHeldRefundAddress` before screening (409 `CSW-EXC-0039` for an address no longer held, with nothing screened); `decideHeldRefundAddress` checks it again in the transaction, so the address released is always the address screened.
    
    A replay returns before screening, so it does not screen again.
 

@@ -325,7 +325,7 @@ class OpsExchangeMapperTest {
     assertThat(actual).isEqualTo(new OpsComplianceRecordResponse(SOME_EXCHANGE_ID,
       List.of(new OpsComplianceRecordResponse.RecipientAddressScreening(Asset.ETH,
         ComplianceRecordFixtures.SOME_SCREENED_ADDRESS, ScreeningResult.CLEAR, ScreeningDecision.PROCEED,
-        ComplianceRecordFixtures.SOME_SCREENED_AT)),
+        ComplianceRecordFixtures.SOME_SCREENED_AT, SOME_EXCHANGE_ID + ":RECIPIENT_ADDRESS")),
       List.of(new OpsComplianceRecordResponse.DepositScreening(SOME_EXCHANGE_ID + ":DEPOSIT_SCREENING_TRIGGERED",
         ComplianceRecordFixtures.SOME_DEPOSIT_ADDRESS, ComplianceRecordFixtures.SOME_TRANSACTION_HASH,
         HALF_A_BITCOIN, ScreeningResult.FLAGGED, ScreeningDecision.HOLD,
