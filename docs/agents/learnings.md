@@ -512,3 +512,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### exchange-service integration tests run on the real clock, the fixtures on fixed dates in December 2026
 
 #179, 2026-12-12. `CooldownFixtures.finishedCoolingExchange()` ends its cooldown at a fixed `SOME_COOLDOWN_END` (2026-12-17), so a controller integration test that needs "the cooldown has ended" passes or fails with the calendar. Use `uniqueCooledExchange()`, whose cooldown started a year before its sweep, for an ended cooldown, and test "not yet ended" in the handler or domain tests with a fixed clock.
+
+### A reference sent to compliance-service must change with every field it screens, not only with the caller's key
+
+#183, 2026-12-12. compliance-service answers a screening reference on record for another address with 422 `CSW-CMP-0008`, which exchange-service turns into a sanitised 500, and a refused request records nothing on the Exchange, so the caller may retry its key with another address. A reference built from the idempotency key alone failed that retry; both reviewers found it. Hash the key together with the address (`ScreeningReferences.refundAddress`), so a replay repeats its reference and any other payload gets a new one.
