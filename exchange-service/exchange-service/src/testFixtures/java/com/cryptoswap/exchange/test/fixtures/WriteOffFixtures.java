@@ -73,6 +73,10 @@ public final class WriteOffFixtures {
     return WriteOff.createNew(command, SOME_DEPOSIT_CLOCK).writeOff();
   }
 
+  public static WriteOff pendingShortfallWriteOff(String origin) {
+    return pendingWriteOff(recordWriteOffBuilder().origin(origin).build());
+  }
+
   public static WriteOff pendingWriteOffOfADepositNoExchangeHolds() {
     return pendingWriteOff(recordWriteOffBuilder().exchangeId(null).depositAddress(WRITE_OFF_DEPOSIT_ADDRESS)
       .origin(WRITE_OFF_DEPOSIT_ADDRESS + ":DROPPED").build());

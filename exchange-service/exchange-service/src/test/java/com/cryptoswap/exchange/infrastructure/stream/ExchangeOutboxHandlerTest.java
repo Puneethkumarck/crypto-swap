@@ -26,6 +26,7 @@ import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ShortfallSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.TemporalWorkflowStarter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.namastack.outbox.handler.OutboxFailureContext;
@@ -176,6 +177,16 @@ class ExchangeOutboxHandlerTest {
 
     // then
     then(workflowSignals).should().recoveryOrdered(SOME_EXCHANGE_ID);
+    then(streamBridge).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldSignalTheWorkflowThatItsShortfallIsSettled() {
+    // when
+    handler.handle(new ShortfallSignalEntry(SOME_EXCHANGE_ID, "shortfall-origin", true), METADATA);
+
+    // then
+    then(workflowSignals).should().shortfallSettled(SOME_EXCHANGE_ID, "shortfall-origin", true);
     then(streamBridge).shouldHaveNoInteractions();
   }
 

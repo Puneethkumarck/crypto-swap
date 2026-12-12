@@ -14,6 +14,7 @@ import com.cryptoswap.exchange.domain.exchange.model.ledger.PostingEntry;
 import com.cryptoswap.exchange.domain.statemachine.StateMachine;
 import com.cryptoswap.exchange.domain.statemachine.StateProvider;
 import com.cryptoswap.exchange.domain.writeoff.model.WriteOffChangeResult;
+import com.cryptoswap.exchange.domain.writeoff.model.events.ShortfallWriteOffSettled;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.github.f4b6a3.uuid.UuidCreator;
 import lombok.Builder;
@@ -49,6 +50,8 @@ public record WriteOff(
   private static final Pattern POSTING_REFERENCE = Pattern.compile(
     "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):" + POSTING_STEP + "(:[1-9][0-9]*)?$");
   private static final String REFUSED_REASON = "ledger-service refused the Posting";
+  private static final Pattern SHORTFALL_ORIGIN = Pattern.compile(
+    "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:VENUE_RETURN_SHORTFALL(:[1-9][0-9]*)?$");
 
   public enum Status {
     PENDING, POSTING_TRIGGERED, POSTING_COMPLETED, POSTING_FAILED, REJECTED
@@ -61,9 +64,9 @@ public record WriteOff(
   static final StateMachine<Status, WriteOff> STATE_MACHINE = StateMachine.<Status, WriteOff>builder()
     .withExceptionProvider(WriteOffStateMachineException::new)
     .withTransition(Status.PENDING, Status.POSTING_TRIGGERED, WriteOff::postingRequest)
-    .withTransition(Status.PENDING, Status.REJECTED, StateMachine.noAction())
-    .withTransitionsFrom(Status.POSTING_TRIGGERED, Set.of(Status.POSTING_COMPLETED, Status.POSTING_FAILED),
-      StateMachine.noAction())
+    .withTransition(Status.PENDING, Status.REJECTED, writeOff -> writeOff.shortfallSettled(false))
+    .withTransition(Status.POSTING_TRIGGERED, Status.POSTING_COMPLETED, writeOff -> writeOff.shortfallSettled(true))
+    .withTransition(Status.POSTING_TRIGGERED, Status.POSTING_FAILED, StateMachine.noAction())
     .withTransition(Status.POSTING_FAILED, Status.POSTING_TRIGGERED, WriteOff::postingRequest)
     .build();
   // @formatter:on
@@ -186,6 +189,16 @@ public record WriteOff(
   @Override
   public Status getCurrentState() {
     return statusHistory.getLast().status();
+  }
+
+  public boolean settlesAShortfall() {
+    return exchangeId != null && SHORTFALL_ORIGIN.matcher(origin).matches();
+  }
+
+  private @Nullable ShortfallWriteOffSettled shortfallSettled(boolean posted) {
+    return settlesAShortfall()
+      ? new ShortfallWriteOffSettled(publicId, Objects.requireNonNull(exchangeId), origin, posted)
+      : null;
   }
 
   private static WriteOffPostingRequested postingRequest(WriteOff writeOff) {

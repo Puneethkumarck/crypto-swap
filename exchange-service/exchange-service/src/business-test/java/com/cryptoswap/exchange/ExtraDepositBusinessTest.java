@@ -38,13 +38,12 @@ import com.cryptoswap.exchange.api.model.OpsExchangeResponse;
 import com.cryptoswap.exchange.api.model.OpsRoutes;
 import com.cryptoswap.exchange.api.model.SubjectType;
 import com.cryptoswap.exchange.api.model.VerifyingReason;
-import com.cryptoswap.exchange.api.model.WriteOffOrderRequest;
-import com.cryptoswap.exchange.api.model.WriteOffResponse;
 import com.cryptoswap.exchange.api.model.WriteOffStatus;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.ExtraDepositBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
+import com.cryptoswap.exchange.common.WriteOffBusinessTestHelper;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.ledger.api.model.Account;
@@ -89,6 +88,7 @@ class ExtraDepositBusinessTest extends BusinessTest {
   private final WorkflowClient workflowClient;
   private final TestContext context;
   private final HttpClient http = HttpClient.newHttpClient();
+  private WriteOffBusinessTestHelper writeOffs;
 
   private KafkaTestProducer otherServices;
   private KafkaTestTopic releaseTopic;
@@ -107,6 +107,7 @@ class ExtraDepositBusinessTest extends BusinessTest {
 
   @BeforeEach
   void openTopics() {
+    writeOffs = new WriteOffBusinessTestHelper(serviceUrl, objectMapper);
     otherServices = new KafkaTestProducer(context.kafkaBrokers());
     releaseTopic = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.DEPOSIT_ADDRESS_RELEASES);
     statusTopic = new KafkaTestTopic(context.kafkaBrokers(), ExchangeTopics.STATUS_NOTIFICATIONS);
@@ -182,11 +183,11 @@ class ExtraDepositBusinessTest extends BusinessTest {
     otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
       objectMapper.writeValueAsString(new DepositDroppedNotification(created.exchangeId(), created.depositAddress(),
         transferId, "0xextra", AssetCode.ETH, new BigDecimal("0.2"), Instant.now())));
-    var pending = await().atMost(PATIENCE).until(() -> writeOffOf(origin), Optional::isPresent).orElseThrow();
+    var pending = await().atMost(PATIENCE).until(() -> writeOffs.writeOffOf(origin), Optional::isPresent).orElseThrow();
     var postedBeforeApproval = extra.postingsNamed(created, pending.id().toString(), Duration.ofSeconds(3));
 
     // when
-    approve(pending.id());
+    writeOffs.approve(pending.id(), "Checked against custody");
 
     // then
     assertThat(pending.status()).isEqualTo(WriteOffStatus.PENDING);
@@ -196,7 +197,7 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
       .isEqualTo(List.of(debit(Account.LOSSES, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")));
     helper.publishPosted(posting);
-    await().atMost(PATIENCE).until(() -> writeOffOf(origin).orElseThrow().status(),
+    await().atMost(PATIENCE).until(() -> writeOffs.writeOffOf(origin).orElseThrow().status(),
       status -> status == WriteOffStatus.POSTING_COMPLETED);
     assertThat(ops(created).extraDeposits().getFirst().status()).isEqualTo(ExtraDepositStatus.RETURN_POSTING_COMPLETED);
   }
@@ -582,31 +583,5 @@ class ExtraDepositBusinessTest extends BusinessTest {
       .GET().build(), HttpResponse.BodyHandlers.ofString());
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
     return objectMapper.readValue(response.body(), OpsExchangeResponse.class);
-  }
-
-  private Optional<WriteOffResponse> writeOffOf(String origin) throws IOException, InterruptedException {
-    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + OpsRoutes.WRITE_OFFS + "?size=100"))
-      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
-      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
-      .GET().build(), HttpResponse.BodyHandlers.ofString());
-    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), WriteOffPage.class).content().stream()
-      .filter(writeOff -> writeOff.origin().equals(origin)).findFirst();
-  }
-
-  private record WriteOffPage(List<WriteOffResponse> content) {
-  }
-
-  private void approve(UUID writeOffId) throws IOException, InterruptedException {
-    var path = OpsRoutes.APPROVE_WRITE_OFF.replace("{writeOffId}", writeOffId.toString());
-    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
-      .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
-      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, UUID.randomUUID().toString())
-      .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-      .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
-      .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
-        new WriteOffOrderRequest("Checked against custody"))))
-      .build(), HttpResponse.BodyHandlers.ofString());
-    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
   }
 }

@@ -3,6 +3,9 @@ package com.cryptoswap.exchange.infrastructure.stream;
 import static com.cryptoswap.custody.api.model.CustodyApiFixtures.releaseDepositAddressCommand;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.SOME_STATUS_CHANGE_TIME;
 import static com.cryptoswap.exchange.api.model.ExchangeStatusFixtures.confirmingStatusChanged;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SHORT_SELL_BACK;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SURPLUS;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -48,6 +51,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.addr
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
+import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_FEE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_HASH;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_SWEEP_POSTING_REFERENCE;
@@ -104,6 +108,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ReviewDecided;
+import com.cryptoswap.exchange.domain.exchange.model.events.SellBackPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -111,9 +116,11 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingReq
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPostingRequested;
 import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
+import com.cryptoswap.exchange.domain.writeoff.model.events.ShortfallWriteOffSettled;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffDue;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
 import com.cryptoswap.exchange.infrastructure.stream.mapper.ExchangeEventMapper;
@@ -123,6 +130,7 @@ import com.cryptoswap.exchange.infrastructure.workflow.ExtraDepositSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RecoverySignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.RefundAddressSignalEntry;
 import com.cryptoswap.exchange.infrastructure.workflow.ReviewSignalEntry;
+import com.cryptoswap.exchange.infrastructure.workflow.ShortfallSignalEntry;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.PostingEntry;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
@@ -142,6 +150,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class OutboxEventPublisherTest {
+
+  private static final UUID SOME_WRITE_OFF_ID = UUID.fromString(
+    "7d1c3a52-1f4e-4b7a-9c2d-5e6f7a8b9c0d");
 
   private static final ExchangeEventMapper MAPPER = Mappers.getMapper(ExchangeEventMapper.class);
 
@@ -468,6 +479,16 @@ class OutboxEventPublisherTest {
   }
 
   @Test
+  void shouldScheduleTheShortfallSignalForTheExchangesWorkflow() {
+    // when
+    publisher.publish(new ShortfallWriteOffSettled(SOME_WRITE_OFF_ID, SOME_EXCHANGE_ID, "shortfall-origin", false));
+
+    // then
+    then(outbox).should().schedule(new ShortfallSignalEntry(SOME_EXCHANGE_ID, "shortfall-origin", false),
+      SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
   void shouldScheduleTheRecoverySignalForTheWorkflow() {
     // when
     publisher.publish(new RecoveryOrdered(SOME_EXCHANGE_ID));
@@ -534,6 +555,31 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(WriteOffDueEntry.of(loss), WRITE_OFF_DEPOSIT_ADDRESS);
+  }
+
+  @Test
+  void shouldAskLedgerServiceForASellBacksPostingKeyedByTheExchangeId() {
+    // given
+    var event = (SellBackPostingRequested) Objects.requireNonNull(sellBackSettledExchange(SHORT_SELL_BACK)
+      .requestSellBackPosting(SOME_SWEEP_CLOCK).event());
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toPostingRequest(event), SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskLedgerServiceForASurplusPostingKeyedByTheExchangeId() {
+    // given
+    var event = new VenueReturnSurplusPostingRequested(SOME_EXCHANGE_ID, "surplus", SOME_SURPLUS);
+
+    // when
+    publisher.publish(event);
+
+    // then
+    then(outbox).should().schedule(MAPPER.toPostingRequest(event), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

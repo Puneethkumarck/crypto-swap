@@ -570,6 +570,31 @@ class TemporalExchangeWorkflowSignalsTest {
       + " status=WORKFLOW_EXECUTION_STATUS_TERMINATED signal=\\[Recovery ordered]");
   }
 
+  @Test
+  void shouldSignalThatAShortfallIsSettled() {
+    // when
+    signals.shortfallSettled(SOME_EXCHANGE_ID, "shortfall-origin", true);
+
+    // then
+    then(workflow).should().shortfallSettled(new ShortfallSignal("shortfall-origin", true));
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void shouldReportAShortfallAClosedWorkflowCannotTake(CapturedOutput output) {
+    // given
+    willThrow(NOT_FOUND).given(workflow).shortfallSettled(new ShortfallSignal("shortfall-origin", false));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED));
+
+    // when
+    signals.shortfallSettled(SOME_EXCHANGE_ID, "shortfall-origin", false);
+
+    // then
+    assertThat(output.getAll()).containsPattern("ERROR .*Signal dropped: the Exchange Workflow has closed, so an "
+      + "operator must carry on the return exchangeId=" + SOME_EXCHANGE_ID);
+  }
+
   private static WorkflowExecutionDescription described(WorkflowExecutionStatus status) {
     var response = DescribeWorkflowExecutionResponse.newBuilder()
       .setWorkflowExecutionInfo(WorkflowExecutionInfo.newBuilder().setExecution(EXECUTION).setStatus(status))

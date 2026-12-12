@@ -22,6 +22,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refu
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.sweepPostingReference;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.failedOrderResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.partFilledOrderResult;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.sellBackCommand;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.sellBackResult;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPostingReference;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
@@ -46,15 +48,19 @@ import com.cryptoswap.exchange.api.model.RecoveryOrderRequest;
 import com.cryptoswap.exchange.api.model.RefundResponse;
 import com.cryptoswap.exchange.api.model.RefundState;
 import com.cryptoswap.exchange.api.model.SubjectType;
+import com.cryptoswap.exchange.api.model.WriteOffResponse;
+import com.cryptoswap.exchange.api.model.WriteOffStatus;
 import com.cryptoswap.exchange.application.config.EventRouting;
 import com.cryptoswap.exchange.common.ExchangeBusinessTestHelper;
 import com.cryptoswap.exchange.common.TestContext;
+import com.cryptoswap.exchange.common.WriteOffBusinessTestHelper;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
 import com.cryptoswap.ledger.api.model.Account;
 import com.cryptoswap.ledger.api.model.Asset;
 import com.cryptoswap.ledger.api.model.PostingRequestedEvent;
 import com.cryptoswap.venue.api.model.CryptoAmountResponse;
+import com.cryptoswap.venue.api.model.PlaceVenueOrderCommand;
 import com.cryptoswap.venue.api.model.WithdrawCommand;
 import com.cryptoswap.venue.api.model.WithdrawalOutcome;
 import com.cryptoswap.venue.api.model.WithdrawalSettledEvent;
@@ -69,6 +75,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -100,6 +107,7 @@ class RecoveryBusinessTest extends BusinessTest {
   private KafkaTestTopic withdrawTopic;
   private KafkaTestTopic addressScreeningTopic;
   private ExchangeBusinessTestHelper helper;
+  private WriteOffBusinessTestHelper writeOffs;
 
   @Autowired
   RecoveryBusinessTest(@LocalServerPort int port, ObjectMapper objectMapper, WorkflowClient workflowClient,
@@ -122,6 +130,7 @@ class RecoveryBusinessTest extends BusinessTest {
     addressScreeningTopic = new KafkaTestTopic(context.kafkaBrokers(), context.addressScreeningRequests());
     helper = new ExchangeBusinessTestHelper(exchangeServiceClient, objectMapper, workflowClient, context,
       otherServices);
+    writeOffs = new WriteOffBusinessTestHelper(serviceUrl, objectMapper);
     givenEveryCheckPasses();
     givenTheVenueGivesItsFundingAddress();
   }
@@ -262,6 +271,71 @@ class RecoveryBusinessTest extends BusinessTest {
   }
 
   @Test
+  void shouldSellBackAConvertedDepositWriteOffItsShortfallAndReturnTheSweptAmount() throws Exception {
+    // given
+    var created = payoutFailed();
+
+    // when
+    var actual = order(created, "business-converted-return", RecoveryAction.RETURN);
+
+    // then
+    assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    assertThat(ordersOf(created, 2)).last().isEqualTo(sellBackCommand(created.exchangeId(), 2, "8.1152766"));
+    awaitRefund(created, ExchangeStatus.FAILED, new RefundResponse(RefundState.REFUNDING, btc("0.5"), null));
+    helper.publishOrderResult(sellBackResult(created.exchangeId(), 2, "8.1152766").build());
+    helper.publishPosted(postingWith(created, venueOrderPostingReference(created.exchangeId(), 2)));
+    var origin = created.exchangeId() + ":VENUE_RETURN_SHORTFALL";
+    var pending = await().atMost(PATIENCE).until(() -> writeOffs.writeOffOf(origin), Optional::isPresent)
+      .orElseThrow();
+    assertThat(pending).extracting(WriteOffResponse::status, WriteOffResponse::amount)
+      .containsExactly(WriteOffStatus.PENDING, btc("0.01"));
+    var screenedBeforeTheWriteOff = addressScreeningTopic.readToEnd(keyedBy(created));
+    writeOffs.approve(pending.id(), "Covered by the venue's shortfall");
+    helper.publishPosted(postingWith(created, pending.id() + ":WRITE_OFF_POSTING_TRIGGERED"));
+    assertThat(screenedBeforeTheWriteOff).isEmpty();
+    addressScreeningTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishRefundAddressCleared(created);
+    assertThat(withdrawalsOf(created, 2)).last().isEqualTo(new WithdrawCommand(created.exchangeId(),
+      returnReference(created), com.cryptoswap.venue.api.model.Asset.BTC, new BigDecimal("0.5"), SOME_REFUND_ADDRESS));
+    helper.publishWithdrawalResult(withdrawn(created, returnReference(created), venueBtc("0.5"), SOME_REFUND_ADDRESS,
+      SOME_PAYOUT_HASH, venueBtc("0.00002")));
+    helper.publishPosted(postingWith(created, created.exchangeId() + ":VENUE_RETURN_POSTING_TRIGGERED"));
+    awaitRefund(created, ExchangeStatus.REFUNDED, new RefundResponse(RefundState.REFUNDED, btc("0.49998"),
+      SOME_PAYOUT_HASH));
+  }
+
+  @Test
+  void shouldSellBackTheRemainderOnceAnOperatorRetriesAPartFilledSellBack() throws Exception {
+    // given
+    var created = payoutFailed();
+    order(created, "business-part-filled-return", RecoveryAction.RETURN);
+    ordersOf(created, 2);
+    helper.publishOrderResult(sellBackResult(created.exchangeId(), 2, "8.1152766")
+      .sold(amountOf("5", com.cryptoswap.venue.api.model.Asset.ETH))
+      .unfilled(amountOf("3.1152766", com.cryptoswap.venue.api.model.Asset.ETH))
+      .tradableRemainder(amountOf("3.1152766", com.cryptoswap.venue.api.model.Asset.ETH))
+      .proceeds(amountOf("0.3", com.cryptoswap.venue.api.model.Asset.BTC))
+      .venueFee(amountOf("0.0003", com.cryptoswap.venue.api.model.Asset.BTC))
+      .build());
+    helper.publishPosted(postingWith(created, venueOrderPostingReference(created.exchangeId(), 2)));
+    awaitDelayed(created);
+
+    // when
+    var actual = order(created, "business-part-filled-retry", RecoveryAction.RETRY);
+
+    // then
+    assertThat(actual.statusCode()).as(actual.body()).isEqualTo(200);
+    assertThat(ordersOf(created, 3)).last().isEqualTo(sellBackCommand(created.exchangeId(), 3, "3.1152766"));
+    helper.publishOrderResult(sellBackResult(created.exchangeId(), 3, "3.1152766")
+      .proceeds(amountOf("0.2", com.cryptoswap.venue.api.model.Asset.BTC))
+      .venueFee(amountOf("0.0002", com.cryptoswap.venue.api.model.Asset.BTC))
+      .build());
+    helper.publishPosted(postingWith(created, venueOrderPostingReference(created.exchangeId(), 3)));
+    assertThat(addressScreeningTopic.await(keyedBy(created), 1, PATIENCE)).hasSize(1);
+    assertThat(writeOffs.writeOffOf(created.exchangeId() + ":VENUE_RETURN_SHORTFALL")).isEmpty();
+  }
+
+  @Test
   void shouldHoldAGuestsAddressForAReturnUntilAnOperatorReleasesIt() throws Exception {
     // given
     var created = orderFailed(helper.createdWithRunningWorkflow(WITHOUT_REFUND_ADDRESS));
@@ -366,6 +440,19 @@ class RecoveryBusinessTest extends BusinessTest {
     helper.publishPosted(postingWith(created, venueOrderPostingReference(created.exchangeId(), 1)));
     withdrawTopic.await(keyedBy(created), 1, PATIENCE);
     return created;
+  }
+
+  private ExchangeResponse payoutFailed() {
+    var created = payoutRequested();
+    helper.publishWithdrawalResult(failedWithdrawal(created.exchangeId(), "8.07470021"));
+    awaitDelayed(created);
+    return created;
+  }
+
+  private List<PlaceVenueOrderCommand> ordersOf(ExchangeResponse created, int count) {
+    return orderTopic.await(keyedBy(created), count, PATIENCE).stream()
+      .map(record -> objectMapper.readValue(record.value(), PlaceVenueOrderCommand.class))
+      .toList();
   }
 
   private void awaitDelayed(ExchangeResponse created) {

@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHAN
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.WRITE_OFF_DEPOSIT_ADDRESS;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.approvedWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.firstReference;
+import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingShortfallWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.pendingWriteOffOfADepositNoExchangeHolds;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.postedWriteOff;
 import static com.cryptoswap.exchange.test.fixtures.WriteOffFixtures.retriedReference;
@@ -14,9 +15,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
+import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.exceptions.WriteOffNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.writeoff.model.core.WriteOff;
+import com.cryptoswap.exchange.domain.writeoff.model.events.ShortfallWriteOffSettled;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPosted;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,11 +38,14 @@ class WriteOffPostedHandlerTest {
   @Mock
   private WriteOffRepository writeOffs;
 
+  @Mock
+  private EventPublisher<StateChangedEvent> publisher;
+
   private WriteOffPostedHandler handler;
 
   @BeforeEach
   void setUp() {
-    handler = new WriteOffPostedHandler(writeOffs, SOME_DEPOSIT_CLOCK);
+    handler = new WriteOffPostedHandler(writeOffs, publisher, SOME_DEPOSIT_CLOCK);
   }
 
   @Test
@@ -52,6 +59,34 @@ class WriteOffPostedHandlerTest {
 
     // then
     then(writeOffs).should().save(approved.posted(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK).writeOff());
+  }
+
+  @Test
+  void shouldTellTheExchangeItsShortfallIsPosted() {
+    // given
+    var origin = SOME_EXCHANGE_ID + ":VENUE_RETURN_SHORTFALL";
+    var approved = approvedWriteOff(pendingShortfallWriteOff(origin));
+    given(writeOffs.getAndLock(approved.publicId())).willReturn(Optional.of(approved));
+
+    // when
+    handler.handle(new WriteOffPosted(SOME_EXCHANGE_ID, null, firstReference(approved), PostingOutcome.POSTED));
+
+    // then
+    then(publisher).should().publish(new ShortfallWriteOffSettled(approved.publicId(), SOME_EXCHANGE_ID, origin,
+      true));
+  }
+
+  @Test
+  void shouldTellNoExchangeOfAnotherWriteOffsPosting() {
+    // given
+    var approved = approvedWriteOff();
+    given(writeOffs.getAndLock(approved.publicId())).willReturn(Optional.of(approved));
+
+    // when
+    handler.handle(new WriteOffPosted(SOME_EXCHANGE_ID, null, firstReference(approved), PostingOutcome.POSTED));
+
+    // then
+    then(publisher).should().publish(null);
   }
 
   @Test

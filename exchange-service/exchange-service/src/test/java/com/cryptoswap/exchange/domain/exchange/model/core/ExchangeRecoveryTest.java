@@ -1,5 +1,17 @@
 package com.cryptoswap.exchange.domain.exchange.model.core;
 
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.SOME_SELL_BACK_AMOUNT;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.convertedReturnAddressMissingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.nothingPaidOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.nothingToSellBackExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.payoutRefusedWithoutRefundAddressExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackOrderedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackPostingFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellBackTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.sellingBackExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallPendingExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.shortfallSettledExchange;
+import static com.cryptoswap.exchange.test.fixtures.ConvertedReturnFixtures.surplusPostingFailedExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.SOME_POSTING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.postingFailedExchange;
@@ -17,9 +29,11 @@ import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.SOME_MOVED_A
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingMoveUnrequestedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.FAILED_PAYOUT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_WITHDRAWAL_ID;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_AMOUNT;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.paidOut;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.payoutTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.COMPLETED_RETURN;
@@ -335,9 +349,34 @@ class ExchangeRecoveryTest {
         Arguments.of("a Venue Order timed out", (Supplier<Exchange>) () -> firstOrderTimedOutExchange()),
         Arguments.of("a Venue Order Posting timed out",
           (Supplier<Exchange>) () -> firstOrderPostingFailedExchange()),
-        Arguments.of("the payout failed", (Supplier<Exchange>) () -> payoutRefusedExchange()),
+        Arguments.of("the payout timed out", (Supplier<Exchange>) () -> payoutTimedOutExchange()),
+        Arguments.of("nothing is left to sell back", (Supplier<Exchange>) () -> nothingToSellBackExchange()),
         Arguments.of("a return is ordered", (Supplier<Exchange>) () -> returnOrderedExchange()),
-        Arguments.of("no address is held", (Supplier<Exchange>) () -> returnAddressMissingExchange()));
+        Arguments.of("no address is held", (Supplier<Exchange>) () -> returnAddressMissingExchange()),
+        Arguments.of("the sell-back is under way", (Supplier<Exchange>) () -> sellingBackExchange()),
+        Arguments.of("the sell-back stopped", (Supplier<Exchange>) () -> sellBackTimedOutExchange()),
+        Arguments.of("the sell-back's Posting stopped", (Supplier<Exchange>) () -> sellBackPostingFailedExchange()),
+        Arguments.of("the shortfall waits", (Supplier<Exchange>) () -> shortfallPendingExchange()),
+        Arguments.of("the shortfall was rejected", (Supplier<Exchange>) () -> shortfallSettledExchange(false)),
+        Arguments.of("the surplus Posting stopped", (Supplier<Exchange>) () -> surplusPostingFailedExchange()));
+    }
+
+    static Stream<Arguments> payoutsThatCannotLand() {
+      return Stream.of(
+        Arguments.of("the payout failed", (Supplier<Exchange>) () -> payoutRefusedExchange()),
+        Arguments.of("nothing was paid out", (Supplier<Exchange>) () -> nothingPaidOutExchange()),
+        Arguments.of("a timed-out payout failed late", (Supplier<Exchange>) () -> paidOut(payoutTimedOutExchange(),
+          FAILED_PAYOUT).getLast().exchange()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("payoutsThatCannotLand")
+    void shouldOfferTheReturnWhenThePayoutCannotLand(String name, Supplier<Exchange> exchange) {
+      // when
+      var actual = exchange.get().returnOffered();
+
+      // then
+      assertThat(actual).isTrue();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -1068,6 +1107,111 @@ class ExchangeRecoveryTest {
 
       // then
       assertThat(actual).isTrue();
+    }
+  }
+
+  @Nested
+  class WhenReturningAConvertedDeposit {
+
+    @Test
+    void shouldSellBackTheProceedsLessTheirVenueFees() {
+      // given
+      var ordered = sellBackOrderedExchange();
+      var entered = withStages(ordered.toBuilder().refundReason(RefundReason.EXCHANGE_FAILED).build(),
+        Exchange.Stage.VENUE_SELL_BACK_TRIGGERED);
+      var sellBack = VenueOrder.requested(2, SECOND_ORDER_REFERENCE, SOME_SELL_BACK_AMOUNT, Asset.BTC);
+      var recorded = entered.toBuilder().venueOrders(List.of(ordered.venueOrders().getFirst(), sellBack)).build();
+      var expected = List.of(
+        new ExchangeChangeResult(entered, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
+          SOME_SWEEP_TIME)),
+        new ExchangeChangeResult(recorded, new VenueOrderRequested(SOME_EXCHANGE_ID, SECOND_ORDER_REFERENCE,
+          SOME_SELL_BACK_AMOUNT, Asset.BTC)),
+        new ExchangeChangeResult(carriedOut(recorded), null));
+
+      // when
+      var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldSellBackWhenNothingWasPaidOut() {
+      // given
+      var ordered = ordered(nothingPaidOutExchange(), SOME_RETURN_ORDER);
+
+      // when
+      var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual.lastSellBack()).isEqualTo(VenueOrder.requested(2, SECOND_ORDER_REFERENCE,
+        SOME_SELL_BACK_AMOUNT, Asset.BTC));
+    }
+
+    @Test
+    void shouldWaitForAnAddressBeforeSellingBackWhenNoneIsOnFile() {
+      // given
+      var ordered = ordered(payoutRefusedWithoutRefundAddressExchange(), SOME_RETURN_ORDER);
+      var missing = withStages(ordered.toBuilder().refundReason(RefundReason.EXCHANGE_FAILED).build(),
+        Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING);
+      var expected = List.of(
+        new ExchangeChangeResult(missing, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUND_PENDING,
+          SOME_SWEEP_TIME)),
+        new ExchangeChangeResult(carriedOut(missing), null));
+
+      // when
+      var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK));
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldSellBackOnceTheOperatorGaveAnAddress() {
+      // given
+      var given = convertedReturnAddressMissingExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+
+      // when
+      var actual = apply(given, given.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual.lastSellBack()).isEqualTo(VenueOrder.requested(2, SECOND_ORDER_REFERENCE,
+        SOME_SELL_BACK_AMOUNT, Asset.BTC));
+    }
+
+    @Test
+    void shouldSellBackForTheHeldAddressOnAReturnOrder() {
+      // given
+      var held = convertedReturnAddressMissingExchange().giveRefundAddress(SOME_HELD_REFUND_ADDRESS,
+        SOME_REFUND_ADDRESS_KEY).exchange();
+      var ordered = ordered(held, new RecoveryOrder("recovery-2", RecoveryAction.RETURN, SOME_RECOVERY_REASON));
+
+      // when
+      var actual = apply(ordered, ordered.sellBackSteps(SOME_SWEEP_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual.refundAddress()).isEqualTo(SOME_HELD_REFUND_ADDRESS);
+    }
+
+    @Test
+    void shouldNotSellBackWithoutAReturnOrder() {
+      // when
+      var actual = payoutRefusedExchange().sellBackSteps(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldNotScreenAConvertedReturnWaitingForItsSellBack() {
+      // given
+      var given = convertedReturnAddressMissingExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+
+      // when
+      var actual = given.venueReturnScreeningSteps(SOME_SWEEP_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
     }
   }
 

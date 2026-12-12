@@ -20,6 +20,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.SellBackPostingEnd;
 import com.cryptoswap.exchange.domain.exchange.model.core.TransferOutcome;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
@@ -56,6 +57,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   static final int SCREENS_REFUNDS = 1;
   static final String VENUE_RETURN_SCREENING = "venue-return-screening";
   static final int SCREENS_VENUE_RETURNS = 1;
+  static final String CONVERTED_RETURNS = "converted-returns";
+  static final int RETURNS_CONVERTED_DEPOSITS = 1;
   private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
     .setStartToCloseTimeout(Duration.ofSeconds(30))
     .setRetryOptions(RetryOptions.newBuilder()
@@ -121,6 +124,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final List<CreditSignal> credits = new ArrayList<>();
   private final List<VenueOrderSignal> venueOrderResults = new ArrayList<>();
   private final List<PayoutSignal> payoutResults = new ArrayList<>();
+  private final List<ShortfallSignal> shortfallResults = new ArrayList<>();
   private final List<Promise<Void>> pendingPostings = new ArrayList<>();
   private boolean refundAddressGiven;
   private int refundAddresses;
@@ -209,7 +213,10 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       returnFromTheVenue(exchangeId);
       return;
     }
-    payOut(exchangeId);
+    if (payOut(exchangeId)) {
+      returnConvertedDeposit(exchangeId);
+      return;
+    }
     postPayout(exchangeId);
     coolDown(exchangeId);
   }
@@ -289,14 +296,96 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     Workflow.await(reports::isEmpty);
   }
 
-  private void payOut(UUID exchangeId) {
+  private boolean payOut(UUID exchangeId) {
     var wait = payouts.requestPayout(exchangeId);
     if (wait == null) {
-      wait = Objects.requireNonNull(awaitRecovery(exchangeId, Exchange.Stage.PAYOUT_FAILED).resultWait());
+      var next = awaitRecovery(exchangeId, Exchange.Stage.PAYOUT_FAILED);
+      if (next.kind() == RecoveryKind.RETURN) {
+        return true;
+      }
+      wait = Objects.requireNonNull(next.resultWait());
     }
-    untilApplied(exchangeId, Exchange.Stage.PAYOUT_FAILED, wait, 0, payoutResults, PayoutSignal::answers,
+    return untilApplied(exchangeId, Exchange.Stage.PAYOUT_FAILED, wait, 0, payoutResults, PayoutSignal::answers,
       number -> payouts.payoutTimedOut(exchangeId),
-      (number, result) -> payouts.applyPayout(exchangeId, result) == PayoutOutcome.COMPLETED ? true : null);
+      (number, result) -> payouts.applyPayout(exchangeId, result) == PayoutOutcome.COMPLETED ? true : null)
+      .returned();
+  }
+
+  private void returnConvertedDeposit(UUID exchangeId) {
+    Workflow.getVersion(CONVERTED_RETURNS, Workflow.DEFAULT_VERSION, RETURNS_CONVERTED_DEPOSITS);
+    sellBack(exchangeId, requestSellBack(exchangeId));
+    settleSellBack(exchangeId);
+    screenAndSendVenueReturn(exchangeId);
+    postVenueReturn(exchangeId);
+    coolDown(exchangeId);
+  }
+
+  private ResultWait requestSellBack(UUID exchangeId) {
+    var addressesHandled = refundAddresses;
+    var wait = returns.requestSellBack(exchangeId);
+    while (wait == null) {
+      var handled = addressesHandled;
+      Workflow.await(() -> refundAddresses > handled || hasNewRecoveryOrder());
+      addressesHandled = refundAddresses;
+      recoveryOrdersHandled = recoveryOrders;
+      wait = returns.requestSellBack(exchangeId);
+    }
+    return wait;
+  }
+
+  private void sellBack(UUID exchangeId, ResultWait firstWait) {
+    var wait = firstWait;
+    while (true) {
+      untilApplied(exchangeId, Exchange.Stage.VENUE_SELL_BACK_FAILED, wait, 0, venueOrderResults,
+        VenueOrderSignal::answers, number -> returns.sellBackTimedOut(exchangeId),
+        (number, result) -> returns.applySellBack(exchangeId, result).posts() ? true : null);
+      if (postSellBack(exchangeId) == SellBackPostingEnd.SOLD_BACK) {
+        return;
+      }
+      wait = Objects.requireNonNull(awaitRecovery(exchangeId, Exchange.Stage.VENUE_SELL_BACK_FAILED).resultWait());
+    }
+  }
+
+  private @Nullable SellBackPostingEnd postSellBack(UUID exchangeId) {
+    var wait = returns.requestSellBackPosting(exchangeId);
+    return untilApplied(exchangeId, Exchange.Stage.VENUE_SELL_BACK_POSTING_FAILED, wait, 0, postingResults,
+      PostingSignal::answers, number -> returns.sellBackPostingTimedOut(exchangeId),
+      (number, result) -> {
+        var end = returns.applySellBackPosting(exchangeId, result.reference(), result.outcome());
+        return end == SellBackPostingEnd.REFUSED ? null : end;
+      }).value();
+  }
+
+  private void settleSellBack(UUID exchangeId) {
+    var settlement = returns.settleSellBack(exchangeId);
+    switch (settlement.kind()) {
+      case SHORTFALL -> awaitShortfall(exchangeId, Objects.requireNonNull(settlement.resultWait()).reference());
+      case SURPLUS -> untilApplied(exchangeId, Exchange.Stage.VENUE_RETURN_SURPLUS_POSTING_FAILED,
+        Objects.requireNonNull(settlement.resultWait()), 0, postingResults, PostingSignal::answers,
+        number -> returns.surplusPostingTimedOut(exchangeId),
+        (number, result) -> {
+          returns.applySurplusPosting(exchangeId, result.reference(), result.outcome());
+          return result.outcome() == PostingOutcome.POSTED ? true : null;
+        });
+      case NONE -> {
+      }
+    }
+  }
+
+  private void awaitShortfall(UUID exchangeId, String firstOrigin) {
+    var origin = firstOrigin;
+    while (true) {
+      var awaited = origin;
+      Predicate<ShortfallSignal> answers = result -> result.answers(awaited);
+      Workflow.await(() -> first(shortfallResults, answers).isPresent());
+      var posted = first(shortfallResults, answers).orElseThrow().posted();
+      returns.applyShortfall(exchangeId, awaited, posted);
+      if (posted) {
+        return;
+      }
+      origin = Objects.requireNonNull(awaitRecovery(exchangeId, Exchange.Stage.VENUE_RETURN_SHORTFALL_FAILED)
+        .resultWait()).reference();
+    }
   }
 
   private void postPayout(UUID exchangeId) {
@@ -552,6 +641,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   @Override
   public void payoutSettled(PayoutSignal result) {
     payoutResults.add(result);
+  }
+
+  @Override
+  public void shortfallSettled(ShortfallSignal result) {
+    shortfallResults.add(result);
   }
 
   private DepositProgress applyDrop(UUID exchangeId, DepositDroppedSignal drop, DepositProgress progress) {

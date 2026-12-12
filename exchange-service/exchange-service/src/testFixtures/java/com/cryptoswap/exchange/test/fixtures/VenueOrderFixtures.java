@@ -96,6 +96,25 @@ public final class VenueOrderFixtures {
       .venueFee(amountOf("0.00304", com.cryptoswap.venue.api.model.Asset.ETH));
   }
 
+  public static PlaceVenueOrderCommand sellBackCommand(UUID exchangeId, int number, String amount) {
+    return new PlaceVenueOrderCommand(exchangeId, venueOrderReference(exchangeId, number),
+      com.cryptoswap.venue.api.model.Asset.ETH, new BigDecimal(amount), com.cryptoswap.venue.api.model.Asset.BTC);
+  }
+
+  public static VenueOrderSettledEventBuilder sellBackResult(UUID exchangeId, int number, String amount) {
+    return partFilledOrderResult(exchangeId)
+      .idempotencyReference(venueOrderReference(exchangeId, number))
+      .sendAsset(com.cryptoswap.venue.api.model.Asset.ETH)
+      .receiveAsset(com.cryptoswap.venue.api.model.Asset.BTC)
+      .amount(amountOf(amount, com.cryptoswap.venue.api.model.Asset.ETH))
+      .sold(amountOf(amount, com.cryptoswap.venue.api.model.Asset.ETH))
+      .unfilled(amountOf("0", com.cryptoswap.venue.api.model.Asset.ETH))
+      .tradableRemainder(amountOf("0", com.cryptoswap.venue.api.model.Asset.ETH))
+      .proceeds(amountOf("0.49", com.cryptoswap.venue.api.model.Asset.BTC))
+      .venueFee(amountOf("0.0005", com.cryptoswap.venue.api.model.Asset.BTC))
+      .price("0.0604");
+  }
+
   public static VenueOrderSettledEventBuilder failedOrderResult(UUID exchangeId, int number) {
     return failedVenueOrderSettledEventBuilder()
       .exchangeId(exchangeId)

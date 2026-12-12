@@ -1,8 +1,10 @@
 package com.cryptoswap.exchange.domain.writeoff;
 
 import com.cryptoswap.exchange.domain.EventHandler;
+import com.cryptoswap.exchange.domain.EventPublisher;
 import com.cryptoswap.exchange.domain.exceptions.WriteOffNotFoundException;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
+import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import com.cryptoswap.exchange.domain.writeoff.model.core.WriteOff;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPosted;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class WriteOffPostedHandler implements EventHandler<WriteOffPosted> {
 
   private final WriteOffRepository writeOffs;
+  private final EventPublisher<StateChangedEvent> publisher;
   private final Clock clock;
 
   @Override
@@ -31,8 +34,10 @@ public class WriteOffPostedHandler implements EventHandler<WriteOffPosted> {
         writeOff.publicId(), event.reference(), from);
       return;
     }
-    var changed = writeOff.posted(event.outcome(), clock).writeOff();
+    var change = writeOff.posted(event.outcome(), clock);
+    var changed = change.writeOff();
     writeOffs.save(changed);
+    publisher.publish(change.event());
     if (event.outcome() == PostingOutcome.REFUSED) {
       log.error("ledger-service refused a write-off's Posting, it waits for an operator's retry publicId={} "
         + "reference={}", writeOff.publicId(), event.reference());

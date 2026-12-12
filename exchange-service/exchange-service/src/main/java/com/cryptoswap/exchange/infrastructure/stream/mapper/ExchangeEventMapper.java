@@ -22,6 +22,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.PayoutPostingRequest
 import com.cryptoswap.exchange.domain.exchange.model.events.PayoutRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.SellBackPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.SweepRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueCreditRequested;
@@ -29,6 +30,7 @@ import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderPostingReq
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueOrderRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnRequested;
+import com.cryptoswap.exchange.domain.exchange.model.events.VenueReturnSurplusPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPostingRequested;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositReturnRequested;
 import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPostingRequested;
@@ -53,6 +55,8 @@ public interface ExchangeEventMapper {
   String VENUE_ORDER = "Venue Order %d";
   String PAYOUT = "Payout to the Guest";
   String VENUE_RETURN = "Return from the Venue to the Guest";
+  String SELL_BACK = "Sell-back %d of a converted deposit";
+  String VENUE_RETURN_SURPLUS = "Surplus of a converted deposit's sell-back";
   String REFUND = "Refund to the Guest";
   String HOLDING_MOVE = "Move to the holding wallet";
 
@@ -108,6 +112,32 @@ public interface ExchangeEventMapper {
       .exchangeId(event.publicId())
       .reference(event.reference())
       .description(VENUE_ORDER.formatted(event.number()))
+      .entries(List.copyOf(entries))
+      .build();
+  }
+
+  default PostingRequestedEvent toPostingRequest(SellBackPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE, event.sold());
+    addPair(entries, Account.VENUE, Account.OWED_TO_GUESTS, event.proceeds());
+    addPair(entries, Account.VENUE_FEES, Account.VENUE, event.venueFee());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.MARGIN, event.leftover());
+    addPair(entries, Account.OWED_TO_GUESTS, Account.VENUE_FEES, event.withheldVenueFees());
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(SELL_BACK.formatted(event.number()))
+      .entries(List.copyOf(entries))
+      .build();
+  }
+
+  default PostingRequestedEvent toPostingRequest(VenueReturnSurplusPostingRequested event) {
+    var entries = new ArrayList<PostingEntry>();
+    addPair(entries, Account.OWED_TO_GUESTS, Account.MARGIN, event.surplus());
+    return PostingRequestedEvent.builder()
+      .exchangeId(event.publicId())
+      .reference(event.reference())
+      .description(VENUE_RETURN_SURPLUS)
       .entries(List.copyOf(entries))
       .build();
   }
