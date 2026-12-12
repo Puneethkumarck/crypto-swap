@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.application.stream.mapper;
 import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPosted;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.events.UnassignedDepositPosted;
+import com.cryptoswap.exchange.domain.writeoff.model.events.WriteOffPosted;
 import com.cryptoswap.ledger.api.model.PostingProcessedEvent;
 import java.util.Objects;
 import org.mapstruct.Mapper;
@@ -24,4 +25,9 @@ public interface PostingResultMapper {
   @Mapping(target = "outcome", expression = "java(toDomain("
     + "Objects.requireNonNull(result.outcome(), \"A Posting result has no outcome\")))")
   UnassignedDepositPosted toUnassigned(PostingProcessedEvent result);
+
+  @Mapping(target = "reference", expression = "java(Objects.requireNonNull(result.reference(), \"A Posting result has no reference\"))")
+  @Mapping(target = "outcome", expression = "java(toDomain("
+    + "Objects.requireNonNull(result.outcome(), \"A Posting result has no outcome\")))")
+  WriteOffPosted toWriteOff(PostingProcessedEvent result);
 }
