@@ -46,7 +46,8 @@ class AddressScreeningCommandHandlerTest {
 
   @BeforeEach
   void setUp() {
-    handler = new AddressScreeningCommandHandler(complianceRecordRepository, CompliancePolicy.DEFAULT, eventPublisher, CLOCK);
+    handler = new AddressScreeningCommandHandler(complianceRecordRepository, CompliancePolicy.DEFAULT, eventPublisher,
+      CLOCK);
   }
 
   @ParameterizedTest
