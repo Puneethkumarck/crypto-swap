@@ -1,10 +1,10 @@
-# Spec Delta
+# refund-screening Specification
 
 ## Purpose
 
 Screens the Refund Address afresh through compliance-service before the Exchange sends its refund, and stops the refund for an operator unless screening proceeds, so no refund reaches an address screening would now refuse.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A fresh screening is requested before the Exchange's refund is sent
 Before exchange-service requests a refund transfer to the Refund Address on file, an Activity SHALL move the Exchange to `REFUND_SCREENING_TRIGGERED` and publish an address screening request in one transaction through the outbox, keyed by the Exchange ID. The request SHALL carry the Asset sent, the address on file and the reference `{exchangeId}:REFUND_SCREENING_TRIGGERED:{n}`, where `n` counts the Exchange's refund screenings from 1. The Exchange SHALL keep a copy of the screening (reference, number, address, state).
