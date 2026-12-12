@@ -16,6 +16,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.FILLED_OR
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.SOME_BINANCE_ORDER_ID;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.btc;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.eth;
+import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.firstOrderSettledExchange;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.ordering;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posted;
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.posting;
@@ -67,6 +68,12 @@ public final class ConvertedReturnFixtures {
 
   public static Exchange nothingPaidOutExchange() {
     return convertedExchange().stopPayout(SOME_SWEEP_CLOCK).exchange();
+  }
+
+  public static Exchange nothingToSellBackExchange() {
+    var eaten = VenueOrderResult.completed(SOME_BINANCE_ORDER_ID, btc("0.5"), btc("0"), btc("0"), eth("0.01"),
+      eth("0.01"));
+    return posted(posting(firstOrderSettledExchange(eaten), 1), 1).stopPayout(SOME_SWEEP_CLOCK).exchange();
   }
 
   public static List<ExchangeChangeResult> sellBackEntered(Exchange exchange) {
