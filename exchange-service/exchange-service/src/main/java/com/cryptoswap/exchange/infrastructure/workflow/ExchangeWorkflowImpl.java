@@ -54,6 +54,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   static final int RECORDS_LATER_DEPOSITS = 1;
   static final String REFUND_SCREENING = "refund-screening";
   static final int SCREENS_REFUNDS = 1;
+  static final String VENUE_RETURN_SCREENING = "venue-return-screening";
+  static final int SCREENS_VENUE_RETURNS = 1;
   private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
     .setStartToCloseTimeout(Duration.ofSeconds(30))
     .setRetryOptions(RetryOptions.newBuilder()
@@ -128,6 +130,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private int recoveryOrdersHandled;
   @Nullable
   private Boolean screensRefunds;
+  @Nullable
+  private Boolean screensVenueReturns;
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -347,6 +351,40 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   private void returnFromTheVenue(UUID exchangeId) {
+    if (screensVenueReturns == null) {
+      screensVenueReturns = Workflow.getVersion(VENUE_RETURN_SCREENING, Workflow.DEFAULT_VERSION,
+        SCREENS_VENUE_RETURNS) == SCREENS_VENUE_RETURNS;
+    }
+    if (screensVenueReturns) {
+      screenAndSendVenueReturn(exchangeId);
+    } else {
+      sendVenueReturn(exchangeId);
+    }
+    postVenueReturn(exchangeId);
+    coolDown(exchangeId);
+  }
+
+  private void screenAndSendVenueReturn(UUID exchangeId) {
+    while (true) {
+      var addressesHandled = refundAddresses;
+      var wait = screenAndSend(exchangeId, null);
+      while (wait == null) {
+        var handled = addressesHandled;
+        Workflow.await(() -> refundAddresses > handled || hasNewRecoveryOrder());
+        addressesHandled = refundAddresses;
+        recoveryOrdersHandled = recoveryOrders;
+        wait = screenAndSend(exchangeId, null);
+      }
+      var end = untilApplied(exchangeId, Exchange.Stage.VENUE_RETURN_FAILED, wait, 0, payoutResults,
+        PayoutSignal::answers, number -> returns.venueReturnTimedOut(exchangeId),
+        (number, result) -> returns.applyVenueReturn(exchangeId, result) == PayoutOutcome.COMPLETED ? true : null);
+      if (end.end() != RecoveryKind.RESTART) {
+        return;
+      }
+    }
+  }
+
+  private void sendVenueReturn(UUID exchangeId) {
     var addressHandled = refundAddressGiven;
     var wait = returns.requestVenueReturn(exchangeId);
     while (wait == null) {
@@ -359,6 +397,9 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     untilApplied(exchangeId, Exchange.Stage.VENUE_RETURN_FAILED, wait, 0, payoutResults, PayoutSignal::answers,
       number -> returns.venueReturnTimedOut(exchangeId),
       (number, result) -> returns.applyVenueReturn(exchangeId, result) == PayoutOutcome.COMPLETED ? true : null);
+  }
+
+  private void postVenueReturn(UUID exchangeId) {
     var postingWait = returns.requestVenueReturnPosting(exchangeId);
     Predicate<PostingSignal> answers = posted -> posted.answers(postingWait.reference());
     if (Workflow.await(postingWait.timeout(), () -> first(postingResults, answers).isPresent())) {
@@ -367,7 +408,6 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       returns.venueReturnPostingTimedOut(exchangeId);
       Async.procedure(() -> applyVenueReturnPostingWhenItArrives(exchangeId, answers));
     }
-    coolDown(exchangeId);
   }
 
   private void applyVenueReturnPostingWhenItArrives(UUID exchangeId, Predicate<PostingSignal> answers) {
@@ -836,9 +876,17 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   private @Nullable ResultWait screenAndRequestRefund(UUID exchangeId, RefundReason reason) {
+    return screenAndSend(exchangeId, reason);
+  }
+
+  /**
+   * Screens the Refund Address, then requests the send that follows a proceed: the refund for a reason, or the
+   * return from the Venue when the reason is null.
+   */
+  private @Nullable ResultWait screenAndSend(UUID exchangeId, @Nullable RefundReason reason) {
     var addressesHandled = refundAddresses;
     @Nullable
-    RefundScreeningStart start = refundScreening.requestRefundScreening(exchangeId, reason);
+    RefundScreeningStart start = startScreening(exchangeId, reason);
     @Nullable
     ResultWait screeningWait = null;
     var timedOut = false;
@@ -877,12 +925,16 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         Workflow.await(() -> hasNewRecoveryOrder() || refundAddresses > handled);
       }
       if (decision.isPresent()) {
+        var reference = Objects.requireNonNull(wait).reference();
         RefundScreeningEnd end;
-        try {
-          end = refundScreeningDecision.applyRefundScreening(exchangeId, Objects.requireNonNull(wait).reference(),
-            decision.get().decision());
-        } catch (ActivityFailure failure) {
-          return refunds.refundUnrequested(exchangeId, reason, causeOf(failure));
+        if (reason == null) {
+          end = refundScreening.applyRefundScreening(exchangeId, reference, decision.get().decision());
+        } else {
+          try {
+            end = refundScreeningDecision.applyRefundScreening(exchangeId, reference, decision.get().decision());
+          } catch (ActivityFailure failure) {
+            return refunds.refundUnrequested(exchangeId, reason, causeOf(failure));
+          }
         }
         switch (end.kind()) {
           case REFUND_REQUESTED -> {
@@ -897,7 +949,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       }
       if (refundAddresses > handled) {
         addressesHandled = refundAddresses;
-        start = refundScreening.requestRefundScreening(exchangeId, reason);
+        start = startScreening(exchangeId, reason);
         continue;
       }
       recoveryOrdersHandled++;
@@ -914,6 +966,12 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         }
       }
     }
+  }
+
+  private RefundScreeningStart startScreening(UUID exchangeId, @Nullable RefundReason reason) {
+    return reason == null
+      ? refundScreening.requestVenueReturnScreening(exchangeId)
+      : refundScreening.requestRefundScreening(exchangeId, reason);
   }
 
   private static String causeOf(ActivityFailure failure) {
