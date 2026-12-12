@@ -48,7 +48,7 @@ class RefundAddressServiceTest {
 
   private static final String WRONG_SECRET = "x".repeat(43);
   private static final String GUEST_REFERENCE = ScreeningReferences.refundAddress(SOME_EXCHANGE_ID,
-    RefundAddressSource.GUEST, SOME_REFUND_ADDRESS_KEY.value().toString());
+    RefundAddressSource.GUEST, SOME_REFUND_ADDRESS_KEY.value().toString(), SOME_REFUND_ADDRESS);
 
   @Mock
   private ExchangeRepository exchanges;

@@ -32,7 +32,7 @@ public class HeldRefundAddressService {
     exchange.requireHeldRefundAddress(order.refundAddress());
     if (order.outcome() == HeldRefundAddressOutcome.RELEASE) {
       var reference = ScreeningReferences.refundAddress(exchangeId, RefundAddressSource.RELEASE,
-        order.idempotencyKey());
+        order.idempotencyKey(), order.refundAddress());
       if (addressScreening.screen(reference, exchangeId, exchange.pair().send(),
         order.refundAddress()) != ScreeningDecision.PROCEED) {
         log.info("Release of a held Refund Address refused by screening exchangeId={}", exchangeId);

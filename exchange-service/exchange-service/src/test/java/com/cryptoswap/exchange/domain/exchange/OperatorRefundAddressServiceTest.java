@@ -37,7 +37,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class OperatorRefundAddressServiceTest {
 
   private static final String OPERATOR_REFERENCE = ScreeningReferences.refundAddress(SOME_EXCHANGE_ID,
-    RefundAddressSource.OPERATOR, SOME_REFUND_ADDRESS_ORDER.idempotencyKey());
+    RefundAddressSource.OPERATOR, SOME_REFUND_ADDRESS_ORDER.idempotencyKey(),
+    SOME_REFUND_ADDRESS_ORDER.refundAddress());
 
   @Mock
   private ExchangeRepository exchanges;

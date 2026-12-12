@@ -44,7 +44,7 @@ public class OperatorRefundAddressService {
       throw InvalidAddressException.of(InvalidAddressException.Role.REFUND, asset, verdict);
     }
     var reference = ScreeningReferences.refundAddress(exchangeId, RefundAddressSource.OPERATOR,
-      order.idempotencyKey());
+      order.idempotencyKey(), order.refundAddress());
     if (addressScreening.screen(reference, exchangeId, asset, order.refundAddress()) != ScreeningDecision.PROCEED) {
       log.info("Operator's Refund Address refused by screening exchangeId={}", exchangeId);
       throw RefundAddressRefusedException.byScreening();

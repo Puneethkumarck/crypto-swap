@@ -34,7 +34,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class HeldRefundAddressServiceTest {
 
   private static final String RELEASE_REFERENCE = ScreeningReferences.refundAddress(SOME_EXCHANGE_ID,
-    RefundAddressSource.RELEASE, SOME_HELD_ADDRESS_KEY);
+    RefundAddressSource.RELEASE, SOME_HELD_ADDRESS_KEY, SOME_REFUND_ADDRESS);
 
   @Mock
   private ExchangeRepository exchanges;

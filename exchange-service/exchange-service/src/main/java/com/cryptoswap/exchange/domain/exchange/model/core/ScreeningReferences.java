@@ -30,8 +30,9 @@ public final class ScreeningReferences {
     return exchangeId + ":REFUND_ADDRESS:CREATION";
   }
 
-  public static String refundAddress(UUID exchangeId, RefundAddressSource source, String idempotencyKey) {
+  public static String refundAddress(UUID exchangeId, RefundAddressSource source, String idempotencyKey,
+    String address) {
     return exchangeId + ":REFUND_ADDRESS:" + source.letter
-      + Sha256.hex(idempotencyKey).substring(0, KEY_HASH_LENGTH);
+      + Sha256.hex(idempotencyKey + "\n" + address).substring(0, KEY_HASH_LENGTH);
   }
 }

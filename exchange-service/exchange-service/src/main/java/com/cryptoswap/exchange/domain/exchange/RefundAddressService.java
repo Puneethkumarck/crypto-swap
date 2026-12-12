@@ -48,7 +48,8 @@ public class RefundAddressService {
       log.info("Refund Address refused by custody-service exchangeId={} verdict={}", exchangeId, verdict);
       throw InvalidAddressException.of(InvalidAddressException.Role.REFUND, asset, verdict);
     }
-    var reference = ScreeningReferences.refundAddress(exchangeId, RefundAddressSource.GUEST, key.value().toString());
+    var reference = ScreeningReferences.refundAddress(exchangeId, RefundAddressSource.GUEST, key.value().toString(),
+      refundAddress);
     if (addressScreening.screen(reference, exchangeId, asset, refundAddress) != ScreeningDecision.PROCEED) {
       log.info("Refund Address refused by screening exchangeId={}", exchangeId);
       throw RefundAddressRefusedException.byScreening();

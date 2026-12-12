@@ -25,23 +25,26 @@ class ScreeningReferencesTest {
 
   @ParameterizedTest
   @CsvSource({"GUEST, G", "OPERATOR, O", "RELEASE, R"})
-  void shouldNameARefundAddressByItsSourceAndAHashOfItsKey(RefundAddressSource source, String letter) {
+  void shouldNameARefundAddressByItsSourceAndAHashOfItsKeyAndAddress(RefundAddressSource source, String letter) {
     // given
     var key = "k".repeat(128);
 
     // when
-    var actual = ScreeningReferences.refundAddress(SOME_EXCHANGE_ID, source, key);
+    var actual = ScreeningReferences.refundAddress(SOME_EXCHANGE_ID, source, key, "bc1qaddress");
 
     // then
-    assertThat(actual).isEqualTo(SOME_EXCHANGE_ID + ":REFUND_ADDRESS:" + letter + Sha256.hex(key).substring(0, 16))
+    assertThat(actual).isEqualTo(SOME_EXCHANGE_ID + ":REFUND_ADDRESS:" + letter
+      + Sha256.hex(key + "\n" + "bc1qaddress").substring(0, 16))
       .hasSizeLessThanOrEqualTo(128);
   }
 
   @Test
-  void shouldGiveAnotherKeyAnotherReference() {
+  void shouldGiveAnotherKeyOrAnotherAddressAnotherReference() {
     // when
-    var actual = List.of(ScreeningReferences.refundAddress(SOME_EXCHANGE_ID, RefundAddressSource.GUEST, "key-1"),
-      ScreeningReferences.refundAddress(SOME_EXCHANGE_ID, RefundAddressSource.GUEST, "key-2"));
+    var actual = List.of(
+      ScreeningReferences.refundAddress(SOME_EXCHANGE_ID, RefundAddressSource.GUEST, "key-1", "bc1qaddress"),
+      ScreeningReferences.refundAddress(SOME_EXCHANGE_ID, RefundAddressSource.GUEST, "key-2", "bc1qaddress"),
+      ScreeningReferences.refundAddress(SOME_EXCHANGE_ID, RefundAddressSource.GUEST, "key-1", "bc1qother"));
 
     // then
     assertThat(actual).doesNotHaveDuplicates();

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A Refund Address is screened before it is accepted
-A Refund Address given by the Guest, set by an operator, or released by an operator from hold SHALL be screened by compliance-service on the send Asset before anything is recorded, after the request's own checks (action secret, replay, state, and custody-service's validation). The reference SHALL be `<exchangeId>:REFUND_ADDRESS:` followed by `G`, `O` or `R` (Guest, operator, release) and the first 16 hex characters of the SHA-256 of the request's idempotency key, so that a replay repeats it. Any decision but proceed SHALL be answered 400 with `CSW-EXC-0048` and the message "The Refund Address cannot be used for an Exchange; give another address or contact support", and nothing SHALL be recorded on the Exchange or in the operator audit trail. A replayed request SHALL be answered as before without a new screening. compliance-service unavailable SHALL be retried and then answered 503 `CSW-EXC-0020`, with nothing recorded. An operator's refusal of a held address SHALL NOT be screened.
+A Refund Address given by the Guest, set by an operator, or released by an operator from hold SHALL be screened by compliance-service on the send Asset before anything is recorded, after the request's own checks (action secret, replay, state, and custody-service's validation). The reference SHALL be `<exchangeId>:REFUND_ADDRESS:` followed by `G`, `O` or `R` (Guest, operator, release) and the first 16 hex characters of the SHA-256 of the request's idempotency key, a newline and the address, so that a replay repeats it and the same key retried with another address after a refusal is screened afresh. Any decision but proceed SHALL be answered 400 with `CSW-EXC-0048` and the message "The Refund Address cannot be used for an Exchange; give another address or contact support", and nothing SHALL be recorded on the Exchange or in the operator audit trail. A replayed request SHALL be answered as before without a new screening. compliance-service unavailable SHALL be retried and then answered 503 `CSW-EXC-0020`, with nothing recorded. An operator's refusal of a held address SHALL NOT be screened.
 
 #### Scenario: Guest's address refused by screening
 - **WHEN** a Guest gives a Refund Address with the action secret and compliance-service answers refuse or hold
@@ -26,6 +26,10 @@ A Refund Address given by the Guest, set by an operator, or released by an opera
 #### Scenario: Refusal of a held address
 - **WHEN** an operator refuses a held Refund Address
 - **THEN** compliance-service is not called
+
+#### Scenario: Same key retried with another address after a refusal
+- **WHEN** screening refuses a Refund Address given with an idempotency key, and the same key is sent again with another address
+- **THEN** the other address is screened under its own reference, and is accepted when screening answers proceed
 
 #### Scenario: Replayed request
 - **WHEN** a Guest gives the same Refund Address again with the same idempotency key

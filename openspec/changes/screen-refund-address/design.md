@@ -45,7 +45,7 @@
    - From the Guest: `<exchangeId>:REFUND_ADDRESS:G<h>`.
    - From an operator: `<exchangeId>:REFUND_ADDRESS:O<h>`.
    - Release: `<exchangeId>:REFUND_ADDRESS:R<h>`.
-   - `<h>` is the first 16 hex characters of SHA-256 of the request's idempotency key, which keeps a 128-character key within the column (at most 36 + 16 + 1 + 16 = 69 characters).
+   - `<h>` is the first 16 hex characters of SHA-256 of the request's idempotency key, a newline and the address, so a key retried with another address after a refusal is screened afresh rather than colliding with the first address's record in compliance-service (422 `CSW-CMP-0008`); it keeps a 128-character key within the column (at most 36 + 16 + 1 + 16 = 69 characters).
 
 4. **Where the screening runs.** Each path screens after its own checks (credentials, replay, state, custody validation) and before the transactional write, outside any transaction:
    - creation: after the Refund Address validation and before the Recipient screening, so both screenings come before `depositAddresses.assign`
