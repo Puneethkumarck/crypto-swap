@@ -28,7 +28,8 @@ class ComplianceRecordMapperTest {
     var deposit = SOME_DEPOSIT_SCREENING.transaction();
     var expected = new ComplianceRecordResponse(SOME_EXCHANGE_ID,
       List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.USDT, SOME_ADDRESS_SCREENING.address(),
-        ScreeningResult.FLAGGED, Decision.REFUSE, SOME_ADDRESS_SCREENING.screenedAt())),
+        ScreeningResult.FLAGGED, Decision.REFUSE, SOME_ADDRESS_SCREENING.screenedAt(),
+        SOME_ADDRESS_SCREENING.reference())),
       List.of(new ComplianceRecordResponse.DepositScreening(SOME_DEPOSIT_SCREENING.reference(), Asset.USDT,
         deposit.depositAddress(), deposit.transactionHash(), deposit.amount().value(), ScreeningResult.FLAGGED,
         Decision.HOLD, SOME_DEPOSIT_SCREENING.screenedAt())),

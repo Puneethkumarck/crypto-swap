@@ -19,9 +19,10 @@ public class AddressScreeningCommandHandler {
   private final Clock clock;
 
   @Transactional
-  public AddressScreening record(UUID exchangeId, Asset asset, String address, ScreeningResult result) {
+  public AddressScreening record(String reference, UUID exchangeId, Asset asset, String address,
+    ScreeningResult result) {
     var decision = compliancePolicy.recipientAddress().decide(result);
-    return complianceRecordRepository.save(AddressScreening.createNew(exchangeId, asset, address, result, decision,
-      clock.instant()));
+    return complianceRecordRepository.save(AddressScreening.createNew(reference, exchangeId, asset, address, result,
+      decision, clock.instant()));
   }
 }

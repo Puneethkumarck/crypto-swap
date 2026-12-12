@@ -27,7 +27,7 @@ public final class ComplianceRecordFixtures {
   public static ComplianceRecordResponse fullComplianceRecord(UUID exchangeId) {
     return new ComplianceRecordResponse(exchangeId,
       List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.ETH, SOME_SCREENED_ADDRESS,
-        ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT)),
+        ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT, exchangeId + ":RECIPIENT_ADDRESS")),
       List.of(new ComplianceRecordResponse.DepositScreening(exchangeId + ":DEPOSIT_SCREENING_TRIGGERED", Asset.BTC,
         SOME_DEPOSIT_ADDRESS, SOME_TRANSACTION_HASH, new BigDecimal("0.5"), ScreeningResult.FLAGGED, Decision.HOLD,
         SOME_DEPOSIT_SCREENED_AT)),

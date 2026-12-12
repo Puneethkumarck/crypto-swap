@@ -21,7 +21,7 @@ class InternalScreeningController {
 
   @PostMapping("/recipient-address")
   ScreeningDecisionResponse screenRecipientAddress(@Valid @RequestBody RecipientAddressScreeningRequest request) {
-    var decision = screeningService.screen(request.exchangeId(), mapper.toDomain(request.asset()),
+    var decision = screeningService.screen(request.reference(), request.exchangeId(), mapper.toDomain(request.asset()),
       request.address());
     return mapper.toResponse(request.exchangeId(), decision);
   }

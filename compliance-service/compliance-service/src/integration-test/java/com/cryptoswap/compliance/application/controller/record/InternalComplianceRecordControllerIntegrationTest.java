@@ -90,7 +90,7 @@ class InternalComplianceRecordControllerIntegrationTest extends RestControllerAb
       .linkedAt(SOME_SCREENED_AT.plusSeconds(30)).build());
     var expected = new ComplianceRecordResponse(exchangeId,
       List.of(new ComplianceRecordResponse.RecipientAddressScreening(Asset.USDT, address.address(),
-        ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT)),
+        ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT, address.reference())),
       List.of(depositOf(earlier.reference(), earlier.transaction().depositAddress(), SOME_SCREENED_AT),
         depositOf(later.reference(), later.transaction().depositAddress(), SOME_SCREENED_AT.plusSeconds(60))),
       List.of(new ComplianceRecordResponse.ReviewDecision("REVIEW-1", ReviewOutcome.RELEASE, SOME_OPERATOR,

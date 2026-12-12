@@ -730,6 +730,7 @@ type GiveRefundAddress = (
 ) => Promise<Result<Exchange>>;
 
 const INVALID_REFUND_ADDRESS = "CSW-EXC-0016";
+const REFUND_ADDRESS_REFUSED = "CSW-EXC-0048";
 const CONCURRENT_CHANGE = "CSW-EXC-0022";
 const ACTION_SECRET_REFUSED = "CSW-EXC-0030";
 const REFUND_ADDRESS_NOT_WANTED = "CSW-EXC-0031";
@@ -790,7 +791,11 @@ function RefundAddressForm({
     } else if (failure.code === REFUND_ADDRESS_NOT_WANTED || failure.code === CONCURRENT_CHANGE) {
       await onReadAgain();
     } else {
-      setProblem(failure.code === INVALID_REFUND_ADDRESS ? failure.message : CHECK_ADDRESS);
+      setProblem(
+        failure.code === INVALID_REFUND_ADDRESS || failure.code === REFUND_ADDRESS_REFUSED
+          ? failure.message
+          : CHECK_ADDRESS,
+      );
     }
   };
 

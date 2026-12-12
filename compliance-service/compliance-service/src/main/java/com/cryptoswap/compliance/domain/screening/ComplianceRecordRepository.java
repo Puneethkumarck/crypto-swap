@@ -1,6 +1,5 @@
 package com.cryptoswap.compliance.domain.screening;
 
-import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.exceptions.DuplicateScreeningReferenceException;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.DepositScreening;
@@ -12,7 +11,7 @@ public interface ComplianceRecordRepository {
 
   AddressScreening save(AddressScreening screening);
 
-  Optional<AddressScreening> findFirstSettled(UUID exchangeId, Asset asset, String address);
+  Optional<AddressScreening> findFirstSettled(String reference);
 
   List<AddressScreening> findByExchangeId(UUID exchangeId);
 

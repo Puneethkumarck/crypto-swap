@@ -13,6 +13,7 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeAlreadyExistsException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
 import com.cryptoswap.exchange.domain.exceptions.RecipientAddressRefusedException;
+import com.cryptoswap.exchange.domain.exceptions.RefundAddressRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.TooManyOpenExchangesException;
 import com.cryptoswap.exchange.domain.exchange.model.CreationOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
@@ -21,6 +22,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.CreationRequest;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.NewExchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.util.UUID;
@@ -37,7 +39,7 @@ public class ExchangeCreationService {
   private final ExchangeRepository exchanges;
   private final Estimator estimator;
   private final AddressValidator addressValidator;
-  private final RecipientScreening recipientScreening;
+  private final AddressScreening addressScreening;
   private final DepositAddressProvider depositAddresses;
   private final ExchangeCommandHandler commandHandler;
 
@@ -65,8 +67,13 @@ public class ExchangeCreationService {
     if (refundAddress != null) {
       check(InvalidAddressException.Role.REFUND, request.pair().send(), refundAddress);
     }
-    if (recipientScreening.screen(exchangeId, request.pair().receive(),
-      request.recipientAddress()) != ScreeningDecision.PROCEED) {
+    if (refundAddress != null && addressScreening.screen(ScreeningReferences.refundAddressAtCreation(exchangeId),
+      exchangeId, request.pair().send(), refundAddress) != ScreeningDecision.PROCEED) {
+      log.info("Creation refused, the Refund Address by screening exchangeId={}", exchangeId);
+      throw RefundAddressRefusedException.byScreening();
+    }
+    if (addressScreening.screen(ScreeningReferences.recipientAddress(exchangeId), exchangeId,
+      request.pair().receive(), request.recipientAddress()) != ScreeningDecision.PROCEED) {
       log.info("Creation refused by screening exchangeId={}", exchangeId);
       throw RecipientAddressRefusedException.byScreening();
     }

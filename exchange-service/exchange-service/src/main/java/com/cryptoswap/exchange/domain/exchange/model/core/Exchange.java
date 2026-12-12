@@ -1509,11 +1509,15 @@ public record Exchange(
     return true;
   }
 
-  public ExchangeChangeResult decideHeldRefundAddress(HeldRefundAddressOrder order) {
-    Objects.requireNonNull(order, "order");
-    if (!holdsALateRefundAddress() || !order.refundAddress().equals(heldRefundAddress)) {
+  public void requireHeldRefundAddress(String address) {
+    if (!holdsALateRefundAddress() || !address.equals(heldRefundAddress)) {
       throw HeldRefundAddressNotOpenException.of(publicId);
     }
+  }
+
+  public ExchangeChangeResult decideHeldRefundAddress(HeldRefundAddressOrder order) {
+    Objects.requireNonNull(order, "order");
+    requireHeldRefundAddress(order.refundAddress());
     var orders = new ArrayList<>(heldRefundAddressOrders);
     orders.add(order);
     var decided = toBuilder().heldRefundAddressOrders(orders).build();

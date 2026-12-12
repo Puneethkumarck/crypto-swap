@@ -1,6 +1,5 @@
 package com.cryptoswap.compliance.infrastructure.db.screening;
 
-import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.exceptions.DuplicateScreeningReferenceException;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
 import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
@@ -35,9 +34,9 @@ class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
   }
 
   @Override
-  public Optional<AddressScreening> findFirstSettled(UUID exchangeId, Asset asset, String address) {
-    return repository.findFirstByExchangeIdAndAssetAndAddressAndResultInOrderByScreenedAtAscIdAsc(exchangeId, asset,
-      address, SETTLED).map(mapper::toDomain);
+  public Optional<AddressScreening> findFirstSettled(String reference) {
+    return repository.findFirstByReferenceAndResultInOrderByScreenedAtAscIdAsc(reference, SETTLED)
+      .map(mapper::toDomain);
   }
 
   @Override

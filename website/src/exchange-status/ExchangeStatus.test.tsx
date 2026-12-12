@@ -713,6 +713,23 @@ describe("ExchangeStatus", () => {
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     });
 
+    it("shows exchange-service's message and keeps the address when screening refuses it", async () => {
+      openedAt(`#secret=${SECRET}`);
+      pending();
+      service.on(REFUND_ADDRESS, () =>
+        apiError(400, "CSW-EXC-0048", "The Refund Address cannot be used for an Exchange; give another address"),
+      );
+      open();
+      await screen.findByLabelText(FIELD);
+
+      submit("bc1qsanctioned");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "The Refund Address cannot be used for an Exchange; give another address",
+      );
+      expect(field().value).toBe("bc1qsanctioned");
+    });
+
     it("shows exchange-service's message and keeps the address when the address is not valid", async () => {
       openedAt(`#secret=${SECRET}`);
       pending();

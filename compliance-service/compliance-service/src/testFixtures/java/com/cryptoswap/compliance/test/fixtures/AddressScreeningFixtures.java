@@ -3,6 +3,7 @@ package com.cryptoswap.compliance.test.fixtures;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_BTC_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_ETH_ADDRESS;
 import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_EXCHANGE_ID;
+import static com.cryptoswap.compliance.api.model.RecipientAddressScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static lombok.AccessLevel.PRIVATE;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
@@ -23,6 +24,7 @@ public final class AddressScreeningFixtures {
 
   public static AddressScreeningBuilder addressScreeningBuilder() {
     return newAddressScreening()
+      .reference(SOME_SCREENING_REFERENCE)
       .exchangeId(SOME_EXCHANGE_ID)
       .asset(Asset.USDT)
       .address(SOME_ETH_ADDRESS)
@@ -36,8 +38,8 @@ public final class AddressScreeningFixtures {
   }
 
   @Builder(builderMethodName = "newAddressScreening", builderClassName = "AddressScreeningBuilder")
-  private static AddressScreening addressScreening(UUID exchangeId, Asset asset, String address,
+  private static AddressScreening addressScreening(String reference, UUID exchangeId, Asset asset, String address,
     ScreeningResult result, Decision decision, Instant screenedAt) {
-    return AddressScreening.createNew(exchangeId, asset, address, result, decision, screenedAt);
+    return AddressScreening.createNew(reference, exchangeId, asset, address, result, decision, screenedAt);
   }
 }

@@ -307,7 +307,7 @@ public final class OpsExchangeFixtures {
           com.cryptoswap.exchange.api.model.Asset.valueOf(screening.asset().name()),
           screening.address(), com.cryptoswap.exchange.api.model.ScreeningResult.valueOf(screening.result().name()),
           com.cryptoswap.exchange.api.model.ScreeningDecision.valueOf(screening.decision().name()),
-          screening.screenedAt()))
+          screening.screenedAt(), screening.reference()))
         .toList(),
       record.depositScreenings().stream().map(screening -> new OpsComplianceRecordResponse.DepositScreening(
         screening.reference(), screening.depositAddress(), screening.transactionHash(), amountOf(screening.amount()),
@@ -370,7 +370,8 @@ public final class OpsExchangeFixtures {
   public static ComplianceRecord fullComplianceRecord(UUID exchangeId) {
     return new ComplianceRecord(exchangeId,
       List.of(new ComplianceRecord.RecipientAddressScreening(Asset.ETH, ComplianceRecordFixtures.SOME_SCREENED_ADDRESS,
-        ScreeningResult.CLEAR, ScreeningDecision.PROCEED, ComplianceRecordFixtures.SOME_SCREENED_AT)),
+        ScreeningResult.CLEAR, ScreeningDecision.PROCEED, ComplianceRecordFixtures.SOME_SCREENED_AT,
+        exchangeId + ":RECIPIENT_ADDRESS")),
       List.of(new ComplianceRecord.DepositScreening(exchangeId + ":DEPOSIT_SCREENING_TRIGGERED",
         ComplianceRecordFixtures.SOME_DEPOSIT_ADDRESS, ComplianceRecordFixtures.SOME_TRANSACTION_HASH,
         cryptoAmount("0.5", Asset.BTC), ScreeningResult.FLAGGED, ScreeningDecision.HOLD,

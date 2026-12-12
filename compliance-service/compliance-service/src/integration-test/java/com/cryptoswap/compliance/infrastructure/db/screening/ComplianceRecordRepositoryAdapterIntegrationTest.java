@@ -7,15 +7,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptoswap.compliance.domain.common.model.Asset;
 import com.cryptoswap.compliance.domain.screening.ComplianceRecordRepository;
+import com.cryptoswap.compliance.domain.screening.model.core.AddressScreening;
 import com.cryptoswap.compliance.domain.screening.model.core.Decision;
 import com.cryptoswap.compliance.domain.screening.model.core.ScreeningResult;
 import com.cryptoswap.compliance.test.FullContextIntegrationTest;
+import com.github.f4b6a3.uuid.UuidCreator;
 import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,73 +47,75 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
   }
 
   @Test
-  void shouldFindTheFirstSettledScreeningAndSkipUnavailableOnes() {
+  void shouldFindTheFirstSettledScreeningOfAReferenceAndSkipUnavailableOnes() {
     // given
     var exchangeId = UUID.randomUUID();
-    var unavailableFirst = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
-      .decision(Decision.REFUSE)
+    var reference = exchangeId + ":RECIPIENT_ADDRESS";
+    var unavailableFirst = btcAddressScreeningBuilder().exchangeId(exchangeId).reference(reference)
+      .result(ScreeningResult.UNAVAILABLE).decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT).build();
-    var clear = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
+    var clear = btcAddressScreeningBuilder().exchangeId(exchangeId).reference(reference).result(ScreeningResult.CLEAR)
       .decision(Decision.PROCEED)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(30)).build();
-    var unavailableLate = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE)
-      .decision(Decision.REFUSE)
+    var unavailableLate = btcAddressScreeningBuilder().exchangeId(exchangeId).reference(reference)
+      .result(ScreeningResult.UNAVAILABLE).decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(35)).build();
-    var flaggedLater = btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.FLAGGED)
-      .decision(Decision.REFUSE)
+    var flaggedLater = btcAddressScreeningBuilder().exchangeId(exchangeId).reference(reference)
+      .result(ScreeningResult.FLAGGED).decision(Decision.REFUSE)
       .screenedAt(SOME_SCREENED_AT.plusSeconds(40)).build();
     List.of(unavailableFirst, clear, unavailableLate, flaggedLater).forEach(repository::save);
-    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).asset(Asset.ETH)
+    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).reference(reference + ":OTHER")
       .screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build());
-    repository.save(
-      btcAddressScreeningBuilder().exchangeId(UUID.randomUUID()).screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build());
 
     // when
-    var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS);
+    var actual = repository.findFirstSettled(reference);
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(Optional.of(clear));
   }
 
   @Test
-  void shouldFindNothingSettledWhileEveryScreeningWasUnavailable() {
+  void shouldFindNothingSettledWhileEveryScreeningOfAReferenceWasUnavailable() {
     // given
-    var exchangeId = UUID.randomUUID();
-    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.UNAVAILABLE).build());
+    var reference = UUID.randomUUID() + ":RECIPIENT_ADDRESS";
+    repository.save(btcAddressScreeningBuilder().reference(reference).result(ScreeningResult.UNAVAILABLE).build());
 
     // when
-    var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS);
+    var actual = repository.findFirstSettled(reference);
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"upper", "spaces"})
+  void shouldTellReferencesApartByteForByte(String variant) {
+    // given
+    var reference = UUID.randomUUID() + ":refund_address:creation";
+    repository.save(btcAddressScreeningBuilder().reference(reference).result(ScreeningResult.CLEAR)
+      .decision(Decision.PROCEED).build());
+    var asked = "upper".equals(variant) ? reference.toUpperCase(Locale.ROOT) : reference + "  ";
+
+    // when
+    var actual = repository.findFirstSettled(asked);
 
     // then
     assertThat(actual).isEmpty();
   }
 
   @Test
-  void shouldTellAddressesApartByLetterCase() {
+  void shouldReadAScreeningRecordedBeforeReferences() {
     // given
     var exchangeId = UUID.randomUUID();
-    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
-      .decision(Decision.PROCEED).build());
+    var unreferenced = new AddressScreening(UuidCreator.getTimeBased(), UuidCreator.getTimeBased(), exchangeId, null,
+      Asset.BTC, SOME_BTC_ADDRESS, ScreeningResult.CLEAR, Decision.PROCEED, SOME_SCREENED_AT);
+    repository.save(unreferenced);
 
     // when
-    var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS.toUpperCase(Locale.ROOT));
+    var actual = repository.findByExchangeId(exchangeId);
 
     // then
-    assertThat(actual).isEmpty();
-  }
-
-  @Test
-  void shouldTellAddressesApartByTrailingSpaces() {
-    // given
-    var exchangeId = UUID.randomUUID();
-    repository.save(btcAddressScreeningBuilder().exchangeId(exchangeId).result(ScreeningResult.CLEAR)
-      .decision(Decision.PROCEED).build());
-
-    // when
-    var actual = repository.findFirstSettled(exchangeId, Asset.BTC, SOME_BTC_ADDRESS + "  ");
-
-    // then
-    assertThat(actual).isEmpty();
+    assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(unreferenced));
   }
 
   @Test
@@ -133,9 +139,9 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
   }
 
   @Test
-  void shouldFindNothingForAnExchangeNeverScreened() {
+  void shouldFindNothingForAReferenceNeverScreened() {
     // when
-    var actual = repository.findFirstSettled(UUID.randomUUID(), Asset.USDT, SOME_BTC_ADDRESS);
+    var actual = repository.findFirstSettled(UUID.randomUUID() + ":RECIPIENT_ADDRESS");
 
     // then
     assertThat(actual).isEmpty();

@@ -17,7 +17,7 @@ import com.cryptoswap.compliance.api.model.ScreeningDecisionResponse;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exceptions.DependencyRefusedException;
 import com.cryptoswap.exchange.domain.exceptions.DependencyUnavailableException;
-import com.cryptoswap.exchange.domain.exchange.RecipientScreening;
+import com.cryptoswap.exchange.domain.exchange.AddressScreening;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -31,13 +31,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegrationTest {
 
+  private static final String REFERENCE = SOME_EXCHANGE_ID + ":RECIPIENT_ADDRESS";
   private static final RecipientAddressScreeningRequest SCREEN_RECIPIENT = new RecipientAddressScreeningRequest(
-    SOME_EXCHANGE_ID, com.cryptoswap.compliance.api.model.Asset.ETH, SOME_RECIPIENT_ADDRESS);
+    SOME_EXCHANGE_ID, com.cryptoswap.compliance.api.model.Asset.ETH, SOME_RECIPIENT_ADDRESS, REFERENCE);
 
-  private final RecipientScreening screening;
+  private final AddressScreening screening;
 
   @Autowired
-  ComplianceServiceScreeningAdapterIntegrationTest(ObjectMapper objectMapper, RecipientScreening screening) {
+  ComplianceServiceScreeningAdapterIntegrationTest(ObjectMapper objectMapper, AddressScreening screening) {
     super(objectMapper);
     this.screening = screening;
   }
@@ -49,7 +50,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreening(SCREEN_RECIPIENT, new ScreeningDecisionResponse(SOME_EXCHANGE_ID, decision));
 
     // when
-    var actual = screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+    var actual = screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(expected);
@@ -60,10 +61,10 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
   void shouldNameEachAssetAsComplianceServiceDoes(Asset asset, com.cryptoswap.compliance.api.model.Asset code) {
     // given
     complianceService.stubScreening(new RecipientAddressScreeningRequest(SOME_EXCHANGE_ID, code,
-      SOME_RECIPIENT_ADDRESS), new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.PROCEED));
+      SOME_RECIPIENT_ADDRESS, REFERENCE), new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.PROCEED));
 
     // when
-    var actual = screening.screen(SOME_EXCHANGE_ID, asset, SOME_RECIPIENT_ADDRESS);
+    var actual = screening.screen(REFERENCE, SOME_EXCHANGE_ID, asset, SOME_RECIPIENT_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(ScreeningDecision.PROCEED);
@@ -76,7 +77,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       complianceApiError("CSW-COM-0500", "Internal Server Error"));
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("compliance-service answered 500");
   }
@@ -87,7 +88,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningFault(SCREEN_RECIPIENT);
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("compliance-service gave no answer");
   }
@@ -99,7 +100,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningFault(SCREEN_RECIPIENT, fault);
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("compliance-service gave no answer");
   }
@@ -110,7 +111,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningError(SCREEN_RECIPIENT, 400, complianceApiError("CSW-COM-0001", "Bad Request"));
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyRefusedException.class)
       .hasMessage("compliance-service refused the call with 400 CSW-COM-0001");
   }
@@ -122,7 +123,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       Decision.PROCEED));
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyRefusedException.class)
       .hasMessage("compliance-service gave an answer that cannot be used: a decision about another Exchange");
   }
@@ -134,7 +135,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       Decision.PROCEED));
 
     // when
-    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+    var _ = catchThrowable(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
 
     // then
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(1);
@@ -146,7 +147,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningError(SCREEN_RECIPIENT, 400, complianceApiError("CSW-COM-0001", "Bad Request"));
 
     // when
-    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+    var _ = catchThrowable(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
 
     // then
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(1);
@@ -158,7 +159,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningLackingADecision(SOME_EXCHANGE_ID));
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("compliance-service gave an answer that cannot be used: an answer without a decision");
   }
@@ -169,7 +170,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningLackingADecision(OTHER_EXCHANGE_ID));
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyRefusedException.class)
       .hasMessage("compliance-service gave an answer that cannot be used: a decision about another Exchange");
   }
@@ -180,7 +181,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningNamingNoExchange());
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("compliance-service gave an answer that cannot be used: no answer, or one without its Exchange");
   }
@@ -192,7 +193,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningBody(SCREEN_RECIPIENT, status, NOT_JSON);
 
     // when / then
-    assertThatThrownBy(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
+    assertThatThrownBy(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS))
       .isInstanceOf(DependencyUnavailableException.class)
       .hasMessage("compliance-service gave an answer that cannot be used: a %d with a body that cannot be read"
         .formatted(status));
@@ -204,7 +205,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, screeningLackingADecision(SOME_EXCHANGE_ID));
 
     // when
-    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+    var _ = catchThrowable(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
 
     // then
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(3);
@@ -216,7 +217,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
     complianceService.stubScreeningBody(SCREEN_RECIPIENT, 200, NOT_JSON);
 
     // when
-    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+    var _ = catchThrowable(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
 
     // then
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(3);
@@ -229,7 +230,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       complianceApiError("CSW-COM-0500", "Internal Server Error"));
 
     // when
-    var _ = catchThrowable(() -> screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
+    var _ = catchThrowable(() -> screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS));
 
     // then
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(3);
@@ -242,7 +243,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.PROCEED));
 
     // when
-    var actual = screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+    var actual = screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
 
     // then
     assertThat(actual).isEqualTo(ScreeningDecision.PROCEED);
@@ -255,7 +256,7 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
       new ScreeningDecisionResponse(SOME_EXCHANGE_ID, Decision.PROCEED));
 
     // when
-    screening.screen(SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+    screening.screen(REFERENCE, SOME_EXCHANGE_ID, Asset.ETH, SOME_RECIPIENT_ADDRESS);
 
     // then
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(2);

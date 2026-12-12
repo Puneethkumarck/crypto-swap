@@ -58,7 +58,8 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
 
     // when
     var answer = client.screenRecipientAddress(recipientAddressScreeningRequestBuilder()
-      .exchangeId(exchangeId).asset(Asset.BTC).address(SOME_BTC_ADDRESS).build());
+      .exchangeId(exchangeId).reference(exchangeId + ":RECIPIENT_ADDRESS").asset(Asset.BTC).address(SOME_BTC_ADDRESS)
+      .build());
 
     // then
     assertThat(new Outcome(List.of(answer), recordOf(exchangeId))).usingRecursiveComparison().isEqualTo(expected);
@@ -71,7 +72,8 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
     var exchangeId = UUID.randomUUID();
     var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
     diditStubs.stubWalletScreening(didit, WalletScreeningAnswer.screened(true, "CRITICAL"));
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").build();
     var refused = new ScreeningDecisionResponse(exchangeId, Decision.REFUSE);
     var expected = new Outcome(
       List.of(refused, refused),
@@ -88,11 +90,60 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
   }
 
   @Test
+  void shouldScreenTheSameAddressAgainUnderANewReference() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
+    diditStubs.stubWalletScreening(didit, WalletScreeningAnswer.screened(false, "LOW"));
+    var atCreation = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":REFUND_ADDRESS:CREATION").build();
+    client.screenRecipientAddress(atCreation);
+    diditStubs.stubWalletScreening(didit, WalletScreeningAnswer.screened(true, "CRITICAL"));
+    var expected = new Outcome(
+      List.of(new ScreeningDecisionResponse(exchangeId, Decision.REFUSE)),
+      List.of(new RecordedScreening(exchangeId, "USDT", SOME_ETH_ADDRESS, "CLEAR", "PROCEED"),
+        new RecordedScreening(exchangeId, "USDT", SOME_ETH_ADDRESS, "FLAGGED", "REFUSE")));
+
+    // when
+    var later = client.screenRecipientAddress(atCreation.toBuilder()
+      .reference(exchangeId + ":REFUND_ADDRESS:G0123456789abcdef").build());
+
+    // then
+    assertThat(new Outcome(List.of(later), recordOf(exchangeId))).usingRecursiveComparison().isEqualTo(expected);
+    diditStubs.verifyWalletScreeningCalls(2, didit);
+  }
+
+  @Test
+  void shouldRefuseAReferenceOnRecordForAnotherAddressAndRecordNothing() {
+    // given
+    var exchangeId = UUID.randomUUID();
+    diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
+      WalletScreeningAnswer.screened(false, "LOW"));
+    var first = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":REFUND_ADDRESS:G0123456789abcdef").build();
+    client.screenRecipientAddress(first);
+    var other = first.toBuilder().asset(Asset.BTC).address(SOME_BTC_ADDRESS).build();
+    var expected = new Failure(422, Optional.of("CSW-CMP-0008"), Optional.of(("Reference %s is on record for "
+      + "another address of Exchange %s, not this one of Exchange %s").formatted(first.reference(), exchangeId,
+        exchangeId)),
+      List.of(new RecordedScreening(exchangeId, "USDT", SOME_ETH_ADDRESS, "CLEAR", "PROCEED")));
+
+    // when
+    var thrown = catchThrowableOfType(ComplianceServiceException.class, () -> client.screenRecipientAddress(other));
+
+    // then
+    assertThat(new Failure(thrown.httpStatus(), thrown.error().map(ApiError::code),
+      thrown.error().map(ApiError::message), recordOf(exchangeId)))
+      .usingRecursiveComparison().isEqualTo(expected);
+  }
+
+  @Test
   void shouldRefuseWhileDiditIsUnavailableAndScreenAgainOnRetry() {
     // given
     var exchangeId = UUID.randomUUID();
     var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).asset(Asset.ETH)
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").asset(Asset.ETH)
       .build();
     diditStubs.stubWalletScreening(didit, HttpStatus.BAD_GATEWAY);
     var first = client.screenRecipientAddress(request);
@@ -119,7 +170,8 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
     var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
     diditStubs.stubWalletScreeningDelayed(didit, WalletScreeningAnswer.screened(false, "LOW"),
       ComplianceServiceClientAutoConfiguration.READ_TIMEOUT);
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").build();
     var expected = new Outcome(
       List.of(new ScreeningDecisionResponse(exchangeId, Decision.REFUSE)),
       List.of(new RecordedScreening(exchangeId, "USDT", SOME_ETH_ADDRESS, "UNAVAILABLE", "REFUSE")));
@@ -137,7 +189,8 @@ class RecipientAddressScreeningBusinessTest extends BusinessTest {
     var exchangeId = UUID.randomUUID();
     var didit = new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH");
     diditStubs.stubWalletScreening(didit, HttpStatus.UNAUTHORIZED);
-    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).build();
+    var request = recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
+      .reference(exchangeId + ":RECIPIENT_ADDRESS").build();
     var expected = new Failure(500, Optional.of("CSW-CMP-0007"), Optional.of("Internal Server Error"), List.of());
 
     // when

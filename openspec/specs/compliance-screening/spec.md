@@ -44,7 +44,7 @@ compliance-service SHALL have business tests that start the service on a random 
 - **THEN** compliance-service's business tests pass, and every call to Didit they cause is answered by the stub
 
 ### Requirement: Screening a Recipient Address returns only a decision
-compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017), that takes an Exchange ID, an Asset and a Recipient Address, screens the address on that Asset's network, and answers with the Exchange ID and one decision: proceed, hold or refuse. The answer SHALL NOT carry the vendor's result, score or name.
+compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017), that takes a reference, an Exchange ID, an Asset and an address (a Recipient Address, or a Refund Address under the same rules), screens the address on that Asset's network, and answers with the Exchange ID and one decision: proceed, hold or refuse. The answer SHALL NOT carry the vendor's result, score or name.
 
 #### Scenario: Clear address
 - **WHEN** a caller screens a Recipient Address that the vendor reports clean
@@ -67,27 +67,31 @@ compliance-service SHALL offer an internal call, under `/internal/v1/` (ADR-0017
 - **THEN** the answer is 500 with error code `CSW-CMP-0007` and the message "Internal Server Error", naming no vendor and carrying no vendor text; nothing is recorded; and the vendor's status, with its body when the HTTP client gives one, is logged at ERROR without the API key
 
 #### Scenario: Invalid request
-- **WHEN** a caller sends no Exchange ID, an unknown Asset, a blank address, or an address not shaped as an address on the Asset's network (such as an Ethereum address for BTC, `not-an-address`, or an address with surrounding spaces)
+- **WHEN** a caller sends no reference, a reference longer than 128 characters, no Exchange ID, an unknown Asset, a blank address, or an address not shaped as an address on the Asset's network (such as an Ethereum address for BTC, `not-an-address`, or an address with surrounding spaces)
 - **THEN** the answer is 400 with error code `CSW-CMP-0001` and a link to that code's documentation, and no screening is made or recorded
 
 ### Requirement: A repeated screening returns the recorded decision
-A screening for an Exchange ID, Asset and address already screened with a clear or flagged result SHALL return the decision recorded with the first such result, without calling the vendor again, whatever unavailable results were recorded before or after it. A screening with no clear or flagged result on record SHALL be made again. Addresses SHALL be compared exactly, letter case and trailing spaces included.
+An address screening under a reference already screened with a clear or flagged result for the same Exchange ID, Asset and address SHALL return the decision recorded with the first such result, without calling the vendor again, whatever unavailable results were recorded under it before or after. A reference with no clear or flagged result on record SHALL be screened again. A new reference SHALL be screened afresh, even for an Exchange ID, Asset and address screened before. Addresses SHALL be compared exactly, letter case and trailing spaces included.
 
 #### Scenario: Creation retried
-- **WHEN** the same Exchange ID, Asset and address are screened twice and the first result was flagged
+- **WHEN** a creation is retried, or a request redelivered, with the same reference, Exchange ID, Asset and address are screened twice and the first result was flagged
 - **THEN** both answers are refuse, the vendor is called once, and the compliance record holds one result for them
 
+#### Scenario: New reference for the same address
+- **WHEN** an Exchange ID, Asset and address are on record with a clear result under one reference and are screened under another
+- **THEN** the vendor is called again, and the answer is the decision of that new result
+
 #### Scenario: Retry after the vendor was unavailable
-- **WHEN** the vendor was unavailable for the first screening and reports the address clean on the second
+- **WHEN** the vendor was unavailable for the first screening under a reference and reports the address clean on the second
 - **THEN** the second answer is proceed, and the compliance record holds both results
 
 #### Scenario: A late unavailable result does not hide a settled one
-- **WHEN** a clear result is on record and an overlapping call for the same Exchange ID, Asset and address records an unavailable result after it
-- **THEN** the next screening answers with the decision recorded with the clear result, and the vendor is not called
+- **WHEN** a clear result is on record under a reference and an overlapping call with that reference records an unavailable result after it
+- **THEN** the next screening with that reference answers with the decision recorded with the clear result, and the vendor is not called
 
 #### Scenario: Addresses differing only in letter case
-- **WHEN** an address is on record with a clear result and the same Exchange ID and Asset are screened with that address in upper case
-- **THEN** the second address is screened on its own
+- **WHEN** a reference is on record with a clear result and is screened with that address in upper case
+- **THEN** the answer is 422 with `CSW-CMP-0008`
 
 ### Requirement: Only named routes are admitted
 compliance-service SHALL admit on its application port, with no credential, its internal routes under `/internal/v1/**` (ADR-0017) and the public routes of ADR-0012 that it serves (none), and SHALL refuse every other path there, `/actuator/**` included, with 401 and error code `CSW-CMP-0002`. The lists SHALL be pinned by a test. `compliance-service-client` SHALL send no `Authorization` header and read only its base URL from configuration.
@@ -153,11 +157,11 @@ The Compliance policy SHALL turn each screening result into proceed, hold or ref
 - **THEN** a flagged deposit gives refuse, and the Recipient Address rules are unchanged
 
 ### Requirement: Each screening result is kept in the compliance record
-Every screening that returns a result SHALL be recorded in compliance-service's own database, keyed by Exchange ID, with the Asset, the address, the result, the decision and the time it was made. A deposit screening SHALL also be recorded with its idempotent reference, the transaction hash and the amount.
+Every screening that returns a result SHALL be recorded in compliance-service's own database, keyed by Exchange ID, with the Asset, the address, the result, the decision and the time it was made. An address screening SHALL also be recorded with its reference, and a deposit screening with its idempotent reference, the transaction hash and the amount.
 
 #### Scenario: Result recorded
 - **WHEN** a Recipient Address is screened for an Exchange ID
-- **THEN** the compliance record holds, under that Exchange ID, the Asset, the address, the screening result, the decision and the time of the screening
+- **THEN** the compliance record holds, under that Exchange ID, the reference, the Asset, the address, the screening result, the decision and the time of the screening
 
 #### Scenario: Deposit result recorded
 - **WHEN** a deposit is screened for an Exchange ID
@@ -251,3 +255,10 @@ The Didit adapter SHALL submit a deposit to Didit's transaction API as an inboun
 #### Scenario: Deposit request sent
 - **WHEN** a USDT deposit is screened
 - **THEN** Didit receives an inbound crypto transaction with the hash as `payment_reference_id`, the Deposit Address as the subject's wallet, currency USDT, chain ETH, the amount as a decimal string, and the configured API key in the `x-api-key` header
+
+### Requirement: A reference is not reused for another address
+An address screening whose reference has a clear or flagged result on record for another Exchange ID, Asset or address SHALL be answered 422 with error code `CSW-CMP-0008`, and nothing SHALL be screened or recorded.
+
+#### Scenario: Same reference, other address
+- **WHEN** a reference is on record with a clear result for one address and is screened with another address
+- **THEN** the answer is 422 with `CSW-CMP-0008`, the vendor is not called, and nothing is recorded

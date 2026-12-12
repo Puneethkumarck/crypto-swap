@@ -109,8 +109,9 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
   }
 
   private String body(UUID exchangeId) {
-    return objectMapper.writeValueAsString(recipientAddressScreeningRequestBuilder().exchangeId(exchangeId)
-      .asset(Asset.ETH).build());
+    return objectMapper.writeValueAsString(
+      recipientAddressScreeningRequestBuilder().exchangeId(exchangeId).reference(exchangeId + ":RECIPIENT_ADDRESS")
+        .asset(Asset.ETH).build());
   }
 
   private void assertNotAdmitted(MvcResult result) throws Exception {

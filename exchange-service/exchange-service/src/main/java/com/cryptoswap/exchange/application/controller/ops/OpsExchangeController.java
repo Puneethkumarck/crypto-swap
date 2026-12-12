@@ -21,6 +21,7 @@ import com.cryptoswap.exchange.application.security.Operator;
 import com.cryptoswap.exchange.application.security.Roles;
 import com.cryptoswap.exchange.domain.exchange.ExchangeOperatorCommandHandler;
 import com.cryptoswap.exchange.domain.exchange.ExchangeQueryHandler;
+import com.cryptoswap.exchange.domain.exchange.HeldRefundAddressService;
 import com.cryptoswap.exchange.domain.exchange.KycDocumentService;
 import com.cryptoswap.exchange.domain.exchange.OperatorRefundAddressService;
 import com.cryptoswap.exchange.domain.exchange.ReviewDecisionService;
@@ -63,6 +64,7 @@ class OpsExchangeController {
   private final ReviewDecisionService reviewDecisionService;
   private final KycDocumentService kycDocumentService;
   private final ExchangeOperatorCommandHandler operatorCommandHandler;
+  private final HeldRefundAddressService heldRefundAddressService;
 
   @Secured(Roles.OPERATOR)
   @GetMapping(path = OpsRoutes.EXCHANGES, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -140,7 +142,7 @@ class OpsExchangeController {
   @PostMapping(path = OpsRoutes.EXCHANGE_HELD_REFUND_ADDRESS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   OpsExchangeResponse decideHeldRefundAddress(@AuthenticationPrincipal Operator operator, @PathVariable UUID exchangeId,
     @OperatorIdempotencyKeyHeader String idempotencyKey, @Valid @RequestBody HeldRefundAddressDecisionRequest request) {
-    var exchange = operatorCommandHandler.decideHeldRefundAddress(exchangeId,
+    var exchange = heldRefundAddressService.decide(exchangeId,
       mapper.toHeldRefundAddressOrder(idempotencyKey, request), opsMapper.toUserDetails(operator));
     return mapper.toResponse(exchange);
   }

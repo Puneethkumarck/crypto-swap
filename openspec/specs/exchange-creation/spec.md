@@ -26,7 +26,7 @@ exchange-service SHALL answer `POST /v1/guest/exchanges`, a public route with no
 - **THEN** the Exchange is created and no Refund Address is validated
 
 ### Requirement: Creation checks the request before it takes a Deposit Address
-Before it asks custody-service for a Deposit Address, creation SHALL make a fresh Estimate within the pair's minimum and maximum. It SHALL then have custody-service validate the Recipient Address for the receive Asset and any Refund Address for the send Asset. Finally, it SHALL have compliance-service screen the Recipient Address on the receive Asset under the Exchange ID. A refusal at any of these steps SHALL fail creation with its own error code. No Deposit Address SHALL be asked for, and no Exchange SHALL be left behind.
+Before it asks custody-service for a Deposit Address, creation SHALL make a fresh Estimate within the pair's minimum and maximum. It SHALL then have custody-service validate the Recipient Address for the receive Asset and any Refund Address for the send Asset. Finally, it SHALL have compliance-service screen any Refund Address on the send Asset, under the reference `<exchangeId>:REFUND_ADDRESS:CREATION`, and the Recipient Address on the receive Asset, under the reference `<exchangeId>:RECIPIENT_ADDRESS`, so that a replayed creation repeats both references. A refusal at any of these steps SHALL fail creation with its own error code. No Deposit Address SHALL be asked for, and no Exchange SHALL be left behind.
 
 #### Scenario: Invalid Recipient Address
 - **WHEN** custody-service judges the Recipient Address not valid for the receive Asset
@@ -35,6 +35,14 @@ Before it asks custody-service for a Deposit Address, creation SHALL make a fres
 #### Scenario: Invalid Refund Address
 - **WHEN** custody-service judges the Refund Address not valid for the send Asset
 - **THEN** the answer is 400 with `CSW-EXC-0016`, no Deposit Address is asked for and no Exchange exists
+
+#### Scenario: Refund Address refused by screening
+- **WHEN** compliance-service answers refuse, or hold, for the Refund Address
+- **THEN** the answer is 400 with `CSW-EXC-0048`, the Recipient Address is not screened, no Deposit Address is asked for and no Exchange exists
+
+#### Scenario: No Refund Address given
+- **WHEN** a Guest creates an Exchange with no Refund Address
+- **THEN** only the Recipient Address is screened
 
 #### Scenario: Recipient Address refused by screening
 - **WHEN** compliance-service answers refuse, or hold, for the Recipient Address
