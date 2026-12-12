@@ -13,8 +13,8 @@
 
 ## 3. The Exchange aggregate screens before a refund
 
-- [ ] 3.1 Add the Stages `REFUND_SCREENING_TRIGGERED`, `REFUND_SCREENING_COMPLETED` and `REFUND_SCREENING_FAILED` (Refund Pending) and their transitions as the exchange-workflow delta lists. Verify with the Stage-to-Status and transition tests.
-- [ ] 3.2 Add the `RefundScreening` value object, the `AddressScreeningRequested` event, and the `Exchange` methods:
+- [x] 3.1 Add the Stages `REFUND_SCREENING_TRIGGERED`, `REFUND_SCREENING_COMPLETED` and `REFUND_SCREENING_FAILED` (Refund Pending) and their transitions as the exchange-workflow delta lists. Verify with the Stage-to-Status and transition tests.
+- [x] 3.2 Add the `RefundScreening` value object, the `AddressScreeningRequested` event, and the `Exchange` methods:
   - `refundScreeningSteps(reason)`, which numbers screenings from 1;
   - `refundScreeningDecisionSteps(reference, decision, fee)`, which on proceed goes through `COMPLETED` to the new refund, `REFUND_UNAVAILABLE` or the next attempt of a failed refund, and otherwise goes to `FAILED`;
   - `refundScreeningTimeout(reference)`.
@@ -22,8 +22,8 @@
   Widen the guards the design lists: `refundStillToRequest`, `refundAddressSettable` and the `RefundAddressGiven` emission, `RETRY_STAGES`, `isDelayed`, `retrySteps` for `REFUND_SCREENING_FAILED`, and the failed-refund retry that screens when a screening is on record.
 
   Verify with domain tests in `ExchangeTest` / `ExchangeRefundTest`: each transition, a late proceed for an earlier reference, an address change, the retry, and the operator's address per Stage.
-- [ ] 3.3 Persist `refund_screening` as a JSON column with a Flyway migration and the entity mapper. Verify with a round trip in `ExchangeRepositoryAdapterIntegrationTest`.
-- [ ] 3.4 Map `AddressScreeningRequested` to `AddressScreeningRequest` on `compliance-address-screening-requests` in the outbox publisher and the event mapper, and add the topic's configuration. Verify with `ExchangeEventMapperTest` and `OutboxEventPublisherTest`.
+- [x] 3.3 Persist `refund_screening` as a JSON column with a Flyway migration and the entity mapper. Verify with a round trip in `ExchangeRepositoryAdapterIntegrationTest`.
+- [x] 3.4 Map `AddressScreeningRequested` to `AddressScreeningRequest` on `compliance-address-screening-requests` in the outbox publisher and the event mapper, and add the topic's configuration. Verify with `ExchangeEventMapperTest` and `OutboxEventPublisherTest`.
 
 ## 4. The command handler and Activities
 

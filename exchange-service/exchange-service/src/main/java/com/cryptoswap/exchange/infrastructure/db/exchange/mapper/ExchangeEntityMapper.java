@@ -25,6 +25,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.IdempotencyKey;
 import com.cryptoswap.exchange.domain.exchange.model.core.OperatorRecovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.PayoutTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundAddressOrder;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreening;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundTransfer;
 import com.cryptoswap.exchange.domain.exchange.model.core.Review;
 import com.cryptoswap.exchange.domain.exchange.model.core.SeenDeposit;
@@ -50,6 +51,7 @@ import com.cryptoswap.exchange.infrastructure.db.exchange.OperatorRecoveryJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.PayoutJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundAddressOrderJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.RefundJson;
+import com.cryptoswap.exchange.infrastructure.db.exchange.RefundScreeningJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.ReviewJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.SeenDepositJson;
 import com.cryptoswap.exchange.infrastructure.db.exchange.StageHistoryEmbeddable;
@@ -184,6 +186,21 @@ public interface ExchangeEntityMapper {
       venueReturn.amount().asset(), venueReturn.refundAddress(), venueReturn.state(),
       venueReturn.venueWithdrawalReference(), venueReturn.transactionHash(), plainOf(venueReturn.networkFee()),
       plainOf(venueReturn.amountReceived()), venueReturn.failureReason());
+  }
+
+  default @Nullable RefundScreeningJson toJson(@Nullable RefundScreening screening) {
+    if (screening == null) {
+      return null;
+    }
+    return new RefundScreeningJson(screening.number(), screening.reference(), screening.address(), screening.state(),
+      screening.decision());
+  }
+
+  default @Nullable RefundScreening toRefundScreening(@Nullable RefundScreeningJson json) {
+    if (json == null) {
+      return null;
+    }
+    return new RefundScreening(json.number(), json.reference(), json.address(), json.state(), json.decision());
   }
 
   default @Nullable VenueReturnTransfer toVenueReturn(@Nullable VenueReturnJson json) {

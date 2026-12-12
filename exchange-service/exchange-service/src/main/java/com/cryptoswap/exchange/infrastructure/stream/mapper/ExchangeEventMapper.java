@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.infrastructure.stream.mapper;
 
+import com.cryptoswap.compliance.api.model.AddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.ReleaseDepositAddressCommand;
@@ -8,6 +9,7 @@ import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
+import com.cryptoswap.exchange.domain.exchange.model.events.AddressScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
@@ -61,6 +63,9 @@ public interface ExchangeEventMapper {
   @Mapping(target = "asset", source = "amount.asset")
   @Mapping(target = "amount", source = "amount.value")
   DepositScreeningRequest toScreeningRequest(DepositScreeningRequested event);
+
+  @Mapping(target = "exchangeId", source = "publicId")
+  AddressScreeningRequest toAddressScreeningRequest(AddressScreeningRequested event);
 
   com.cryptoswap.compliance.api.model.Asset toComplianceAsset(Asset asset);
 

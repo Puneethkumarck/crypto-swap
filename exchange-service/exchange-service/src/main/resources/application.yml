@@ -397,6 +397,10 @@ application:
       DepositScreeningRequest:
         channel: KAFKA
         destination: ${KAFKA_TOPIC_DEPOSIT_SCREENING_REQUESTS:compliance-deposit-screening-requests}
+      # compliance-service's address screening requests before a refund (#201): its variable and default.
+      AddressScreeningRequest:
+        channel: KAFKA
+        destination: ${KAFKA_TOPIC_ADDRESS_SCREENING_REQUESTS:compliance-address-screening-requests}
       # ledger-service's Posting requests: its prefix variable and topic name, so both services agree.
       PostingRequestedEvent:
         channel: KAFKA

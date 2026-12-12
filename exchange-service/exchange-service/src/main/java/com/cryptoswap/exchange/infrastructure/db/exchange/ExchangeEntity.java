@@ -149,6 +149,10 @@ public class ExchangeEntity {
   @Column(name = "venue_return")
   private @Nullable VenueReturnJson venueReturn;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "refund_screening")
+  private @Nullable RefundScreeningJson refundScreening;
+
   @Column(name = "held_refund_address", length = 128)
   private @Nullable String heldRefundAddress;
 
