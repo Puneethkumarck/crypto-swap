@@ -5202,7 +5202,8 @@ class ExchangeCommandHandlerTest {
       var posted = posted();
       var order = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, CLOSE_KEY, SOME_REFUND_ADDRESS, "Mistake",
         "ops-alice", cryptoAmount("0.002", Asset.ETH), SOME_DEPOSIT_TIME, false);
-      var ordered = posted.orderExtraDeposit(posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId(), order)
+      var ordered = posted
+        .orderExtraDeposit(posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId(), order, SOME_DEPOSIT_CLOCK)
         .exchange();
       return last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
         SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
@@ -5379,7 +5380,8 @@ class ExchangeCommandHandlerTest {
       var posted = withPostedExtraDeposit(createdExchange());
       var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
       var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
-        "close-1", null, "Returned by hand", "ops-alice", null, SOME_DEPOSIT_TIME, false)).exchange();
+        "close-1", null, "Returned by hand", "ops-alice", null, SOME_DEPOSIT_TIME, false), SOME_DEPOSIT_CLOCK)
+        .exchange();
       var closed = last(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
         SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK));
       var dropped = last(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK));

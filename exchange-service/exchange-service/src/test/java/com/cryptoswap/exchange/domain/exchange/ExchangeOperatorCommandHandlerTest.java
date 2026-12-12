@@ -580,7 +580,7 @@ class ExchangeOperatorCommandHandlerTest {
       var posted = withPostedExtraDeposit(createdExchange());
       var depositId = depositIdOf(posted);
       var close = order(ExtraDepositOrderKind.CLOSE, REASON);
-      var expected = posted.orderExtraDeposit(depositId, close).exchange();
+      var expected = posted.orderExtraDeposit(depositId, close, SOME_DEPOSIT_CLOCK).exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
       given(exchanges.save(expected)).willReturn(expected);
       var action = OperatorAction.keyed(ALICE_USER, OperatorActionType.CLOSE_EXTRA_DEPOSIT,
@@ -601,7 +601,8 @@ class ExchangeOperatorCommandHandlerTest {
       // given
       var posted = withPostedExtraDeposit(createdExchange());
       var depositId = depositIdOf(posted);
-      var expected = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.RETURN, REASON)).exchange();
+      var expected = posted
+        .orderExtraDeposit(depositId, order(ExtraDepositOrderKind.RETURN, REASON), SOME_DEPOSIT_CLOCK).exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(posted));
       given(exchanges.save(expected)).willReturn(expected);
 
@@ -618,7 +619,8 @@ class ExchangeOperatorCommandHandlerTest {
       // given
       var posted = withPostedExtraDeposit(createdExchange());
       var depositId = depositIdOf(posted);
-      var closed = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.CLOSE, REASON)).exchange();
+      var closed = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.CLOSE, REASON), SOME_DEPOSIT_CLOCK)
+        .exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
 
       // when
@@ -638,7 +640,8 @@ class ExchangeOperatorCommandHandlerTest {
       // given
       var posted = withPostedExtraDeposit(createdExchange());
       var depositId = depositIdOf(posted);
-      var closed = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.CLOSE, REASON)).exchange();
+      var closed = posted.orderExtraDeposit(depositId, order(ExtraDepositOrderKind.CLOSE, REASON), SOME_DEPOSIT_CLOCK)
+        .exchange();
       given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(closed));
 
       // when / then
@@ -652,7 +655,8 @@ class ExchangeOperatorCommandHandlerTest {
     void shouldRefuseTheKeyOfAnotherExtraDepositsOrderOnTheSameExchange() {
       // given
       var posted = withPostedExtraDeposit(createdExchange());
-      var closed = posted.orderExtraDeposit(depositIdOf(posted), order(ExtraDepositOrderKind.CLOSE, REASON))
+      var closed = posted
+        .orderExtraDeposit(depositIdOf(posted), order(ExtraDepositOrderKind.CLOSE, REASON), SOME_DEPOSIT_CLOCK)
         .exchange();
       var other = new SeenDeposit("transfer-other", EXTRA_TRANSACTION_HASH, cryptoAmount("0.5", Asset.ETH), 0);
       var twoRecords = new ExchangeStateUpdater().apply(closed, closed.depositSteps(other, REQUIRED_CONFIRMATIONS,

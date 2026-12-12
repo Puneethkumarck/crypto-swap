@@ -107,9 +107,22 @@ public class ExchangeCommandHandler {
     var saved = exchanges.save(changes.getLast().exchange());
     changes.forEach(change -> eventPublisher.publish(change.event()));
     logStageChanges(exchange, changes);
+    logLateConfirmation(exchange, saved, seen.transferId());
     log.info("Deposit recorded exchangeId={} transferId={} confirmations={} stage={}", exchangeId,
       seen.transferId(), seen.confirmations(), saved.getCurrentState());
     return saved.depositProgress();
+  }
+
+  private static void logLateConfirmation(Exchange before, Exchange after, String transferId) {
+    var closed = before.extraDepositOf(transferId)
+      .filter(record -> record.getCurrentState() == ExtraDeposit.Status.CLOSED);
+    var reopened = after.extraDepositOf(transferId)
+      .filter(record -> record.getCurrentState() == ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED);
+    if (closed.isPresent() && reopened.isPresent()) {
+      log.error("Extra deposit confirmed after an operator closed it while confirming; its deposit Posting is "
+        + "requested and an operator must reconcile it exchangeId={} transferId={} reference={}", after.publicId(),
+        transferId, reopened.get().awaitedReference().orElse(null));
+    }
   }
 
   @Transactional
@@ -133,9 +146,20 @@ public class ExchangeCommandHandler {
         + "transferId={} status={}", exchangeId, transferId, record.getCurrentState());
       return;
     }
-    if (record.wasClosed()) {
+    if (record.wasClosed() && record.getCurrentState() == ExtraDeposit.Status.DROP_POSTING_TRIGGERED) {
       log.error("Extra deposit dropped after an operator closed it; its deposit Posting is reversed, review it "
         + "exchangeId={} transferId={} status={}", exchangeId, transferId, record.getCurrentState());
+      return;
+    }
+    if (record.closedWhileConfirming() && record.getCurrentState() == ExtraDeposit.Status.DROPPED) {
+      log.warn("Extra deposit dropped after an operator closed it while confirming; nothing was posted "
+        + "exchangeId={} transferId={}", exchangeId, transferId);
+      return;
+    }
+    if (record.wasClosed()) {
+      log.error("Extra deposit dropped after a late confirmation reopened it; nothing is reversed, an operator "
+        + "must reconcile it exchangeId={} transferId={} status={}", exchangeId, transferId,
+        record.getCurrentState());
       return;
     }
     log.warn("Extra deposit dropped exchangeId={} transferId={} status={}", exchangeId, transferId,

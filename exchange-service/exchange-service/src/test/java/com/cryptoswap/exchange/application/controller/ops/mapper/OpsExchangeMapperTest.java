@@ -2,6 +2,7 @@ package com.cryptoswap.exchange.application.controller.ops.mapper;
 
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.expiredCoolingExchangeWithoutRefundAddress;
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_TIME;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSACTION_HASH;
 import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_TRANSFER_ID;
@@ -182,7 +183,7 @@ class OpsExchangeMapperTest {
     var order = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, "order-1", "0xdestination", "Guest asked",
       "alice", cryptoAmount("0.001", com.cryptoswap.exchange.domain.common.model.Asset.ETH),
       Instant.parse("2026-12-11T10:00:00Z"), false);
-    var exchange = posted.orderExtraDeposit(depositId, order).exchange();
+    var exchange = posted.orderExtraDeposit(depositId, order, SOME_DEPOSIT_CLOCK).exchange();
 
     // when
     var actual = mapper.toResponse(exchange).extraDeposits().getFirst();

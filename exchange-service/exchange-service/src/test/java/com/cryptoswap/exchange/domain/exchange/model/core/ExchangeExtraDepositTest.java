@@ -92,7 +92,7 @@ class ExchangeExtraDepositTest {
 
   private static Exchange closed(Exchange exchange, Clock clock) {
     var depositId = exchange.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
-    var ordered = exchange.orderExtraDeposit(depositId, closeOrder()).exchange();
+    var ordered = exchange.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
     return last(ordered,
       ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ, SOME_ADDRESS_COOLDOWN, clock));
   }
@@ -185,7 +185,7 @@ class ExchangeExtraDepositTest {
       // given
       var open = withPostedRecord(createdExchange());
       var depositId = open.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
-      var ordered = open.orderExtraDeposit(depositId, closeOrder()).exchange();
+      var ordered = open.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
 
       // when
       var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
@@ -218,10 +218,10 @@ class ExchangeExtraDepositTest {
       // given
       var open = withPostedRecord(createdExchange());
       var depositId = open.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
-      var ordered = open.orderExtraDeposit(depositId, closeOrder());
+      var ordered = open.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK);
 
       // when
-      var actual = ordered.exchange().orderExtraDeposit(depositId, closeOrder());
+      var actual = ordered.exchange().orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK);
 
       // then
       assertThat(ordered.event()).isEqualTo(new ExtraDepositChanged(SOME_EXCHANGE_ID, EXTRA_TRANSFER_ID));
@@ -286,7 +286,7 @@ class ExchangeExtraDepositTest {
       var retry = new ExtraDepositOrder(ExtraDepositOrderKind.RETRY, "closed-retry", null, "Ledger fixed",
         "ops-alice", null, SOME_DEPOSIT_TIME, false);
 
-      var ordered = refused.orderExtraDeposit(depositId, retry);
+      var ordered = refused.orderExtraDeposit(depositId, retry, SOME_DEPOSIT_CLOCK);
 
       // when
       var actual = run(ordered.exchange(), ordered.exchange().closedExtraDepositDueSteps(depositId,
@@ -338,7 +338,7 @@ class ExchangeExtraDepositTest {
       // given
       var held = withPostedRecord(finishedCoolingExchange()).releaseAddress(SOME_COOLDOWN_END_CLOCK).exchange();
       var depositId = held.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
-      var ordered = held.orderExtraDeposit(depositId, closeOrder()).exchange();
+      var ordered = held.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
 
       // when
       var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
@@ -359,7 +359,7 @@ class ExchangeExtraDepositTest {
       var twoOpen = last(held, held.depositSteps(other, REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS,
         SOME_COOLDOWN_END_CLOCK));
       var depositId = twoOpen.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
-      var ordered = twoOpen.orderExtraDeposit(depositId, closeOrder()).exchange();
+      var ordered = twoOpen.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
 
       // when
       var actual = run(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
@@ -738,7 +738,7 @@ class ExchangeExtraDepositTest {
       var posted = last(triggered, triggered.extraDepositPostedSteps("transfer-still-open",
         triggered.requireExtraDeposit("transfer-still-open").awaitedReference().orElseThrow(),
         PostingOutcome.POSTED, SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
-      var ordered = posted.orderExtraDeposit(depositId, closeOrder()).exchange();
+      var ordered = posted.orderExtraDeposit(depositId, closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
       var closed = run(ordered, ordered.extraDepositDueSteps("transfer-still-open", RefundFeeQuote.NOT_READ,
         SOME_ADDRESS_COOLDOWN, Clock.fixed(end, ZoneOffset.UTC)));
       assertThat(closed.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
@@ -879,7 +879,7 @@ class ExchangeExtraDepositTest {
     void shouldNotHoldLaterAddressesForAFailedMoveThatWasClosed() {
       // given
       var failed = woken(waiting(), RefundFeeQuote.REFUSED).getLast().exchange();
-      var ordered = failed.orderExtraDeposit(record(failed).publicId(), closeOrder()).exchange();
+      var ordered = failed.orderExtraDeposit(record(failed).publicId(), closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
       var closed = due(ordered, RefundFeeQuote.NOT_READ, WAKE);
 
       // when
@@ -894,7 +894,7 @@ class ExchangeExtraDepositTest {
     void shouldNotWakeWhileAnOperatorOrderIsPending() {
       // given
       var waiting = waiting();
-      var ordered = waiting.orderExtraDeposit(record(waiting).publicId(), closeOrder()).exchange();
+      var ordered = waiting.orderExtraDeposit(record(waiting).publicId(), closeOrder(), SOME_DEPOSIT_CLOCK).exchange();
 
       // when
       var actual = stepOf(ordered);

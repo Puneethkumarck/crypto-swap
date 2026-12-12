@@ -465,7 +465,8 @@ public record Exchange(
     if (known.isEmpty()) {
       return openedSteps(List.of(seen), required, minimums, clock);
     }
-    return onExtraDeposit(seen.transferId(), known.get().reportedSteps(seen), true, null, clock);
+    return onExtraDeposit(seen.transferId(), known.get().reportedSteps(seen, clock), !known.get().wasClosed(), null,
+      clock);
   }
 
   private ExtraDeposit.Kind extraDepositKindOf(SeenDeposit seen) {
@@ -510,16 +511,21 @@ public record Exchange(
     return withExtraDeposit(requireExtraDeposit(transferId).timedOut(reference).deposit(), null);
   }
 
-  public ExchangeChangeResult orderExtraDeposit(UUID depositId, ExtraDepositOrder order) {
+  public ExchangeChangeResult orderExtraDeposit(UUID depositId, ExtraDepositOrder order, Clock clock) {
     var record = extraDepositById(depositId)
       .orElseThrow(() -> new IllegalArgumentException("Exchange %s has no extra deposit %s".formatted(publicId,
         depositId)));
     if (record.isReplayOf(order)) {
       return new ExchangeChangeResult(this, null);
     }
-    return withExtraDeposit(record.ordered(order), record.wasClosed()
+    return withExtraDeposit(record.ordered(order, cooldownEnded(clock.instant())), record.wasClosed()
       ? null
       : new ExtraDepositChanged(publicId, record.transferId()));
+  }
+
+  private boolean cooldownEnded(Instant now) {
+    var cooldown = depositAddressCooldown;
+    return cooldown != null && !now.isBefore(cooldown.endsAt());
   }
 
   public List<Function<Exchange, ExchangeChangeResult>> closedExtraDepositDueSteps(UUID depositId, Clock clock) {

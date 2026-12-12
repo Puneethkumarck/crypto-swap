@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.domain.exchange;
 
 import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.finishedCoolingExchange;
+import static com.cryptoswap.exchange.test.fixtures.DepositFixtures.SOME_DEPOSIT_CLOCK;
 import static com.cryptoswap.exchange.test.fixtures.EstimateFixtures.cryptoAmount;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
@@ -156,7 +157,7 @@ class CooldownDepositReviewServiceTest {
       cryptoAmount("1.25", Asset.ETH), 12));
     var otherId = withOther.requireExtraDeposit("other-transfer").publicId();
     var ordered = withOther.orderExtraDeposit(otherId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, KEY, null,
-      "Closed", "ops-alice", null, SOME_ACTION_CLOCK.instant(), false)).exchange();
+      "Closed", "ops-alice", null, SOME_ACTION_CLOCK.instant(), false), SOME_DEPOSIT_CLOCK).exchange();
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(ordered));
 
     // when / then

@@ -87,6 +87,7 @@ public record ExtraDeposit(
   public static final String DEPOSIT_CLAIMED = "Extra deposit refunded from the holding wallet";
   private static final String SCREENING_HOLDS = "compliance-service holds the deposit for review";
   private static final String SCREENING_REFUSES = "compliance-service refused the deposit; it is held for review";
+  private static final String LATE_CONFIRMATION = "The transfer confirmed after an operator closed the record";
 
   public enum Kind {
     IRREGULAR, COOLDOWN
@@ -156,7 +157,8 @@ public record ExtraDeposit(
   // @formatter:off
   static final StateMachine<Status, ExtraDeposit> STATE_MACHINE = StateMachine.<Status, ExtraDeposit>builder()
     .withExceptionProvider(ExtraDepositStateMachineException::new)
-    .withTransitionsFrom(Status.CONFIRMING, Set.of(Status.CONFIRMED, Status.DROPPED), StateMachine.noAction())
+    .withTransitionsFrom(Status.CONFIRMING, Set.of(Status.CONFIRMED, Status.DROPPED, Status.CLOSED),
+      StateMachine.noAction())
     .withTransition(Status.CONFIRMED, Status.DEPOSIT_POSTING_TRIGGERED, ExtraDeposit::depositPostingRequest)
     .withTransition(Status.CONFIRMED, Status.DROPPED, StateMachine.noAction())
     .withTransitionsFrom(Status.DEPOSIT_POSTING_TRIGGERED,
@@ -199,6 +201,8 @@ public record ExtraDeposit(
     .withTransitionsFrom(Status.HOLDING_MOVE_FAILED, Set.of(Status.REFUND_ADDRESS_MISSING, Status.CLOSED),
       StateMachine.noAction())
     .withTransition(Status.CLOSED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
+    .withTransition(Status.CLOSED, Status.DEPOSIT_POSTING_TRIGGERED, ExtraDeposit::depositPostingRequest)
+    .withTransition(Status.CLOSED, Status.DROPPED, StateMachine.noAction())
     .withTransition(Status.HOLDING_MOVE_FAILED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)
     .withTransition(Status.HOLDING_MOVE_COMPLETED, Status.HOLDING_POSTING_TRIGGERED,
       ExtraDeposit::holdingPostingRequest)
@@ -357,6 +361,17 @@ public record ExtraDeposit(
     return timesEntered(Status.CLOSED) > 0;
   }
 
+  public boolean closedWhileConfirming() {
+    var before = Status.CONFIRMING;
+    for (var entry : statusHistory) {
+      if (entry.status() == Status.CLOSED) {
+        return before == Status.CONFIRMING;
+      }
+      before = entry.status();
+    }
+    return false;
+  }
+
   public boolean keepsTheAddress() {
     return !belowMinimum && !isSettled() && !movedToHolding();
   }
@@ -393,7 +408,7 @@ public record ExtraDeposit(
 
   public Optional<LaterDepositState> laterDepositState(boolean addressOnFile, boolean addressHeld) {
     var status = getCurrentState();
-    if (kind != Kind.COOLDOWN || belowMinimum || UNLISTED.contains(status)) {
+    if (kind != Kind.COOLDOWN || belowMinimum || UNLISTED.contains(status) || wasClosed()) {
       return Optional.empty();
     }
     if (status == Status.RETURN_POSTING_COMPLETED || status == Status.HOLDING_REFUND_POSTING_COMPLETED) {
@@ -439,7 +454,7 @@ public record ExtraDeposit(
   }
 
   public boolean restartsTheCooldown() {
-    return kind == Kind.COOLDOWN && !belowMinimum
+    return kind == Kind.COOLDOWN && !belowMinimum && !closedWhileConfirming()
       && ((isSettled() && getCurrentState() != Status.DROPPED) || movedToHolding());
   }
 
@@ -551,7 +566,7 @@ public record ExtraDeposit(
   }
 
   public boolean isReturnable() {
-    return !isReportedDropped() && pendingOrder().isEmpty()
+    return !isReportedDropped() && !wasClosed() && pendingOrder().isEmpty()
       && POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState()) && !awaitsScreening();
   }
 
@@ -584,7 +599,12 @@ public record ExtraDeposit(
       || ((delayed || wasClosed()) && awaitedStep().isPresent());
   }
 
-  public List<Function<ExtraDeposit, ExtraDepositChange>> reportedSteps(SeenDeposit seen) {
+  public List<Function<ExtraDeposit, ExtraDepositChange>> reportedSteps(SeenDeposit seen, Clock clock) {
+    if (getCurrentState() == Status.CLOSED && closedWhileConfirming()
+      && seen.confirmations() >= requiredConfirmations) {
+      return List.of(deposit -> deposit.toBuilder().confirmations(seen.confirmations()).build()
+        .changeState(Status.DEPOSIT_POSTING_TRIGGERED, UserDetails.SYSTEM_USER, LATE_CONFIRMATION, clock));
+    }
     if (getCurrentState() != Status.CONFIRMING || seen.confirmations() <= confirmations) {
       return List.of();
     }
@@ -602,7 +622,12 @@ public record ExtraDeposit(
         UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
     if (getCurrentState() == Status.CLOSED) {
-      return List.of(deposit -> deposit.toBuilder().droppedAt(at).build().changeState(Status.DROP_POSTING_TRIGGERED,
+      var next = closedWhileConfirming() ? Status.DROPPED : Status.DROP_POSTING_TRIGGERED;
+      return List.of(deposit -> deposit.toBuilder().droppedAt(at).build().changeState(next, UserDetails.SYSTEM_USER,
+        DROPPED_REASON, clock));
+    }
+    if (wasClosed() && getCurrentState() == Status.DEPOSIT_POSTING_FAILED) {
+      return List.of(deposit -> deposit.toBuilder().droppedAt(at).build().changeState(Status.DROPPED,
         UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
     }
     return List.of(deposit -> new ExtraDepositChange(deposit.toBuilder().droppedAt(at).build(), null));
@@ -660,7 +685,7 @@ public record ExtraDeposit(
         ? done.withReturnFor(order).changeState(Status.RETURN_TRIGGERED, operator, order.reason(), clock)
         : new ExtraDepositChange(done, null);
       case CLOSE -> POSTED_WITH_NO_RETURN_IN_FLIGHT.contains(getCurrentState())
-        || getCurrentState() == Status.HOLDING_MOVE_FAILED
+        || getCurrentState() == Status.HOLDING_MOVE_FAILED || getCurrentState() == Status.CONFIRMING
           ? done.changeState(Status.CLOSED, operator, order.reason(), clock)
           : new ExtraDepositChange(done, null);
       case RETRY -> done.retried(operator, order.reason(), clock);
@@ -831,6 +856,11 @@ public record ExtraDeposit(
     };
   }
 
+  private boolean closableWhileConfirming(boolean cooldownEnded) {
+    return cooldownEnded && getCurrentState() == Status.CONFIRMING && !isReportedDropped()
+      && pendingOrder().isEmpty();
+  }
+
   private boolean closableAfterAFailedMove() {
     return getCurrentState() == Status.HOLDING_MOVE_FAILED && !isReportedDropped() && pendingOrder().isEmpty();
   }
@@ -868,7 +898,7 @@ public record ExtraDeposit(
     return fee;
   }
 
-  public ExtraDeposit ordered(ExtraDepositOrder order) {
+  public ExtraDeposit ordered(ExtraDepositOrder order, boolean cooldownEnded) {
     if (isReplayOf(order)) {
       return this;
     }
@@ -880,7 +910,7 @@ public record ExtraDeposit(
         withheldFor(order.feeEstimate());
       }
       case CLOSE -> {
-        if (!isReturnable() && !closableAfterAFailedMove()) {
+        if (!isReturnable() && !closableAfterAFailedMove() && !closableWhileConfirming(cooldownEnded)) {
           throw ExtraDepositNotActionableException.of(this, order.kind());
         }
       }
@@ -928,8 +958,13 @@ public record ExtraDeposit(
       case RETURN, HOLD, CLAIM -> throw new IllegalStateException("A transfer is not a Posting");
       case SCREENING -> throw new IllegalStateException("A screening is not a Posting");
     };
-    return List.of(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
+    var steps = new ArrayList<Function<ExtraDeposit, ExtraDepositChange>>();
+    steps.add(deposit -> deposit.toBuilder().delayed(false).build().changeState(next, UserDetails.SYSTEM_USER,
       posted ? null : REFUSED, clock));
+    if (next == Status.DEPOSIT_POSTING_FAILED && wasClosed() && isReportedDropped()) {
+      steps.add(deposit -> deposit.changeState(Status.DROPPED, UserDetails.SYSTEM_USER, DROPPED_REASON, clock));
+    }
+    return List.copyOf(steps);
   }
 
   public List<Function<ExtraDeposit, ExtraDepositChange>> transferSteps(String reference, TransferResult result,

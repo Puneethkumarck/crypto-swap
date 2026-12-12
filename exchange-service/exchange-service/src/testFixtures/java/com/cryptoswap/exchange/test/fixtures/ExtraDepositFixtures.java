@@ -78,7 +78,7 @@ public final class ExtraDepositFixtures {
     var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
     var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.RETURN,
       "fee-refused-first-return", SOME_REFUND_ADDRESS, "Guest asked", "alice", cryptoAmount("0.002", Asset.ETH),
-      SOME_DEPOSIT_CLOCK.instant(), false)).exchange();
+      SOME_DEPOSIT_CLOCK.instant(), false), SOME_DEPOSIT_CLOCK).exchange();
     var triggered = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
       SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
     var send = triggered.requireExtraDeposit(EXTRA_TRANSFER_ID).awaitedReference().orElseThrow();
@@ -95,7 +95,8 @@ public final class ExtraDepositFixtures {
     var posted = withPostedExtraDeposit(exchange);
     var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
     var ordered = posted.orderExtraDeposit(depositId, new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE,
-      "closed-by-hand", null, "Returned by hand", "alice", null, SOME_DEPOSIT_CLOCK.instant(), false)).exchange();
+      "closed-by-hand", null, "Returned by hand", "alice", null, SOME_DEPOSIT_CLOCK.instant(), false),
+      SOME_DEPOSIT_CLOCK).exchange();
     var closed = updater.apply(ordered, ordered.extraDepositDueSteps(EXTRA_TRANSFER_ID, RefundFeeQuote.NOT_READ,
       SOME_ADDRESS_COOLDOWN, SOME_DEPOSIT_CLOCK)).getLast().exchange();
     return updater.apply(closed, closed.dropExtraDepositSteps(EXTRA_TRANSFER_ID, SOME_DEPOSIT_CLOCK)).getLast()

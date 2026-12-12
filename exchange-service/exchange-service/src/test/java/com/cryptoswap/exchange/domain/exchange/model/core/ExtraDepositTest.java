@@ -43,6 +43,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -117,7 +118,7 @@ class ExtraDepositTest {
   }
 
   private static ExtraDeposit returnTriggered() {
-    var ordered = posted().ordered(returnOrder(ETH_FEE));
+    var ordered = posted().ordered(returnOrder(ETH_FEE), false);
     return last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
   }
 
@@ -245,7 +246,7 @@ class ExtraDepositTest {
       var triggered = postingTriggered();
       var refused = last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.REFUSED,
         SOME_DEPOSIT_CLOCK));
-      var ordered = refused.ordered(retryOrder());
+      var ordered = refused.ordered(retryOrder(), false);
 
       // when
       var actual = last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK))
@@ -259,7 +260,7 @@ class ExtraDepositTest {
     void shouldKeepTheReferenceForARetryAfterATimeout() {
       // given
       var delayed = postingTriggered().timedOut(PREFIX + ":DEPOSIT:1").deposit();
-      var ordered = delayed.ordered(retryOrder());
+      var ordered = delayed.ordered(retryOrder(), false);
 
       // when
       var actual = run(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
@@ -283,7 +284,7 @@ class ExtraDepositTest {
       var deposit = confirming();
 
       // when
-      var actual = run(deposit, deposit.reportedSteps(wrongAssetSeen(5)));
+      var actual = run(deposit, deposit.reportedSteps(wrongAssetSeen(5), SOME_DEPOSIT_CLOCK));
 
       // then
       assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(deposit.toBuilder().confirmations(5).build(),
@@ -296,7 +297,7 @@ class ExtraDepositTest {
       var deposit = confirming().toBuilder().confirmations(5).build();
 
       // when
-      var actual = deposit.reportedSteps(wrongAssetSeen(5));
+      var actual = deposit.reportedSteps(wrongAssetSeen(5), SOME_DEPOSIT_CLOCK);
 
       // then
       assertThat(actual).isEmpty();
@@ -305,7 +306,7 @@ class ExtraDepositTest {
     @Test
     void shouldChangeNothingForAReportOnceConfirmed() {
       // when
-      var actual = posted().reportedSteps(wrongAssetSeen(40));
+      var actual = posted().reportedSteps(wrongAssetSeen(40), SOME_DEPOSIT_CLOCK);
 
       // then
       assertThat(actual).isEmpty();
@@ -463,7 +464,7 @@ class ExtraDepositTest {
     @Test
     void shouldWithholdTheEthFeeAndRequestTheReturn() {
       // given
-      var ordered = posted().ordered(returnOrder(ETH_FEE));
+      var ordered = posted().ordered(returnOrder(ETH_FEE), false);
       var done = ordered.toBuilder().orders(List.of(returnOrder(ETH_FEE).done()))
         .depositReturn(new ExtraDepositReturn(1, RETURN_KEY, SOME_REFUND_ADDRESS, eth("1.248"), ETH_FEE,
           TransferState.REQUESTED, null, null))
@@ -489,7 +490,7 @@ class ExtraDepositTest {
         EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK);
       var triggered = last(deposit, deposit.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
       var postedUsdt = last(triggered, triggered.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED,
-        SOME_DEPOSIT_CLOCK)).ordered(returnOrder(null));
+        SOME_DEPOSIT_CLOCK)).ordered(returnOrder(null), false);
 
       // when
       var actual = last(postedUsdt, postedUsdt.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK))
@@ -506,7 +507,7 @@ class ExtraDepositTest {
       var deposit = posted();
 
       // when / then
-      assertThatThrownBy(() -> deposit.ordered(returnOrder(eth("1.25"))))
+      assertThatThrownBy(() -> deposit.ordered(returnOrder(eth("1.25")), false))
         .isInstanceOf(DepositBelowNetworkFeeException.class);
     }
 
@@ -516,7 +517,7 @@ class ExtraDepositTest {
       var deposit = postingTriggered();
 
       // when / then
-      assertThatThrownBy(() -> deposit.ordered(returnOrder(ETH_FEE)))
+      assertThatThrownBy(() -> deposit.ordered(returnOrder(ETH_FEE), false))
         .isInstanceOf(ExtraDepositNotActionableException.class)
         .hasMessage("Extra deposit %s takes no RETURN order in status DEPOSIT_POSTING_TRIGGERED"
           .formatted(deposit.publicId()));
@@ -525,10 +526,10 @@ class ExtraDepositTest {
     @Test
     void shouldAnswerARepeatOfTheSameOrderWithNoChange() {
       // given
-      var ordered = posted().ordered(returnOrder(ETH_FEE));
+      var ordered = posted().ordered(returnOrder(ETH_FEE), false);
 
       // when
-      var actual = ordered.ordered(returnOrder(eth("0.003")));
+      var actual = ordered.ordered(returnOrder(eth("0.003")), false);
 
       // then
       assertThat(actual).isEqualTo(ordered);
@@ -537,21 +538,22 @@ class ExtraDepositTest {
     @Test
     void shouldRefuseTheSameKeyForAnotherOrder() {
       // given
-      var ordered = posted().ordered(returnOrder(ETH_FEE));
+      var ordered = posted().ordered(returnOrder(ETH_FEE), false);
       var other = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, RETURN_KEY, "bc1qother", "Other", OPERATOR,
         ETH_FEE, SOME_DEPOSIT_TIME, false);
 
       // when / then
-      assertThatThrownBy(() -> ordered.ordered(other)).isInstanceOf(IdempotencyException.class);
+      assertThatThrownBy(() -> ordered.ordered(other, false)).isInstanceOf(IdempotencyException.class);
     }
 
     @Test
     void shouldRefuseASecondOrderWhileOneIsPending() {
       // given
-      var ordered = posted().ordered(returnOrder(ETH_FEE));
+      var ordered = posted().ordered(returnOrder(ETH_FEE), false);
 
       // when / then
-      assertThatThrownBy(() -> ordered.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> ordered.ordered(closeOrder(), false))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
     }
   }
 
@@ -631,7 +633,8 @@ class ExtraDepositTest {
       var refused = feeRefused();
 
       // when / then
-      assertThatThrownBy(() -> refused.ordered(order)).isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+      assertThatThrownBy(() -> refused.ordered(order, false))
+        .isExactlyInstanceOf(ExtraDepositNotActionableException.class)
         .hasMessage("Extra deposit %s takes no %s order in status RETURN_FEE_POSTING_FAILED"
           .formatted(refused.publicId(), order.kind()));
     }
@@ -667,7 +670,7 @@ class ExtraDepositTest {
     void shouldReverseADroppedDepositOnceItsRetriedFeeIsPosted() {
       // given
       var refused = feeRefused();
-      var dropped = last(refused, refused.droppedSteps(SOME_DEPOSIT_CLOCK)).ordered(retryOrder());
+      var dropped = last(refused, refused.droppedSteps(SOME_DEPOSIT_CLOCK)).ordered(retryOrder(), false);
       var retried = last(dropped, dropped.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
       var feePosted = last(retried, retried.postedSteps(retried.awaitedReference().orElseThrow(),
         PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK));
@@ -684,7 +687,7 @@ class ExtraDepositTest {
     @Test
     void shouldReturnAgainOnceTheRetriedFeeIsPosted() {
       // given
-      var refused = feeRefused().ordered(retryOrder());
+      var refused = feeRefused().ordered(retryOrder(), false);
       var retried = last(refused, refused.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
 
       // when
@@ -710,7 +713,7 @@ class ExtraDepositTest {
         new TransferResult(TransferOutcome.FAILED, null, null), SOME_DEPOSIT_CLOCK));
       var again = new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, CLOSE_KEY, SOME_REFUND_ADDRESS, "Again",
         OPERATOR, ETH_FEE, SOME_DEPOSIT_TIME, false);
-      var ordered = failed.ordered(again);
+      var ordered = failed.ordered(again, false);
 
       // when
       var actual = run(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
@@ -738,7 +741,7 @@ class ExtraDepositTest {
     @Test
     void shouldCloseOnTheOperatorsOrder() {
       // given
-      var ordered = posted().ordered(closeOrder());
+      var ordered = posted().ordered(closeOrder(), false);
       var done = ordered.toBuilder().orders(List.of(closeOrder().done())).build();
 
       // when
@@ -768,7 +771,7 @@ class ExtraDepositTest {
     @Test
     void shouldRequestAReversalWhoseResultNeverCameAgainUnderTheSameReference() {
       // given
-      var dropped = closedAndDropped().ordered(retryOrder());
+      var dropped = closedAndDropped().ordered(retryOrder(), false);
 
       // when
       var actual = run(dropped, dropped.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
@@ -812,7 +815,7 @@ class ExtraDepositTest {
       // given
       var dropped = closedAndDropped();
       var refused = last(dropped, dropped.postedSteps(PREFIX + ":DROPPED:1", PostingOutcome.REFUSED,
-        SOME_DEPOSIT_CLOCK)).ordered(retryOrder());
+        SOME_DEPOSIT_CLOCK)).ordered(retryOrder(), false);
 
       // when
       var actual = run(refused, refused.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
@@ -836,7 +839,8 @@ class ExtraDepositTest {
       var dropped = closedAndDropped();
 
       // when / then
-      assertThatThrownBy(() -> dropped.ordered(order)).isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+      assertThatThrownBy(() -> dropped.ordered(order, false))
+        .isExactlyInstanceOf(ExtraDepositNotActionableException.class)
         .hasMessage("Extra deposit %s takes no %s order in status DROP_POSTING_TRIGGERED"
           .formatted(dropped.publicId(), order.kind()));
     }
@@ -858,7 +862,7 @@ class ExtraDepositTest {
     }
 
     private static ExtraDeposit closed() {
-      var ordered = posted().ordered(closeOrder());
+      var ordered = posted().ordered(closeOrder(), false);
       return last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
     }
 
@@ -879,9 +883,263 @@ class ExtraDepositTest {
       var deposit = posted();
 
       // when / then
-      assertThatThrownBy(() -> deposit.ordered(retryOrder())).isInstanceOf(ExtraDepositRetryNotOfferedException.class)
+      assertThatThrownBy(() -> deposit.ordered(retryOrder(), false))
+        .isInstanceOf(ExtraDepositRetryNotOfferedException.class)
         .hasMessage("Extra deposit %s offers no retry in status DEPOSIT_POSTING_COMPLETED"
           .formatted(deposit.publicId()));
+    }
+  }
+
+  @Nested
+  class WhenClosedWhileConfirming {
+
+    private static final String LATE = "The transfer confirmed after an operator closed the record";
+
+    @Test
+    void shouldCloseAConfirmingRecordOnceTheCooldownHasEnded() {
+      // given
+      var ordered = confirming().ordered(closeOrder(), true);
+      var done = ordered.toBuilder().orders(List.of(closeOrder().done())).build();
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(withStatus(done, ExtraDeposit.Status.CLOSED,
+        "Returned by hand", new UserDetails(OPERATOR), SOME_DEPOSIT_CLOCK), null)));
+    }
+
+    @Test
+    void shouldSettleAConfirmingRecordClosedWithoutKeepingTheAddress() {
+      // when
+      var actual = closedConfirming();
+
+      // then
+      assertThat(List.of(actual.isSettled(), actual.wasClosed(), actual.closedWhileConfirming(),
+        actual.keepsTheAddress(), actual.countsAsOpen(), actual.isReturnable(), actual.offersRetry()))
+        .isEqualTo(List.of(true, true, true, false, false, false, false));
+    }
+
+    @Test
+    void shouldRefuseACloseOfAConfirmingRecordBeforeTheCooldownHasEnded() {
+      // given
+      var deposit = confirming();
+
+      // when / then
+      assertThatThrownBy(() -> deposit.ordered(closeOrder(), false))
+        .isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+        .hasMessage("Extra deposit %s takes no CLOSE order in status CONFIRMING".formatted(deposit.publicId()));
+    }
+
+    @Test
+    void shouldRefuseASecondCloseOfAConfirmingRecordWhileTheFirstIsPending() {
+      // given
+      var ordered = confirming().ordered(closeOrder(), true);
+      var second = new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, "close-again", null, "Again", OPERATOR, null,
+        SOME_DEPOSIT_TIME, false);
+
+      // when / then
+      assertThatThrownBy(() -> ordered.ordered(second, true))
+        .isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+        .hasMessage("Extra deposit %s takes no CLOSE order in status CONFIRMING".formatted(ordered.publicId()));
+    }
+
+    @Test
+    void shouldTellACloseWhileConfirmingFromACloseAfterThePosting() {
+      // given
+      var closedAfterPosting = closed();
+      var confirming = confirming();
+
+      // when
+      var actual = List.of(closedConfirming().closedWhileConfirming(), closedAfterPosting.closedWhileConfirming(),
+        confirming.closedWhileConfirming(), reopened().closedWhileConfirming());
+
+      // then
+      assertThat(actual).isEqualTo(List.of(true, false, false, true));
+    }
+
+    @Test
+    void shouldReopenAndRequestTheDepositPostingOnALateConfirmation() {
+      // given
+      var closed = closedConfirming();
+      var expected = withStatus(closed.toBuilder().confirmations(12).build(),
+        ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED, LATE, UserDetails.SYSTEM_USER, SOME_DEPOSIT_CLOCK);
+
+      // when
+      var actual = run(closed, closed.reportedSteps(wrongAssetSeen(12), SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(expected, depositPosting(PREFIX + ":DEPOSIT:1"))));
+    }
+
+    static Stream<ExtraDeposit> reportsThatChangeNothing() {
+      return Stream.of(closedConfirming(), reopened(), reopenedAndPosted(PostingOutcome.POSTED));
+    }
+
+    @ParameterizedTest
+    @MethodSource("reportsThatChangeNothing")
+    void shouldChangeNothingForAShortOrRepeatedReport(ExtraDeposit deposit) {
+      // when
+      var actual = deposit.getCurrentState() == ExtraDeposit.Status.CLOSED
+        ? deposit.reportedSteps(wrongAssetSeen(11), SOME_DEPOSIT_CLOCK)
+        : deposit.reportedSteps(wrongAssetSeen(40), SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldNotReopenARecordClosedAfterItsPosting() {
+      // given
+      var closed = closed();
+
+      // when
+      var actual = closed.reportedSteps(wrongAssetSeen(40), SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PostingOutcome.class)
+    void shouldApplyTheResultOfAReopenedRecordsPosting(PostingOutcome outcome) {
+      // when
+      var actual = reopenedAndPosted(outcome);
+
+      // then
+      assertThat(List.of(actual.getCurrentState(), actual.offersRetry(), actual.isSettled(),
+        actual.keepsTheAddress(), actual.countsAsOpen(), actual.isReturnable()))
+        .isEqualTo(List.of(outcome == PostingOutcome.POSTED
+          ? ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED
+          : ExtraDeposit.Status.DEPOSIT_POSTING_FAILED, outcome == PostingOutcome.REFUSED, true, false, false,
+          false));
+    }
+
+    @Test
+    void shouldOfferARetryWhileTheReopenedPostingAwaitsItsResult() {
+      // given
+      var ordered = reopened().ordered(retryOrder(), false);
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(actual.event()).isEqualTo(depositPosting(PREFIX + ":DEPOSIT:1"));
+    }
+
+    @Test
+    void shouldRequestTheRefusedReopenedPostingAgainUnderTheNextReference() {
+      // given
+      var ordered = reopenedAndPosted(PostingOutcome.REFUSED).ordered(retryOrder(), false);
+
+      // when
+      var actual = run(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(List.of(actual.deposit().getCurrentState(), actual.event())).isEqualTo(List.of(
+        ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED, depositPosting(PREFIX + ":DEPOSIT:2")));
+    }
+
+    static Stream<ExtraDepositOrder> ordersRefusedOnAReopenedRecord() {
+      return Stream.of(new ExtraDepositOrder(ExtraDepositOrderKind.RETURN, "reopened-return", SOME_REFUND_ADDRESS,
+        "Return it", OPERATOR, ETH_FEE, SOME_DEPOSIT_TIME, false),
+        new ExtraDepositOrder(ExtraDepositOrderKind.CLOSE, "reopened-close", null, "Close it", OPERATOR, null,
+          SOME_DEPOSIT_TIME, false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("ordersRefusedOnAReopenedRecord")
+    void shouldRefuseAReturnOrACloseOfAReopenedRecord(ExtraDepositOrder order) {
+      // given
+      var reopened = reopenedAndPosted(PostingOutcome.POSTED);
+
+      // when / then
+      assertThatThrownBy(() -> reopened.ordered(order, true))
+        .isExactlyInstanceOf(ExtraDepositNotActionableException.class)
+        .hasMessage("Extra deposit %s takes no %s order in status DEPOSIT_POSTING_COMPLETED"
+          .formatted(reopened.publicId(), order.kind()));
+    }
+
+    @Test
+    void shouldDropARecordClosedWhileConfirmingWithNoPosting() {
+      // given
+      var closed = closedConfirming();
+      var dropped = closed.toBuilder().droppedAt(SOME_DEPOSIT_CLOCK.instant()).build();
+
+      // when
+      var actual = run(closed, closed.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(withStatus(dropped, ExtraDeposit.Status.DROPPED,
+        "The custody vendor reports the transfer dropped", UserDetails.SYSTEM_USER, SOME_DEPOSIT_CLOCK), null)));
+    }
+
+    @Test
+    void shouldDropAReopenedRecordWhosePostingWasRefused() {
+      // given
+      var refused = reopenedAndPosted(PostingOutcome.REFUSED);
+
+      // when
+      var actual = last(refused, refused.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(List.of(actual.getCurrentState(), actual.isReportedDropped(), actual.offersRetry()))
+        .isEqualTo(List.of(ExtraDeposit.Status.DROPPED, true, false));
+    }
+
+    static Stream<ExtraDeposit> reopenedRecordsWhoseDropIsOnlyRecorded() {
+      return Stream.of(reopened(), reopenedAndPosted(PostingOutcome.POSTED));
+    }
+
+    @ParameterizedTest
+    @MethodSource("reopenedRecordsWhoseDropIsOnlyRecorded")
+    void shouldOnlyRecordTheDropOfAReopenedRecord(ExtraDeposit deposit) {
+      // when
+      var actual = run(deposit, deposit.droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(actual).isEqualTo(List.of(new ExtraDepositChange(deposit.toBuilder()
+        .droppedAt(SOME_DEPOSIT_CLOCK.instant()).build(), null)));
+    }
+
+    @Test
+    void shouldDropAReopenedAndDroppedRecordOnceItsPostingIsRefused() {
+      // given
+      var dropped = last(reopened(), reopened().droppedSteps(SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = run(dropped, dropped.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.REFUSED,
+        SOME_DEPOSIT_CLOCK)).stream().map(change -> change.deposit().getCurrentState()).toList();
+
+      // then
+      assertThat(actual).isEqualTo(List.of(ExtraDeposit.Status.DEPOSIT_POSTING_FAILED, ExtraDeposit.Status.DROPPED));
+    }
+
+    private static ExtraDeposit closedConfirming() {
+      var ordered = confirming().ordered(closeOrder(), true);
+      return last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDeposit closed() {
+      var ordered = posted().ordered(closeOrder(), false);
+      return last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDeposit reopened() {
+      var closed = closedConfirming();
+      return last(closed, closed.reportedSteps(wrongAssetSeen(12), SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDeposit reopenedAndPosted(PostingOutcome outcome) {
+      var reopened = reopened();
+      return last(reopened, reopened.postedSteps(PREFIX + ":DEPOSIT:1", outcome, SOME_DEPOSIT_CLOCK));
+    }
+
+    private static ExtraDepositPostingRequested depositPosting(String reference) {
+      var amount = confirming().amount();
+      return new ExtraDepositPostingRequested(SOME_EXCHANGE_ID, reference, ExtraDeposit.DEPOSIT_RECEIVED, List.of(
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.DEBIT, amount),
+        new PostingEntry(LedgerAccount.OWED_TO_GUESTS, EntrySide.CREDIT, amount)));
     }
   }
 
@@ -1019,7 +1277,7 @@ class ExtraDepositTest {
     }
 
     private static ExtraDeposit carriedOut(ExtraDeposit deposit, ExtraDepositOrder order) {
-      var ordered = deposit.ordered(order);
+      var ordered = deposit.ordered(order, false);
       return last(ordered, ordered.dueSteps(null, RefundFeeQuote.NOT_READ, WAKE));
     }
 
@@ -1062,9 +1320,10 @@ class ExtraDepositTest {
 
       // when / then
       assertThat(moved.isReturnable()).isFalse();
-      assertThatThrownBy(() -> moved.ordered(returnOrder(null)))
+      assertThatThrownBy(() -> moved.ordered(returnOrder(null), false))
         .isInstanceOf(ExtraDepositNotActionableException.class);
-      assertThatThrownBy(() -> moved.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> moved.ordered(closeOrder(), false))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
     }
 
     @Test
@@ -1154,7 +1413,7 @@ class ExtraDepositTest {
     @Test
     void shouldNotAskForAnAddressWhileAnOperatorOrderIsPending() {
       // given
-      var ordered = waiting().ordered(returnOrder(BTC_FEE));
+      var ordered = waiting().ordered(returnOrder(BTC_FEE), false);
 
       // when
       var actual = ordered.laterDepositState(false, false);
@@ -1183,6 +1442,7 @@ class ExtraDepositTest {
     private static final Set<StateMachine.Transition<ExtraDeposit.Status>> LISTED = Set.of(
       transition(ExtraDeposit.Status.CONFIRMING, ExtraDeposit.Status.CONFIRMED),
       transition(ExtraDeposit.Status.CONFIRMING, ExtraDeposit.Status.DROPPED),
+      transition(ExtraDeposit.Status.CONFIRMING, ExtraDeposit.Status.CLOSED),
       transition(ExtraDeposit.Status.CONFIRMED, ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.CONFIRMED, ExtraDeposit.Status.DROPPED),
       transition(ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED, ExtraDeposit.Status.DEPOSIT_POSTING_COMPLETED),
@@ -1246,6 +1506,8 @@ class ExtraDepositTest {
       transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.REFUND_ADDRESS_MISSING),
       transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.CLOSED),
       transition(ExtraDeposit.Status.CLOSED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.CLOSED, ExtraDeposit.Status.DEPOSIT_POSTING_TRIGGERED),
+      transition(ExtraDeposit.Status.CLOSED, ExtraDeposit.Status.DROPPED),
       transition(ExtraDeposit.Status.HOLDING_MOVE_FAILED, ExtraDeposit.Status.DROP_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_MOVE_COMPLETED, ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED),
       transition(ExtraDeposit.Status.HOLDING_POSTING_TRIGGERED, ExtraDeposit.Status.HOLDING_POSTING_COMPLETED),
@@ -1306,9 +1568,10 @@ class ExtraDepositTest {
       var deposit = confirming();
 
       // when / then
-      assertThatThrownBy(() -> ExtraDeposit.STATE_MACHINE.getTransitionAction(deposit, ExtraDeposit.Status.CLOSED))
+      assertThatThrownBy(() -> ExtraDeposit.STATE_MACHINE.getTransitionAction(deposit,
+        ExtraDeposit.Status.RETURN_TRIGGERED))
         .isInstanceOf(ExtraDepositStateMachineException.class)
-        .hasMessage("Extra deposit %s cannot move from CONFIRMING to CLOSED".formatted(deposit.publicId()));
+        .hasMessage("Extra deposit %s cannot move from CONFIRMING to RETURN_TRIGGERED".formatted(deposit.publicId()));
     }
 
     private static boolean refuses(ExtraDeposit deposit, ExtraDeposit.Status to) {
@@ -1387,6 +1650,26 @@ class ExtraDepositTest {
 
     private static ExtraDeposit kept(CryptoAmount amount) {
       return reviewed(held(amount), review(CooldownReviewAction.Kind.KEEP, false)).getLast().deposit();
+    }
+
+    @Test
+    void shouldNeitherRestartTheCooldownNorListACooldownRecordClosedWhileConfirming() {
+      // given
+      var seen = new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH, cryptoAmount("0.3", Asset.BTC), 0);
+      var ordered = ExtraDeposit.firstSeen(SOME_EXCHANGE_ID, SOME_DEPOSIT_ADDRESS, seen, ExtraDeposit.Kind.COOLDOWN,
+        REQUIRED_CONFIRMATIONS, EXTRA_DEPOSIT_MINIMUMS, SOME_DEPOSIT_CLOCK).ordered(closeOrder(), true);
+      var closed = last(ordered, ordered.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
+      var reopened = last(closed, closed.reportedSteps(new SeenDeposit(EXTRA_TRANSFER_ID, EXTRA_TRANSACTION_HASH,
+        cryptoAmount("0.3", Asset.BTC), 12), SOME_DEPOSIT_CLOCK));
+
+      // when
+      var actual = last(reopened, reopened.postedSteps(PREFIX + ":DEPOSIT:1", PostingOutcome.POSTED,
+        SOME_DEPOSIT_CLOCK));
+
+      // then
+      assertThat(List.of(closed.restartsTheCooldown(), closed.keepsTheAddress(), actual.restartsTheCooldown(),
+        actual.keepsTheAddress(), actual.underReview(), actual.isReturnable(), actual.laterDepositState(true, false)))
+        .isEqualTo(List.of(false, false, false, false, false, false, Optional.empty()));
     }
 
     @Test
@@ -1547,10 +1830,12 @@ class ExtraDepositTest {
       assertThat(actual.reportDue()).isTrue();
       assertThat(actual.reportMadeAt()).isEmpty();
       assertThat(actual.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).isEmpty();
-      assertThatThrownBy(() -> actual.ordered(returnOrder(null)))
+      assertThatThrownBy(() -> actual.ordered(returnOrder(null), false))
         .isInstanceOf(ExtraDepositNotActionableException.class);
-      assertThatThrownBy(() -> actual.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
-      assertThatThrownBy(() -> actual.ordered(retryOrder())).isInstanceOf(ExtraDepositRetryNotOfferedException.class);
+      assertThatThrownBy(() -> actual.ordered(closeOrder(), false))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> actual.ordered(retryOrder(), false))
+        .isInstanceOf(ExtraDepositRetryNotOfferedException.class);
     }
 
     @Test
@@ -1703,8 +1988,10 @@ class ExtraDepositTest {
       var asked = screening(cryptoAmount("0.3", Asset.BTC));
 
       // when / then
-      assertThatThrownBy(() -> posted.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
-      assertThatThrownBy(() -> asked.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> posted.ordered(closeOrder(), false))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> asked.ordered(closeOrder(), false))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
       assertThat(posted.isReturnable()).isFalse();
     }
 
@@ -1712,7 +1999,7 @@ class ExtraDepositTest {
     void shouldScreenAgainUnderTheNextNumberOnARetryAfterATimeout() {
       // given
       var delayed = screening(cryptoAmount("0.3", Asset.BTC)).timedOut(PREFIX + ":SCREENING:1").deposit();
-      var ordered = delayed.ordered(retryOrder());
+      var ordered = delayed.ordered(retryOrder(), false);
 
       // when
       var actual = run(ordered, ordered.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
@@ -1729,7 +2016,7 @@ class ExtraDepositTest {
     void shouldStillApplyAnEarlierRequestsLateDecisionAfterARetry() {
       // given
       var delayed = screening(cryptoAmount("0.3", Asset.BTC)).timedOut(PREFIX + ":SCREENING:1").deposit();
-      var ordered = delayed.ordered(retryOrder());
+      var ordered = delayed.ordered(retryOrder(), false);
       var again = last(ordered, ordered.dueSteps(SOME_REFUND_ADDRESS, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK));
 
       // when
@@ -1762,8 +2049,10 @@ class ExtraDepositTest {
         SOME_DEPOSIT_CLOCK));
 
       // when / then
-      assertThatThrownBy(() -> held.ordered(returnOrder(null))).isInstanceOf(ExtraDepositNotActionableException.class);
-      assertThatThrownBy(() -> held.ordered(closeOrder())).isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> held.ordered(returnOrder(null), false))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
+      assertThatThrownBy(() -> held.ordered(closeOrder(), false))
+        .isInstanceOf(ExtraDepositNotActionableException.class);
     }
 
     @Test
