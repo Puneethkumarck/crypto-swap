@@ -1,8 +1,8 @@
 ## 1. Domain
 
-- [ ] 1.1 `ExchangeRecoveryTest`: `RETURN` offered from `VENUE_ORDER_FAILED` after a part fill then a rejected order and after a stop at the cap with something sold; refused when nothing sold (not all failed), when a forward order has no result, and when sold but nothing to sell back; #40's every-order-failed return unchanged
-- [ ] 1.2 The part-converted order moves to `VENUE_SELL_BACK_TRIGGERED` with the sell-back numbered after the forward orders, or to `VENUE_RETURN_ADDRESS_MISSING` with no address (and an address there starts the sell-back); add the Stage change; `returnsConvertedDeposit()` from the forward orders; guest read `REFUNDING` with the swept amount
-- [ ] 1.3 `ExchangeSellBackTest`: the yield adds the unsold send Asset (less a forward leftover posted to `MARGIN`); #209's fully converted figures unchanged
+- [x] 1.1 `ExchangeRecoveryTest`: `RETURN` offered from `VENUE_ORDER_FAILED` after a part fill then a rejected order and after a stop at the cap with something sold; refused when nothing sold (not all failed), when a forward order has no result, and when sold but nothing to sell back; #40's every-order-failed return unchanged
+- [x] 1.2 The part-converted order moves to `VENUE_SELL_BACK_TRIGGERED` with the sell-back numbered after the forward orders, or to `VENUE_RETURN_ADDRESS_MISSING` with no address (and an address there starts the sell-back); add the Stage change; `returnsConvertedDeposit()` from the forward orders; guest read `REFUNDING` with the swept amount
+- [x] 1.3 `ExchangeSellBackTest`: the yield adds the unsold send Asset (less a forward leftover posted to `MARGIN`); #209's fully converted figures unchanged
 
 ## 2. Write-off
 

@@ -334,6 +334,7 @@ public record Exchange(
     .withTransition(Stage.VENUE_RETURN_FAILED, Stage.REFUND_SCREENING_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.REFUND_SCREENING_COMPLETED, Stage.VENUE_RETURN_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.PAYOUT_FAILED, Stage.VENUE_SELL_BACK_TRIGGERED, Exchange::statusChanged)
+    .withTransition(Stage.VENUE_ORDER_FAILED, Stage.VENUE_SELL_BACK_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.PAYOUT_FAILED, Stage.VENUE_RETURN_ADDRESS_MISSING, Exchange::statusChanged)
     .withTransition(Stage.VENUE_RETURN_ADDRESS_MISSING, Stage.VENUE_SELL_BACK_TRIGGERED, Exchange::statusChanged)
     .withTransition(Stage.VENUE_SELL_BACK_TRIGGERED, Stage.VENUE_SELL_BACK_COMPLETED, StateMachine.noAction())
@@ -2058,7 +2059,8 @@ public record Exchange(
     }
     return switch (getCurrentState()) {
       case VENUE_ORDER_FAILED -> hasBeen(Stage.SWEEP_POSTING_COMPLETED) && !venueOrders.isEmpty()
-        && venueOrders.stream().allMatch(order -> order.state() == VenueOrderState.FAILED);
+        && (venueOrders.stream().allMatch(order -> order.state() == VenueOrderState.FAILED)
+          || (partConverted() && sellBackAmount().isPositive()));
       case PAYOUT_FAILED -> payoutCannotLand() && sellBackAmount().isPositive();
       case VENUE_RETURN_ADDRESS_MISSING -> heldRefundAddress != null;
       default -> false;
@@ -2240,7 +2242,7 @@ public record Exchange(
 
   public boolean awaitsVenueReturnRequest() {
     return switch (getCurrentState()) {
-      case VENUE_ORDER_FAILED -> awaitsReturnOrder();
+      case VENUE_ORDER_FAILED -> awaitsReturnOrder() && !partConverted();
       case VENUE_RETURN_ADDRESS_MISSING -> !returnsConvertedDeposit()
         && (refundAddress != null || awaitsReturnOrder());
       case VENUE_SELL_BACK_POSTING_COMPLETED -> refundAddress != null && hasSoldBack() && !shortfall().isPositive()
@@ -2390,7 +2392,20 @@ public record Exchange(
   }
 
   public boolean returnsConvertedDeposit() {
-    return refundReason != null && hasBeen(Stage.PAYOUT_FAILED);
+    return refundReason != null && (hasBeen(Stage.PAYOUT_FAILED) || partConverted());
+  }
+
+  private boolean partConverted() {
+    return venueOrders.stream().noneMatch(order -> !isSellBack(order) && order.state() == VenueOrderState.REQUESTED)
+      && completedVenueOrders().stream().anyMatch(order -> Objects.requireNonNull(order.sold()).isPositive());
+  }
+
+  private CryptoAmount unsoldSendAmount() {
+    var sweptValue = completedSweep().amount().value();
+    var converted = completedVenueOrders().stream()
+      .map(order -> Objects.requireNonNull(order.sold()).value().add(order.leftover().value()))
+      .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new CryptoAmount(sweptValue.subtract(converted).max(BigDecimal.ZERO), pair.send());
   }
 
   public CryptoAmount sellBackAmount() {
@@ -2408,6 +2423,7 @@ public record Exchange(
   public boolean awaitsSellBackRequest() {
     return switch (getCurrentState()) {
       case PAYOUT_FAILED -> awaitsReturnOrder();
+      case VENUE_ORDER_FAILED -> awaitsReturnOrder() && partConverted();
       case VENUE_RETURN_ADDRESS_MISSING -> returnsConvertedDeposit()
         && (refundAddress != null || awaitsReturnOrder());
       default -> false;
@@ -2539,7 +2555,7 @@ public record Exchange(
       .filter(order -> isSellBack(order) && order.state() == VenueOrderState.COMPLETED)
       .map(order -> Objects.requireNonNull(order.proceeds()).value())
       .reduce(BigDecimal.ZERO, BigDecimal::add);
-    return new CryptoAmount(yielded, pair.send());
+    return new CryptoAmount(yielded.add(unsoldSendAmount().value()), pair.send());
   }
 
   public CryptoAmount shortfall() {

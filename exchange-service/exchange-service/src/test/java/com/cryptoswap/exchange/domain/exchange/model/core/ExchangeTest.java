@@ -713,6 +713,7 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.PAYOUT_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_RETURN_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING),
+      new StateMachine.Transition<>(Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_SELL_BACK_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING, Exchange.Stage.VENUE_RETURN_TRIGGERED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Stage.VENUE_RETURN_COMPLETED),
       new StateMachine.Transition<>(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Stage.VENUE_RETURN_FAILED),

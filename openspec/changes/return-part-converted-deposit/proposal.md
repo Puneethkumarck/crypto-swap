@@ -17,10 +17,11 @@
 ### Modified Capabilities
 
 - `exchange-operator-recovery`: the return offered after a part conversion, the yield with the unsold send Asset, the histories and business tests.
+- `exchange-workflow`: `VENUE_ORDER_FAILED` goes to `VENUE_SELL_BACK_TRIGGERED`.
 - `write-offs`: a converted return's shortfall write-off signals its Exchange also after a refused Posting is retried.
 
 ## Impact
 
 - exchange-service only: `Exchange`, `ExchangeCommandHandler` (`carryOutRecovery`), `RecoveryKind`, `ExchangeWorkflowImpl`, workflow histories, and tests.
-- No change to venue-service, ledger-service, the Stage list or the database.
+- No change to venue-service, ledger-service, the Stages or the database; one new Stage change.
 - Sends funds out (a withdrawal), so the pull request waits for a human (issue-to-pr step 8.3).
