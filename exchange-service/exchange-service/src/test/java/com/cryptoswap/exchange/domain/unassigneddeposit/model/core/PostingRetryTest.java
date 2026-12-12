@@ -69,7 +69,27 @@ class PostingRetryTest {
     // when / then
     assertThatThrownBy(() -> PostingRetry.of(SOME_POSTING_RETRY_ORDER, posting, 1))
       .isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("Only a retry of a return Posting names a return attempt");
+      .hasMessage("Only a retry of a return or fee Posting names a return attempt");
+  }
+
+  @Test
+  void shouldRefuseAFeeRetryWithoutAnAttempt() {
+    // when / then
+    assertThatThrownBy(() -> PostingRetry.of(SOME_POSTING_RETRY_ORDER, RetriedPosting.FEE, null))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("A retry of a return or fee Posting names its return attempt, from 1");
+  }
+
+  @Test
+  void shouldNotTakeAFeeRetryForTheReturnPostingsOfItsAttempt() {
+    // given
+    var retry = PostingRetry.of(SOME_POSTING_RETRY_ORDER, RetriedPosting.FEE, 1);
+
+    // when
+    var actual = retry.retries(RetriedPosting.RETURN, 1);
+
+    // then
+    assertThat(actual).isFalse();
   }
 
   @Test
@@ -87,7 +107,7 @@ class PostingRetryTest {
     // when / then
     assertThatThrownBy(() -> PostingRetry.of(SOME_POSTING_RETRY_ORDER, RetriedPosting.RETURN, null))
       .isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("A retry of a return Posting names its return attempt, from 1");
+      .hasMessage("A retry of a return or fee Posting names its return attempt, from 1");
   }
 
   @Test
@@ -95,7 +115,7 @@ class PostingRetryTest {
     // when / then
     assertThatThrownBy(() -> PostingRetry.of(SOME_POSTING_RETRY_ORDER, RetriedPosting.RETURN, 0))
       .isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("A retry of a return Posting names its return attempt, from 1");
+      .hasMessage("A retry of a return or fee Posting names its return attempt, from 1");
   }
 
   @ParameterizedTest

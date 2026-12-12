@@ -90,6 +90,14 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   private static final String DROP_RETRIED_TRANSFER_ID = "transfer-unassigned-drop-retried-" + UUID.randomUUID();
   private static final String DROP_RETRIED_KEY = UnassignedDeposit.keyOf(DROP_RETRIED_TRANSFER_ID,
     DROP_RETRIED_ADDRESS);
+  private static final String FEE_RETRIED_ADDRESS = "bc1qunassigned0business0test0fee0retried0q8x7k8";
+  private static final String FEE_RETRIED_TRANSFER_ID = "transfer-unassigned-fee-retried-" + UUID.randomUUID();
+  private static final String FEE_RETRIED_KEY = UnassignedDeposit.keyOf(FEE_RETRIED_TRANSFER_ID,
+    FEE_RETRIED_ADDRESS);
+  private static final String FEE_DROPPED_ADDRESS = "bc1qunassigned0business0test0fee0dropped0q8x7k9";
+  private static final String FEE_DROPPED_TRANSFER_ID = "transfer-unassigned-fee-dropped-" + UUID.randomUUID();
+  private static final String FEE_DROPPED_KEY = UnassignedDeposit.keyOf(FEE_DROPPED_TRANSFER_ID,
+    FEE_DROPPED_ADDRESS);
   private static final String NOT_RETRIED_ADDRESS = "bc1qunassigned0business0test0not0retried0q8x7k6";
   private static final String NOT_RETRIED_TRANSFER_ID = "transfer-unassigned-not-retried-" + UUID.randomUUID();
   private static final String NOT_RETRIED_KEY = UnassignedDeposit.keyOf(NOT_RETRIED_TRANSFER_ID,
@@ -307,6 +315,77 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   }
 
   @Test
+  void shouldRetryARefusedFeePostingBeforeReturningAgain() throws Exception {
+    // given
+    var failed = feePostingRefused(FEE_RETRIED_ADDRESS, FEE_RETRIED_TRANSFER_ID, FEE_RETRIED_KEY);
+    var refusedReturn = sendReturn(failed.id(), "business-fee-return-2");
+    var retried = retryPosting(failed.id(), "business-retry-fee");
+    publish(context.postingResults(), FEE_RETRIED_ADDRESS,
+      posted(posting(FEE_RETRIED_ADDRESS, FEE_RETRIED_KEY + ":RETURN_FEE_POSTING_TRIGGERED:1:2")));
+    awaitStatus(FEE_RETRIED_TRANSFER_ID, UnassignedDepositStatus.RETURN_FEE_POSTING_COMPLETED);
+
+    // when
+    var again = sendReturn(failed.id(), "business-fee-return-3");
+
+    // then
+    assertThat(new Refusal(refusedReturn.statusCode(), objectMapper.readValue(refusedReturn.body(),
+      ApiError.class))).isEqualTo(new Refusal(409, apiError(HttpStatus.CONFLICT, ErrorCodes.DEPOSIT_NOT_RETURNABLE,
+        "Unassigned deposit %s cannot be returned in status RETURN_FEE_POSTING_FAILED".formatted(failed.id()))));
+    assertThat(retried.statusCode()).as(retried.body()).isEqualTo(200);
+    assertThat(again.statusCode()).as(again.body()).isEqualTo(200);
+    assertThat(transferRequests.await(record -> FEE_RETRIED_ADDRESS.equals(record.key()), 2, PATIENCE).getLast())
+      .extracting(record -> objectMapper.readValue(record.value(), RequestTransferCommand.class)
+        .idempotencyReference())
+      .isEqualTo(FEE_RETRIED_KEY + ":RETURN_TRIGGERED:2");
+  }
+
+  @Test
+  void shouldReverseADepositDroppedWhileItsFeePostingIsRefusedOnceTheFeeIsPosted() throws Exception {
+    // given
+    var failed = feePostingRefused(FEE_DROPPED_ADDRESS, FEE_DROPPED_TRANSFER_ID, FEE_DROPPED_KEY);
+    publish(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, FEE_DROPPED_ADDRESS, new DepositDroppedNotification(null,
+      FEE_DROPPED_ADDRESS, FEE_DROPPED_TRANSFER_ID, DEPOSIT_HASH, AssetCode.BTC, new BigDecimal("0.01"),
+      SOME_TIME));
+    await().atMost(PATIENCE).untilAsserted(() -> assertThat(listed(FEE_DROPPED_TRANSFER_ID).droppedAt()).isNotNull());
+
+    // when
+    var retried = retryPosting(failed.id(), "business-retry-dropped-fee");
+    publish(context.postingResults(), FEE_DROPPED_ADDRESS,
+      posted(posting(FEE_DROPPED_ADDRESS, FEE_DROPPED_KEY + ":RETURN_FEE_POSTING_TRIGGERED:1:2")));
+    var mirror = posting(FEE_DROPPED_ADDRESS, FEE_DROPPED_KEY + ":DEPOSIT_DROPPED");
+    publish(context.postingResults(), FEE_DROPPED_ADDRESS, posted(mirror));
+
+    // then
+    assertThat(retried.statusCode()).as(retried.body()).isEqualTo(200);
+    assertThat(mirror).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+      .isEqualTo(new PostingRequestedEvent(null, FEE_DROPPED_ADDRESS, FEE_DROPPED_KEY + ":DEPOSIT_DROPPED",
+        UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+          debit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.01"),
+          credit(Account.CUSTODY, Asset.BTC, "0.01"))));
+    assertThat(awaitStatus(FEE_DROPPED_TRANSFER_ID, UnassignedDepositStatus.DROP_POSTING_COMPLETED).id())
+      .isEqualTo(failed.id());
+  }
+
+  private UnassignedDepositResponse feePostingRefused(String address, String transferId, String key)
+    throws IOException, InterruptedException {
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
+    custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
+    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, address, unassignedDepositNotification(address, transferId,
+      DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
+    publish(context.postingResults(), address, posted(posting(address, key + ":DEPOSIT_POSTING_TRIGGERED")));
+    var recorded = awaitStatus(transferId, UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
+    var first = sendReturn(recorded.id(), "business-fee-return-1-" + transferId.substring(transferId.length() - 8));
+    assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+    var transfer = only(transferRequests.await(record -> address.equals(record.key()), 1, PATIENCE),
+      RequestTransferCommand.class);
+    publish(CustodyTopics.TRANSFER_RESULTS, address, transferSettled(transfer, TransferOutcome.FAILED, RETURN_HASH,
+      new BigDecimal("0.00004"), AssetCode.BTC, "The custody vendor refused the send", SOME_TIME));
+    var fee = posting(address, key + ":RETURN_FEE_POSTING_TRIGGERED:1");
+    publish(context.postingResults(), address, refused(fee, RefusalReason.UNBALANCED));
+    return awaitStatus(transferId, UnassignedDepositStatus.RETURN_FEE_POSTING_FAILED);
+  }
+
+  @Test
   void shouldRefuseARetryOfADepositWhosePostingIsRecorded() throws Exception {
     // given
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, NOT_RETRIED_ADDRESS, unassignedDepositNotification(
@@ -399,16 +478,20 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   }
 
   private UnassignedDepositResponse requestReturn(UUID id) throws IOException, InterruptedException {
+    var response = sendReturn(id, "business-return-1");
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    return objectMapper.readValue(response.body(), UnassignedDepositResponse.class);
+  }
+
+  private HttpResponse<String> sendReturn(UUID id, String key) throws IOException, InterruptedException {
     var path = OpsRoutes.RETURN_UNASSIGNED_DEPOSIT.replace("{unassignedDepositId}", id.toString());
-    var response = http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
+    return http.send(HttpRequest.newBuilder(URI.create(serviceUrl + path))
       .header(HttpHeaders.AUTHORIZATION, bearer(ALICE_KEY))
-      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, "business-return-1")
+      .header(OpsRoutes.IDEMPOTENCY_KEY_HEADER, key)
       .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
       .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
       .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(
         new ReturnUnassignedDepositRequest(RETURN_ADDRESS, REASON))))
       .build(), HttpResponse.BodyHandlers.ofString());
-    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-    return objectMapper.readValue(response.body(), UnassignedDepositResponse.class);
   }
 }

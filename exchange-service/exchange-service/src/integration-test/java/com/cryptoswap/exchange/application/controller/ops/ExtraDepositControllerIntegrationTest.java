@@ -3,6 +3,7 @@ package com.cryptoswap.exchange.application.controller.ops;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.uniquePostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withFeeRefusedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
@@ -208,6 +209,27 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
 
     // then
     assertThat(codeOf(result)).isEqualTo(List.of(HttpStatus.NOT_FOUND.value(), ErrorCodes.EXTRA_DEPOSIT_NOT_FOUND));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"return", "close"})
+  void shouldRefuseAReturnOrACloseWhileTheFeePostingIsRefused(String kind) throws Exception {
+    // given
+    validAddress();
+    var refused = exchanges.save(withFeeRefusedExtraDeposit(uniquePostedExchange()));
+    var before = signals(refused);
+
+    // when
+    var result = "return".equals(kind)
+      ? sendReturn(refused, "extra-fee-refused-return", DESTINATION)
+      : postTo(OpsRoutes.CLOSE_EXTRA_DEPOSIT, refused.publicId(), depositIdOf(refused), "extra-fee-refused-close",
+        objectMapper.writeValueAsString(new ExtraDepositCloseRequest(REASON)));
+
+    // then
+    assertThat(codeOf(result)).isEqualTo(List.of(HttpStatus.CONFLICT.value(), ErrorCodes.EXTRA_DEPOSIT_NOT_ACTIONABLE));
+    assertThat(signals(refused)).isEqualTo(before);
+    assertThat(actionsOn(refused)).isEmpty();
+    assertThat(recordOf(refused).getCurrentState()).isEqualTo(ExtraDeposit.Status.RETURN_FEE_POSTING_FAILED);
   }
 
   @Test

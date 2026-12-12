@@ -145,6 +145,15 @@ public final class UnassignedDepositFixtures {
       FAILURE_REASON, FEE_PAID, SOME_DEPOSIT_CLOCK)).getLast().unassignedDeposit();
   }
 
+  public static UnassignedDeposit returnFeePostingFailed() {
+    return returnFeePostingTriggered().returnFeePosted(PostingOutcome.REFUSED, SOME_DEPOSIT_CLOCK)
+      .unassignedDeposit();
+  }
+
+  public static UnassignedDeposit feePostingRetried() {
+    return returnFeePostingFailed().postingRetried(SOME_POSTING_RETRY_ORDER, SOME_ACTION_CLOCK).unassignedDeposit();
+  }
+
   public static UnassignedDeposit returnPostingTriggered() {
     return returnCompleted().returnPostingTriggered(SOME_DEPOSIT_CLOCK).unassignedDeposit();
   }

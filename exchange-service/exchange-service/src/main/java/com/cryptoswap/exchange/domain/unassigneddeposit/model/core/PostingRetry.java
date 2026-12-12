@@ -16,11 +16,12 @@ public record PostingRetry(
     Objects.requireNonNull(posting, "posting");
     Objects.requireNonNull(reason, "reason");
     Objects.requireNonNull(operator, "operator");
-    if (posting != RetriedPosting.RETURN && returnAttempt != null) {
-      throw new IllegalArgumentException("Only a retry of a return Posting names a return attempt");
+    var namesAnAttempt = posting == RetriedPosting.RETURN || posting == RetriedPosting.FEE;
+    if (!namesAnAttempt && returnAttempt != null) {
+      throw new IllegalArgumentException("Only a retry of a return or fee Posting names a return attempt");
     }
-    if (posting == RetriedPosting.RETURN && (returnAttempt == null || returnAttempt < 1)) {
-      throw new IllegalArgumentException("A retry of a return Posting names its return attempt, from 1");
+    if (namesAnAttempt && (returnAttempt == null || returnAttempt < 1)) {
+      throw new IllegalArgumentException("A retry of a return or fee Posting names its return attempt, from 1");
     }
   }
 

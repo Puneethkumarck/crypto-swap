@@ -137,6 +137,27 @@ class UnassignedDepositPostedHandlerTest {
   }
 
   @Test
+  void shouldReverseADepositDroppedWhileItsFeePostingWasInFlight() {
+    // given
+    var triggered = returnFeePostingTriggered();
+    var deposit = new UnassignedDepositStateUpdater().apply(triggered, triggered.dropSteps(SOME_DEPOSIT_CLOCK))
+      .getLast().unassignedDeposit();
+    given(deposits.findByKey(KEY)).willReturn(Optional.of(deposit));
+    var expected = new UnassignedDepositStateUpdater().apply(deposit,
+      deposit.postedSteps(PostingOutcome.POSTED, SOME_DEPOSIT_CLOCK)).getLast().unassignedDeposit();
+
+    // when
+    handler.handle(new UnassignedDepositPosted(UNASSIGNED_ADDRESS, FEE_REFERENCE, PostingOutcome.POSTED));
+
+    // then
+    then(deposits).should().save(expected);
+    then(publisher).should().publish(new UnassignedDepositPostingRequested(deposit.publicId(), UNASSIGNED_ADDRESS,
+      DROP_REFERENCE, UnassignedDeposit.DEPOSIT_DROPPED, List.of(
+        new PostingEntry(LedgerAccount.OWED_TO_UNKNOWN_SENDERS, EntrySide.DEBIT, DEPOSIT_AMOUNT),
+        new PostingEntry(LedgerAccount.CUSTODY, EntrySide.CREDIT, DEPOSIT_AMOUNT))));
+  }
+
+  @Test
   void shouldIgnoreARefusalOfTheEarlierDropReferenceAfterARetry() {
     // given
     given(deposits.findByKey(KEY)).willReturn(Optional.of(dropPostingRetried()));

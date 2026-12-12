@@ -140,7 +140,7 @@ public record ExtraDeposit(
   static final Set<Status> UNLISTED = EnumSet.of(Status.CONFIRMING, Status.CONFIRMED, Status.DROPPED,
     Status.CLOSED, Status.DROP_POSTING_TRIGGERED, Status.DROP_POSTING_COMPLETED, Status.DROP_POSTING_FAILED);
   static final Set<Status> POSTED_WITH_NO_RETURN_IN_FLIGHT = EnumSet.of(Status.DEPOSIT_POSTING_COMPLETED,
-    Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED, Status.RETURN_FEE_POSTING_FAILED,
+    Status.RETURN_FAILED, Status.RETURN_FEE_POSTING_COMPLETED,
     Status.REFUND_ADDRESS_MISSING, Status.REFUND_UNAVAILABLE);
   static final Set<Status> SCREENING = EnumSet.of(Status.SCREENING_TRIGGERED, Status.SCREENING_COMPLETED,
     Status.SCREENING_HELD);
@@ -240,10 +240,6 @@ public record ExtraDeposit(
     .withTransition(Status.RETURN_FEE_POSTING_COMPLETED, Status.CLOSED, StateMachine.noAction())
     .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.RETURN_FEE_POSTING_TRIGGERED,
       ExtraDeposit::feePostingRequest)
-    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.RETURN_TRIGGERED, ExtraDeposit::returnRequest)
-    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.DROP_POSTING_TRIGGERED,
-      ExtraDeposit::dropPostingRequest)
-    .withTransition(Status.RETURN_FEE_POSTING_FAILED, Status.CLOSED, StateMachine.noAction())
     .withTransitionsFrom(Status.DROP_POSTING_TRIGGERED,
       Set.of(Status.DROP_POSTING_COMPLETED, Status.DROP_POSTING_FAILED), StateMachine.noAction())
     .withTransition(Status.DROP_POSTING_FAILED, Status.DROP_POSTING_TRIGGERED, ExtraDeposit::dropPostingRequest)

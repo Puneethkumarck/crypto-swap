@@ -488,3 +488,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A business test that reaches a refund stubs custody-service's network fee first
 
 #167, 2026-12-11. `RecoveryBusinessTest` stubs no network fee, so the fee read answers 404, which is a refusal, not retried. The refund then stops in `REFUND_FAILED`, the only sign is an ERROR line in the test output, and the test fails on a transfer that never comes. Call `custodyService.stubNetworkFee(...)` in the test's given, as `HoldingWalletBusinessTest` does.
+
+### Stage with `git add -u` or named paths, never `git add -A`
+
+#180, 2026-12-12. The checkout holds untracked local files that are not the repo's, such as `.claude/hooks/jev-gate.py` and its `__pycache__`, and `.gitignore` does not cover them. `git add -A` committed and pushed them with a feature commit. Stage tracked changes with `git add -u` and new files by path, and read `git status --porcelain` before each commit.
