@@ -10,9 +10,9 @@
 
 ## 3. Integration and business tests
 
-- [ ] 3.1 Integration test through the deposit-dropped consumer: a returned unassigned deposit dropped leaves one pending write-off for its Deposit Address
-- [ ] 3.2 Business test in `ExtraDepositBusinessTest`: a returned extra deposit is dropped, the pending write-off is listed at `GET /ops/v1/write-offs` and approved at `/approval`, the Posting request debits `LOSSES` and credits `CUSTODY` keyed by the Exchange ID, and after `POSTED` the write-off reads `POSTING_COMPLETED`
+- [x] 3.1 Integration test through the deposit-dropped consumer: a returned unassigned deposit dropped leaves one pending write-off for its Deposit Address
+- [x] 3.2 Business test in `ExtraDepositBusinessTest`: a returned extra deposit is dropped, the pending write-off is listed at `GET /ops/v1/write-offs` and approved at `/approval`, the Posting request debits `LOSSES` and credits `CUSTODY` keyed by the Exchange ID, and after `POSTED` the write-off reads `POSTING_COMPLETED`
 
 ## 4. Docs
 
-- [ ] 4.1 `harness.md`'s exchange-service row and `CONTEXT.md` if a term changes: the drop after a sent return records a pending write-off
+- [x] 4.1 `harness.md`'s exchange-service row and `CONTEXT.md` if a term changes: the drop after a sent return records a pending write-off

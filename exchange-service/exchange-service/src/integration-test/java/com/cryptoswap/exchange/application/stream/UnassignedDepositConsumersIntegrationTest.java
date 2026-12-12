@@ -14,6 +14,7 @@ import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.de
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.depositPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.dropPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnFeePostingTriggered;
+import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnPostingTriggered;
 import static com.cryptoswap.exchange.test.fixtures.UnassignedDepositFixtures.returnTriggered;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.credit;
 import static com.cryptoswap.ledger.api.model.PostingFixtures.debit;
@@ -27,8 +28,11 @@ import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.custody.api.model.TransferOutcome;
 import com.cryptoswap.custody.api.model.TransferPurpose;
 import com.cryptoswap.exchange.application.config.EventRouting;
+import com.cryptoswap.exchange.domain.exchange.model.ledger.LedgerAccount;
 import com.cryptoswap.exchange.domain.unassigneddeposit.UnassignedDepositRepository;
 import com.cryptoswap.exchange.domain.unassigneddeposit.model.core.UnassignedDeposit;
+import com.cryptoswap.exchange.domain.writeoff.WriteOffRepository;
+import com.cryptoswap.exchange.domain.writeoff.model.core.WriteOff;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.cryptoswap.exchange.test.KafkaTestProducer;
 import com.cryptoswap.exchange.test.KafkaTestTopic;
@@ -46,6 +50,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +71,7 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
   private final String kafkaBrokers;
   private final EventRouting routing;
   private final UnassignedDepositRepository deposits;
+  private final WriteOffRepository writeOffs;
   private final JdbcTemplate jdbcTemplate;
   private final MeterRegistry meterRegistry;
 
@@ -73,11 +79,13 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
 
   @Autowired
   UnassignedDepositConsumersIntegrationTest(ObjectMapper objectMapper, Environment environment, EventRouting routing,
-    UnassignedDepositRepository deposits, JdbcTemplate jdbcTemplate, MeterRegistry meterRegistry) {
+    UnassignedDepositRepository deposits, WriteOffRepository writeOffs, JdbcTemplate jdbcTemplate,
+    MeterRegistry meterRegistry) {
     super(objectMapper);
     this.kafkaBrokers = Objects.requireNonNull(environment.getProperty(TestcontainersConfiguration.KAFKA_BROKERS));
     this.routing = routing;
     this.deposits = deposits;
+    this.writeOffs = writeOffs;
     this.jdbcTemplate = jdbcTemplate;
     this.meterRegistry = meterRegistry;
   }
@@ -195,6 +203,28 @@ class UnassignedDepositConsumersIntegrationTest extends FullContextIntegrationTe
         UnassignedDeposit.DEPOSIT_DROPPED, List.of(
           debit(Account.OWED_TO_UNKNOWN_SENDERS, Asset.BTC, "0.01"),
           credit(Account.CUSTODY, Asset.BTC, "0.01"))));
+  }
+
+  @Test
+  void shouldRecordOnePendingWriteOffForADepositDroppedAfterItsReturnWentOut() {
+    // given
+    jdbcTemplate.update("delete from exchange_write_off where origin = ?", KEY + ":DROPPED");
+    var deposit = deposits.save(returnPostingTriggered());
+
+    // when
+    send("deposit-dropped-notification", dropOf(SOME_TRANSFER_ID));
+    send("deposit-dropped-notification", dropOf(SOME_TRANSFER_ID));
+
+    // then
+    var writeOff = await().atMost(PATIENCE).until(() -> writeOffs.findByOrigin(KEY + ":DROPPED"),
+      Optional::isPresent).orElseThrow();
+    assertThat(List.of(writeOff.getCurrentState(), writeOff.depositAddress(), writeOff.amount().asset(),
+      writeOff.creditedAccount())).isEqualTo(List.of(WriteOff.Status.PENDING, UNASSIGNED_ADDRESS,
+        deposit.amount().asset(), LedgerAccount.CUSTODY));
+    assertThat(writeOff.amount().value()).isEqualByComparingTo(deposit.amount().value());
+    assertThat(writeOff.exchangeId()).isNull();
+    assertThat(jdbcTemplate.queryForObject("select count(*) from exchange_write_off where origin = ?", Integer.class,
+      KEY + ":DROPPED")).isEqualTo(1);
   }
 
   @Test
