@@ -503,4 +503,4 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### A new Ledger account changes every test that counts accounts times Assets
 
-#186, 2026-12-12. ledger-service's balance report lists every `Account` in every `Asset`, so tests pin the product: `PostingQueryHandlerTest` and `BalanceBusinessTest` use `hasSize(4 × accounts)`. Before running `make fast`, grep for `hasSize(` next to `findBalances` or `Account.values()` in ledger-service and update each one.
+#186, 2026-12-12. ledger-service's balance report lists every `Account` in every `Asset`, so tests pin the product: `PostingQueryHandlerTest`, `BalanceBusinessTest` and `InternalBalanceControllerIntegrationTest` use `hasSize(4 × accounts)`, and the last also names the last account. Before running `make fast`, grep for `hasSize(` next to `findBalances` or `Account.values()` in ledger-service and update each one.
