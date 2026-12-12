@@ -36,9 +36,9 @@
 
 ## 6. The Workflow screens before every refund send
 
-- [ ] 6.1 Branch `ExchangeWorkflowImpl.requestRefund` on `Workflow.getVersion("refund-screening", DEFAULT_VERSION, 1)` into `screenAndRequestRefund`, and pass a `RESTART` from `refundSent` up to `refund` and `sendRefund`. Verify with a `WhenScreeningARefund` group in `ExchangeWorkflowImplTest`, run on the time-skipping environment. It covers proceed and send, refusal then retry, refusal then a new address, timeout then a late proceed, a late proceed for an earlier reference ignored, the fee read failing to `refundUnrequested`, the holding claim, and the failed-refund retry screening again.
-- [ ] 6.2 Update every existing Workflow test that reaches a refund (`ExchangeWorkflowImplTest`, `ExchangeWorkflowExpiryRaceTest` and the others found by grep) to play the screening. Verify each class passes.
-- [ ] 6.3 Record two histories with `recordWorkflowHistories --tests` (refund screened and sent; refused, then the operator's address). Run `ExchangeWorkflowReplayTest`, and prove each new history covers the step by a deliberate break that the replay test catches.
+- [x] 6.1 Branch `ExchangeWorkflowImpl.requestRefund` on `Workflow.getVersion("refund-screening", DEFAULT_VERSION, 1)` into `screenAndRequestRefund`, and pass a `RESTART` from `refundSent` up to `refund` and `sendRefund`. Verify with a `WhenScreeningARefund` group in `ExchangeWorkflowImplTest`, run on the time-skipping environment. It covers proceed and send, refusal then retry, refusal then a new address, timeout then a late proceed, a late proceed for an earlier reference ignored, the fee read failing to `refundUnrequested`, the holding claim, and the failed-refund retry screening again.
+- [x] 6.2 Update every existing Workflow test that reaches a refund (`ExchangeWorkflowImplTest`, `ExchangeWorkflowExpiryRaceTest` and the others found by grep) to play the screening. Verify each class passes.
+- [x] 6.3 Record two histories with `recordWorkflowHistories --tests` (refund screened and sent; refused, then the operator's address). Run `ExchangeWorkflowReplayTest`, and prove each new history covers the step by a deliberate break that the replay test catches.
 
 ## 7. Operator routes and end-to-end
 

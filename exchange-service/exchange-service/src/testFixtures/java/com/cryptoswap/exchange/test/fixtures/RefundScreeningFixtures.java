@@ -10,8 +10,10 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.screenedExchange;
 import static lombok.AccessLevel.PRIVATE;
 
+import com.cryptoswap.compliance.api.model.AddressScreeningDecision;
 import com.cryptoswap.compliance.api.model.AddressScreeningFixtures;
 import com.cryptoswap.compliance.api.model.AddressScreeningRequest;
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
@@ -49,6 +51,10 @@ public final class RefundScreeningFixtures {
     String address) {
     return AddressScreeningFixtures.addressScreeningRequestBuilder().exchangeId(exchangeId).reference(reference)
       .asset(com.cryptoswap.compliance.api.model.Asset.valueOf(asset.name())).address(address).build();
+  }
+
+  public static AddressScreeningDecision addressScreeningDecision(UUID exchangeId, Decision decision) {
+    return new AddressScreeningDecision(exchangeId, refundScreeningReference(exchangeId, 1), decision);
   }
 
   public static List<ExchangeChangeResult> refundScreeningEntered(Exchange exchange) {

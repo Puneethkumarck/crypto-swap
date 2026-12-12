@@ -23,6 +23,9 @@ public interface ExchangeWorkflow {
   void depositScreened(ScreeningSignal result);
 
   @SignalMethod
+  void addressScreened(AddressScreeningSignal result);
+
+  @SignalMethod
   void transferSettled(TransferSignal result);
 
   @SignalMethod

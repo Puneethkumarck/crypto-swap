@@ -18,6 +18,8 @@ public interface ExchangeWorkflowSignals {
 
   void depositScreened(UUID exchangeId, String reference, ScreeningDecision decision);
 
+  void addressScreened(UUID exchangeId, String reference, ScreeningDecision decision);
+
   void transferSettled(UUID exchangeId, String reference, TransferResult result);
 
   void venueCredited(UUID exchangeId, String reference);

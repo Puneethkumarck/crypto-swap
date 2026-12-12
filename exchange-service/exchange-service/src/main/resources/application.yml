@@ -23,7 +23,7 @@ spring:
   cloud:
     # Every message consumer bean, ;-separated.
     function:
-      definition: depositNotification;depositDropped;postingResult;depositScreeningResult;transferResult;venueCredit;venueOrderResult;withdrawalResult;exchangeStatusNotice;depositNotificationDeadLetters
+      definition: depositNotification;depositDropped;postingResult;depositScreeningResult;addressScreeningResult;transferResult;venueCredit;venueOrderResult;withdrawalResult;exchangeStatusNotice;depositNotificationDeadLetters
     stream:
       default-binder: kafka
       kafka:
@@ -68,6 +68,13 @@ spring:
                 max.poll.interval.ms: 900000
               enable-dlq: true
               dlq-name: ${application.event-routing.inbound.deposit-screening-result}-dlq
+          addressScreeningResult-in-0:
+            consumer:
+              configuration:
+                max.poll.records: 1
+                max.poll.interval.ms: 900000
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.address-screening-result}-dlq
           transferResult-in-0:
             consumer:
               configuration:
@@ -162,6 +169,20 @@ spring:
               com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
               org.springframework.messaging.converter.MessageConversionException: false
               tools.jackson.core.JacksonException: false
+        # compliance-service's address screening decisions before a refund (#201): signalled to the Exchange's
+        # Workflow (ADR-0024), retried as the deposit screening decisions are.
+        addressScreeningResult-in-0:
+          destination: ${application.event-routing.inbound.address-screening-result}
+          group: ${spring.application.name}
+          consumer:
+            max-attempts: 5
+            back-off-initial-interval: 1000
+            back-off-multiplier: 3.0
+            back-off-max-interval: 30000
+            retryable-exceptions:
+              com.cryptoswap.exchange.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              tools.jackson.core.JacksonException: false
         # custody-service's transfer results: an Exchange's is signalled to its Workflow (ADR-0024); a deposit
         # return with no Exchange goes to its unassigned deposit (#44). Retried as the deposit notifications are.
         transferResult-in-0:
@@ -238,7 +259,7 @@ spring:
         # Logs and counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014): every
         # consumed topic's dead-letter topic, on one consumer group.
         depositNotificationDeadLetters-in-0:
-          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.deposit-dropped-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq,${application.event-routing.inbound.venue-credit}-dlq,${application.event-routing.inbound.venue-order-result}-dlq,${application.event-routing.inbound.withdrawal-result}-dlq,${application.event-routing.inbound.status-notification}-dlq
+          destination: ${application.event-routing.inbound.deposit-notification}-dlq,${application.event-routing.inbound.deposit-dropped-notification}-dlq,${application.event-routing.inbound.posting-result}-dlq,${application.event-routing.inbound.deposit-screening-result}-dlq,${application.event-routing.inbound.address-screening-result}-dlq,${application.event-routing.inbound.transfer-result}-dlq,${application.event-routing.inbound.venue-credit}-dlq,${application.event-routing.inbound.venue-order-result}-dlq,${application.event-routing.inbound.withdrawal-result}-dlq,${application.event-routing.inbound.status-notification}-dlq
           group: ${spring.application.name}-dead-letters
     openfeign:
       client:
@@ -379,6 +400,8 @@ application:
       posting-result: ${RESOURCE_NAME_PREFIX:}ledger-posting-results
       # compliance-service's DepositScreeningDecision: its variable and default, so both services agree.
       deposit-screening-result: ${KAFKA_TOPIC_DEPOSIT_SCREENING_RESULTS:compliance-deposit-screening-results}
+      # compliance-service's AddressScreeningDecision before a refund (#201): its variable and default.
+      address-screening-result: ${KAFKA_TOPIC_ADDRESS_SCREENING_RESULTS:compliance-address-screening-results}
       # custody-service's TransferSettledEvent (CustodyTopics.TRANSFER_RESULTS).
       transfer-result: custody.transfer-results.v1
       # venue-service's DepositCreditedEvent: its prefix variable and topic name, so both services agree.
