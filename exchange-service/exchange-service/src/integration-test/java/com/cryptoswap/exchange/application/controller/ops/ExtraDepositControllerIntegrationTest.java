@@ -1,11 +1,13 @@
 package com.cryptoswap.exchange.application.controller.ops;
 
+import static com.cryptoswap.exchange.test.fixtures.CooldownFixtures.uniqueCooledExchange;
 import static com.cryptoswap.exchange.test.fixtures.DepositPostingFixtures.uniquePostedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.EXTRA_TRANSFER_ID;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withClosedAndDroppedExtraDepositRefused;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withConfirmingExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withFeeRefusedExtraDeposit;
 import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withPostedExtraDeposit;
+import static com.cryptoswap.exchange.test.fixtures.ExtraDepositFixtures.withReopenedExtraDepositPosted;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
@@ -32,6 +34,7 @@ import com.cryptoswap.exchange.domain.exchange.ExchangeRepository;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDeposit;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
+import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.test.RestControllerAbstractTest;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -285,6 +288,59 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
     assertThat(actionsOn(posted)).extracting(OperatorActionResponse::action)
       .containsExactly(OperatorActionType.CLOSE_EXTRA_DEPOSIT);
     assertThat(signals(posted)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldCloseAConfirmingRecordOnceTheCooldownHasEndedAndRecordTheAction() throws Exception {
+    // given
+    var confirming = exchanges.save(withConfirmingExtraDeposit(uniqueCooledExchange()));
+
+    // when
+    var result = postTo(OpsRoutes.CLOSE_EXTRA_DEPOSIT, confirming.publicId(), depositIdOf(confirming),
+      "confirming-close-1", objectMapper.writeValueAsString(new ExtraDepositCloseRequest(REASON)));
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(recordOf(confirming).pendingOrder()).get().extracting(order -> order.kind())
+      .isEqualTo(ExtraDepositOrderKind.CLOSE);
+    assertThat(actionsOn(confirming)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.CLOSE_EXTRA_DEPOSIT);
+    assertThat(signals(confirming)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRefuseToCloseAConfirmingRecordWhileTheCooldownHasNotStarted() throws Exception {
+    // given
+    var confirming = exchanges.save(withConfirmingExtraDeposit(uniquePostedExchange()));
+
+    // when
+    var result = postTo(OpsRoutes.CLOSE_EXTRA_DEPOSIT, confirming.publicId(), depositIdOf(confirming),
+      "confirming-close-early", objectMapper.writeValueAsString(new ExtraDepositCloseRequest(REASON)));
+
+    // then
+    assertThat(codeOf(result)).isEqualTo(List.of(HttpStatus.CONFLICT.value(), ErrorCodes.EXTRA_DEPOSIT_NOT_ACTIONABLE));
+    assertThat(signals(confirming)).isZero();
+    assertThat(actionsOn(confirming)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {OpsRoutes.RETURN_EXTRA_DEPOSIT, OpsRoutes.CLOSE_EXTRA_DEPOSIT})
+  void shouldRefuseAReturnOrACloseOfAReopenedRecord(String route) throws Exception {
+    // given
+    validAddress();
+    var reopened = exchanges.save(withReopenedExtraDepositPosted(uniqueCooledExchange(), PostingOutcome.POSTED));
+    var outboxBefore = outboxRecords(reopened);
+    var body = route.equals(OpsRoutes.RETURN_EXTRA_DEPOSIT)
+      ? objectMapper.writeValueAsString(new ExtraDepositReturnRequest(DESTINATION, REASON))
+      : objectMapper.writeValueAsString(new ExtraDepositCloseRequest(REASON));
+
+    // when
+    var result = postTo(route, reopened.publicId(), depositIdOf(reopened), "reopened-order", body);
+
+    // then
+    assertThat(codeOf(result)).isEqualTo(List.of(HttpStatus.CONFLICT.value(), ErrorCodes.EXTRA_DEPOSIT_NOT_ACTIONABLE));
+    assertThat(actionsOn(reopened)).isEmpty();
+    assertThat(outboxRecords(reopened)).isEqualTo(outboxBefore);
   }
 
   @Test

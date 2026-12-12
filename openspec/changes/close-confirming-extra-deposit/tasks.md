@@ -18,9 +18,9 @@
 
 ## 4. Routes and business tests
 
-- [ ] 4.1 `ExtraDepositControllerIntegrationTest`: the close of a `CONFIRMING` record answers 200 after the cooldown's end and 409 `CSW-EXC-0040` before it, and a return or close of a reopened record answers 409. Verify: run the class with `--tests`.
-- [ ] 4.2 `ExtraDepositBusinessTest`: a close then a late confirmation (one release at the close, one `…:DEPOSIT:1` request, `DEPOSIT_POSTING_COMPLETED` after `POSTED`, no second release), and a close then a drop (`DROPPED`, no Posting request). Verify: run the class with `--tests`.
+- [x] 4.1 `ExtraDepositControllerIntegrationTest`: the close of a `CONFIRMING` record answers 200 after the cooldown's end and 409 `CSW-EXC-0040` before it, and a return or close of a reopened record answers 409. Verify: run the class with `--tests`.
+- [x] 4.2 `ExtraDepositBusinessTest`: a close then a late confirmation (one release at the close, one `…:DEPOSIT:1` request, `DEPOSIT_POSTING_COMPLETED` after `POSTED`, no second release), and a close then a drop (`DROPPED`, no Posting request). Verify: run the class with `--tests`.
 
 ## 5. Docs
 
-- [ ] 5.1 Add the close from `CONFIRMING`, the reopen and its drops to the exchange-service row of `docs/agents/harness.md`. Verify: `grep -n "closed while confirming" docs/agents/harness.md`.
+- [x] 5.1 Add the close from `CONFIRMING`, the reopen and its drops to the exchange-service row of `docs/agents/harness.md`. Verify: `grep -n "closed while confirming" docs/agents/harness.md`.
