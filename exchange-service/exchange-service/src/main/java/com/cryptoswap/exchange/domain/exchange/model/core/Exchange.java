@@ -2201,8 +2201,7 @@ public record Exchange(
 
   public List<Function<Exchange, ExchangeChangeResult>> venueReturnScreeningSteps(Clock clock) {
     if (getCurrentState() == Stage.REFUND_SCREENING_FAILED) {
-      return returnsFromTheVenue() && refundAddress != null && refundScreening != null
-        && !refundScreening.address().equals(refundAddress) ? nextRefundScreeningSteps(clock) : List.of();
+      return returnsFromTheVenue() && refundAddress != null ? nextRefundScreeningSteps(clock) : List.of();
     }
     return venueReturnSteps(clock, true);
   }

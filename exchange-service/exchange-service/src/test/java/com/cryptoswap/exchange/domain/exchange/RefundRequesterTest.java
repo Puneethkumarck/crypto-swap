@@ -1,5 +1,8 @@
 package com.cryptoswap.exchange.domain.exchange;
 
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_TIMEOUT;
+import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.venueReturnReference;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.returnScreeningExchange;
 import static com.cryptoswap.exchange.test.fixtures.ExchangeFixtures.SOME_EXCHANGE_ID;
 import static com.cryptoswap.exchange.test.fixtures.HoldingFixtures.holdingClaimedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_REFUND_ORDER;
@@ -237,6 +240,24 @@ class RefundRequesterTest {
     requester.applyRefundScreening(SOME_EXCHANGE_ID, SECOND_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED);
 
     // then
+    then(refundFees).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void shouldReadNoFeeEstimateForTheReturnFromTheVenue() {
+    // given
+    var end = RefundScreeningEnd.refundRequested(new ResultWait(venueReturnReference(SOME_EXCHANGE_ID),
+      SOME_PAYOUT_TIMEOUT));
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(returnScreeningExchange()));
+    given(commandHandler.applyRefundScreening(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE,
+      ScreeningDecision.PROCEED, null)).willReturn(end);
+
+    // when
+    var actual = requester.applyRefundScreening(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE,
+      ScreeningDecision.PROCEED);
+
+    // then
+    assertThat(actual).isEqualTo(end);
     then(refundFees).shouldHaveNoInteractions();
   }
 

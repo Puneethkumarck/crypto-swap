@@ -15,6 +15,9 @@ public interface RefundScreeningActivities {
   RefundScreeningStart requestRefundScreening(UUID exchangeId, RefundReason reason);
 
   @ActivityMethod
+  RefundScreeningStart requestVenueReturnScreening(UUID exchangeId);
+
+  @ActivityMethod
   RefundScreeningEnd applyRefundScreening(UUID exchangeId, String reference, ScreeningDecision decision);
 
   @ActivityMethod

@@ -7,8 +7,8 @@
 
 ## 2. The handler and Activities
 
-- [ ] 2.1 Add `ExchangeCommandHandler.requestVenueReturnScreening`, make `endOf` answer the return's wait, `RefundRequester.applyRefundScreening` read no fee for a return, and `carryOutRecovery` / `restartedOnRetry` answer `RESTART` for a screened failed-return retry. Verify in `ExchangeCommandHandlerTest` with a `VenueReturnScreeningTests` group: each outcome, a `shouldWriteNothing…` run-twice test for the request, for a proceed and for the restarted retry, and in `RefundRequesterTest` that no fee is read for a return.
-- [ ] 2.2 Add `RefundScreeningActivities.requestVenueReturnScreening` and its implementation. Verify with `RefundScreeningActivitiesImplTest`.
+- [x] 2.1 Add `ExchangeCommandHandler.requestVenueReturnScreening`, make `endOf` answer the return's wait, `RefundRequester.applyRefundScreening` read no fee for a return, and `carryOutRecovery` / `restartedOnRetry` answer `RESTART` for a screened failed-return retry. Verify in `ExchangeCommandHandlerTest` with a `VenueReturnScreeningTests` group: each outcome, a `shouldWriteNothing…` run-twice test for the request, for a proceed and for the restarted retry, and in `RefundRequesterTest` that no fee is read for a return.
+- [x] 2.2 Add `RefundScreeningActivities.requestVenueReturnScreening` and its implementation. Verify with `RefundScreeningActivitiesImplTest`.
 
 ## 3. The Workflow
 

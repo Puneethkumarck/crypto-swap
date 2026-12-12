@@ -23,6 +23,11 @@ class RefundScreeningActivitiesImpl implements RefundScreeningActivities {
   }
 
   @Override
+  public RefundScreeningStart requestVenueReturnScreening(UUID exchangeId) {
+    return commandHandler.requestVenueReturnScreening(exchangeId);
+  }
+
+  @Override
   public RefundScreeningEnd applyRefundScreening(UUID exchangeId, String reference, ScreeningDecision decision) {
     return refundRequester.applyRefundScreening(exchangeId, reference, decision);
   }

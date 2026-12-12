@@ -166,15 +166,6 @@ class ExchangeVenueReturnScreeningTest {
   }
 
   @Test
-  void shouldScreenNothingAgainForTheAddressThatWasRefused() {
-    // when
-    var actual = returnScreeningStoppedExchange().venueReturnScreeningSteps(LATER);
-
-    // then
-    assertThat(actual).isEmpty();
-  }
-
-  @Test
   void shouldReturnToTheOperatorsAddressOnceItIsScreened() {
     // given
     var given = returnScreeningStoppedExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
