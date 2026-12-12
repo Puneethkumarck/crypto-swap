@@ -542,3 +542,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A handler that must also create another aggregate schedules it through the outbox
 
 #188, 2026-12-12. Calling another aggregate's command handler (for example `WriteOffCommandHandler.record`) inside the caller's `@Transactional` writes two aggregates in one transaction, which the Architecture standard forbids and only an ADR may allow (ADR-0026 allows it for an operator action only). Publish an event such as `WriteOffDue` instead: `OutboxEventPublisher` stores an entry in the caller's transaction, and `ExchangeOutboxHandler` calls the other handler in its own transaction, idempotent by a unique origin.
+
+### A new Stage name longer than its column fails only once the Exchange is saved in a container test
+
+#209, 2026-12-12. The Exchange's `stage` and `exchange_stage_history.stage` columns were `VARCHAR(32)`; unit, Workflow and replay tests never touch MySQL, so `VENUE_RETURN_SURPLUS_POSTING_COMPLETED` (38) passed `make fast` and failed in `RecoveryBusinessTest` as an Activity retried forever on "Data too long for column 'stage'". The columns are `VARCHAR(64)` since `V30__209_widen_exchange_stage.sql`; when adding Stages, check their length against the column and reach at least one new Stage in an integration or business test.
