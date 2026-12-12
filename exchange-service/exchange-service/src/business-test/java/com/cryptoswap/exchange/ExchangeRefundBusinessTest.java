@@ -184,6 +184,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     assertThat(helper.statusChanges(statusTopic.readToEnd(keyedBy(created))))
       .usingRecursiveFieldByFieldElementComparatorIgnoringFields("changedAt")
       .containsExactly(confirmingStatusChanged(created.exchangeId(), Instant.EPOCH),
+        refundPendingStatusChanged(created.exchangeId(), Instant.EPOCH),
         failedStatusChanged(created.exchangeId(), Instant.EPOCH),
         refundedStatusChanged(created.exchangeId(), Instant.EPOCH));
   }
@@ -422,6 +423,7 @@ class ExchangeRefundBusinessTest extends BusinessTest {
     postingTopic.await(keyedBy(created), 1, PATIENCE);
     helper.publishPosted(created);
     screeningTopic.await(keyedBy(created), 1, PATIENCE);
+    helper.publishRefundAddressCleared(created);
     return created;
   }
 

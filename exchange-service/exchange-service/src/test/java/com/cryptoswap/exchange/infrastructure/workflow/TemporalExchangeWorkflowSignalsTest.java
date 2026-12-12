@@ -10,6 +10,7 @@ import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_BINANCE_
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_FAILURE;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_HASH;
 import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.SOME_PAYOUT_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.COMPLETED_SWEEP;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.FAILED_SWEEP;
@@ -184,6 +185,29 @@ class TemporalExchangeWorkflowSignalsTest {
     // when / then
     assertThatCode(() -> signals.depositScreened(SOME_EXCHANGE_ID, SOME_SCREENING_REFERENCE, ScreeningDecision.HOLD))
       .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldSignalTheAddressScreeningDecisionUnderItsReference() {
+    // when
+    signals.addressScreened(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.REFUSE);
+
+    // then
+    then(workflow).should().addressScreened(new AddressScreeningSignal(SOME_REFUND_SCREENING_REFERENCE,
+      ScreeningDecision.REFUSE));
+  }
+
+  @Test
+  void shouldDropTheAddressScreeningDecisionOfAClosedWorkflow() {
+    // given
+    willThrow(NOT_FOUND).given(workflow)
+      .addressScreened(new AddressScreeningSignal(SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED));
+    given(client.newUntypedWorkflowStub(WORKFLOW_ID)).willReturn(untyped);
+    given(untyped.describe()).willReturn(described(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED));
+
+    // when / then
+    assertThatCode(() -> signals.addressScreened(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE,
+      ScreeningDecision.PROCEED)).doesNotThrowAnyException();
   }
 
   @Test

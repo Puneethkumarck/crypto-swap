@@ -38,6 +38,19 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnreque
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refunded;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SECOND_REFUND_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_DECISION_CLOCK;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_DECISION_TIME;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_TIME;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningDecided;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningEntered;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningStoppedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningTimedOutExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.retriedAt;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundFailedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.screenedRefundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.heldExchange;
@@ -52,9 +65,13 @@ import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotSettableExcepti
 import com.cryptoswap.exchange.domain.exceptions.RefundAddressNotWantedException;
 import com.cryptoswap.exchange.domain.exchange.ExchangeStateUpdater;
 import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
+import com.cryptoswap.exchange.domain.exchange.model.events.AddressScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ExchangeStatusChanged;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundAddressGiven;
 import com.cryptoswap.exchange.domain.exchange.model.events.RefundRequested;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -657,6 +674,326 @@ class ExchangeRefundTest {
       .deposit(new Deposit(deposit.transferId(), deposit.transactionHash(), cryptoAmount("50", Asset.USDT),
         deposit.confirmations(), deposit.requiredConfirmations()))
       .build();
+  }
+
+  @Nested
+  class WhenScreeningTheRefund {
+
+    private static final Clock LATER = Clock.fixed(SOME_REFUND_SCREENING_DECISION_TIME.plusSeconds(60),
+      ZoneOffset.UTC);
+
+    @Test
+    void shouldMoveToRefundPendingThenAskComplianceServiceToScreenTheAddressOnFile() {
+      // given
+      var screened = screenedExchange();
+      var entered = withStagesAt(SOME_REFUND_SCREENING_TIME, screened.toBuilder().refundReason(SOME_REFUND_REASON)
+        .build(), Exchange.Stage.REFUND_SCREENING_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(entered, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.REFUND_PENDING,
+          SOME_REFUND_SCREENING_TIME)),
+        new ExchangeChangeResult(entered.toBuilder().refundScreening(RefundScreening.requested(1,
+          SOME_REFUND_SCREENING_REFERENCE, SOME_REFUND_ADDRESS)).build(),
+          new AddressScreeningRequested(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE, Asset.BTC,
+            SOME_REFUND_ADDRESS)));
+
+      // when
+      var actual = refundScreeningEntered(screened);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    void shouldGoThroughCompletedToTheRefundLessTheFeeOnAProceed() {
+      // given
+      var screening = refundScreeningExchange();
+      var proceeded = withStagesAt(SOME_REFUND_SCREENING_DECISION_TIME, screening.toBuilder()
+        .refundScreening(RefundScreening.requested(1, SOME_REFUND_SCREENING_REFERENCE, SOME_REFUND_ADDRESS)
+          .decided(ScreeningDecision.PROCEED))
+        .build(), Exchange.Stage.REFUND_SCREENING_COMPLETED);
+      var refunding = withStagesAt(SOME_REFUND_SCREENING_DECISION_TIME, proceeded, Exchange.Stage.REFUND_TRIGGERED);
+      var expected = List.of(
+        new ExchangeChangeResult(proceeded, null),
+        new ExchangeChangeResult(refunding, new ExchangeStatusChanged(SOME_EXCHANGE_ID, Exchange.Status.FAILED,
+          SOME_REFUND_SCREENING_DECISION_TIME)),
+        new ExchangeChangeResult(refunding.toBuilder().refund(RefundTransfer.requested(SOME_REFUND_REFERENCE,
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, SOME_REFUND_ADDRESS)).build(),
+          new RefundRequested(SOME_EXCHANGE_ID, SOME_REFUND_REFERENCE, SOME_REFUNDED_AMOUNT, SOME_REFUND_ADDRESS)));
+
+      // when
+      var actual = refundScreeningDecided(screening, ScreeningDecision.PROCEED);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ScreeningDecision.class, names = {"HOLD", "REFUSE"})
+    void shouldStopForAnOperatorWithNothingSentOnAnyOtherDecision(ScreeningDecision decision) {
+      // given
+      var screening = refundScreeningExchange();
+      var expected = new ExchangeChangeResult(withStagesAt(SOME_REFUND_SCREENING_DECISION_TIME, screening.toBuilder()
+        .refundScreening(Objects.requireNonNull(screening.refundScreening()).decided(decision)).build(),
+        Exchange.Stage.REFUND_SCREENING_FAILED), null);
+
+      // when
+      var actual = refundScreeningDecided(screening, decision);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(List.of(expected));
+    }
+
+    @Test
+    void shouldWaitForAnOperatorOnceTheScreeningStopped() {
+      // when
+      var actual = refundScreeningStoppedExchange();
+
+      // then
+      assertThat(actual).extracting(Exchange::isDelayed, Exchange::retryOffered, exchange -> exchange.refund())
+        .containsExactly(true, true, null);
+    }
+
+    @Test
+    void shouldStopTheRefundAsUnavailableWhenTheFeeLeavesNothingToSend() {
+      // given
+      var screening = refundScreeningExchange();
+
+      // when
+      var actual = new ExchangeStateUpdater().apply(screening, screening.refundScreeningDecisionSteps(
+        SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED, cryptoAmount("0.6", Asset.BTC),
+        SOME_REFUND_SCREENING_DECISION_CLOCK)).getLast().exchange();
+
+      // then
+      assertThat(actual).extracting(Exchange::getCurrentState, exchange -> exchange.refund())
+        .containsExactly(Exchange.Stage.REFUND_UNAVAILABLE, null);
+    }
+
+    @Test
+    void shouldApplyADecisionThatArrivesAfterTheTimeout() {
+      // given
+      var timedOut = refundScreeningTimedOutExchange();
+
+      // when
+      var actual = refundScreeningDecided(timedOut, ScreeningDecision.PROCEED).getLast().exchange();
+
+      // then
+      assertThat(actual).extracting(Exchange::getCurrentState, exchange -> exchange.refund() != null)
+        .containsExactly(Exchange.Stage.REFUND_TRIGGERED, true);
+    }
+
+    @Test
+    void shouldRecordALateRefusalWithNoStageChange() {
+      // given
+      var timedOut = refundScreeningTimedOutExchange();
+
+      // when
+      var actual = refundScreeningDecided(timedOut, ScreeningDecision.REFUSE);
+
+      // then
+      assertThat(actual).singleElement().satisfies(change -> {
+        assertThat(change.event()).isNull();
+        assertThat(change.exchange().getCurrentState()).isEqualTo(Exchange.Stage.REFUND_SCREENING_FAILED);
+        assertThat(change.exchange().refundScreening()).extracting(RefundScreening::state)
+          .isEqualTo(RefundScreeningState.STOPPED);
+      });
+    }
+
+    @Test
+    void shouldTimeOutOnlyTheScreeningItAwaits() {
+      // given
+      var screening = refundScreeningExchange();
+
+      // when
+      var actual = screening.refundScreeningTimeoutSteps(SECOND_REFUND_SCREENING_REFERENCE,
+        SOME_REFUND_SCREENING_DECISION_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldTimeOutNoScreeningOnceItStopped() {
+      // when
+      var actual = refundScreeningStoppedExchange().refundScreeningTimeoutSteps(SOME_REFUND_SCREENING_REFERENCE,
+        SOME_REFUND_SCREENING_DECISION_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldApplyNoDecisionForAnAddressNoLongerOnFile() {
+      // given
+      var changed = refundScreeningTimedOutExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+
+      // when
+      var actual = changed.refundScreeningDecisionSteps(SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED,
+        SOME_REFUND_FEE_ESTIMATE, LATER);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldApplyNoDecisionForAnEarlierReference() {
+      // given
+      var second = refundScreeningEntered(refundScreeningStoppedExchange().setRefundAddress(
+        SOME_REFUND_ADDRESS_ORDER).exchange()).getLast().exchange();
+
+      // when
+      var actual = second.refundScreeningDecisionSteps(SOME_REFUND_SCREENING_REFERENCE, ScreeningDecision.PROCEED,
+        SOME_REFUND_FEE_ESTIMATE, LATER);
+
+      // then
+      assertThat(actual).isEmpty();
+    }
+
+    @Test
+    void shouldTakeAnOperatorsAddressOnceTheScreeningStoppedAndTellTheWorkflow() {
+      // given
+      var stopped = refundScreeningStoppedExchange();
+      var expected = new ExchangeChangeResult(stopped.toBuilder().refundAddress(OTHER_REFUND_ADDRESS)
+        .refundAddressOrders(List.of(SOME_REFUND_ADDRESS_ORDER)).build(), new RefundAddressGiven(SOME_EXCHANGE_ID));
+
+      // when
+      var actual = stopped.setRefundAddress(SOME_REFUND_ADDRESS_ORDER);
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @MethodSource("com.cryptoswap.exchange.domain.exchange.model.core.ExchangeRefundTest#screeningInFlight")
+    void shouldRefuseAnOperatorsAddressWhileTheScreeningIsInFlight(String name, Exchange exchange) {
+      // when / then
+      assertThatThrownBy(() -> exchange.setRefundAddress(SOME_REFUND_ADDRESS_ORDER))
+        .as(name)
+        .isInstanceOf(RefundAddressNotSettableException.class);
+    }
+
+    @Test
+    void shouldScreenTheOperatorsAddressUnderTheNextNumber() {
+      // given
+      var given = refundScreeningStoppedExchange().setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange();
+
+      // when
+      var actual = refundScreeningEntered(given).getLast();
+
+      // then
+      assertThat(actual).usingRecursiveComparison().isEqualTo(new ExchangeChangeResult(
+        withStagesAt(SOME_REFUND_SCREENING_TIME, given, Exchange.Stage.REFUND_SCREENING_TRIGGERED).toBuilder()
+          .refundScreening(RefundScreening.requested(2, SECOND_REFUND_SCREENING_REFERENCE, OTHER_REFUND_ADDRESS))
+          .build(),
+        new AddressScreeningRequested(SOME_EXCHANGE_ID, SECOND_REFUND_SCREENING_REFERENCE, Asset.BTC,
+          OTHER_REFUND_ADDRESS)));
+    }
+
+    @Test
+    void shouldScreenAgainUnderTheNextNumberOnAnOperatorsRetry() {
+      // when
+      var actual = retriedAt(refundScreeningStoppedExchange(), LATER);
+
+      // then
+      assertThat(actual).extracting(Exchange::getCurrentState, Exchange::refundScreening, Exchange::awaitsRetry)
+        .containsExactly(Exchange.Stage.REFUND_SCREENING_TRIGGERED,
+          RefundScreening.requested(2, SECOND_REFUND_SCREENING_REFERENCE, SOME_REFUND_ADDRESS), false);
+    }
+
+    @Test
+    void shouldRestartAScreenedRefundsRetryWithAScreening() {
+      // when
+      var actual = screenedRefundFailedExchange().restartsOnRetry();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldScreenAFailedRefundAgainBeforeItsRetry() {
+      // when
+      var actual = retriedAt(screenedRefundFailedExchange(), LATER);
+
+      // then
+      assertThat(actual).extracting(Exchange::getCurrentState, Exchange::refundScreening)
+        .containsExactly(Exchange.Stage.REFUND_SCREENING_TRIGGERED,
+          RefundScreening.requested(2, SECOND_REFUND_SCREENING_REFERENCE, SOME_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldSendAFailedRefundsAmountAgainToTheAddressOnFileOnceScreened() {
+      // given
+      var refused = refundScreeningDecided(retriedAt(screenedRefundFailedExchange(), LATER),
+        ScreeningDecision.REFUSE).getLast().exchange();
+      var rescreened = refundScreeningEntered(refused.setRefundAddress(SOME_REFUND_ADDRESS_ORDER).exchange())
+        .getLast().exchange();
+
+      // when
+      var actual = refundScreeningDecided(rescreened, ScreeningDecision.PROCEED).getLast();
+
+      // then
+      var reference = SOME_REFUND_REFERENCE + ":2";
+      assertThat(actual.exchange()).extracting(Exchange::getCurrentState, Exchange::refund)
+        .containsExactly(Exchange.Stage.REFUND_TRIGGERED, RefundTransfer.requested(reference, 2,
+          SOME_REFUNDED_AMOUNT, SOME_REFUND_FEE_ESTIMATE, OTHER_REFUND_ADDRESS));
+      assertThat(actual.event()).isEqualTo(new RefundRequested(SOME_EXCHANGE_ID, reference, SOME_REFUNDED_AMOUNT,
+        OTHER_REFUND_ADDRESS));
+    }
+
+    @Test
+    void shouldKeepTheRetryOfAFailedRefundNeverScreened() {
+      // when
+      var actual = refundRefusedExchange().restartsOnRetry();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Exchange.Stage.class, names = {"REFUND_SCREENING_TRIGGERED", "REFUND_SCREENING_FAILED"})
+    void shouldHaveTheRefundStillToRequestWhileItIsScreened(Exchange.Stage stage) {
+      // given
+      var exchange = stage == Exchange.Stage.REFUND_SCREENING_TRIGGERED
+        ? refundScreeningExchange()
+        : refundScreeningStoppedExchange();
+
+      // when
+      var actual = exchange.isRefundDecided();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+
+    @Test
+    void shouldKnowTheScreeningOfTheAddressOnFileIsInFlight() {
+      // when
+      var actual = refundScreeningExchange().screensAddressOnFile();
+
+      // then
+      assertThat(actual).isTrue();
+    }
+
+    @Test
+    void shouldKnowNoScreeningOfTheAddressOnFileIsInFlightOnceItStopped() {
+      // when
+      var actual = refundScreeningStoppedExchange().screensAddressOnFile();
+
+      // then
+      assertThat(actual).isFalse();
+    }
+  }
+
+  static Stream<Arguments> screeningInFlight() {
+    return Stream.of(
+      Arguments.of("screening", refundScreeningExchange()),
+      Arguments.of("screened and refunding", screenedRefundingExchange()));
+  }
+
+  private static Exchange withStagesAt(Instant at, Exchange exchange, Exchange.Stage... stages) {
+    var history = new ArrayList<>(exchange.stageHistory());
+    for (var stage : stages) {
+      history.add(StageHistory.newStage(stage, at));
+    }
+    return exchange.toBuilder().stageHistory(List.copyOf(history)).build();
   }
 
   @Nested

@@ -15,6 +15,8 @@ import com.cryptoswap.exchange.domain.exchange.model.core.PostingOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.Recovery;
 import com.cryptoswap.exchange.domain.exchange.model.core.RecoveryKind;
 import com.cryptoswap.exchange.domain.exchange.model.core.RefundReason;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningEnd;
+import com.cryptoswap.exchange.domain.exchange.model.core.RefundScreeningStart;
 import com.cryptoswap.exchange.domain.exchange.model.core.ResultWait;
 import com.cryptoswap.exchange.domain.exchange.model.core.ReviewOutcome;
 import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
@@ -43,12 +45,15 @@ import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.IntConsumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 public class ExchangeWorkflowImpl implements ExchangeWorkflow {
 
   static final String EXTRA_DEPOSIT_REPORTS = "extra-deposit-reports";
   static final int RECORDS_LATER_DEPOSITS = 1;
+  static final String REFUND_SCREENING = "refund-screening";
+  static final int SCREENS_REFUNDS = 1;
   private static final ActivityOptions ACTIVITY = ActivityOptions.newBuilder()
     .setStartToCloseTimeout(Duration.ofSeconds(30))
     .setRetryOptions(RetryOptions.newBuilder()
@@ -78,6 +83,10 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final SweepActivities sweepRequest = Workflow.newActivityStub(SweepActivities.class, SWEEP_REQUEST);
   private final RefundActivities refunds = Workflow.newActivityStub(RefundActivities.class, ACTIVITY);
   private final RefundActivities refundRequest = Workflow.newActivityStub(RefundActivities.class, FEE_ESTIMATE_REQUEST);
+  private final RefundScreeningActivities refundScreening = Workflow.newActivityStub(RefundScreeningActivities.class,
+    ACTIVITY);
+  private final RefundScreeningActivities refundScreeningDecision = Workflow.newActivityStub(
+    RefundScreeningActivities.class, FEE_ESTIMATE_REQUEST);
   private final RefundPostingActivities refundPosting = Workflow.newActivityStub(RefundPostingActivities.class,
     ACTIVITY);
   private final VenueCreditActivities venueCredit = Workflow.newActivityStub(VenueCreditActivities.class, ACTIVITY);
@@ -105,6 +114,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private final SequencedSet<String> transfersKeepingTheAddress = new LinkedHashSet<>();
   private final List<PostingSignal> postingResults = new ArrayList<>();
   private final List<ScreeningSignal> screeningResults = new ArrayList<>();
+  private final List<AddressScreeningSignal> addressScreenings = new ArrayList<>();
   private final List<TransferSignal> transferResults = new ArrayList<>();
   private final List<CreditSignal> credits = new ArrayList<>();
   private final List<VenueOrderSignal> venueOrderResults = new ArrayList<>();
@@ -116,6 +126,8 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   private boolean reviewDecided;
   private int recoveryOrders;
   private int recoveryOrdersHandled;
+  @Nullable
+  private Boolean screensRefunds;
 
   @Override
   public void run(ExchangeWorkflowStart start) {
@@ -457,6 +469,11 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   @Override
+  public void addressScreened(AddressScreeningSignal result) {
+    addressScreenings.add(result);
+  }
+
+  @Override
   public void transferSettled(TransferSignal result) {
     transferResults.add(result);
   }
@@ -612,6 +629,10 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     POSTED, HOLDING_DONE, STOPPED
   }
 
+  private enum SendEnd {
+    SENT, STOPPED, RESTART
+  }
+
   private RefundEnd refund(UUID exchangeId, RefundReason reason) {
     var wait = requestRefund(exchangeId, reason);
     while (wait == null) {
@@ -632,19 +653,28 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       var next = awaitRecovery(exchangeId, Exchange.Stage.REFUND_FAILED);
       wait = next.kind() == RecoveryKind.RETRIED ? next.resultWait() : requestRefund(exchangeId, reason);
     }
-    return refundSent(exchangeId, wait) ? RefundEnd.POSTED : RefundEnd.STOPPED;
+    return switch (refundSent(exchangeId, wait)) {
+      case SENT -> RefundEnd.POSTED;
+      case STOPPED -> RefundEnd.STOPPED;
+      case RESTART -> sendRefund(exchangeId, reason);
+    };
   }
 
   private RefundEnd sendRefund(UUID exchangeId, RefundReason reason) {
-    var wait = requestRefund(exchangeId, reason);
-    while (wait == null) {
-      if (recovery.stopOf(exchangeId) != Exchange.Stage.REFUND_FAILED) {
-        return RefundEnd.STOPPED;
+    while (true) {
+      var wait = requestRefund(exchangeId, reason);
+      while (wait == null) {
+        if (recovery.stopOf(exchangeId) != Exchange.Stage.REFUND_FAILED) {
+          return RefundEnd.STOPPED;
+        }
+        var next = awaitRecovery(exchangeId, Exchange.Stage.REFUND_FAILED);
+        wait = next.kind() == RecoveryKind.RETRIED ? next.resultWait() : requestRefund(exchangeId, reason);
       }
-      var next = awaitRecovery(exchangeId, Exchange.Stage.REFUND_FAILED);
-      wait = next.kind() == RecoveryKind.RETRIED ? next.resultWait() : requestRefund(exchangeId, reason);
+      var sent = refundSent(exchangeId, wait);
+      if (sent != SendEnd.RESTART) {
+        return sent == SendEnd.SENT ? RefundEnd.POSTED : RefundEnd.STOPPED;
+      }
     }
-    return refundSent(exchangeId, wait) ? RefundEnd.POSTED : RefundEnd.STOPPED;
   }
 
   private RefundEnd holdUnclaimed(UUID exchangeId, RefundReason reason) {
@@ -749,7 +779,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
     }
   }
 
-  private boolean refundSent(UUID exchangeId, ResultWait refundWait) {
+  private SendEnd refundSent(UUID exchangeId, ResultWait refundWait) {
     var sent = untilApplied(exchangeId, Exchange.Stage.REFUND_FAILED, refundWait, 0, transferResults,
       TransferSignal::answers, number -> refunds.refundTimedOut(exchangeId),
       (number, result) -> {
@@ -757,7 +787,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
         return result.outcome() == TransferOutcome.COMPLETED ? true : null;
       });
     if (sent.end() != null) {
-      return false;
+      return sent.end() == RecoveryKind.RESTART ? SendEnd.RESTART : SendEnd.STOPPED;
     }
     var postingWait = refundPosting.requestRefundPosting(exchangeId);
     Predicate<PostingSignal> answers = posted -> posted.answers(postingWait.reference());
@@ -771,7 +801,7 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
       refundPosting.refundPostingTimedOut(exchangeId);
       pendingPostings.add(Async.procedure(() -> postRefund(exchangeId, postingWait, true)));
     }
-    return true;
+    return SendEnd.SENT;
   }
 
   private void postRefundOnceOrdered(UUID exchangeId) {
@@ -791,10 +821,98 @@ public class ExchangeWorkflowImpl implements ExchangeWorkflow {
   }
 
   private @Nullable ResultWait requestRefund(UUID exchangeId, RefundReason reason) {
+    if (screensRefunds == null) {
+      screensRefunds = Workflow.getVersion(REFUND_SCREENING, Workflow.DEFAULT_VERSION,
+        SCREENS_REFUNDS) == SCREENS_REFUNDS;
+    }
+    if (screensRefunds) {
+      return screenAndRequestRefund(exchangeId, reason);
+    }
     try {
       return refundRequest.requestRefund(exchangeId, reason);
     } catch (ActivityFailure failure) {
       return refunds.refundUnrequested(exchangeId, reason, causeOf(failure));
+    }
+  }
+
+  private @Nullable ResultWait screenAndRequestRefund(UUID exchangeId, RefundReason reason) {
+    var addressesHandled = refundAddresses;
+    @Nullable
+    RefundScreeningStart start = refundScreening.requestRefundScreening(exchangeId, reason);
+    @Nullable
+    ResultWait screeningWait = null;
+    var timedOut = false;
+    while (true) {
+      if (start != null) {
+        switch (start.kind()) {
+          case REFUND_REQUESTED -> {
+            return start.resultWait();
+          }
+          case NONE -> {
+            return null;
+          }
+          case SCREENING -> {
+            screeningWait = Objects.requireNonNull(start.resultWait());
+            timedOut = false;
+          }
+        }
+        start = null;
+      }
+      var handled = addressesHandled;
+      var wait = screeningWait;
+      Optional<AddressScreeningSignal> decision = Optional.empty();
+      if (wait != null) {
+        Predicate<AddressScreeningSignal> answers = screened -> screened.answers(wait.reference());
+        Supplier<Boolean> moved = () -> first(addressScreenings, answers).isPresent() || hasNewRecoveryOrder()
+          || refundAddresses > handled;
+        if (!timedOut && !Workflow.await(wait.timeout(), moved)) {
+          refundScreening.refundScreeningTimedOut(exchangeId, wait.reference());
+          timedOut = true;
+        }
+        if (timedOut) {
+          Workflow.await(moved);
+        }
+        decision = first(addressScreenings, answers);
+      } else {
+        Workflow.await(() -> hasNewRecoveryOrder() || refundAddresses > handled);
+      }
+      if (decision.isPresent()) {
+        RefundScreeningEnd end;
+        try {
+          end = refundScreeningDecision.applyRefundScreening(exchangeId, Objects.requireNonNull(wait).reference(),
+            decision.get().decision());
+        } catch (ActivityFailure failure) {
+          return refunds.refundUnrequested(exchangeId, reason, causeOf(failure));
+        }
+        switch (end.kind()) {
+          case REFUND_REQUESTED -> {
+            return end.resultWait();
+          }
+          case UNAVAILABLE -> {
+            return null;
+          }
+          case STOPPED, IGNORED -> screeningWait = null;
+        }
+        continue;
+      }
+      if (refundAddresses > handled) {
+        addressesHandled = refundAddresses;
+        start = refundScreening.requestRefundScreening(exchangeId, reason);
+        continue;
+      }
+      recoveryOrdersHandled++;
+      var next = recovery.carryOut(exchangeId, Exchange.Stage.REFUND_SCREENING_FAILED);
+      switch (next.kind()) {
+        case RETRIED -> {
+          screeningWait = Objects.requireNonNull(next.resultWait());
+          timedOut = false;
+        }
+        case NONE -> {
+        }
+        default -> {
+          return null;
+        }
+      }
     }
   }
 

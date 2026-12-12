@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import com.cryptoswap.compliance.api.model.AddressScreeningDecision;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.DepositScreeningDecision;
 import com.cryptoswap.compliance.application.config.EventRouting;
@@ -29,6 +30,7 @@ import org.springframework.messaging.MessageHeaders;
 class ComplianceOutboxHandlerTest {
 
   private static final String TOPIC = "results";
+  private static final String ADDRESS_TOPIC = "address-results";
   private static final DepositScreeningDecision PAYLOAD = new DepositScreeningDecision(SOME_EXCHANGE_ID, "ref",
     Decision.HOLD);
   private static final String JSON = """
@@ -38,7 +40,8 @@ class ComplianceOutboxHandlerTest {
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final ComplianceOutboxHandler handler = new ComplianceOutboxHandler(streamBridge,
     new EventRouting(Map.of(), Map.of(DepositScreeningDecision.class.getSimpleName(),
-      new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC))),
+      new EventRouting.Route(EventRouting.Channel.KAFKA, TOPIC), AddressScreeningDecision.class.getSimpleName(),
+      new EventRouting.Route(EventRouting.Channel.KAFKA, ADDRESS_TOPIC))),
     JsonMapper.builder().build(), meterRegistry);
 
   private record Sent(String json, String key, Object contentType) {
@@ -61,6 +64,22 @@ class ComplianceOutboxHandlerTest {
 
     // then
     assertThat(Sent.of(sent.getValue())).isEqualTo(new Sent(JSON, SOME_EXCHANGE_ID.toString(), "application/json"));
+  }
+
+  @Test
+  void shouldSendAnAddressScreeningDecisionToItsOwnTopic() {
+    // given
+    var sent = ArgumentCaptor.<Message<?>>captor();
+    given(streamBridge.send(eq(ADDRESS_TOPIC), sent.capture())).willReturn(true);
+    var decision = new AddressScreeningDecision(SOME_EXCHANGE_ID, "ref", Decision.REFUSE);
+
+    // when
+    handler.handle(decision, metadata());
+
+    // then
+    assertThat(Sent.of(sent.getValue())).isEqualTo(new Sent("""
+      {"exchangeId":"%s","reference":"ref","decision":"REFUSE"}""".formatted(SOME_EXCHANGE_ID),
+      SOME_EXCHANGE_ID.toString(), "application/json"));
   }
 
   @Test

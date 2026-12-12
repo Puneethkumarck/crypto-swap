@@ -186,6 +186,7 @@ class ExchangeApprovalBusinessTest extends BusinessTest {
     // given
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     var created = screeningRequested();
+    helper.publishRefundAddressCleared(created);
     helper.publishDecision(created, Decision.PROCEED);
     awaitAwaitingApproval(created);
 

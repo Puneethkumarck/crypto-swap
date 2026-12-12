@@ -56,6 +56,7 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_A
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressGivenExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundAddressMissingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPostedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_RELEASE_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.reviewReleasedExchange;
@@ -603,6 +604,20 @@ class ExchangeRepositoryAdapterIntegrationTest extends FullContextIntegrationTes
       // then
       assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
         .isEqualTo(refunded);
+    }
+
+    @Test
+    void shouldReadBackTheRefundScreeningAndItsDecision() {
+      // given
+      var stopped = refundScreeningStoppedExchange();
+      exchanges.save(stopped);
+
+      // when
+      var actual = exchanges.findByPublicId(SOME_EXCHANGE_ID);
+
+      // then
+      assertThat(actual).get().usingRecursiveComparison().ignoringFields("version")
+        .isEqualTo(stopped);
     }
 
     @Test

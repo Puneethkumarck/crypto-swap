@@ -155,6 +155,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     givenEveryCheckPasses();
     var created = refundPending();
+    helper.publishRefundAddressCleared(created);
 
     // when
     var move = transferTopic.await(keyedBy(created), 1, TIMERS).getFirst();
@@ -218,6 +219,7 @@ class HoldingWalletBusinessTest extends BusinessTest {
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.0001")));
     givenEveryCheckPasses();
     var created = refundPending();
+    helper.publishRefundAddressCleared(created);
     transferTopic.await(keyedBy(created), 1, TIMERS);
     var held = exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
       REFUND_ADDRESS_REQUEST);

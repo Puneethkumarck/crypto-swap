@@ -37,6 +37,11 @@ spring:
             back-off-initial-interval: 500
             back-off-multiplier: 2.0
             back-off-max-interval: 4000
+        addressScreeningResult-in-0:
+          consumer:
+            back-off-initial-interval: 500
+            back-off-multiplier: 2.0
+            back-off-max-interval: 4000
         transferResult-in-0:
           consumer:
             back-off-initial-interval: 500

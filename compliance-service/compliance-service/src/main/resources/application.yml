@@ -40,7 +40,7 @@ spring:
   cloud:
     # Every message consumer bean, ;-separated.
     function:
-      definition: depositScreeningRequest;depositScreeningRequestDeadLetters
+      definition: depositScreeningRequest;addressScreeningRequest;depositScreeningRequestDeadLetters
     stream:
       default-binder: kafka
       kafka:
@@ -57,6 +57,10 @@ spring:
               enable-dlq: true
               # A consumed topic's dead-letter topic is its name with -dlt (ADR-0014).
               dlq-name: ${application.event-routing.inbound.deposit-screening-request}-dlt
+          addressScreeningRequest-in-0:
+            consumer:
+              enable-dlq: true
+              dlq-name: ${application.event-routing.inbound.address-screening-request}-dlt
       bindings:
         # Three attempts in all, a second apart; a record no redelivery can fix is dead-lettered at once.
         depositScreeningRequest-in-0:
@@ -71,9 +75,21 @@ spring:
               org.springframework.messaging.converter.MessageConversionException: false
               # A body that is not JSON, or not the contract's JSON.
               tools.jackson.core.JacksonException: false
+        # The same terms for the address screening requests the Exchange Workflow sends before a refund (#201).
+        addressScreeningRequest-in-0:
+          destination: ${application.event-routing.inbound.address-screening-request}
+          group: ${spring.application.name}
+          consumer:
+            max-attempts: 3
+            back-off-initial-interval: 1000
+            back-off-multiplier: 1.0
+            retryable-exceptions:
+              com.cryptoswap.compliance.application.stream.NonRetryableMessageException: false
+              org.springframework.messaging.converter.MessageConversionException: false
+              tools.jackson.core.JacksonException: false
         # Logs and counts each dead letter on messaging.dlq.messages, which the alert watches (ADR-0014).
         depositScreeningRequestDeadLetters-in-0:
-          destination: ${application.event-routing.inbound.deposit-screening-request}-dlt
+          destination: ${application.event-routing.inbound.deposit-screening-request}-dlt,${application.event-routing.inbound.address-screening-request}-dlt
           group: ${spring.application.name}-dead-letters
     openfeign:
       client:
@@ -103,10 +119,14 @@ application:
   event-routing:
     inbound:
       deposit-screening-request: ${KAFKA_TOPIC_DEPOSIT_SCREENING_REQUESTS:compliance-deposit-screening-requests}
+      address-screening-request: ${KAFKA_TOPIC_ADDRESS_SCREENING_REQUESTS:compliance-address-screening-requests}
     outbound:
       DepositScreeningDecision:
         channel: KAFKA
         destination: ${KAFKA_TOPIC_DEPOSIT_SCREENING_RESULTS:compliance-deposit-screening-results}
+      AddressScreeningDecision:
+        channel: KAFKA
+        destination: ${KAFKA_TOPIC_ADDRESS_SCREENING_RESULTS:compliance-address-screening-results}
   api:
     error-docs-url: ${API_ERROR_DOCS_URL}
   clients:

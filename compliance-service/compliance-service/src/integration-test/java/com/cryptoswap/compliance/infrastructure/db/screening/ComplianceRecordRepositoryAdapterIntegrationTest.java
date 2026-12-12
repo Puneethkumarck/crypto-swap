@@ -88,6 +88,31 @@ class ComplianceRecordRepositoryAdapterIntegrationTest extends FullContextIntegr
     assertThat(actual).isEmpty();
   }
 
+  @Test
+  void shouldFindTheFirstScreeningOfAReferenceEvenWhenItWasUnavailable() {
+    // given
+    var reference = UUID.randomUUID() + ":REFUND_SCREENING_TRIGGERED:1";
+    var unavailable = repository.save(btcAddressScreeningBuilder().reference(reference)
+      .result(ScreeningResult.UNAVAILABLE).screenedAt(SOME_SCREENED_AT.minusSeconds(60)).build());
+    repository.save(btcAddressScreeningBuilder().reference(reference).result(ScreeningResult.CLEAR)
+      .decision(Decision.PROCEED).build());
+
+    // when
+    var actual = repository.findFirstByReference(reference);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(Optional.of(unavailable));
+  }
+
+  @Test
+  void shouldFindNoScreeningOfAnUnknownReference() {
+    // when
+    var actual = repository.findFirstByReference(UUID.randomUUID() + ":REFUND_SCREENING_TRIGGERED:1");
+
+    // then
+    assertThat(actual).isEmpty();
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"upper", "spaces"})
   void shouldTellReferencesApartByteForByte(String variant) {

@@ -520,3 +520,11 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A nullable field added to a compliance-service request reaches WireMock as an explicit `null`
 
 #187, 2026-12-12. The Feign client and Spring MVC write a record's null components as `"field": null`, so an `equalToJson` body in `ComplianceServiceClientTest` or a `Map` of an expected answer stops matching when a nullable component is added. A request without an Exchange also matched `stubScreeningForAnyExchange`, which now requires a UUID in `$.exchangeId`. Add the null fields to expected bodies, and give a second kind of subject its own stub (`stubScreeningForAnyUnassignedDeposit`).
+
+### A new Kafka consumer needs its back-off override in the integration-test profile, and no test may signal a Workflow that never starts
+
+#201, 2026-12-12. `exchange-service/src/integration-test/resources/application-test.yml` shortens the back-off of each consumer binding (500 ms, ×2, 4 s); a new binding without that entry keeps the production back-off (1 s, ×3, 30 s), so a "retries spent, then dead-lettered" test overruns its 20 s wait. The bindings read one record at a time (`max.poll.records: 1`), so a test whose record signals an Exchange with no Workflow retries through every attempt and holds the partition for the tests after it: prove the relay with the retries-spent test (`times(5)` on the signal) instead.
+
+### In `ExchangeWorkflowImplTest`, a refund plays a screening proceed by default
+
+#201, 2026-12-12. `screenEveryRefundAddressClear()` stubs `RefundScreeningActivities` so the screening Activity signals a proceed and the decision Activity calls `refunds.requestRefund`, so a refund test can keep stubbing `refunds.requestRefund`. To stub the screening yourself, use `willReturn(...).given(refundScreening)...`: `given(refundScreening.requestRefundScreening(...))` runs the default answer, which signals a Workflow that is not started yet. Business tests play the proceed with `helper.publishRefundAddressCleared(created)`; a decision may be published before the screening is requested, since the Workflow keeps the signal until it waits on that reference.

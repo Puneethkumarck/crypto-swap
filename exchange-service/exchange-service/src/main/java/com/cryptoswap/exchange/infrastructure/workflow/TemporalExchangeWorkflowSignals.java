@@ -69,6 +69,12 @@ class TemporalExchangeWorkflowSignals implements ExchangeWorkflowSignals {
   }
 
   @Override
+  public void addressScreened(UUID exchangeId, String reference, ScreeningDecision decision) {
+    signal(exchangeId, workflow -> workflow.addressScreened(new AddressScreeningSignal(reference, decision)),
+      "Address screening decision reference=%s decision=%s".formatted(reference, decision));
+  }
+
+  @Override
   public void transferSettled(UUID exchangeId, String reference, TransferResult result) {
     signal(exchangeId, workflow -> workflow.transferSettled(transferMapper.toSignal(reference, result)),
       "Transfer result reference=%s outcome=%s".formatted(reference, result.outcome()));

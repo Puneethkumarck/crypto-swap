@@ -44,6 +44,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_P
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.addressScreeningRequest;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.depositScreeningRequest;
@@ -95,6 +97,7 @@ import com.cryptoswap.exchange.api.model.ExchangeStatusChangedEvent;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.events.AddressScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositScreeningRequested;
@@ -200,6 +203,22 @@ class ExchangeEventMapperTest {
 
     // then
     assertThat(actual).usingRecursiveComparison().isEqualTo(SOME_DEPOSIT_SCREENING_REQUEST);
+  }
+
+  @ParameterizedTest
+  @EnumSource(Asset.class)
+  void shouldMapARequestedRefundScreeningToTheAddressScreeningRequest(Asset asset) {
+    // given
+    var event = new AddressScreeningRequested(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE, asset,
+      SOME_REFUND_ADDRESS);
+    var expected = addressScreeningRequest(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE, asset,
+      SOME_REFUND_ADDRESS);
+
+    // when
+    var actual = MAPPER.toAddressScreeningRequest(event);
+
+    // then
+    assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
   }
 
   @ParameterizedTest

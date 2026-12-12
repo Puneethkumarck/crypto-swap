@@ -40,6 +40,11 @@ class ComplianceRecordRepositoryAdapter implements ComplianceRecordRepository {
   }
 
   @Override
+  public Optional<AddressScreening> findFirstByReference(String reference) {
+    return repository.findFirstByReferenceOrderByScreenedAtAscIdAsc(reference).map(mapper::toDomain);
+  }
+
+  @Override
   public List<AddressScreening> findByExchangeId(UUID exchangeId) {
     return repository.findByExchangeIdOrderByScreenedAtAscIdAsc(exchangeId).stream()
       .map(mapper::toDomain)

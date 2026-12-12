@@ -13,6 +13,8 @@ public interface ComplianceRecordRepository {
 
   Optional<AddressScreening> findFirstSettled(String reference);
 
+  Optional<AddressScreening> findFirstByReference(String reference);
+
   List<AddressScreening> findByExchangeId(UUID exchangeId);
 
   DepositScreening saveDeposit(DepositScreening screening) throws DuplicateScreeningReferenceException;

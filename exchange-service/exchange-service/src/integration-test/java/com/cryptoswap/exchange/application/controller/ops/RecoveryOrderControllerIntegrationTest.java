@@ -12,6 +12,7 @@ import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueOrder
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniquePostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueSweepPostingRefusedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.uniqueSweepRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.uniqueRefundScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.uniqueSweepingExchange;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -87,6 +88,22 @@ class RecoveryOrderControllerIntegrationTest extends RestControllerAbstractTest 
       .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETRY_STEP, SubjectType.EXCHANGE,
         refused.publicId().toString(), SOME_RECOVERY_REASON, Instant.EPOCH));
     assertThat(recoverySignals(refused)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRecordARetryOfAStoppedRefundScreening() throws Exception {
+    // given
+    var stopped = exchanges.save(uniqueRefundScreeningStoppedExchange());
+
+    // when
+    var result = order(stopped.publicId(), "recovery-refund-screening", RecoveryAction.RETRY);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(exchanges.findByPublicId(stopped.publicId())).get().usingRecursiveComparison()
+      .ignoringFields("version", "recoveries.orderedAt")
+      .isEqualTo(stopped.orderRecovery(retryOrder("recovery-refund-screening"), Clock.systemUTC()).exchange());
+    assertThat(recoverySignals(stopped)).isEqualTo(1);
   }
 
   @Test

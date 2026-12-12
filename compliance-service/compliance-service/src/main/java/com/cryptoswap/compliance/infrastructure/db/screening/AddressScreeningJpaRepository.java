@@ -12,5 +12,7 @@ interface AddressScreeningJpaRepository extends JpaRepository<AddressScreeningEn
   Optional<AddressScreeningEntity> findFirstByReferenceAndResultInOrderByScreenedAtAscIdAsc(String reference,
     Collection<ScreeningResult> results);
 
+  Optional<AddressScreeningEntity> findFirstByReferenceOrderByScreenedAtAscIdAsc(String reference);
+
   List<AddressScreeningEntity> findByExchangeIdOrderByScreenedAtAscIdAsc(UUID exchangeId);
 }

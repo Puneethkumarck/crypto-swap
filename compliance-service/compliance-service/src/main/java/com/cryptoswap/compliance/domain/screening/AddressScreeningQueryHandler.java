@@ -16,4 +16,9 @@ public class AddressScreeningQueryHandler {
   public Optional<AddressScreening> findFirstSettled(String reference) {
     return complianceRecordRepository.findFirstSettled(reference);
   }
+
+  @Transactional(readOnly = true)
+  public Optional<AddressScreening> findFirstByReference(String reference) {
+    return complianceRecordRepository.findFirstByReference(reference);
+  }
 }

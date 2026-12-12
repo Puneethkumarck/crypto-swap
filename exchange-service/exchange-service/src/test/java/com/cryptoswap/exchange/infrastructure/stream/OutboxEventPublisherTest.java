@@ -42,6 +42,8 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_P
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.SOME_REFUND_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundPosting;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundRequest;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.SOME_REFUND_SCREENING_REFERENCE;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.addressScreeningRequest;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_DEPOSIT_SCREENING_REQUEST;
 import static com.cryptoswap.exchange.test.fixtures.ScreeningFixtures.SOME_SCREENING_REFERENCE;
 import static com.cryptoswap.exchange.test.fixtures.SweepFixtures.SOME_FUNDING_ADDRESS;
@@ -79,6 +81,7 @@ import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.exchange.domain.common.model.Asset;
 import com.cryptoswap.exchange.domain.common.model.CryptoAmount;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
+import com.cryptoswap.exchange.domain.exchange.model.events.AddressScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
@@ -213,6 +216,17 @@ class OutboxEventPublisherTest {
 
     // then
     then(outbox).should().schedule(SOME_DEPOSIT_SCREENING_REQUEST, SOME_EXCHANGE_ID.toString());
+  }
+
+  @Test
+  void shouldAskComplianceServiceToScreenTheRefundAddressKeyedByTheExchangeId() {
+    // when
+    publisher.publish(new AddressScreeningRequested(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE, Asset.BTC,
+      SOME_REFUND_ADDRESS));
+
+    // then
+    then(outbox).should().schedule(addressScreeningRequest(SOME_EXCHANGE_ID, SOME_REFUND_SCREENING_REFERENCE,
+      Asset.BTC, SOME_REFUND_ADDRESS), SOME_EXCHANGE_ID.toString());
   }
 
   @Test

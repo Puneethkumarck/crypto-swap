@@ -1,5 +1,6 @@
 package com.cryptoswap.exchange.common;
 
+import com.cryptoswap.compliance.api.model.AddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.custody.api.model.RequestTransferCommand;
 import com.cryptoswap.exchange.application.config.EventRouting;
@@ -19,6 +20,8 @@ public record TestContext(
   String postingResults,
   String screeningRequests,
   String screeningResults,
+  String addressScreeningRequests,
+  String addressScreeningResults,
   String transferRequests,
   String transferResults,
   String watchRequests,
@@ -35,6 +38,8 @@ public record TestContext(
       .postingResults(routing.inbound().get("posting-result"))
       .screeningRequests(routing.outputFor(DepositScreeningRequest.class).destination())
       .screeningResults(routing.inbound().get("deposit-screening-result"))
+      .addressScreeningRequests(routing.outputFor(AddressScreeningRequest.class).destination())
+      .addressScreeningResults(routing.inbound().get("address-screening-result"))
       .transferRequests(routing.outputFor(RequestTransferCommand.class).destination())
       .transferResults(routing.inbound().get("transfer-result"))
       .watchRequests(routing.outputFor(WatchDepositCommand.class).destination())

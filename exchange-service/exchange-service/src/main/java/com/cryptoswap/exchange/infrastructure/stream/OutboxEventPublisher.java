@@ -1,6 +1,7 @@
 package com.cryptoswap.exchange.infrastructure.stream;
 
 import com.cryptoswap.exchange.domain.EventPublisher;
+import com.cryptoswap.exchange.domain.exchange.model.events.AddressScreeningRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.ApprovalAnswered;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositAddressReleaseRequested;
 import com.cryptoswap.exchange.domain.exchange.model.events.DepositPostingRequested;
@@ -64,6 +65,8 @@ class OutboxEventPublisher implements EventPublisher<StateChangedEvent> {
       case DepositPostingRequested requested -> outbox.schedule(mapper.toPostingRequest(requested),
         requested.publicId().toString());
       case DepositScreeningRequested requested -> outbox.schedule(mapper.toScreeningRequest(requested),
+        requested.publicId().toString());
+      case AddressScreeningRequested requested -> outbox.schedule(mapper.toAddressScreeningRequest(requested),
         requested.publicId().toString());
       case SweepRequested requested -> outbox.schedule(mapper.toTransferRequest(requested),
         requested.publicId().toString());

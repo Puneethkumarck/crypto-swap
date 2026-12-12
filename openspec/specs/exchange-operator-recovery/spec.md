@@ -267,7 +267,7 @@ Each Activity that carries out an order, requests the return or applies its resu
 - **THEN** one withdrawal request is published
 
 ### Requirement: A stop before the sweep waits for an operator
-When a step before the sweep stops in `DEPOSIT_POSTING_FAILED`, `DEPOSIT_SCREENING_FAILED`, `SWEEP_FAILED`, `HOLDING_MOVE_FAILED`, `REFUND_FAILED` or `REFUND_POSTING_FAILED`, the stop SHALL be logged at ERROR. The Workflow SHALL wait, with no timeout, for the step's late result or an operator's order, and SHALL NOT end. A late result SHALL be applied as #40 says, and an order not yet carried out SHALL then lapse.
+When a step before the sweep stops in `DEPOSIT_POSTING_FAILED`, `DEPOSIT_SCREENING_FAILED`, `SWEEP_FAILED`, `HOLDING_MOVE_FAILED`, `REFUND_SCREENING_FAILED`, `REFUND_FAILED` or `REFUND_POSTING_FAILED`, the stop SHALL be logged at ERROR. The Workflow SHALL wait, with no timeout, for the step's late result or an operator's order, and SHALL NOT end. A late result SHALL be applied as #40 says, and an order not yet carried out SHALL then lapse.
 
 #### Scenario: Refused deposit Posting
 - **WHEN** ledger-service refuses the deposit Posting
@@ -326,7 +326,7 @@ A retry SHALL depend on how the step stopped:
 
 #### Scenario: Failed refund retried
 - **WHEN** custody-service reported the refund failed and an operator's retry is carried out
-- **THEN** the Exchange is back in the refund's `_TRIGGERED` Stage and custody-service is sent the refund for the same amount and Refund Address under `{exchangeId}:REFUND_TRIGGERED:2`
+- **THEN** the Refund Address is screened again first (refund-screening); once screening proceeds the Exchange is back in the refund's `_TRIGGERED` Stage and custody-service is sent the refund for the same amount and Refund Address under `{exchangeId}:REFUND_TRIGGERED:2`
 
 #### Scenario: Unrequested refund retried
 - **WHEN** the refund's fee read failed for good and an operator's retry is carried out
@@ -336,11 +336,15 @@ A retry SHALL depend on how the step stopped:
 - **WHEN** ledger-service refused the refund Posting and an operator's retry is carried out
 - **THEN** the Exchange is in `REFUND_POSTING_TRIGGERED` and ledger-service is sent the refund Posting under `{exchangeId}:REFUND_POSTING_TRIGGERED:2`
 
+#### Scenario: Stopped screening retried
+- **WHEN** the screening before a refund was refused or timed out and an operator's retry is carried out
+- **THEN** the Exchange is in `REFUND_SCREENING_TRIGGERED` and compliance-service is sent a screening under the next number
+
 ### Requirement: An operator refunds a deposit that was not swept from custody
-A `REFUND` SHALL be offered in `SWEEP_FAILED` once the sweep has failed or was never requested, not while it has no result. It SHALL refund the deposit from custody as a deposit outside the limits is refunded (exchange-refund), with reason `EXCHANGE_FAILED`. With no Refund Address on file it SHALL wait in `REFUND_ADDRESS_MISSING`, then go to the holding wallet (unclaimed-funds). No Refund Address screening applies until #183 lands.
+A `REFUND` SHALL be offered in `SWEEP_FAILED` once the sweep has failed or was never requested, not while it has no result. It SHALL refund the deposit from custody as a deposit outside the limits is refunded (exchange-refund), with reason `EXCHANGE_FAILED`. With no Refund Address on file it SHALL wait in `REFUND_ADDRESS_MISSING`, then go to the holding wallet (unclaimed-funds). The Refund Address on file SHALL be screened first (refund-screening).
 
 #### Scenario: Refund of a failed sweep
-- **WHEN** an Exchange with Refund Address `bc1qrefund` stopped in `SWEEP_FAILED` after its sweep of 0.5 BTC failed, an operator orders a `REFUND`, and custody-service estimates the fee at 0.0001 BTC
+- **WHEN** an Exchange with Refund Address `bc1qrefund` stopped in `SWEEP_FAILED` after its sweep of 0.5 BTC failed, an operator orders a `REFUND`, screening proceeds for `bc1qrefund`, and custody-service estimates the fee at 0.0001 BTC
 - **THEN** the Exchange moves to `REFUND_TRIGGERED`, reads Failed with `failedReason` `EXCHANGE_FAILED`, and custody-service is sent a `REFUND` of 0.4999 BTC to `bc1qrefund` under `{exchangeId}:REFUND_TRIGGERED`
 
 #### Scenario: Refund with no Refund Address

@@ -142,6 +142,9 @@ import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundUnavail
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundedExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.refundingExchange;
 import static com.cryptoswap.exchange.test.fixtures.RefundFixtures.screenedExchangeWithoutRefundAddress;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningCompletedExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningExchange;
+import static com.cryptoswap.exchange.test.fixtures.RefundScreeningFixtures.refundScreeningStoppedExchange;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REFUND_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_RELEASE_ORDER;
 import static com.cryptoswap.exchange.test.fixtures.ReviewFixtures.SOME_REVIEW_CLOCK;
@@ -518,6 +521,9 @@ class ExchangeTest {
         Map.entry(Exchange.Stage.HOLDING_POSTING_FAILED, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.HOLDING_REFUND_TRIGGERED, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.VENUE_RETURN_ADDRESS_MISSING, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.REFUND_SCREENING_TRIGGERED, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.REFUND_SCREENING_COMPLETED, Exchange.Status.REFUND_PENDING),
+        Map.entry(Exchange.Stage.REFUND_SCREENING_FAILED, Exchange.Status.REFUND_PENDING),
         Map.entry(Exchange.Stage.VENUE_RETURN_TRIGGERED, Exchange.Status.FAILED),
         Map.entry(Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Status.FAILED),
         Map.entry(Exchange.Stage.VENUE_RETURN_COMPLETED, Exchange.Status.REFUNDED),
@@ -708,6 +714,48 @@ class ExchangeTest {
       new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_ADDRESS_MISSING),
       new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED, Exchange.Stage.REFUND_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED, Exchange.Stage.SWEEP_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_RELEASED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_REFUSED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.DEPOSIT_SCREENING_COMPLETED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.SWEEP_FAILED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.AWAITING_APPROVAL,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_ADDRESS_MISSING,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_MOVE_FAILED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_POSTING_COMPLETED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.HOLDING_POSTING_FAILED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_FAILED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_TRIGGERED,
+        Exchange.Stage.REFUND_SCREENING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_TRIGGERED,
+        Exchange.Stage.REFUND_SCREENING_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_TRIGGERED,
+        Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_FAILED,
+        Exchange.Stage.REFUND_SCREENING_COMPLETED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_FAILED,
+        Exchange.Stage.REFUND_SCREENING_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_FAILED,
+        Exchange.Stage.REFUND_FAILED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_COMPLETED,
+        Exchange.Stage.REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_COMPLETED,
+        Exchange.Stage.UNAPPROVED_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_COMPLETED,
+        Exchange.Stage.HOLDING_REFUND_TRIGGERED),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_COMPLETED,
+        Exchange.Stage.REFUND_UNAVAILABLE),
+      new StateMachine.Transition<>(Exchange.Stage.REFUND_SCREENING_COMPLETED,
+        Exchange.Stage.REFUND_FAILED),
       new StateMachine.Transition<>(Exchange.Stage.AWAITING_DEPOSIT, Exchange.Stage.EXPIRED),
       new StateMachine.Transition<>(Exchange.Stage.EXPIRED, Exchange.Stage.DEPOSIT_CONFIRMING));
 
@@ -894,6 +942,9 @@ class ExchangeTest {
         case VENUE_RETURN_POSTING_TRIGGERED -> returnPostingExchange(COMPLETED_RETURN);
         case VENUE_RETURN_POSTING_COMPLETED -> returnPostedExchange();
         case VENUE_RETURN_POSTING_FAILED -> returnPostingFailedExchange();
+        case REFUND_SCREENING_TRIGGERED -> refundScreeningExchange();
+        case REFUND_SCREENING_COMPLETED -> refundScreeningCompletedExchange();
+        case REFUND_SCREENING_FAILED -> refundScreeningStoppedExchange();
         case EXPIRED -> expiredExchange();
       };
     }
@@ -1385,7 +1436,7 @@ class ExchangeTest {
           Exchange.Stage.SWEEP_FAILED, Exchange.Stage.VENUE_CREDIT_FAILED, Exchange.Stage.SWEEP_POSTING_FAILED,
           Exchange.Stage.VENUE_ORDER_FAILED, Exchange.Stage.VENUE_ORDER_POSTING_FAILED,
           Exchange.Stage.PAYOUT_FAILED, Exchange.Stage.REFUND_FAILED, Exchange.Stage.HOLDING_MOVE_FAILED,
-          Exchange.Stage.VENUE_RETURN_FAILED)
+          Exchange.Stage.VENUE_RETURN_FAILED, Exchange.Stage.REFUND_SCREENING_FAILED)
         .contains(stage));
     }
 
