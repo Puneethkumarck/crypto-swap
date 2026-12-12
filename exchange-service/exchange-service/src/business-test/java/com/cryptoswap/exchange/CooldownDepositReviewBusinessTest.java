@@ -116,6 +116,7 @@ class CooldownDepositReviewBusinessTest extends BusinessTest {
     // when
     var decided = post(OpsRoutes.COOLDOWN_DEPOSIT_REVIEW_DECISION, created, transferId, "held-refund",
       new CooldownDepositReviewRequest(CooldownReviewOutcome.REFUND, REASON));
+    extra.publishExtraDepositRefundCleared(created, transferId);
     var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
     helper.publishTransferResult(completed(request, "0xrefund", new BigDecimal("0.00005"), AssetCode.BTC));
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
@@ -174,6 +175,7 @@ class CooldownDepositReviewBusinessTest extends BusinessTest {
       new CooldownDepositRescreenRequest(REASON));
     var again = extra.screeningRequest(created, referenceOf(created, transferId, "SCREENING:2"));
     helper.publishDecision(created, again.reference(), Decision.PROCEED);
+    extra.publishExtraDepositRefundCleared(created, transferId);
     var request = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
     helper.publishTransferResult(completed(request, "0xrefund", new BigDecimal("0.00005"), AssetCode.BTC));
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));

@@ -5,6 +5,7 @@ import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.partFille
 import static com.cryptoswap.exchange.test.fixtures.VenueOrderFixtures.venueOrderPostingReference;
 import static com.cryptoswap.venue.api.model.VenueOrderContractFixtures.amountOf;
 
+import com.cryptoswap.compliance.api.model.AddressScreeningRequest;
 import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.compliance.api.model.DepositScreeningRequest;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -31,6 +32,7 @@ public class ExtraDepositBusinessTestHelper implements AutoCloseable {
   private final KafkaTestTopic postingRequests;
   private final KafkaTestTopic transferRequests;
   private final KafkaTestTopic screeningRequests;
+  private final KafkaTestTopic addressScreeningRequests;
   private final KafkaTestTopic watchRequests;
   private final KafkaTestTopic orderRequests;
   private final KafkaTestTopic withdrawRequests;
@@ -42,6 +44,7 @@ public class ExtraDepositBusinessTestHelper implements AutoCloseable {
     this.postingRequests = new KafkaTestTopic(context.kafkaBrokers(), context.postingRequests());
     this.transferRequests = new KafkaTestTopic(context.kafkaBrokers(), CustodyTopics.TRANSFER_REQUESTS);
     this.screeningRequests = new KafkaTestTopic(context.kafkaBrokers(), context.screeningRequests());
+    this.addressScreeningRequests = new KafkaTestTopic(context.kafkaBrokers(), context.addressScreeningRequests());
     this.watchRequests = new KafkaTestTopic(context.kafkaBrokers(), context.watchRequests());
     this.orderRequests = new KafkaTestTopic(context.kafkaBrokers(), context.orderRequests());
     this.withdrawRequests = new KafkaTestTopic(context.kafkaBrokers(), context.withdrawRequests());
@@ -104,6 +107,24 @@ public class ExtraDepositBusinessTestHelper implements AutoCloseable {
     return objectMapper.readValue(records.getFirst().value(), DepositScreeningRequest.class);
   }
 
+  public AddressScreeningRequest addressScreeningRequest(ExchangeResponse created, String reference) {
+    var records = addressScreeningRequests.await(record -> keyedBy(created).test(record)
+      && reference.equals(objectMapper.readValue(record.value(), AddressScreeningRequest.class).reference()),
+      1, PATIENCE);
+    return objectMapper.readValue(records.getFirst().value(), AddressScreeningRequest.class);
+  }
+
+  public AddressScreeningRequest publishExtraDepositRefundCleared(ExchangeResponse created, String transferId) {
+    return publishExtraDepositRefundDecision(created, transferId, 1, Decision.PROCEED);
+  }
+
+  public AddressScreeningRequest publishExtraDepositRefundDecision(ExchangeResponse created, String transferId,
+    int number, Decision decision) {
+    var request = addressScreeningRequest(created, referenceOf(created, transferId, "ADDRESS:" + number));
+    helper.publishAddressDecision(created, request.reference(), decision);
+    return request;
+  }
+
   public int transferRequestsWithin(ExchangeResponse created, Duration within) {
     return transferRequests.readFor(keyedBy(created), within).size();
   }
@@ -121,6 +142,7 @@ public class ExtraDepositBusinessTestHelper implements AutoCloseable {
     withdrawRequests.close();
     orderRequests.close();
     watchRequests.close();
+    addressScreeningRequests.close();
     screeningRequests.close();
     transferRequests.close();
     postingRequests.close();

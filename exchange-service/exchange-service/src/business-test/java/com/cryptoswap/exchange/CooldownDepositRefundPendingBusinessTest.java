@@ -114,6 +114,7 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
     // when
     exchangeServiceClient.giveRefundAddress(created.exchangeId(), UUID.randomUUID().toString(),
       REFUND_ADDRESS_REQUEST);
+    extra.publishExtraDepositRefundCleared(created, transferId);
     var refund = extra.transferRequest(created, referenceOf(created, transferId, "RETURN:1"));
     helper.publishTransferResult(completed(refund, "0xrefund", new BigDecimal("0.00005"), AssetCode.BTC));
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "RETURNED:1")));
@@ -145,6 +146,7 @@ class CooldownDepositRefundPendingBusinessTest extends BusinessTest {
 
     // when
     var released = release(created);
+    extra.publishExtraDepositRefundCleared(created, transferId);
     var claim = extra.transferRequest(created, referenceOf(created, transferId, "CLAIM:1"));
     helper.publishTransferResult(completed(claim, "0xclaim", new BigDecimal("0.00005"), AssetCode.BTC));
     helper.publishPosted(extra.posting(created, referenceOf(created, transferId, "CLAIMED:1")));

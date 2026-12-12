@@ -21,6 +21,6 @@
 
 ## 4. End to end and docs
 
-- [ ] 4.1 Add `publishExtraDepositRefundCleared` (and a refusal variant) to the business test helper. Add business tests for a cooldown refund screened and sent (no return before the proceed) and one stopped by a refusal. Update every business test that reaches a cooldown refund (grep `RETURN_DEPOSIT`, `REFUND_FROM_HOLDING`, `stubReturn`). Verify each changed class with `businessTest --tests`.
-- [ ] 4.2 Add the extra deposit's refunds to ADR-0024's #201 refinement, and update exchange-service's row in `docs/agents/harness.md` and `CONTEXT.md` where they describe the refund screening or the cooldown refund. Verify by reading the diff.
-- [ ] 4.3 Run `make fast` and verify it exits 0.
+- [x] 4.1 Add `publishExtraDepositRefundCleared` (and a refusal variant) to the business test helper. Add business tests for a cooldown refund screened and sent (no return before the proceed) and one stopped by a refusal. Update every business test that reaches a cooldown refund (grep `RETURN_DEPOSIT`, `REFUND_FROM_HOLDING`, `stubReturn`). Verify each changed class with `businessTest --tests`.
+- [x] 4.2 Add the extra deposit's refunds to ADR-0024's #201 refinement, and update exchange-service's row in `docs/agents/harness.md` and `CONTEXT.md` where they describe the refund screening or the cooldown refund. Verify by reading the diff.
+- [x] 4.3 Run `make fast` and verify it exits 0.
