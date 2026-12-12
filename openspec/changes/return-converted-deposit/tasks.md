@@ -21,9 +21,9 @@
 
 ## 5. Integration and business tests
 
-- [ ] 5.1 Ops route integration test: `RETURN` from `PAYOUT_FAILED` answers 200 and is audited; after a timeout answers 409
-- [ ] 5.2 Business tests: a fully converted deposit returned with its shortfall written off through the Ops Console, and a part-filled sell-back retried
+- [x] 5.1 Ops route integration test: `RETURN` from `PAYOUT_FAILED` answers 200 and is audited; after a timeout answers 409
+- [x] 5.2 Business tests: a fully converted deposit returned with its shortfall written off through the Ops Console, and a part-filled sell-back retried
 
 ## 6. Docs
 
-- [ ] 6.1 `docs/agents/harness.md` exchange-service row
+- [x] 6.1 `docs/agents/harness.md` exchange-service row

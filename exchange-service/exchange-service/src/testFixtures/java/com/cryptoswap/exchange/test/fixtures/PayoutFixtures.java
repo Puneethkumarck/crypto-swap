@@ -171,6 +171,14 @@ public final class PayoutFixtures {
     return payingOutExchange().failPayout(SOME_SWEEP_CLOCK).exchange();
   }
 
+  public static Exchange uniquePayoutRefusedExchange() {
+    return paidOut(uniquePayingOutExchange(), FAILED_PAYOUT).getLast().exchange();
+  }
+
+  public static Exchange uniquePayoutTimedOutExchange() {
+    return uniquePayingOutExchange().failPayout(SOME_SWEEP_CLOCK).exchange();
+  }
+
   public static Exchange payoutRefusedExchange() {
     return paidOut(payingOutExchange(), FAILED_PAYOUT).getLast().exchange();
   }

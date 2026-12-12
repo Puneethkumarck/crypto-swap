@@ -4,6 +4,8 @@ import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.ALICE_KEY;
 import static com.cryptoswap.exchange.test.fixtures.OperatorFixtures.bearer;
 import static com.cryptoswap.exchange.test.fixtures.OpsExchangeFixtures.exchangeResponseOf;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayoutRefusedExchange;
+import static com.cryptoswap.exchange.test.fixtures.PayoutFixtures.uniquePayoutTimedOutExchange;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.SOME_RECOVERY_REASON;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.refundOrder;
 import static com.cryptoswap.exchange.test.fixtures.RecoveryFixtures.retryOrder;
@@ -121,6 +123,38 @@ class RecoveryOrderControllerIntegrationTest extends RestControllerAbstractTest 
       .isEqualTo(failed.orderRecovery(returnOrder("recovery-return"), Clock.systemUTC()).exchange());
     assertThat(actionsOn(failed)).extracting(OperatorActionResponse::action)
       .containsExactly(OperatorActionType.RETURN_FROM_VENUE);
+  }
+
+  @Test
+  void shouldRecordAReturnOfAConvertedDepositAfterARefusedPayout() throws Exception {
+    // given
+    var refused = exchanges.save(uniquePayoutRefusedExchange());
+
+    // when
+    var result = order(refused.publicId(), "recovery-converted-return", RecoveryAction.RETURN);
+
+    // then
+    assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
+    assertThat(exchanges.findByPublicId(refused.publicId())).get().usingRecursiveComparison()
+      .ignoringFields("version", "recoveries.orderedAt")
+      .isEqualTo(refused.orderRecovery(returnOrder("recovery-converted-return"), Clock.systemUTC()).exchange());
+    assertThat(actionsOn(refused)).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.RETURN_FROM_VENUE);
+    assertThat(recoverySignals(refused)).isEqualTo(1);
+  }
+
+  @Test
+  void shouldRefuseAReturnOfAConvertedDepositWhosePayoutTimedOut() throws Exception {
+    // given
+    var timedOut = exchanges.save(uniquePayoutTimedOutExchange());
+
+    // when
+    var result = order(timedOut.publicId(), "recovery-converted-return-timed-out", RecoveryAction.RETURN);
+
+    // then
+    assertApiError(result, HttpStatus.CONFLICT, ErrorCodes.RECOVERY_NOT_OFFERED,
+      "Exchange %s is offered no RETURN in PAYOUT_FAILED".formatted(timedOut.publicId()));
+    assertUnchanged(timedOut);
   }
 
   @Test
