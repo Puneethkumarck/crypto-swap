@@ -103,6 +103,80 @@ class ExtraDepositWorkflowImplTest {
   }
 
   @Test
+  void shouldApplyTheDecisionOnTheRefundAddressThenAskForTheNextStep() {
+    // given
+    var screening = ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":ADDRESS:1", Duration.ofMinutes(30)));
+    var decision = new ScreeningSignal(PREFIX + ":ADDRESS:1", ScreeningDecision.PROCEED);
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(screening, ExtraDepositStep.SETTLED);
+    signalWithStart();
+
+    // when
+    stub().screeningResult(decision);
+
+    // then
+    awaitClosed();
+    then(activities).should().applyScreening(EXCHANGE_ID, TRANSFER_ID, decision);
+    then(activities).should(times(2)).next(EXCHANGE_ID, TRANSFER_ID);
+  }
+
+  @Test
+  void shouldMarkTheRefundAddressScreeningDelayedAndStillApplyALateDecision() {
+    // given
+    var screening = ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":ADDRESS:1", Duration.ofMinutes(30)));
+    var late = new ScreeningSignal(PREFIX + ":ADDRESS:1", ScreeningDecision.REFUSE);
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(screening, ExtraDepositStep.SETTLED);
+    signalWithStart();
+
+    // when
+    environment.sleep(Duration.ofMinutes(90));
+    stub().screeningResult(late);
+
+    // then
+    awaitClosed();
+    then(activities).should().timedOut(EXCHANGE_ID, TRANSFER_ID, PREFIX + ":ADDRESS:1");
+    then(activities).should().applyScreening(EXCHANGE_ID, TRANSFER_ID, late);
+  }
+
+  @Test
+  void shouldAskAgainWhenAnOperatorActsOnAStoppedRefundScreening() {
+    // given
+    var again = ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":ADDRESS:2", Duration.ofMinutes(30)));
+    var decision = new ScreeningSignal(PREFIX + ":ADDRESS:2", ScreeningDecision.PROCEED);
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE, again,
+      ExtraDepositStep.SETTLED);
+    signalWithStart();
+    environment.sleep(Duration.ofDays(1));
+
+    // when
+    stub().changed();
+    stub().screeningResult(decision);
+
+    // then
+    awaitClosed();
+    then(activities).should().applyScreening(EXCHANGE_ID, TRANSFER_ID, decision);
+    then(activities).should(times(3)).next(EXCHANGE_ID, TRANSFER_ID);
+  }
+
+  @Test
+  void shouldIgnoreADepositScreeningDecisionWhileTheRefundAddressIsScreened() {
+    // given
+    var screening = ExtraDepositStep.waitingFor(new ResultWait(PREFIX + ":ADDRESS:1", Duration.ofMinutes(30)));
+    var other = new ScreeningSignal(PREFIX + ":SCREENING:1", ScreeningDecision.PROCEED);
+    var decision = new ScreeningSignal(PREFIX + ":ADDRESS:1", ScreeningDecision.PROCEED);
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(screening, ExtraDepositStep.SETTLED);
+    signalWithStart();
+
+    // when
+    stub().screeningResult(other);
+    stub().screeningResult(decision);
+
+    // then
+    awaitClosed();
+    then(activities).should(never()).applyScreening(EXCHANGE_ID, TRANSFER_ID, other);
+    then(activities).should().applyScreening(EXCHANGE_ID, TRANSFER_ID, decision);
+  }
+
+  @Test
   void shouldReleaseTheAddressOnlyOnceTheRestartedCooldownEnds() {
     // given
     var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));

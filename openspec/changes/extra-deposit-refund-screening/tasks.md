@@ -16,8 +16,8 @@
 
 ## 3. The Workflow
 
-- [ ] 3.1 Add `ExtraDepositWorkflowImplTest` cases for a refund screening wait: proceed applied, timeout then late decision, and a change (an operator's retry or address) waking the loop. Verify the class passes.
-- [ ] 3.2 Record new histories with `recordWorkflowHistories --tests` for: screened and sent; refused then an operator's address; refused then retried; a claim from the holding wallet screened and sent. Re-check the existing recorder scenarios that reach a refund. Run `ExtraDepositWorkflowReplayTest`, and prove a new history covers the step with a deliberate break (a changed result shape for `applyScreening` or an extra Activity call) that the replay test catches.
+- [x] 3.1 Add `ExtraDepositWorkflowImplTest` cases for a refund screening wait: proceed applied, timeout then late decision, and a change (an operator's retry or address) waking the loop. Verify the class passes.
+- [x] 3.2 Record new histories with `recordWorkflowHistories --tests` for: screened and sent; refused then an operator's address; refused then retried; a claim from the holding wallet screened and sent. Re-check the existing recorder scenarios that reach a refund. Run `ExtraDepositWorkflowReplayTest`, and prove a new history covers the step with a deliberate break (a changed result shape for `applyScreening` or an extra Activity call) that the replay test catches.
 
 ## 4. End to end and docs
 

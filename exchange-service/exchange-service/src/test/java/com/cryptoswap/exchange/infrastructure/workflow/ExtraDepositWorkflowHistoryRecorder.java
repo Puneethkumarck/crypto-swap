@@ -212,6 +212,184 @@ class ExtraDepositWorkflowHistoryRecorder {
   }
 
   @Test
+  void shouldRecordACooldownRefundWhoseAddressIsScreenedThenSent() throws IOException {
+    // given
+    var deposit = PREFIX + ":DEPOSIT:1";
+    var screening = PREFIX + ":SCREENING:1";
+    var address = PREFIX + ":ADDRESS:1";
+    var returning = PREFIX + ":RETURN:1";
+    var returned = PREFIX + ":RETURNED:1";
+    var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(
+      ExtraDepositStep.waitingFor(new ResultWait(deposit, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingFor(new ResultWait(screening, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(address, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(returning, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(returned, POSTING_TIMEOUT)),
+      ExtraDepositStep.settledReleasingAt(releaseAt));
+    start();
+    workflow().postingResult(new PostingSignal(deposit, PostingOutcome.POSTED));
+    awaitNext(2);
+    workflow().screeningResult(new ScreeningSignal(screening, ScreeningDecision.PROCEED));
+    awaitNext(3);
+    workflow().screeningResult(new ScreeningSignal(address, ScreeningDecision.PROCEED));
+    awaitNext(4);
+    workflow().transferResult(new TransferSignal(returning, TransferOutcome.COMPLETED, "0xrefund", null, null));
+    awaitNext(5);
+    workflow().postingResult(new PostingSignal(returned, PostingOutcome.POSTED));
+    awaitNext(6);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitClosed();
+
+    // when
+    var history = write("cooldown-refund-address-screened-then-sent.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordACooldownRefundWhoseAddressIsRefusedThenAnOperatorsAddressSent() throws IOException {
+    // given
+    var deposit = PREFIX + ":DEPOSIT:1";
+    var screening = PREFIX + ":SCREENING:1";
+    var refused = PREFIX + ":ADDRESS:1";
+    var address = PREFIX + ":ADDRESS:2";
+    var returning = PREFIX + ":RETURN:1";
+    var returned = PREFIX + ":RETURNED:1";
+    var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(
+      ExtraDepositStep.waitingFor(new ResultWait(deposit, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingFor(new ResultWait(screening, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(refused, Duration.ofMinutes(30))),
+      ExtraDepositStep.WAITING_FOR_A_CHANGE,
+      ExtraDepositStep.waitingFor(new ResultWait(address, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(returning, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(returned, POSTING_TIMEOUT)),
+      ExtraDepositStep.settledReleasingAt(releaseAt));
+    start();
+    workflow().postingResult(new PostingSignal(deposit, PostingOutcome.POSTED));
+    awaitNext(2);
+    workflow().screeningResult(new ScreeningSignal(screening, ScreeningDecision.PROCEED));
+    awaitNext(3);
+    workflow().screeningResult(new ScreeningSignal(refused, ScreeningDecision.REFUSE));
+    awaitNext(4);
+    workflow().changed();
+    awaitNext(5);
+    workflow().screeningResult(new ScreeningSignal(address, ScreeningDecision.PROCEED));
+    awaitNext(6);
+    workflow().transferResult(new TransferSignal(returning, TransferOutcome.COMPLETED, "0xrefund", null, null));
+    awaitNext(7);
+    workflow().postingResult(new PostingSignal(returned, PostingOutcome.POSTED));
+    awaitNext(8);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitClosed();
+
+    // when
+    var history = write("cooldown-refund-address-refused-then-operators-address-sent.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordACooldownRefundWhoseAddressScreeningTimedOutThenRetried() throws IOException {
+    // given
+    var deposit = PREFIX + ":DEPOSIT:1";
+    var screening = PREFIX + ":SCREENING:1";
+    var delayed = PREFIX + ":ADDRESS:1";
+    var again = PREFIX + ":ADDRESS:2";
+    var returning = PREFIX + ":RETURN:1";
+    var returned = PREFIX + ":RETURNED:1";
+    var releaseAt = Instant.ofEpochMilli(environment.currentTimeMillis()).plus(Duration.ofDays(7));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(
+      ExtraDepositStep.waitingFor(new ResultWait(deposit, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingFor(new ResultWait(screening, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(delayed, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(again, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(returning, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(returned, POSTING_TIMEOUT)),
+      ExtraDepositStep.settledReleasingAt(releaseAt.plus(Duration.ofHours(1))));
+    start();
+    workflow().postingResult(new PostingSignal(deposit, PostingOutcome.POSTED));
+    awaitNext(2);
+    workflow().screeningResult(new ScreeningSignal(screening, ScreeningDecision.PROCEED));
+    awaitNext(3);
+    environment.sleep(Duration.ofMinutes(31));
+    then(activities).should(timeout(PATIENCE.toMillis())).timedOut(EXCHANGE_ID, TRANSFER_ID, delayed);
+    workflow().changed();
+    awaitNext(4);
+    workflow().screeningResult(new ScreeningSignal(again, ScreeningDecision.PROCEED));
+    awaitNext(5);
+    workflow().transferResult(new TransferSignal(returning, TransferOutcome.COMPLETED, "0xrefund", null, null));
+    awaitNext(6);
+    workflow().postingResult(new PostingSignal(returned, PostingOutcome.POSTED));
+    awaitNext(7);
+    environment.sleep(Duration.ofDays(7).plusHours(2));
+    awaitClosed();
+
+    // when
+    var history = write("cooldown-refund-address-screening-timed-out-then-retried.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
+  void shouldRecordAClaimFromTheHoldingWalletWhoseAddressIsScreenedThenSent() throws IOException {
+    // given
+    var deposit = PREFIX + ":DEPOSIT:1";
+    var screening = PREFIX + ":SCREENING:1";
+    var hold = PREFIX + ":HOLD:1";
+    var held = PREFIX + ":HELD:1";
+    var address = PREFIX + ":ADDRESS:1";
+    var claim = PREFIX + ":CLAIM:1";
+    var claimed = PREFIX + ":CLAIMED:1";
+    var now = Instant.ofEpochMilli(environment.currentTimeMillis());
+    var wakeAt = now.plus(Duration.ofDays(7));
+    var releaseAt = now.plus(Duration.ofDays(14));
+    given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(
+      ExtraDepositStep.waitingFor(new ResultWait(deposit, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingFor(new ResultWait(screening, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingUntil(wakeAt),
+      ExtraDepositStep.waitingFor(new ResultWait(hold, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(held, POSTING_TIMEOUT)),
+      ExtraDepositStep.waitingUntil(releaseAt),
+      ExtraDepositStep.WAITING_FOR_A_CHANGE,
+      ExtraDepositStep.waitingFor(new ResultWait(address, Duration.ofMinutes(30))),
+      ExtraDepositStep.waitingFor(new ResultWait(claim, Duration.ofHours(2))),
+      ExtraDepositStep.waitingFor(new ResultWait(claimed, POSTING_TIMEOUT)),
+      ExtraDepositStep.SETTLED);
+    start();
+    workflow().postingResult(new PostingSignal(deposit, PostingOutcome.POSTED));
+    awaitNext(2);
+    workflow().screeningResult(new ScreeningSignal(screening, ScreeningDecision.PROCEED));
+    awaitNext(3);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitNext(4);
+    workflow().transferResult(new TransferSignal(hold, TransferOutcome.COMPLETED, "0xmove", null, null));
+    awaitNext(5);
+    workflow().postingResult(new PostingSignal(held, PostingOutcome.POSTED));
+    awaitNext(6);
+    environment.sleep(Duration.ofDays(7).plusMinutes(1));
+    awaitNext(7);
+    workflow().changed();
+    awaitNext(8);
+    workflow().screeningResult(new ScreeningSignal(address, ScreeningDecision.PROCEED));
+    awaitNext(9);
+    workflow().transferResult(new TransferSignal(claim, TransferOutcome.COMPLETED, "0xclaim", null, null));
+    awaitNext(10);
+    workflow().postingResult(new PostingSignal(claimed, PostingOutcome.POSTED));
+    awaitClosed();
+
+    // when
+    var history = write("cooldown-claim-address-screened-then-sent.json");
+
+    // then
+    assertThat(history).isNotEmptyFile();
+  }
+
+  @Test
   void shouldRecordADepositDroppedWhileConfirming() throws IOException {
     // given
     given(activities.next(EXCHANGE_ID, TRANSFER_ID)).willReturn(ExtraDepositStep.WAITING_FOR_A_CHANGE,
