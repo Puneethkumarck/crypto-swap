@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -25,6 +26,8 @@ import java.time.Duration;
 public class RecipientScreeningStubDefinition
   extends
     StubDefinition<RecipientAddressScreeningRequest, ScreeningDecisionResponse> {
+
+  private static final String UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
   static final String PATH = "/internal/v1/screenings/recipient-address";
   private static final String RECOVERY = "compliance-service recovers";
@@ -78,6 +81,7 @@ public class RecipientScreeningStubDefinition
 
   public void respondsForAnyExchange(Asset asset, String address, Decision decision, Duration delay) {
     server.stubFor(post(urlPathEqualTo(PATH))
+      .withRequestBody(matchingJsonPath("$.exchangeId", matching(UUID_PATTERN)))
       .withRequestBody(matchingJsonPath("$.asset", equalTo(asset.name())))
       .withRequestBody(matchingJsonPath("$.address", equalTo(address)))
       .withHeader("Authorization", absent())
@@ -87,5 +91,18 @@ public class RecipientScreeningStubDefinition
           .formatted(decision))
         .withTransformers("response-template")
         .withFixedDelay((int) delay.toMillis())));
+  }
+
+  public void respondsForAnyUnassignedDeposit(Asset asset, String address, Decision decision) {
+    server.stubFor(post(urlPathEqualTo(PATH))
+      .withRequestBody(matchingJsonPath("$.unassignedDepositId", matching(UUID_PATTERN)))
+      .withRequestBody(matchingJsonPath("$.asset", equalTo(asset.name())))
+      .withRequestBody(matchingJsonPath("$.address", equalTo(address)))
+      .withHeader("Authorization", absent())
+      .willReturn(aResponse()
+        .withHeader("Content-Type", "application/json")
+        .withBody("{\"unassignedDepositId\":\"{{jsonPath request.body '$.unassignedDepositId'}}\",\"decision\":\"%s\"}"
+          .formatted(decision))
+        .withTransformers("response-template")));
   }
 }

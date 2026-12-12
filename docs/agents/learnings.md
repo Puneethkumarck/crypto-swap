@@ -495,7 +495,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 
 ### `ExtraDepositBusinessTest`'s restarted-cooldown test is timing-flaky
 
-#181, 2026-12-12. `shouldScreenRefundLessTheFeeAndReleaseAfterTheRestartedCooldownADepositToAnExpiredExchange` waits out a 15-second cooldown and fails now and then with a release on `custody.deposit-address-releases.v1` before the old end, when the class runs slowly. It failed in two of five runs of the class on #180 and #181, both on branches that did not touch the cooldown, and passed on the rerun. Treat a failure there as flaky the first time: rerun the class alone, then the gate once.
+#181, 2026-12-12. `shouldScreenRefundLessTheFeeAndReleaseAfterTheRestartedCooldownADepositToAnExpiredExchange` waits out a 15-second cooldown and fails now and then with a release on `custody.deposit-address-releases.v1` before the old end, when the class runs slowly. It failed in two of five runs of the class on #180 and #181, and again in #179's, #183's and #187's runs, every time on branches that did not touch the cooldown, and passed on the rerun. Treat a failure there as flaky the first time: rerun the class alone, then the gate once.
 
 ### MySQL's default collation ignores case, so a key that Java compares exactly must compare the same way
 
@@ -516,3 +516,7 @@ Leave out what happened on one issue (it is in the pull request), and what the c
 ### A reference sent to compliance-service must change with every field it screens, not only with the caller's key
 
 #183, 2026-12-12. compliance-service answers a screening reference on record for another address with 422 `CSW-CMP-0008`, which exchange-service turns into a sanitised 500, and a refused request records nothing on the Exchange, so the caller may retry its key with another address. A reference built from the idempotency key alone failed that retry; both reviewers found it. Hash the key together with the address (`ScreeningReferences.refundAddress`), so a replay repeats its reference and any other payload gets a new one.
+
+### A nullable field added to a compliance-service request reaches WireMock as an explicit `null`
+
+#187, 2026-12-12. The Feign client and Spring MVC write a record's null components as `"field": null`, so an `equalToJson` body in `ComplianceServiceClientTest` or a `Map` of an expected answer stops matching when a nullable component is added. A request without an Exchange also matched `stubScreeningForAnyExchange`, which now requires a UUID in `$.exchangeId`. Add the null fields to expected bodies, and give a second kind of subject its own stub (`stubScreeningForAnyUnassignedDeposit`).

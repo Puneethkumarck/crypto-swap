@@ -15,6 +15,7 @@ import static com.cryptoswap.ledger.api.model.PostingFixtures.refused;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
 import com.cryptoswap.custody.api.model.CustodyTopics;
@@ -51,6 +52,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -146,6 +148,9 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   void shouldRecordReturnAndRecordTheReturnOfADepositNoExchangeHeld() throws Exception {
     // given
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyUnassignedDeposit(com.cryptoswap.compliance.api.model.Asset.BTC,
+      RETURN_ADDRESS,
+      Decision.PROCEED);
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
 
     // when
@@ -189,6 +194,32 @@ class UnassignedDepositBusinessTest extends BusinessTest {
         btc("0.01"), 2, 2, UnassignedDepositStatus.RETURN_POSTING_COMPLETED, Instant.EPOCH, null, Instant.EPOCH,
         new DepositReturnResponse(1, RETURN_ADDRESS, REASON, ALICE, btc("0.00995"), btc("0.00005"), RETURN_HASH,
           btc("0.00004"), null)));
+  }
+
+  @Test
+  void shouldRefuseAReturnToADestinationScreeningRefusesAndSendNothing() throws Exception {
+    // given
+    custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyUnassignedDeposit(com.cryptoswap.compliance.api.model.Asset.BTC,
+      RETURN_ADDRESS, Decision.REFUSE);
+    publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, unassignedDepositNotification(DEPOSIT_ADDRESS, TRANSFER_ID,
+      DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
+    var depositPosting = only(postingRequests.await(record -> DEPOSIT_ADDRESS.equals(record.key()), 1, PATIENCE),
+      PostingRequestedEvent.class);
+    publish(context.postingResults(), posted(depositPosting));
+    var recorded = awaitStatus(UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED);
+
+    // when
+    var refused = sendReturn(recorded.id(), "business-return-refused");
+
+    // then
+    assertThat(refused.statusCode()).as(refused.body()).isEqualTo(400);
+    assertThat(objectMapper.readValue(refused.body(), ApiError.class).code()).isEqualTo("CSW-EXC-0049");
+    assertThat(awaitStatus(UnassignedDepositStatus.DEPOSIT_POSTING_COMPLETED).depositReturn()).isNull();
+    assertThat(transferRequests.readFor(record -> DEPOSIT_ADDRESS.equals(record.key()), Duration.ofSeconds(2)))
+      .isEmpty();
+    assertThat(actionsOn(recorded.id())).extracting(OperatorActionResponse::action)
+      .containsExactly(OperatorActionType.RETURN_DESTINATION_REFUSED);
   }
 
   @Test
@@ -251,6 +282,9 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   void shouldRetryARefusedReturnPostingToItsRecord() throws Exception {
     // given
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyUnassignedDeposit(com.cryptoswap.compliance.api.model.Asset.BTC,
+      RETURN_ADDRESS,
+      Decision.PROCEED);
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, RETURN_RETRIED_ADDRESS, unassignedDepositNotification(
       RETURN_RETRIED_ADDRESS, RETURN_RETRIED_TRANSFER_ID, DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));
@@ -369,6 +403,9 @@ class UnassignedDepositBusinessTest extends BusinessTest {
   private UnassignedDepositResponse feePostingRefused(String address, String transferId, String key)
     throws IOException, InterruptedException {
     custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, RETURN_ADDRESS, true, null, null));
+    complianceService.stubScreeningForAnyUnassignedDeposit(com.cryptoswap.compliance.api.model.Asset.BTC,
+      RETURN_ADDRESS,
+      Decision.PROCEED);
     custodyService.stubNetworkFee(new NetworkFeeResponse(AssetCode.BTC, AssetCode.BTC, new BigDecimal("0.00005")));
     publish(CustodyTopics.DEPOSIT_NOTIFICATIONS, address, unassignedDepositNotification(address, transferId,
       DEPOSIT_HASH, 2, AssetCode.BTC, "0.01", SOME_TIME));

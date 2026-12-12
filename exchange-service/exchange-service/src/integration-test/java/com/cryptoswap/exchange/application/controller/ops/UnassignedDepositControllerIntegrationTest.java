@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.cryptoswap.compliance.api.model.Decision;
 import com.cryptoswap.custody.api.model.AddressRefusalReason;
 import com.cryptoswap.custody.api.model.AddressValidationResponse;
 import com.cryptoswap.custody.api.model.AssetCode;
@@ -293,6 +294,42 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
 
       // then
       assertRefused(result, HttpStatus.BAD_REQUEST, ErrorCodes.DEPOSIT_BELOW_NETWORK_FEE);
+      assertUnchanged(deposit);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Decision.class, names = {"HOLD", "REFUSE"})
+    void shouldRefuseADestinationScreeningDoesNotClearAndRecordTheRefusal(Decision decision) throws Exception {
+      // given
+      var deposit = deposits.save(postingCompleted(BTC_DEPOSIT_ADDRESS, BTC_DEPOSIT));
+      validAddress(AssetCode.BTC, BTC_RETURN_ADDRESS, decision);
+
+      // when
+      var result = sendReturn(deposit, "op-screened", BTC_RETURN_ADDRESS);
+
+      // then
+      assertRefused(result, HttpStatus.BAD_REQUEST, ErrorCodes.RETURN_DESTINATION_REFUSED);
+      var stored = deposits.findByPublicId(deposit.publicId()).orElseThrow();
+      assertThat(stored.getCurrentState()).isEqualTo(deposit.getCurrentState());
+      assertThat(custodyService.networkFeeEstimates()).isZero();
+      assertThat(actionsOn(deposit)).singleElement().usingRecursiveComparison().ignoringFields("id", "actedAt")
+        .isEqualTo(new OperatorActionResponse(null, ALICE, OperatorActionType.RETURN_DESTINATION_REFUSED,
+          SubjectType.UNASSIGNED_DEPOSIT, deposit.publicId().toString(), SOME_REASON, Instant.EPOCH));
+    }
+
+    @Test
+    void shouldAnswerUnavailableAndRecordNothingWhenComplianceServiceFails() throws Exception {
+      // given
+      var deposit = deposits.save(postingCompleted(BTC_DEPOSIT_ADDRESS, BTC_DEPOSIT));
+      custodyService.stubValidation(new AddressValidationResponse(AssetCode.BTC, BTC_RETURN_ADDRESS, true, null,
+        null));
+      complianceService.stubScreeningFailureForAnyExchange(503);
+
+      // when
+      var result = sendReturn(deposit, "op-unscreened", BTC_RETURN_ADDRESS);
+
+      // then
+      assertRefused(result, HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE);
       assertUnchanged(deposit);
     }
 
@@ -996,7 +1033,21 @@ class UnassignedDepositControllerIntegrationTest extends RestControllerAbstractT
   }
 
   private void validAddress(AssetCode asset, String address) {
+    validAddress(asset, address, Decision.PROCEED);
+  }
+
+  private void validAddress(AssetCode asset, String address, Decision screening) {
     custodyService.stubValidation(new AddressValidationResponse(asset, address, true, null, null));
+    complianceService.stubScreeningForAnyUnassignedDeposit(screenedAssetOf(asset), address, screening);
+  }
+
+  private static com.cryptoswap.compliance.api.model.Asset screenedAssetOf(AssetCode asset) {
+    return switch (asset) {
+      case BTC -> com.cryptoswap.compliance.api.model.Asset.BTC;
+      case ETH -> com.cryptoswap.compliance.api.model.Asset.ETH;
+      case USDT_ERC20 -> com.cryptoswap.compliance.api.model.Asset.USDT;
+      case USDC_ERC20 -> com.cryptoswap.compliance.api.model.Asset.USDC;
+    };
   }
 
   private MvcResult sendReturn(UnassignedDeposit deposit, String key, String destination) throws Exception {

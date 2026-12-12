@@ -1,5 +1,6 @@
 package com.cryptoswap.compliance.domain.exceptions;
 
+import com.cryptoswap.compliance.domain.screening.model.core.ScreeningSubject;
 import java.util.UUID;
 
 public final class ReusedScreeningReferenceException extends RuntimeException {
@@ -10,10 +11,10 @@ public final class ReusedScreeningReferenceException extends RuntimeException {
     super(message);
   }
 
-  public static ReusedScreeningReferenceException forAnotherAddress(String reference, UUID recordedExchangeId,
-    UUID requestedExchangeId) {
-    return new ReusedScreeningReferenceException(("Reference %s is on record for another address of Exchange %s, "
-      + "not this one of Exchange %s").formatted(reference, recordedExchangeId, requestedExchangeId));
+  public static ReusedScreeningReferenceException forAnotherAddress(String reference, ScreeningSubject recorded,
+    ScreeningSubject requested) {
+    return new ReusedScreeningReferenceException(("Reference %s is on record for another address of %s, "
+      + "not this one of %s").formatted(reference, recorded, requested));
   }
 
   public static ReusedScreeningReferenceException forAnotherDeposit(String reference, UUID recordedExchangeId,

@@ -22,10 +22,12 @@ import com.cryptoswap.compliance.test.stubs.didit.DiditStubs;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningAnswer;
 import com.cryptoswap.compliance.test.stubs.didit.DiditStubs.WalletScreeningRequest;
 import tools.jackson.databind.ObjectMapper;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -62,8 +64,7 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
       .reference(UUID.randomUUID() + ":RECIPIENT_ADDRESS").asset(Asset.USDC).build();
     diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_ETH_ADDRESS, "ETH"),
       WalletScreeningAnswer.screened(sanctionsHit, severity));
-    var expected = new Answer(200, Map.of("exchangeId", request.exchangeId().toString(), "decision",
-      decision.name()));
+    var expected = new Answer(200, answerBody(request.exchangeId(), decision.name(), null));
 
     // when
     var result = screen(objectMapper.writeValueAsString(request));
@@ -93,7 +94,7 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     // then
     assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
       .usingRecursiveComparison()
-      .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "PROCEED")));
+      .isEqualTo(new Answer(200, answerBody(exchangeId, "PROCEED", null)));
     diditStubs.verifyNoWalletScreeningCalls();
   }
 
@@ -117,6 +118,49 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     assertThat(List.of(result.getResponse().getStatus(), responseReader.read(result, Map.class).get("code"),
       complianceRecord.findByExchangeId(exchangeId).size()))
       .isEqualTo(List.of(422, "CSW-CMP-0008", 1));
+    diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"));
+  }
+
+  @Test
+  void shouldScreenAnAddressForAnUnassignedDepositAndRecordItUnderTheDeposit() throws Exception {
+    // given
+    var depositId = UUID.randomUUID();
+    var request = RecipientAddressScreeningRequest.forUnassignedDeposit(depositId, Asset.BTC, SOME_BTC_ADDRESS,
+      depositId + ":RETURN_DESTINATION:U0123456789abcdef");
+    diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"),
+      WalletScreeningAnswer.screened(true, "CRITICAL"));
+    var expected = new Answer(200, answerBody(null, "REFUSE", depositId));
+
+    // when
+    var result = screen(objectMapper.writeValueAsString(request));
+
+    // then
+    assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
+      .usingRecursiveComparison().isEqualTo(expected);
+    assertThat(complianceRecord.findFirstSettled(request.reference())).get()
+      .extracting(AddressScreening::unassignedDepositId, AddressScreening::exchangeId)
+      .containsExactly(depositId, null);
+  }
+
+  @Test
+  void shouldRefuseAReferenceOfAnUnassignedDepositReusedForAnotherDepositOrAnExchange() throws Exception {
+    // given
+    var depositId = UUID.randomUUID();
+    var request = RecipientAddressScreeningRequest.forUnassignedDeposit(depositId, Asset.BTC, SOME_BTC_ADDRESS,
+      depositId + ":RETURN_DESTINATION:U0123456789abcdef");
+    diditStubs.stubWalletScreening(new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"),
+      WalletScreeningAnswer.screened(false, "LOW"));
+    screen(objectMapper.writeValueAsString(request));
+
+    // when
+    var forAnotherDeposit = screen(objectMapper.writeValueAsString(request.toBuilder()
+      .unassignedDepositId(UUID.randomUUID()).build()));
+    var forAnExchange = screen(objectMapper.writeValueAsString(request.toBuilder().unassignedDepositId(null)
+      .exchangeId(UUID.randomUUID()).build()));
+
+    // then
+    assertThat(List.of(forAnotherDeposit.getResponse().getStatus(), forAnExchange.getResponse().getStatus()))
+      .containsExactly(422, 422);
     diditStubs.verifyWalletScreeningCalls(1, new WalletScreeningRequest(SOME_BTC_ADDRESS, "BTC"));
   }
 
@@ -157,7 +201,7 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
     // then
     assertThat(new Answer(result.getResponse().getStatus(), responseReader.read(result, Map.class)))
       .usingRecursiveComparison()
-      .isEqualTo(new Answer(200, Map.of("exchangeId", exchangeId.toString(), "decision", "REFUSE")));
+      .isEqualTo(new Answer(200, answerBody(exchangeId, "REFUSE", null)));
     assertThat(complianceRecord.findByExchangeId(exchangeId)).usingRecursiveComparison()
       .ignoringFields("id", "publicId", "screenedAt").isEqualTo(List.of(expected));
   }
@@ -245,6 +289,15 @@ class InternalScreeningControllerIntegrationTest extends RestControllerAbstractT
   }
 
   private record Answer(int status, Map<?, ?> body) {
+  }
+
+  private static Map<String, @Nullable String> answerBody(@Nullable UUID exchangeId, String decision,
+    @Nullable UUID unassignedDepositId) {
+    var body = new HashMap<String, @Nullable String>();
+    body.put("exchangeId", exchangeId == null ? null : exchangeId.toString());
+    body.put("decision", decision);
+    body.put("unassignedDepositId", unassignedDepositId == null ? null : unassignedDepositId.toString());
+    return body;
   }
 
   private MvcResult screen(String body) throws Exception {

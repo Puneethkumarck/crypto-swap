@@ -14,7 +14,8 @@ import org.jspecify.annotations.Nullable;
 public record AddressScreening(
   UUID id,
   UUID publicId,
-  UUID exchangeId,
+  @Nullable UUID exchangeId,
+  @Nullable UUID unassignedDepositId,
   @Nullable String reference,
   Asset asset,
   String address,
@@ -25,7 +26,7 @@ public record AddressScreening(
   public AddressScreening {
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(publicId, "publicId");
-    Objects.requireNonNull(exchangeId, "exchangeId");
+    new ScreeningSubject(exchangeId, unassignedDepositId);
     Objects.requireNonNull(asset, "asset");
     Objects.requireNonNull(address, "address");
     Objects.requireNonNull(result, "result");
@@ -33,13 +34,15 @@ public record AddressScreening(
     Objects.requireNonNull(screenedAt, "screenedAt");
   }
 
-  public static AddressScreening createNew(String reference, UUID exchangeId, Asset asset, String address,
-    ScreeningResult result, Decision decision, Instant screenedAt) {
+  public static AddressScreening createNew(String reference, ScreeningSubject subject, Asset asset,
+    String address, ScreeningResult result, Decision decision, Instant screenedAt) {
     Objects.requireNonNull(reference, "reference");
+    Objects.requireNonNull(subject, "subject");
     return AddressScreening.builder()
       .id(UuidCreator.getTimeBased())
       .publicId(UuidCreator.getTimeBased())
-      .exchangeId(exchangeId)
+      .exchangeId(subject.exchangeId())
+      .unassignedDepositId(subject.unassignedDepositId())
       .reference(reference)
       .asset(asset)
       .address(address)
@@ -49,7 +52,13 @@ public record AddressScreening(
       .build();
   }
 
-  public boolean screens(UUID otherExchangeId, Asset otherAsset, String otherAddress) {
-    return exchangeId.equals(otherExchangeId) && asset == otherAsset && address.equals(otherAddress);
+  public ScreeningSubject subject() {
+    return new ScreeningSubject(exchangeId, unassignedDepositId);
+  }
+
+  public boolean screens(ScreeningSubject otherSubject, Asset otherAsset, String otherAddress) {
+    return Objects.equals(exchangeId, otherSubject.exchangeId())
+      && Objects.equals(unassignedDepositId, otherSubject.unassignedDepositId())
+      && asset == otherAsset && address.equals(otherAddress);
   }
 }

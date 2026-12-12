@@ -104,6 +104,10 @@ public class ExtraDepositBusinessTestHelper implements AutoCloseable {
     return objectMapper.readValue(records.getFirst().value(), DepositScreeningRequest.class);
   }
 
+  public int transferRequestsWithin(ExchangeResponse created, Duration within) {
+    return transferRequests.readFor(keyedBy(created), within).size();
+  }
+
   public RequestTransferCommand transferRequest(ExchangeResponse created, String reference) {
     var records = transferRequests.await(record -> keyedBy(created).test(record)
       && reference.equals(objectMapper.readValue(record.value(), RequestTransferCommand.class)

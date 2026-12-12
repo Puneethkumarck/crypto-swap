@@ -22,6 +22,7 @@ import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
 import com.cryptoswap.exchange.test.FullContextIntegrationTest;
 import com.github.tomakehurst.wiremock.http.Fault;
 import tools.jackson.databind.ObjectMapper;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -260,5 +261,39 @@ class ComplianceServiceScreeningAdapterIntegrationTest extends FullContextIntegr
 
     // then
     assertThat(complianceService.screenings(SCREEN_RECIPIENT)).isEqualTo(2);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"PROCEED, PROCEED", "REFUSE, REFUSE"})
+  void shouldScreenTheDestinationOfAnUnassignedDeposit(Decision decision, ScreeningDecision expected) {
+    // given
+    var depositId = UUID.randomUUID();
+    var reference = depositId + ":RETURN_DESTINATION:U0123456789abcdef";
+    complianceService.stubScreening(RecipientAddressScreeningRequest.forUnassignedDeposit(depositId,
+      com.cryptoswap.compliance.api.model.Asset.ETH, SOME_RECIPIENT_ADDRESS, reference),
+      new ScreeningDecisionResponse(null, decision, depositId));
+
+    // when
+    var actual = screening.screenForUnassignedDeposit(reference, depositId, Asset.ETH, SOME_RECIPIENT_ADDRESS);
+
+    // then
+    assertThat(actual).isEqualTo(expected);
+  }
+
+  @Test
+  void shouldRefuseADecisionAboutAnotherUnassignedDeposit() {
+    // given
+    var depositId = UUID.randomUUID();
+    var reference = depositId + ":RETURN_DESTINATION:U0123456789abcdef";
+    complianceService.stubScreening(RecipientAddressScreeningRequest.forUnassignedDeposit(depositId,
+      com.cryptoswap.compliance.api.model.Asset.ETH, SOME_RECIPIENT_ADDRESS, reference),
+      new ScreeningDecisionResponse(null, Decision.PROCEED, UUID.randomUUID()));
+
+    // when
+    var thrown = catchThrowable(() -> screening.screenForUnassignedDeposit(reference, depositId, Asset.ETH,
+      SOME_RECIPIENT_ADDRESS));
+
+    // then
+    assertThat(thrown).isInstanceOf(DependencyRefusedException.class);
   }
 }

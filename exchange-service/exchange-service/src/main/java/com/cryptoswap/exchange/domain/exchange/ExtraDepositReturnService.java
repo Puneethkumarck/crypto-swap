@@ -6,10 +6,16 @@ import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotActionableException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.InvalidAddressException;
+import com.cryptoswap.exchange.domain.exceptions.ReturnDestinationRefusedException;
 import com.cryptoswap.exchange.domain.exchange.model.core.AddressVerdict;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrderKind;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningDecision;
+import com.cryptoswap.exchange.domain.exchange.model.core.ScreeningReferences;
+import com.cryptoswap.exchange.domain.operatoraction.OperatorActionCommandHandler;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.OperatorActionSubject;
+import com.cryptoswap.exchange.domain.operatoraction.model.core.SubjectType;
 import com.cryptoswap.exchange.domain.unassigneddeposit.NetworkFeeProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,7 +33,9 @@ public class ExtraDepositReturnService {
   private final ExchangeRepository exchanges;
   private final AddressValidator addressValidator;
   private final NetworkFeeProvider networkFees;
+  private final AddressScreening addressScreening;
   private final ExchangeOperatorCommandHandler commandHandler;
+  private final OperatorActionCommandHandler actionCommandHandler;
   private final Clock clock;
 
   public Exchange orderReturn(UUID exchangeId, UUID depositId, String idempotencyKey, String destinationAddress,
@@ -47,6 +55,14 @@ public class ExtraDepositReturnService {
     var verdict = addressValidator.validate(asset, destinationAddress);
     if (verdict != AddressVerdict.VALID) {
       throw InvalidAddressException.of(InvalidAddressException.Role.RETURN, asset, verdict);
+    }
+    var reference = ScreeningReferences.extraDepositReturn(exchangeId, depositId, idempotencyKey, destinationAddress);
+    if (addressScreening.screen(reference, exchangeId, asset, destinationAddress) != ScreeningDecision.PROCEED) {
+      log.info("Return destination of an extra deposit refused by screening exchangeId={} depositId={}", exchangeId,
+        depositId);
+      actionCommandHandler.recordReturnRefused(operator,
+        new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()), reason);
+      throw ReturnDestinationRefusedException.byScreening();
     }
     var fee = asset.paysItsOwnNetworkFee() ? networkFees.estimate(asset) : null;
     return commandHandler.orderExtraDeposit(exchangeId, depositId,

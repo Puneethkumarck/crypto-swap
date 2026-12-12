@@ -30,6 +30,16 @@ public final class ScreeningReferences {
     return exchangeId + ":REFUND_ADDRESS:CREATION";
   }
 
+  public static String extraDepositReturn(UUID exchangeId, UUID depositId, String idempotencyKey, String address) {
+    return exchangeId + ":RETURN_DESTINATION:X"
+      + Sha256.hex(depositId + "\n" + idempotencyKey + "\n" + address).substring(0, KEY_HASH_LENGTH);
+  }
+
+  public static String unassignedDepositReturn(UUID depositId, String idempotencyKey, String address) {
+    return depositId + ":RETURN_DESTINATION:U"
+      + Sha256.hex(idempotencyKey + "\n" + address).substring(0, KEY_HASH_LENGTH);
+  }
+
   public static String refundAddress(UUID exchangeId, RefundAddressSource source, String idempotencyKey,
     String address) {
     return exchangeId + ":REFUND_ADDRESS:" + source.letter
