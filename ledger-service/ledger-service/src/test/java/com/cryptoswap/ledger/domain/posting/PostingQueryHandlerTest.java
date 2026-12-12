@@ -52,7 +52,7 @@ class PostingQueryHandlerTest {
     var actual = handler.findBalances(null, null);
 
     // then
-    assertThat(actual).hasSize(32).usingRecursiveFieldByFieldElementComparator().containsExactlyElementsOf(expected);
+    assertThat(actual).hasSize(36).usingRecursiveFieldByFieldElementComparator().containsExactlyElementsOf(expected);
     assertThat(actual.getFirst().balance().value().toPlainString()).isEqualTo("0.50000000");
   }
 

@@ -43,7 +43,7 @@ Transitions, in a static `StateMachine` table with a `WriteOffStateMachineExcept
 | `POSTING_TRIGGERED` | `POSTING_COMPLETED`, `POSTING_FAILED` | none |
 | `POSTING_FAILED` | `POSTING_TRIGGERED` | publishes `WriteOffPostingRequested` |
 
-Each method returns a `WriteOffChangeResult(writeOff, event)`. A chain of changes goes through `WriteOffStateUpdater`, although each path today is one step; this is kept for symmetry with `UnassignedDepositStateUpdater`.
+Each method returns a `WriteOffChangeResult(writeOff, event)`. Every path is one step, so there is no `WriteOffStateUpdater`; one is added when a path first chains two changes.
 
 Its Posting is always two entries: `LOSSES` debit of `amount`, and `creditedAccount` credit of `amount`. Storing the credited account, not a free list of entries, makes the guards simple and the Posting always balanced:
 - the amount is positive and within its Asset's decimals (`CryptoAmount` enforces the decimals);
@@ -100,7 +100,7 @@ Two orders at once are settled by the row lock: the second sees the new status a
 - `exchange_write_off_order`: position, key unique per write-off, action, reason, requested_by;
 - `exchange_write_off_view`: the row with its last status change time and its order count, newest first by `(created_at, id)`.
 
-It also widens `exchange_operator_action.subject_type` if needed (`WRITE_OFF` fits 32). The adapter follows `UnassignedDepositRepositoryAdapter`: JPA entities, MapStruct, `@Version`, and `getAndLock` with `PESSIMISTIC_WRITE`.
+`exchange_operator_action.subject_type` needs no change: `WRITE_OFF` fits its 32 characters. The adapter follows `UnassignedDepositRepositoryAdapter`: JPA entities, MapStruct, `@Version`, and `getAndLock` with `PESSIMISTIC_WRITE`.
 
 Entries are not stored, since they are derived from `amount` and `credited_account`. The list's reference is computed from the status and the retry count by the view's mapper through the domain (`WriteOff.postingReference(retries)`). That keeps one rule for references.
 

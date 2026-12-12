@@ -65,6 +65,8 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
       "[GET] /ops/v1/unassigned-deposits",
       "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/return",
       "[POST] /ops/v1/unassigned-deposits/{unassignedDepositId}/posting-retry",
+      "[GET] /ops/v1/write-offs", "[POST] /ops/v1/write-offs/{writeOffId}/approval",
+      "[POST] /ops/v1/write-offs/{writeOffId}/rejection", "[POST] /ops/v1/write-offs/{writeOffId}/posting-retry",
       "[POST] /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/return",
       "[POST] /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/close",
       "[POST] /ops/v1/exchanges/{exchangeId}/extra-deposits/{depositId}/retry",
@@ -162,6 +164,19 @@ class RouteAdmissionIntegrationTest extends RestControllerAbstractTest {
     void shouldRefuseTheUnassignedDepositRoutesWithoutAKey(String path) throws Exception {
       // when
       var result = mockMvc.perform(path.endsWith("/unassigned-deposits") ? get(path) : post(path)).andReturn();
+
+      // then
+      assertNotAdmitted(result);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/ops/v1/write-offs",
+      "/ops/v1/write-offs/0b6f3f0e-7c1d-4b8e-9a2f-3c4d5e6f7a8b/approval",
+      "/ops/v1/write-offs/0b6f3f0e-7c1d-4b8e-9a2f-3c4d5e6f7a8b/rejection",
+      "/ops/v1/write-offs/0b6f3f0e-7c1d-4b8e-9a2f-3c4d5e6f7a8b/posting-retry"})
+    void shouldRefuseTheWriteOffRoutesWithoutAKey(String path) throws Exception {
+      // when
+      var result = mockMvc.perform(path.endsWith("/write-offs") ? get(path) : post(path)).andReturn();
 
       // then
       assertNotAdmitted(result);
