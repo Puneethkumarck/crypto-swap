@@ -17,7 +17,7 @@
 ## 4. Workflow
 
 - [x] 4.1 `ExchangeWorkflowImpl`: `payOut` reports a `RETURN`; the converted return behind `getVersion`; Workflow tests for a shortfall, a retried sell-back and a rejected then retried write-off
-- [ ] 4.2 Record the three new histories and run `ExchangeWorkflowReplayTest`
+- [x] 4.2 Record the three new histories and run `ExchangeWorkflowReplayTest`
 
 ## 5. Integration and business tests
 
