@@ -6,6 +6,7 @@ import com.cryptoswap.exchange.domain.exceptions.ConcurrentChangeException;
 import com.cryptoswap.exchange.domain.exceptions.ExchangeNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.ExtraDepositNotFoundException;
 import com.cryptoswap.exchange.domain.exceptions.IdempotencyException;
+import com.cryptoswap.exchange.domain.exchange.model.ExchangeChangeResult;
 import com.cryptoswap.exchange.domain.exchange.model.core.CooldownReviewAction;
 import com.cryptoswap.exchange.domain.exchange.model.core.Exchange;
 import com.cryptoswap.exchange.domain.exchange.model.core.ExtraDepositOrder;
@@ -26,6 +27,7 @@ import com.cryptoswap.exchange.domain.statemachine.StateChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import java.time.Clock;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -139,11 +141,14 @@ public class ExchangeOperatorCommandHandler {
       throw IdempotencyException.extraDepositKeyReused(order.idempotencyKey());
     }
     var change = exchange.orderExtraDeposit(depositId, order);
-    var saved = exchanges.save(change.exchange());
+    var ordered = change.exchange();
+    var carriedOut = stateUpdater.apply(ordered, ordered.closedExtraDepositDueSteps(depositId, clock));
+    var saved = exchanges.save(carriedOut.isEmpty() ? ordered : carriedOut.getLast().exchange());
     var event = change.event();
     if (event != null) {
       publisher.publish(event);
     }
+    carriedOut.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).forEach(publisher::publish);
     actions.save(OperatorAction.keyed(operator, actionOf(order.kind()),
       new OperatorActionSubject(SubjectType.EXCHANGE, exchangeId.toString()),
       "extra deposit %s: %s".formatted(depositId, order.reason()), order.idempotencyKey(), clock));

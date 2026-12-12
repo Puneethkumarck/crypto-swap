@@ -766,6 +766,20 @@ class ExtraDepositTest {
     }
 
     @Test
+    void shouldRequestAReversalWhoseResultNeverCameAgainUnderTheSameReference() {
+      // given
+      var dropped = closedAndDropped().ordered(retryOrder());
+
+      // when
+      var actual = run(dropped, dropped.dueSteps(null, RefundFeeQuote.NOT_READ, SOME_DEPOSIT_CLOCK)).getLast();
+
+      // then
+      assertThat(closedAndDropped().offersRetry()).isTrue();
+      assertThat(actual.deposit().getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
+      assertThat(actual.event()).isEqualTo(dropPosting(PREFIX + ":DROPPED:1"));
+    }
+
+    @Test
     void shouldChangeNothingWhenAClosedRecordIsDroppedAgain() {
       // given
       var dropped = closedAndDropped();
@@ -838,8 +852,9 @@ class ExtraDepositTest {
 
       // then
       assertThat(List.of(dropped.isSettled(), dropped.wasClosed(), dropped.keepsTheAddress(),
-        dropped.countsAsOpen(), actual.isSettled(), actual.keepsTheAddress(), actual.countsAsOpen()))
-        .isEqualTo(List.of(true, true, false, false, true, false, false));
+        dropped.countsAsOpen(), dropped.restartsTheCooldown(), actual.isSettled(), actual.keepsTheAddress(),
+        actual.countsAsOpen(), actual.restartsTheCooldown()))
+        .isEqualTo(List.of(true, true, false, false, false, true, false, false, false));
     }
 
     private static ExtraDeposit closed() {

@@ -24,7 +24,10 @@ public class ExtraDepositResults {
       return false;
     }
     recordOf(exchangeId, reference).ifPresent(record -> {
-      if (record.wasClosed()) {
+      if (record.wasClosed() && record.awaitedReference().filter(reference::equals).isEmpty()) {
+        log.error("Posting result for a closed extra deposit that awaits no such reference dropped; an operator "
+          + "must reconcile it exchangeId={} transferId={} reference={}", exchangeId, record.transferId(), reference);
+      } else if (record.wasClosed()) {
         commandHandler.applyExtraDepositPosting(exchangeId, record.transferId(), reference, outcome);
       } else {
         signals.postingResult(exchangeId, record.transferId(), reference, outcome);

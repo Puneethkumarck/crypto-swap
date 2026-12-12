@@ -292,7 +292,8 @@ class ExtraDepositBusinessTest extends BusinessTest {
     otherServices.send(CustodyTopics.DEPOSIT_DROPPED_NOTIFICATIONS, created.exchangeId().toString(),
       objectMapper.writeValueAsString(new DepositDroppedNotification(created.exchangeId(), created.depositAddress(),
         transferId, "0xextra", AssetCode.ETH, new BigDecimal("0.2"), Instant.now())));
-    helper.publishRefused(extra.posting(created, referenceOf(created, transferId, "DROPPED:1")));
+    var first = extra.posting(created, referenceOf(created, transferId, "DROPPED:1"));
+    helper.publishRefused(first);
     await().atMost(PATIENCE).until(() -> ops(created).extraDeposits().getFirst().status(),
       status -> status == ExtraDepositStatus.DROP_POSTING_FAILED);
     retry(created);
@@ -305,10 +306,13 @@ class ExtraDepositBusinessTest extends BusinessTest {
     var record = ops(created).extraDeposits().getFirst();
     assertThat(List.of(record.closed(), record.droppedAt() != null, record.open())).isEqualTo(List.of(true, true,
       false));
-    assertThat(reversal.entries()).usingRecursiveComparison()
+    assertThat(List.of(first.entries(), reversal.entries())).usingRecursiveComparison()
       .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-      .isEqualTo(List.of(debit(Account.OWED_TO_GUESTS, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")));
+      .isEqualTo(List.of(
+        List.of(debit(Account.OWED_TO_GUESTS, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2")),
+        List.of(debit(Account.OWED_TO_GUESTS, Asset.ETH, "0.2"), credit(Account.CUSTODY, Asset.ETH, "0.2"))));
     assertThat(exchangeServiceClient.exchange(created.exchangeId()).status()).isEqualTo(ExchangeStatus.EXPIRED);
+    assertThat(releaseTopic.readFor(keyedBy(created), Duration.ofSeconds(3))).hasSizeLessThanOrEqualTo(1);
     assertThat(helper.statusChanges(statusTopic.readFor(keyedBy(created), Duration.ofSeconds(3))))
       .filteredOn(change -> change.status() == ExchangeStatus.VERIFYING)
       .hasSize(1);

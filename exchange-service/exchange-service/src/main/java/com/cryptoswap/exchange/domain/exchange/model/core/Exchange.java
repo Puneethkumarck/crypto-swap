@@ -49,7 +49,6 @@ import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -518,19 +517,18 @@ public record Exchange(
     if (record.isReplayOf(order)) {
       return new ExchangeChangeResult(this, null);
     }
-    var ordered = record.ordered(order);
-    if (!record.wasClosed()) {
-      return withExtraDeposit(ordered, new ExtraDepositChanged(publicId, record.transferId()));
+    return withExtraDeposit(record.ordered(order), record.wasClosed()
+      ? null
+      : new ExtraDepositChanged(publicId, record.transferId()));
+  }
+
+  public List<Function<Exchange, ExchangeChangeResult>> closedExtraDepositDueSteps(UUID depositId, Clock clock) {
+    var record = extraDepositById(depositId).filter(ExtraDeposit::wasClosed);
+    if (record.isEmpty()) {
+      return List.of();
     }
-    var current = ordered;
-    StateChangedEvent request = null;
-    for (var step : ordered.dueSteps(refundAddress, RefundFeeQuote.NOT_READ, Clock.fixed(order.orderedAt(),
-      ZoneOffset.UTC))) {
-      var change = step.apply(current);
-      current = change.deposit();
-      request = change.event() == null ? request : change.event();
-    }
-    return withExtraDeposit(current, request);
+    return onExtraDeposit(record.get().transferId(), record.get().dueSteps(refundAddress, RefundFeeQuote.NOT_READ,
+      clock), false, null, clock);
   }
 
   private List<Function<Exchange, ExchangeChangeResult>> onExtraDeposit(String transferId,

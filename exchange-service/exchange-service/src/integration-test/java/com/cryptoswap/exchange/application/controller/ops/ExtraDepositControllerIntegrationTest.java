@@ -257,6 +257,7 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
     // given
     validAddress();
     var refused = exchanges.save(withClosedAndDroppedExtraDepositRefused(uniquePostedExchange()));
+    var outboxBefore = outboxRecords(refused);
 
     // when
     var result = sendReturn(refused, "closed-dropped-return", DESTINATION);
@@ -265,6 +266,7 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
     assertThat(codeOf(result)).isEqualTo(List.of(HttpStatus.CONFLICT.value(), ErrorCodes.EXTRA_DEPOSIT_NOT_ACTIONABLE));
     assertThat(actionsOn(refused)).isEmpty();
     assertThat(recordOf(refused).getCurrentState()).isEqualTo(ExtraDeposit.Status.DROP_POSTING_FAILED);
+    assertThat(outboxRecords(refused)).isEqualTo(outboxBefore);
   }
 
   @Test
@@ -354,6 +356,12 @@ class ExtraDepositControllerIntegrationTest extends RestControllerAbstractTest {
       .param("subject", exchange.publicId().toString())).andReturn();
     assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.OK.value());
     return objectMapper.readValue(result.getResponse().getContentAsString(), ActionPage.class).content();
+  }
+
+  private int outboxRecords(Exchange exchange) {
+    return Objects.requireNonNull(jdbcTemplate.queryForObject(
+      "select count(*) from exchange_outbox_record where record_key = ?", Integer.class,
+      exchange.publicId().toString()));
   }
 
   private int postingRequestsNamed(Exchange exchange, String reference) {

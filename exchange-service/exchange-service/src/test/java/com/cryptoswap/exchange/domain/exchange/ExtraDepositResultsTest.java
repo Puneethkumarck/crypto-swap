@@ -78,6 +78,21 @@ class ExtraDepositResultsTest {
   }
 
   @Test
+  void shouldDropAPostingResultAClosedRecordDoesNotAwait() {
+    // given
+    given(exchanges.findByPublicId(SOME_EXCHANGE_ID))
+      .willReturn(Optional.of(withClosedAndDroppedExtraDeposit(createdExchange())));
+
+    // when
+    var actual = results.postingResult(SOME_EXCHANGE_ID, REFERENCE, PostingOutcome.POSTED);
+
+    // then
+    assertThat(actual).isTrue();
+    then(commandHandler).shouldHaveNoInteractions();
+    then(signals).shouldHaveNoInteractions();
+  }
+
+  @Test
   void shouldSendAScreeningDecisionToTheWorkflowOfTheTransferItNames() {
     // given
     given(exchanges.findByPublicId(SOME_EXCHANGE_ID)).willReturn(Optional.of(opened()));

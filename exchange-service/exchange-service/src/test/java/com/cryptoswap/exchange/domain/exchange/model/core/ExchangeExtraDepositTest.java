@@ -286,14 +286,32 @@ class ExchangeExtraDepositTest {
       var retry = new ExtraDepositOrder(ExtraDepositOrderKind.RETRY, "closed-retry", null, "Ledger fixed",
         "ops-alice", null, SOME_DEPOSIT_TIME, false);
 
+      var ordered = refused.orderExtraDeposit(depositId, retry);
+
       // when
-      var actual = refused.orderExtraDeposit(depositId, retry);
+      var actual = run(ordered.exchange(), ordered.exchange().closedExtraDepositDueSteps(depositId,
+        SOME_DEPOSIT_CLOCK));
 
       // then
-      assertThat(actual.event()).isEqualTo(dropPosting(PREFIX + ":DROPPED:2"));
-      assertThat(actual.exchange().requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
+      assertThat(ordered.event()).isNull();
+      assertThat(actual.stream().map(ExchangeChangeResult::event).filter(Objects::nonNull).toList())
+        .isEqualTo(List.of(dropPosting(PREFIX + ":DROPPED:2")));
+      assertThat(actual.getLast().exchange().requireExtraDeposit(EXTRA_TRANSFER_ID).getCurrentState())
         .isEqualTo(ExtraDeposit.Status.DROP_POSTING_TRIGGERED);
-      assertThat(actual.exchange().requireExtraDeposit(EXTRA_TRANSFER_ID).pendingOrder()).isEmpty();
+      assertThat(actual.getLast().exchange().requireExtraDeposit(EXTRA_TRANSFER_ID).pendingOrder()).isEmpty();
+    }
+
+    @Test
+    void shouldCarryOutNothingAtOnceForARecordNotClosed() {
+      // given
+      var posted = withPostedRecord(createdExchange());
+      var depositId = posted.requireExtraDeposit(EXTRA_TRANSFER_ID).publicId();
+
+      // when
+      var actual = posted.closedExtraDepositDueSteps(depositId, SOME_DEPOSIT_CLOCK);
+
+      // then
+      assertThat(actual).isEmpty();
     }
   }
 

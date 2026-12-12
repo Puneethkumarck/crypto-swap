@@ -27,7 +27,7 @@ A dropped record SHALL NOT be returnable.
 - **THEN** nothing is saved or published
 
 ### Requirement: Results reach the extra deposit's Workflow
-The transfer-result and Posting-result consumers SHALL route a result whose reference has the `:X` segment after the Exchange ID to that extra deposit's Workflow, not the Exchange's. A drop of a transfer that has a record SHALL be routed to its record. A Posting result for a record an operator closed SHALL be applied to the record by the Posting-result handler, in one transaction: recorded moves it to `DROP_POSTING_COMPLETED`, refused moves it to `DROP_POSTING_FAILED` and is logged at ERROR, and a result for a reference the record does not await changes nothing. Any other result for a Workflow that has closed SHALL be logged at ERROR.
+The transfer-result and Posting-result consumers SHALL route a result whose reference has the `:X` segment after the Exchange ID to that extra deposit's Workflow, not the Exchange's. A drop of a transfer that has a record SHALL be routed to its record. A Posting result for a record an operator closed SHALL be applied to the record by the Posting-result handler, in one transaction: recorded moves it to `DROP_POSTING_COMPLETED`, refused moves it to `DROP_POSTING_FAILED` and is logged at ERROR, and a result for a reference the record does not await is logged at ERROR and changes nothing. Any other result for a Workflow that has closed SHALL be logged at ERROR.
 
 #### Scenario: Return result
 - **WHEN** custody-service reports the result of a `RETURN_DEPOSIT` transfer carrying the Exchange ID and an `X` reference
@@ -48,11 +48,15 @@ The transfer-result and Posting-result consumers SHALL route a result whose refe
 ## ADDED Requirements
 
 ### Requirement: An operator retries the refused reversal of a closed extra deposit
-The retry route SHALL be offered for a record that was closed while its reversal stands refused (`DROP_POSTING_FAILED`), as for any record, and SHALL be carried out in the same transaction as the order and its `RETRY_EXTRA_DEPOSIT_STEP` operator action: the record moves to `DROP_POSTING_TRIGGERED` and the reversal is requested again under the next numbered reference (`…:DROPPED:2`, then `:3`). A return or a close of such a record SHALL be answered 409 `CSW-EXC-0040`.
+The retry route SHALL be offered for a record that was closed while its reversal stands refused (`DROP_POSTING_FAILED`), as for any record, and SHALL be carried out in the same transaction as the order and its `RETRY_EXTRA_DEPOSIT_STEP` operator action: the record moves to `DROP_POSTING_TRIGGERED` and the reversal is requested again under the next numbered reference (`…:DROPPED:2`, then `:3`). While such a record awaits its reversal's result (`DROP_POSTING_TRIGGERED`), the retry SHALL also be offered, since no Workflow times the Posting out, and SHALL request the same reference again. A return or a close of such a record SHALL be answered 409 `CSW-EXC-0040`.
 
 #### Scenario: Retry after a refusal
 - **WHEN** an operator retries a closed record in `DROP_POSTING_FAILED`
 - **THEN** the answer is 200, the reversal is requested under `…:DROPPED:2`, and the action is in the audit trail
+
+#### Scenario: Retry while the result has not come
+- **WHEN** an operator retries a closed record in `DROP_POSTING_TRIGGERED`
+- **THEN** the answer is 200 and the reversal is requested again under `…:DROPPED:1`
 
 #### Scenario: Return of a dropped closed record
 - **WHEN** an operator orders a return of a closed record that was dropped

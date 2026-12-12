@@ -581,7 +581,7 @@ public record ExtraDeposit(
 
   public boolean offersRetry() {
     return REFUSED_POSTINGS.contains(getCurrentState()) || FAILED_HOLDING_TRANSFERS.contains(getCurrentState())
-      || (delayed && awaitedStep().isPresent());
+      || ((delayed || wasClosed()) && awaitedStep().isPresent());
   }
 
   public List<Function<ExtraDeposit, ExtraDepositChange>> reportedSteps(SeenDeposit seen) {
@@ -822,7 +822,7 @@ public record ExtraDeposit(
       case HOLDING_MOVE_FAILED -> changeState(Status.REFUND_ADDRESS_MISSING, operator, reason, clock);
       case HOLDING_REFUND_FAILED -> changeState(Status.HOLDING_POSTING_COMPLETED, operator, reason, clock);
       default -> {
-        if (!delayed || awaitedStep().isEmpty()) {
+        if (!(delayed || wasClosed()) || awaitedStep().isEmpty()) {
           yield new ExtraDepositChange(this, null);
         }
         var again = toBuilder().delayed(false).build();
